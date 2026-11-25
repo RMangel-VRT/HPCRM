@@ -5,8 +5,9 @@
 - [Optional enum Select submits ""](optional-enum-select-empty-string.md) — untouched optional Select sends ""; server `z.enum().optional()` 400s. Preprocess ""/null→undefined in shared insert schema.
 - [Task name conflicts](task-name-conflict-policy.md) — Task backfill must not claim custom exact-name Task rows after the conversion deliberately skips them.
 - [Task billing terminology](task-billing-terminology.md) — client Billable labels deliberately differ from the server's legacy billing label; campaign categories keep their own terminology.
-- [Invoice Center direction](invoice-center-direction.md) — uploaded draft governs proposed invoice ownership, QBO mirrors, numbering and staged rollout; not implementation approval.
+- [Invoice Center direction](invoice-center-direction.md) — current rules override historical plans; source-owned PR/MA/SN, frozen contract rates and staged legacy-billing rollout.
 - [Workspace declaration baselines](workspace-declaration-baselines.md) — refresh emitted library types before attributing missing schema fields to leaf-package changes.
+- [Isolated baseline checks](isolated-baseline-checks.md) — use a separate HEAD archive, never repo-wide stash while collaborators work; exclude new files and retain full logs.
 - [Cross-artifact query types](cross-artifact-query-types.md) — separate TanStack Query installs can make QueryClient types incompatible even when their public APIs match.
 - [Ticket consolidation scope](ticket-consolidation-scope.md) — preserve Invoice tickets/scheduling; billing sidebar is narrower than access; Dashboard queue counts stay independent.
 - [Colorado calendar days](colorado-calendar-days.md) — hosting may run in UTC; Colorado business-day calculations must not silently inherit the host timezone.

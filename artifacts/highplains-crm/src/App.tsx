@@ -23,6 +23,7 @@ import { OperationsRedirect, PlantPaletteRedirect, QueryPreservingRedirect, Seas
 import { isSettingsRailPage } from "@/components/nav/settingsNav";
 import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 import { workPage } from "@/components/nav/workNav";
+import { isInvoicingPage, useInvoiceCenterFeature } from "@/lib/invoices";
 import { WorkPageLayout } from "@/components/nav/WorkPageLayout";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import AppBreadcrumb from "@/components/AppBreadcrumb";
@@ -39,7 +40,6 @@ const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const NotFound = lazy(() => import("@/pages/not-found"));
 const SuperAdminHome = lazy(() => import("@/pages/SuperAdminHome"));
 
-const QboCustomerReview = lazy(() => import("@/pages/QboCustomerReview"));
 const CustomerByQbo = lazy(() => import("@/pages/CustomerByQbo"));
 const CustomersList = lazy(() => import("@/pages/CustomersList"));
 const CustomerSetupWizard = lazy(() => import("@/pages/CustomerSetupWizard"));
@@ -52,7 +52,13 @@ const ContractBuilderPage = lazy(() => import("@/pages/ContractBuilderPage"));
 const TicketsList = lazy(() => import("@/pages/TicketsList"));
 const TicketDetail = lazy(() => import("@/pages/TicketDetail"));
 const NewTicket = lazy(() => import("@/pages/NewTicket"));
-const BillingPage = lazy(() => import("@/pages/BillingPage"));
+// Flag gate: renders today's BillingPage unchanged when Invoice Center is off.
+const BillingPage = lazy(() => import("@/pages/InvoicingHub"));
+const InvoicingDraftsPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingDraftsPage })));
+const InvoicingInQuickBooksPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingInQuickBooksPage })));
+const InvoicingPaidPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingPaidPage })));
+const InvoicingQboReviewPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingQboReviewPage })));
+const InvoiceEditorPage = lazy(() => import("@/pages/InvoiceEditor"));
 const MyTickets = lazy(() => import("@/pages/MyTickets"));
 const UsersPage = lazy(() => import("@/pages/UsersPage"));
 const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
@@ -171,7 +177,9 @@ function Router() {
   const { i18n } = useTranslation();
   const [showLoadingScreen, setShowLoadingScreen] = useState(true);
   const [location] = useLocation();
-  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/bids" || location === "/dashboard/revenue" || isEstimatesHubPage(location);
+  // Invoicing only drops the main padding once the Invoice Center rail actually renders (flag on).
+  const invoiceFeature = useInvoiceCenterFeature(user?.activeCompanyId, user?.id, !!user && isInvoicingPage(location));
+  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/bids" || location === "/dashboard/revenue" || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
   const isVisualScopeDraft = /^\/dashboard\/tools\/visual-scope\/[^/]+/.test(location);
   const isCustomerDetail =
     /^\/dashboard\/customers\/[^/]+(\/|$)/.test(location) &&
@@ -283,7 +291,11 @@ function Router() {
         <ProtectedRoute path="/dashboard/estimates/settings/quickbooks" component={QuickBooksSetup} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/estimates" component={EstimatesBoardPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/bids" component={BidsBoardPage} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/invoicing/quickbooks-review" component={QboCustomerReview} access={canViewBilling} />
+        <ProtectedRoute path="/dashboard/invoicing/quickbooks-review" component={InvoicingQboReviewPage} access={canViewBilling} />
+        <ProtectedRoute path="/dashboard/invoicing/drafts" component={InvoicingDraftsPage} access={canViewBilling} />
+        <ProtectedRoute path="/dashboard/invoicing/in-quickbooks" component={InvoicingInQuickBooksPage} access={canViewBilling} />
+        <ProtectedRoute path="/dashboard/invoicing/paid" component={InvoicingPaidPage} access={canViewBilling} />
+        <ProtectedRoute path="/dashboard/invoicing/invoices/:id" component={InvoiceEditorPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing" component={BillingPage} access={canViewBilling} />
         <Route path="/dashboard/billing">
           <QueryPreservingRedirect to="/dashboard/invoicing" />

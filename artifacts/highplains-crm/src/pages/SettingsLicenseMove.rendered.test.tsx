@@ -11,7 +11,10 @@ vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }), toas
 vi.mock("@/hooks/use-breadcrumbs", () => ({ useSetBreadcrumbs: () => {} }));
 vi.mock("@/lib/queryClient", async (orig) => ({
   ...(await orig() as object),
-  apiRequest: async (method: string, url: string, body?: unknown) => { fx.calls.push({ method, url, body }); return new Response("{}", { status: 200 }); },
+  apiRequest: async (method: string, url: string, body?: unknown) => {
+    if (method === "GET") return fetch(url);
+    fx.calls.push({ method, url, body }); return new Response("{}", { status: 200 });
+  },
 }));
 vi.mock("react-i18next", async () => {
   const { default: en } = await import("@/i18n/locales/en");

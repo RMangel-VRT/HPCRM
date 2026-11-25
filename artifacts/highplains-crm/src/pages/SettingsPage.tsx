@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
@@ -102,11 +102,8 @@ export default function SettingsPage() {
   ], []);
   const [mowingMonths, setMowingMonths] = useState<string[]>([]);
   const [cleanupMonths, setCleanupMonths] = useState<string[]>([]);
-  const [featureFlags, setFeatureFlags] = useState({
-    tickets_v2: false,
-    forecast_v2: false,
-    qbo_write: false,
-  });
+  // Holds the whole stored flag object so saving never drops flags this page does not show.
+  const [featureFlags, setFeatureFlags] = useState<Record<string, unknown>>({});
   
   // Check if user has access to Property Management (admin or office)
   const canAccessPropertyManagement = currentUser?.accessRole === "admin" || currentUser?.accessRole === "office" || currentUser?.isSuperAdminBool;
@@ -119,9 +116,17 @@ export default function SettingsPage() {
   const [managerEmails, setManagerEmails] = useState<ManagerEmailInput[]>([]);
   const [managerPhones, setManagerPhones] = useState<ManagerPhoneInput[]>([]);
 
+  // Settings (including feature flags like invoiceCenter) are company-scoped: key, header and stale-drop all use the captured company.
+  const settingsCompanyId = currentUser?.activeCompanyId ?? "";
+  const settingsCompanyRef = useRef(settingsCompanyId);
+  settingsCompanyRef.current = settingsCompanyId;
   const { data: settings, isLoading } = useQuery<Settings>({
-    queryKey: ["/api/settings"],
+    queryKey: ["/api/settings", settingsCompanyId, currentUser?.id ?? ""],
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/settings", undefined, { headers: { "X-Company-Id": settingsCompanyId }, signal })).json(),
+    enabled: !!settingsCompanyId,
   });
+  // A company switch must never let the previous company's flags be saved.
+  useEffect(() => { setFeatureFlags({}); }, [settingsCompanyId]);
 
   
   // Property Management queries
@@ -207,17 +212,21 @@ export default function SettingsPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateSettingsMutation = useMutation({
-    mutationFn: async (updates: Partial<Settings>) => {
-      return await apiRequest("PATCH", "/api/settings", updates);
+    mutationFn: async ({ updates, companyId }: { updates: Partial<Settings>; companyId: string }) => {
+      await apiRequest("PATCH", "/api/settings", updates, { headers: { "X-Company-Id": companyId } });
+      return companyId;
     },
-    onSuccess: () => {
+    onSuccess: (companyId: string) => {
       queryClient.invalidateQueries({ queryKey: ["/api/settings"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/invoices", companyId] });
+      if (companyId !== settingsCompanyRef.current) return;
       toast({
         title: t("settings.saved"),
         description: t("settings.savedMsg"),
       });
     },
-    onError: () => {
+    onError: (_error, { companyId }) => {
+      if (companyId !== settingsCompanyRef.current) return;
       toast({
         title: t("common.error"),
         description: t("settings.saveFailed"),
@@ -225,6 +234,9 @@ export default function SettingsPage() {
       });
     },
   });
+  // Capture when the user submits, not when a paused/queued mutation eventually runs.
+  const saveSettings = (updates: Partial<Settings>) =>
+    updateSettingsMutation.mutate({ updates, companyId: settingsCompanyId });
 
   const companyForm = useForm<z.infer<typeof companySchema>>({
     resolver: zodResolver(companySchema),
@@ -450,19 +462,12 @@ export default function SettingsPage() {
         });
       }
 
-      const parsedFlags = settings.featureFlags ? JSON.parse(settings.featureFlags) : {};
-      if (Object.keys(parsedFlags).length > 0) {
-        setFeatureFlags({
-          tickets_v2: parsedFlags.tickets_v2 || false,
-          forecast_v2: parsedFlags.forecast_v2 || false,
-          qbo_write: parsedFlags.qbo_write || false,
-        });
-      }
+      setFeatureFlags(parseStoredFlags(settings.featureFlags));
     }
   }, [settings, isLoading]);
 
   const handleCompanySubmit = companyForm.handleSubmit((data) => {
-    updateSettingsMutation.mutate({ companyName: data.companyName });
+    saveSettings({ companyName: data.companyName });
   });
 
   const toggleMonth = (month: string, type: "mowing" | "cleanup") => {
@@ -478,29 +483,32 @@ export default function SettingsPage() {
   };
 
   const handleSeasonsSubmit = () => {
-    updateSettingsMutation.mutate({
+    saveSettings({
       mowingSeasonMonths: mowingMonths,
       cleanupSeasonMonths: cleanupMonths,
     });
   };
 
   const handleBenchmarksSubmit = benchmarksForm.handleSubmit((data) => {
-    updateSettingsMutation.mutate({
+    saveSettings({
       hourlyRateBenchmarks: JSON.stringify(data),
     });
   });
 
-  const handleFeatureFlagToggle = (flag: keyof typeof featureFlags) => {
+  const handleFeatureFlagToggle = (flag: "tickets_v2" | "forecast_v2" | "qbo_write" | "invoiceCenter") => {
     if (flag === "qbo_write") {
       if (!isAdmin) return;
       if (!featureFlags.qbo_write && !window.confirm("Customers waiting to send will be updated in QuickBooks within 15 minutes.")) return;
     }
-    setFeatureFlags((prev) => ({ ...prev, [flag]: !prev[flag] }));
+    if (flag === "invoiceCenter" && !isAdmin) return;
+    setFeatureFlags((prev) => ({ ...prev, [flag]: !(prev[flag] === true) }));
   };
 
   const handleFeaturesSubmit = () => {
-    updateSettingsMutation.mutate({
-      featureFlags: JSON.stringify(featureFlags),
+    // Only save flags loaded for the company that is active right now.
+    if (!settings || (settings as { companyId?: string }).companyId && (settings as { companyId?: string }).companyId !== settingsCompanyId) return;
+    saveSettings({
+      featureFlags: JSON.stringify(mergeFeatureFlags(settings?.featureFlags, featureFlags)),
     });
   };
 
@@ -968,7 +976,7 @@ export default function SettingsPage() {
                 </div>
                 <Switch
                   id="tickets-v2"
-                  checked={featureFlags.tickets_v2}
+                  checked={featureFlags.tickets_v2 === true}
                   onCheckedChange={() => handleFeatureFlagToggle("tickets_v2")}
                   data-testid="switch-tickets-v2"
                 />
@@ -985,7 +993,7 @@ export default function SettingsPage() {
                 </div>
                 <Switch
                   id="forecast-v2"
-                  checked={featureFlags.forecast_v2}
+                  checked={featureFlags.forecast_v2 === true}
                   onCheckedChange={() => handleFeatureFlagToggle("forecast_v2")}
                   data-testid="switch-forecast-v2"
                 />
@@ -1002,9 +1010,27 @@ export default function SettingsPage() {
                 </div>
                 <Switch
                   id="qbo-write"
-                  checked={featureFlags.qbo_write}
+                  checked={featureFlags.qbo_write === true}
                   onCheckedChange={() => handleFeatureFlagToggle("qbo_write")}
                   data-testid="switch-qbo-write"
+                  disabled={!isAdmin}
+                />
+              </div>
+
+              <Separator />
+
+              <div className="flex items-center justify-between">
+                <div className="space-y-0.5">
+                  <Label htmlFor="invoice-center" className="text-base">{t("invoiceCenter.settings.label")}</Label>
+                  <p className="text-sm text-muted-foreground">
+                    {isAdmin ? t("invoiceCenter.settings.help") : t("invoiceCenter.settings.adminOnly")}
+                  </p>
+                </div>
+                <Switch
+                  id="invoice-center"
+                  checked={featureFlags.invoiceCenter === true}
+                  onCheckedChange={() => handleFeatureFlagToggle("invoiceCenter")}
+                  data-testid="switch-invoice-center"
                   disabled={!isAdmin}
                 />
               </div>
@@ -1677,4 +1703,20 @@ function BillingSettings() {
       </Card>
     </>
   );
+}
+
+/** Stored flags as a plain object; invalid JSON, arrays or null read as no flags. */
+export function parseStoredFlags(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const v = JSON.parse(raw);
+    return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Saves the shown toggles on top of the stored object, keeping every flag this page does not show. */
+export function mergeFeatureFlags(stored: string | null | undefined, edited: Record<string, unknown>): Record<string, unknown> {
+  return { ...parseStoredFlags(stored), ...edited };
 }

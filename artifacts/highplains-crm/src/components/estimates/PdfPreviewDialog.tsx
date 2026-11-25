@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Download, ExternalLink, FileText } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
@@ -38,7 +38,7 @@ function estimateResponseFilename(response: Response) {
   return response.headers.get("Content-Disposition")?.match(/filename="(EST(?:-\d{4}-\d+)?(?:-v\d+)?\.pdf)"/)?.[1];
 }
 
-function triggerDownload(url: string, filename: string) {
+export function triggerDownload(url: string, filename: string) {
   const a = document.createElement("a");
   a.href = url; a.download = filename; a.rel = "noopener";
   document.body.appendChild(a);
@@ -48,19 +48,30 @@ function triggerDownload(url: string, filename: string) {
 type State = { kind: "loading" } | { kind: "error"; unavailable?: boolean } | { kind: "ready"; url: string; filename: string };
 
 /**
- * Previews the viewed version's PDF. The blob is fetched with the captured X-Company-Id; every
- * object URL is revoked on close / version change / unmount, and stale responses are dropped.
+ * Generic document preview: fetches any PDF URL with the captured X-Company-Id, revokes every
+ * object URL on close / reload / unmount and drops stale responses. Estimates and invoices share it.
  */
-export function PdfPreviewDialog(props: {
-  open: boolean; onClose: () => void; companyId: string; estimateId: string; versionId: string;
-  estimateNumber: string; versionNumber: number; showVersion?: boolean;
-  workLocation?: string | null; regenerated?: boolean; original?: boolean;
+export function DocumentPdfPreviewDialog(props: {
+  open: boolean; onClose: () => void; companyId: string; url: string;
+  /** Used when the response has no recognised Content-Disposition filename. */
+  fallbackFilename: string;
+  filenameFromResponse?: (response: Response) => string | undefined;
+  title: (readyFilename: string | null) => ReactNode;
+  description: ReactNode; frameTitle: string;
+  /** Any value that should refetch the PDF when it changes (e.g. the record's updatedAt). */
+  reloadKey?: unknown;
+  /** Optional observer for fetch failures (invoices use it to detect a disabled feature). */
+  onError?: (error: unknown) => void;
 }) {
   const { t } = useTranslation();
-  const { open, companyId, estimateId, versionId, workLocation, estimateNumber, versionNumber, showVersion } = props;
+  const { open, companyId, url, fallbackFilename, reloadKey } = props;
   const [state, setState] = useState<State>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
   const urlRef = useRef<string | null>(null);
+  const filenameFnRef = useRef(props.filenameFromResponse);
+  filenameFnRef.current = props.filenameFromResponse;
+  const onErrorRef = useRef(props.onError);
+  onErrorRef.current = props.onError;
 
   useEffect(() => {
     if (!open) return;
@@ -70,13 +81,12 @@ export function PdfPreviewDialog(props: {
     setState({ kind: "loading" });
     (async () => {
       try {
-        const res = await apiRequest("GET", estimatePdfUrl(estimateId, versionId), undefined, { headers: companyHeaders(companyId), signal: ctrl.signal });
+        const res = await apiRequest("GET", url, undefined, { headers: companyHeaders(companyId), signal: ctrl.signal });
         const blob = await res.blob();
         if (!alive) return;
         created = URL.createObjectURL(blob.type === "application/pdf" ? blob : new Blob([blob], { type: "application/pdf" }));
         urlRef.current = created;
-        const filename = estimateResponseFilename(res)
-          ?? estimatePdfFilename(estimateNumber, versionNumber, showVersion ?? false);
+        const filename = filenameFnRef.current?.(res) ?? fallbackFilename;
         setState({ kind: "ready", url: created, filename });
       } catch (error) {
         // apiRequest preserves status and JSON in its Error message.
@@ -84,7 +94,7 @@ export function PdfPreviewDialog(props: {
         if (error instanceof Error && error.message.startsWith("503: ")) {
           try { unavailable = JSON.parse(error.message.slice(5)).error === "DOCUMENT_RENDERER_UNAVAILABLE"; } catch { /* Other 503s retain the generic error. */ }
         }
-        if (alive) setState({ kind: "error", unavailable });
+        if (alive) { setState({ kind: "error", unavailable }); onErrorRef.current?.(error); }
       }
     })();
     return () => {
@@ -92,7 +102,7 @@ export function PdfPreviewDialog(props: {
       ctrl.abort();
       if (created) { URL.revokeObjectURL(created); if (urlRef.current === created) urlRef.current = null; }
     };
-  }, [open, companyId, estimateId, versionId, attempt, workLocation, estimateNumber, versionNumber, showVersion]);
+  }, [open, companyId, url, attempt, reloadKey, fallbackFilename]);
 
   function download() {
     if (state.kind !== "ready") return;
@@ -103,15 +113,13 @@ export function PdfPreviewDialog(props: {
     window.open(state.url, "_blank", "noopener");
   }
 
-  const titleShowsVersion = state.kind === "ready" ? state.filename.endsWith(`-v${versionNumber}.pdf`) : showVersion;
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) props.onClose(); }}>
       <DialogContent className="flex h-[min(88dvh,960px)] max-w-4xl flex-col gap-3" data-testid="dialog-pdf-preview">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2"><FileText className="h-4 w-4 text-[hsl(var(--rail-active-icon))]" />
-            {titleShowsVersion ? t("estimateBuilder.pdf.title", { number: estimateNumber, n: versionNumber }) : estimateNumber}</DialogTitle>
-          <DialogDescription data-testid="text-pdf-hint">{t(props.original ? "estimateBuilder.email.originalPdf"
-            : props.regenerated ? "estimateBuilder.pdf.regenerated" : "estimateBuilder.pdf.desc")}</DialogDescription>
+            {props.title(state.kind === "ready" ? state.filename : null)}</DialogTitle>
+          <DialogDescription data-testid="text-pdf-hint">{props.description}</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-hidden rounded-md border bg-muted/40">
           {state.kind === "loading" && (
@@ -127,7 +135,7 @@ export function PdfPreviewDialog(props: {
             </div>
           )}
           {state.kind === "ready" && (
-            <iframe src={state.url} title={t("estimateBuilder.pdf.frame", { number: props.estimateNumber })} className="h-full w-full bg-background" data-testid="frame-pdf" />
+            <iframe src={state.url} title={props.frameTitle} className="h-full w-full bg-background" data-testid="frame-pdf" />
           )}
         </div>
         <DialogFooter className="gap-2">
@@ -137,5 +145,30 @@ export function PdfPreviewDialog(props: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Previews the viewed estimate version's PDF through the shared document dialog. */
+export function PdfPreviewDialog(props: {
+  open: boolean; onClose: () => void; companyId: string; estimateId: string; versionId: string;
+  estimateNumber: string; versionNumber: number; showVersion?: boolean;
+  workLocation?: string | null; regenerated?: boolean; original?: boolean;
+}) {
+  const { t } = useTranslation();
+  const { estimateNumber, versionNumber, showVersion } = props;
+  return (
+    <DocumentPdfPreviewDialog
+      open={props.open} onClose={props.onClose} companyId={props.companyId}
+      url={estimatePdfUrl(props.estimateId, props.versionId)}
+      fallbackFilename={estimatePdfFilename(estimateNumber, versionNumber, showVersion ?? false)}
+      filenameFromResponse={estimateResponseFilename}
+      reloadKey={props.workLocation}
+      title={(filename) => {
+        const titleShowsVersion = filename ? filename.endsWith(`-v${versionNumber}.pdf`) : showVersion;
+        return titleShowsVersion ? t("estimateBuilder.pdf.title", { number: estimateNumber, n: versionNumber }) : estimateNumber;
+      }}
+      description={t(props.original ? "estimateBuilder.email.originalPdf" : props.regenerated ? "estimateBuilder.pdf.regenerated" : "estimateBuilder.pdf.desc")}
+      frameTitle={t("estimateBuilder.pdf.frame", { number: estimateNumber })}
+    />
   );
 }

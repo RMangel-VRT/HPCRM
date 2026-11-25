@@ -6,16 +6,20 @@ const mocks = vi.hoisted(() => ({
   deleteInvoiceLine: vi.fn(), reorderInvoiceLines: vi.fn(), cancelDraftInvoice: vi.fn(),
   listInvoices: vi.fn(), readInvoice: vi.fn(), readInvoiceEvents: vi.fn(), isInvoiceCenterEnabled: vi.fn(), log: vi.fn(),
   renderInvoicePdf: vi.fn(),
+  previewEstimateRates: vi.fn(),
 }));
 vi.mock("../services/invoices", () => mocks);
 vi.mock("../services/invoiceReads", () => mocks);
 vi.mock("../services/invoiceFeature", () => mocks);
 vi.mock("../services/invoicePdf", () => mocks);
+vi.mock("../services/estimateRates", () => mocks);
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerInvoiceRoutes } from "./invoices";
 import { InvoiceError } from "../services/invoiceErrors";
+import { DocumentRendererUnavailable } from "../services/documents/browser";
 
 const endpoints = [
+  ["get", "/api/invoices/i/labor-rates", {}, "previewEstimateRates", 200],
   ["get", "/api/invoices/i/pdf", {}, "renderInvoicePdf", 200],
   ["get", "/api/invoices", {}, "listInvoices", 200],
   ["post", "/api/invoices", { customerId: "c", kind: "standalone", title: "T" }, "createDraftInvoice", 201],
@@ -28,11 +32,11 @@ const endpoints = [
   ["post", "/api/invoices/i/cancel", { reason: "Mistake" }, "cancelDraftInvoice", 200],
   ["get", "/api/invoices/i/events", {}, "readInvoiceEvents", 200],
 ] as const;
-function appFor(role: string | null = "admin", company: string | null = "a") {
+function appFor(role: string | null = "admin", company: string | null = "a", activeTags: string[] = []) {
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => {
     req.isAuthenticated = (() => role !== null) as typeof req.isAuthenticated;
-    req.user = { id: "actor", activeRole: role, activeCompanyId: company } as Express.User;
+    req.user = { id: "actor", activeRole: role, activeCompanyId: company, activeTags } as Express.User;
     next();
   });
   registerInvoiceRoutes(app); return app;
@@ -44,6 +48,12 @@ beforeEach(() => {
   mocks.renderInvoicePdf.mockResolvedValue({ buffer: Buffer.from("%PDF fixture"), filename: "MA-1001.pdf" });
 });
 describe("invoice PDF disposition", () => {
+  it("preserves unavailable-renderer handling without exposing internal details", async () => {
+    mocks.renderInvoicePdf.mockRejectedValue(new DocumentRendererUnavailable("EXECUTABLE_NOT_FOUND"));
+    const response = await request(appFor()).get("/api/invoices/i/pdf");
+    expect(response.status).toBe(503); expect(response.body).toEqual({ error: "DOCUMENT_RENDERER_UNAVAILABLE" });
+    expect(response.headers["cache-control"]).toBe("no-store");
+  });
   it.each([["", "inline", "MA-1001.pdf"], ["?download=1", "attachment", "MA-1001-rev1.pdf"]])("serves %s with correct no-store PDF filename", async (query, disposition, filename) => {
     mocks.renderInvoicePdf.mockResolvedValue({ buffer: Buffer.from("%PDF fixture"), filename });
     const res = await request(appFor()).get(`/api/invoices/i/pdf${query}`);
@@ -54,6 +64,30 @@ describe("invoice PDF disposition", () => {
   });
 });
 describe("all ten invoice route boundaries", () => {
+  it("allows active billing tags but preserves 403 for untagged staff", async () => {
+    expect((await request(appFor("field", "a", ["billing"])).get("/api/invoices")).status).toBe(200);
+    expect((await request(appFor("field")).get("/api/invoices")).status).toBe(403);
+    expect((await request(appFor("field", "a", ["billing"])).get("/api/invoices").set("X-Company-Id", "b")).status).toBe(409);
+  });
+  it("feature GET is protected but works with flag off and does not expose inaccessible company settings", async () => {
+    for (const enabled of [false, true]) {
+      mocks.isInvoiceCenterEnabled.mockResolvedValue(enabled);
+      const response = await request(appFor()).get("/api/invoices/feature");
+      expect(response.status).toBe(200); expect(response.body).toEqual({ enabled });
+      expect(response.headers["cache-control"]).toBe("no-store");
+    }
+    expect((await request(appFor(null)).get("/api/invoices/feature")).status).toBe(401);
+    expect((await request(appFor("field")).get("/api/invoices/feature")).status).toBe(403);
+    mocks.isInvoiceCenterEnabled.mockRejectedValue(new Error("unreadable"));
+    expect((await request(appFor()).get("/api/invoices/feature")).status).toBe(500);
+  });
+  it("previews only the scoped invoice customer's rates", async () => {
+    mocks.readInvoice.mockResolvedValue({ customerId: "customer-a" });
+    mocks.previewEstimateRates.mockResolvedValue({ items: [], governingContexts: [] });
+    expect((await request(appFor()).get("/api/invoices/i/labor-rates")).body).toEqual({ items: [], governingContexts: [] });
+    expect(mocks.readInvoice).toHaveBeenCalledWith("a", "i");
+    expect(mocks.previewEstimateRates).toHaveBeenCalledWith("a", "customer-a");
+  });
   it.each(endpoints)("guards auth/company/roles before flag on %s %s", async (method, url, body, service, success) => {
     for (const role of [null, "field", "field_manager", "landscape_supervisor", "crew_supervisor", "chemical_manager", "irrigation_manager", "shop_manager", "mapping"]) {
       const response = await request(appFor(role))[method](url).send(body);
@@ -107,6 +141,7 @@ describe("all ten invoice route boundaries", () => {
     expect((await request(appFor()).post("/api/invoices").send({ customerId: "c", title: "T", kind: "monthly" })).status).toBe(400);
     expect((await request(appFor()).get("/api/invoices?status=garbage")).status).toBe(400);
     expect((await request(appFor()).get("/api/invoices?unknown=true")).status).toBe(400);
+    expect((await request(appFor()).post("/api/invoices/i/lines").send({ rateKey: "labor", rateCents: 100 })).status).toBe(400);
     expect(mocks.patchDraftInvoice).not.toHaveBeenCalled(); expect(mocks.patchInvoiceLine).not.toHaveBeenCalled();
   });
   it("preserves explicit null and safe fallback logging", async () => {

@@ -1,5 +1,27 @@
-import type { InvoicePushReadiness, InvoiceReadinessProblem } from "@workspace/db/invoice-contracts";
+import type { InvoiceCategory, InvoicePushReadiness, InvoiceReadinessProblem, InvoiceReadinessWarning } from "@workspace/db/invoice-contracts";
 import { calculateExtendedCents } from "./estimateMath";
+import { applyDiscount, allocate, type VersionDiscounts } from "@workspace/db/estimate-math";
+
+type MoneyLine = { id?: string; displayOrder?: number; category: InvoiceCategory; amountCents: number | null };
+export function computeInvoiceTotals(lines: readonly MoneyLine[], discounts: VersionDiscounts = {}) {
+  const subtotalCents = computeInvoiceSubtotal(lines);
+  const revenues = lines.map(l => BigInt(l.amountCents ?? 0));
+  const isLabor = (l: MoneyLine) => l.category === "landscape_labor" || l.category === "irrigation_labor";
+  const laborWeights = lines.map((l, i) => isLabor(l) ? revenues[i] : 0n);
+  const laborBase = laborWeights.reduce((s, v) => s + v, 0n);
+  const labor = applyDiscount(laborBase, discounts.labor);
+  const order = lines.map(l => ({ id: l.id, sortOrder: l.displayOrder }));
+  const laborShares = allocate(labor.cents, laborWeights, order);
+  const afterLabor = revenues.map((v, i) => v - laborShares[i]);
+  const total = applyDiscount(BigInt(subtotalCents) - labor.cents, discounts.total);
+  const totalShares = allocate(total.cents, afterLabor, order);
+  const hasLabor = lines.some(isLabor);
+  return { subtotalCents, laborBaseCents: Number(laborBase), laborDiscountCents: Number(labor.cents),
+    totalDiscountCents: Number(total.cents), preTaxTotalCents: subtotalCents - Number(labor.cents) - Number(total.cents),
+    laborDiscountCapped: labor.capped && hasLabor, totalDiscountCapped: total.capped,
+    laborDiscountNoLaborLines: !!discounts.labor && !hasLabor,
+    lineNetCents: afterLabor.map((v, i) => Number(v - totalShares[i])) };
+}
 
 export function invoiceLineAmount(quantity: string | null, rateCents: number | null): number | null {
   return quantity === null || rateCents === null ? null : calculateExtendedCents(quantity, rateCents);
@@ -15,14 +37,20 @@ export function computeInvoiceSubtotal(lines: readonly { amountCents: number | n
   return Number(sum);
 }
 export function pushReadiness(detail: {
-  lines: readonly { id: string; quantity: string | null; rateCents: number | null }[];
-  subtotalCents: number; qboCustomerId: string | null;
+  lines: readonly { id: string; quantity: string | null; rateCents: number | null; resolvedRateCents?: number | null }[];
+  subtotalCents: number; preTaxTotalCents?: number; qboCustomerId: string | null;
+  laborDiscountNoLaborLines?: boolean; laborDiscountCapped?: boolean; totalDiscountCapped?: boolean;
 }): InvoicePushReadiness {
   const problems: InvoiceReadinessProblem[] = [];
   if (!detail.lines.length) problems.push({ code: "NO_LINES" });
   const lineIds = detail.lines.filter(l => l.quantity === null || l.rateCents === null).map(l => l.id);
   if (lineIds.length) problems.push({ code: "UNPRICED_LINE", lineIds });
   if (detail.qboCustomerId === null) problems.push({ code: "CUSTOMER_NOT_LINKED" });
-  if (detail.subtotalCents === 0) problems.push({ code: "ZERO_TOTAL" });
-  return { ready: problems.length === 0, problems };
+  if ((detail.preTaxTotalCents ?? detail.subtotalCents) === 0) problems.push({ code: "ZERO_TOTAL" });
+  const warnings: InvoiceReadinessWarning[] = [];
+  const differing = detail.lines.filter(l => l.resolvedRateCents != null && l.rateCents !== l.resolvedRateCents).map(l => l.id);
+  if (differing.length) warnings.push({ code: "RATE_DIFFERS_FROM_CONTRACT", lineIds: differing });
+  if (detail.laborDiscountNoLaborLines) warnings.push({ code: "LABOR_DISCOUNT_NO_LABOR_LINES" });
+  if (detail.laborDiscountCapped || detail.totalDiscountCapped) warnings.push({ code: "DISCOUNT_CAPPED" });
+  return { ready: problems.length === 0, problems, warnings };
 }

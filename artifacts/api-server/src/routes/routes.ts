@@ -9,6 +9,7 @@ import { renderLinkedProposal } from "../services/proposalDocument";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 import type { ProposalExhibits } from "../../../../lib/db/src/plantExhibitContracts";
 import { estimateAccess } from "../lib/estimateAccess";
+import { matchesCapturedCompany } from "../lib/capturedCompany";
 import { loadProposalEstimateSummaries } from "../services/proposalEstimates";
 import { renderEstimatePdf } from "../services/estimatePdf";
 import { withInvoiceLinkSummaries } from "../lib/ticketLinkSummary";
@@ -3934,6 +3935,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Settings routes
   app.get("/api/settings", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     if (!req.isAuthenticated()) {
       return res.status(401).send("Not authenticated");
     }
@@ -3943,6 +3945,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Forbidden");
     }
 
+    if (!matchesCapturedCompany(req, res, user.activeCompanyId)) return;
     const settings = await storage.getSettings(user.activeCompanyId);
     if (!settings) {
       return res.status(404).send("Settings not found");
@@ -3952,6 +3955,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   app.patch("/api/settings", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
     if (!req.isAuthenticated()) {
       return res.status(401).send("Not authenticated");
     }
@@ -3961,6 +3965,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Forbidden");
     }
 
+    if (!matchesCapturedCompany(req, res, user.activeCompanyId)) return;
     const result = insertSettingsSchema.partial().omit({ companyId: true }).safeParse(req.body);
     if (!result.success) {
       return res.status(400).send(result.error.message);

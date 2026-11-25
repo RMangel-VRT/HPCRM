@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { InvoiceDetailDto } from "@workspace/db/invoice-contracts";
 import { buildInvoiceDocumentModel } from "../invoicePdf";
 import { invoiceDocumentHtml } from "./invoice";
+import { createHash } from "node:crypto";
+import { invoiceFixture } from "./fixtures";
 const detail = {
   id: "secret-id", companyId: "secret-company", customerId: "secret-customer", number: "MA-1001", revision: 1, status: "draft",
   title: "<script>title</script>", memo: "<script>memo</script>", txnDate: null, dueDate: "2026-12-01", termsLabel: "Net 30",
@@ -13,6 +15,34 @@ const detail = {
 } as unknown as InvoiceDetailDto;
 const display = { companyName: "Company $& <script>", customerName: "Live name", customerAddress: "Live address" };
 describe("allowlisted read-only invoice model", () => {
+  it("matches the discounted invoice deterministic rendering golden", () => {
+    const model = { ...invoiceFixture(13), preTaxTotalCents: 285000, discounts: [
+      { kind: "labor" as const, label: "Winter labor", displayValue: "10%", cents: 10000 },
+      { kind: "total" as const, label: "Courtesy", displayValue: null, cents: 5000 },
+    ] };
+    expect(createHash("sha256").update(invoiceDocumentHtml(model)).digest("hex"))
+      .toBe("1b8bbaaa6505fe945aa1c608587695972179a320427caa896bef547ad92edbab");
+  });
+  it.each([
+    [false, "0b6c731051efaac1578a31fe5930a469b399818765dc3e143aa451cbf113a687"],
+    [true, "8478adffd66c27ed218d8cf3d10a98ebf6d208b6f4e3940137604e0f1a50dc6a"],
+  ] as const)("preserves predecessor undiscounted deterministic PDF input bytes (issued=%s)", (issued, hash) => {
+    expect(createHash("sha256").update(invoiceDocumentHtml(invoiceFixture(13, issued))).digest("hex")).toBe(hash);
+  });
+  it("renders named discounts safely while leaving gross category amounts unchanged", () => {
+    const model = buildInvoiceDocumentModel({ ...detail, subtotalCents: 20000,
+      laborDiscountKind: "percent", laborDiscountValue: 1000, laborDiscountLabel: "<script>Winter</script>",
+      laborDiscountCents: 2000, totalDiscountKind: "amount", totalDiscountValue: 500, totalDiscountCents: 500,
+      preTaxTotalCents: 17500, workLocationLabel: "West", workLocationDescription: "Gate" }, display, "2026-11-02");
+    expect(model.groups[0].lines[0].amountCents).toBe(83);
+    expect(model.workLocation).toBe("West\nGate");
+    const html = invoiceDocumentHtml(model);
+    expect(html).toContain("&lt;script&gt;Winter&lt;/script&gt; (10%)");
+    expect(html).toContain('data-discount="total"');
+    expect(html).toContain("−20.00"); expect(html).toContain("−5.00");
+    expect(html).toContain("$175.00"); expect(html).toContain("$200.00");
+    expect(html).not.toContain("<script>Winter</script>");
+  });
   it("uses captured cents, omits internal data and ignores QBO final mirrors for drafts", () => {
     const m = buildInvoiceDocumentModel(detail, display, "2026-11-02");
     expect(m.documentDate).toBe("2026-11-02"); expect(m.subtotalCents).toBe(83);

@@ -10,11 +10,16 @@ import { postgresCode } from "../services/estimateErrors";
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoiceReads";
 import { renderInvoicePdf } from "../services/invoicePdf";
+import { previewEstimateRates } from "../services/estimateRates";
+import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
   deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice } from "../services/invoices";
 
 const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) => {
   try { await fn(req, res, next); } catch (error) {
+    if (error instanceof DocumentRendererUnavailable) {
+      res.status(503).json({ error: "DOCUMENT_RENDERER_UNAVAILABLE" }); return;
+    }
     if (error instanceof z.ZodError) { res.status(400).json({ error: "INVALID_REQUEST" }); return; }
     if (error instanceof InvoiceError) { res.status(error.status).json({ error: error.error }); return; }
     if (error instanceof RangeError) { res.status(422).json({ error: "AMOUNT_OUT_OF_RANGE" }); return; }
@@ -30,6 +35,9 @@ const path = z.object({ id: invoiceIdSchema, lineId: invoiceIdSchema.optional() 
 export function registerInvoiceRoutes(app: Express) {
   const router = Router();
   router.use(invoiceAccess);
+  router.get("/feature", handle(async (req, res) => {
+    res.json({ enabled: await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId) });
+  }));
   router.use(handle(async (req, res, next) => {
     if (!await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId)) {
       res.status(404).json({ error: "INVOICE_CENTER_DISABLED" }); return;
@@ -45,6 +53,11 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/:id", handle(async (req, res) => {
     res.json(await readInvoice((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id));
+  }));
+  router.get("/:id/labor-rates", handle(async (req, res) => {
+    const companyId = (req.user as UserWithContext).activeCompanyId;
+    const invoice = await readInvoice(companyId, path.parse(req.params).id);
+    res.json(await previewEstimateRates(companyId, invoice.customerId));
   }));
   router.get("/:id/pdf", handle(async (req, res) => {
     const result = await renderInvoicePdf((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id);

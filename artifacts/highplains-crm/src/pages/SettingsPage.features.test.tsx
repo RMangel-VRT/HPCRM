@@ -9,7 +9,7 @@ import { apiRequest } from "@/lib/queryClient";
 import i18n from "@/i18n";
 
 const fx = vi.hoisted(() => ({
-  user: { activeRole: "admin", isSuperAdminBool: false },
+  user: { id: "u1", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin", isSuperAdminBool: false },
   settings: {
     companyName: "Test company",
     mowingSeasonMonths: ["Apr"],
@@ -67,7 +67,7 @@ function qboSwitch() {
 }
 
 beforeEach(async () => {
-  fx.user = { activeRole: "admin", isSuperAdminBool: false };
+  fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin", isSuperAdminBool: false };
   fx.isolateFeatures = false;
   fx.settings.featureFlags = JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: false });
   vi.mocked(apiRequest).mockReset();
@@ -86,7 +86,7 @@ describe("QuickBooks Write Access Features setting", () => {
     { activeRole: "admin", isSuperAdminBool: false },
     { activeRole: "office", isSuperAdminBool: true },
   ])("lets $activeRole with super-admin=$isSuperAdminBool confirm locally, then save all flags", async user => {
-    fx.user = user;
+    fx.user = { id: "u1", activeCompanyId: "c1", accessRole: user.activeRole, ...user };
     renderFeatures();
     expect(qboSwitch().disabled).toBe(false);
     expect(qboSwitch().getAttribute("aria-checked")).toBe("false");
@@ -101,7 +101,7 @@ describe("QuickBooks Write Access Features setting", () => {
     fireEvent.click(screen.getByTestId("button-save-features"));
     await waitFor(() => expect(apiRequest).toHaveBeenCalledExactlyOnceWith("PATCH", "/api/settings", {
       featureFlags: JSON.stringify({ tickets_v2: true, forecast_v2: true, qbo_write: true }),
-    }));
+    }, { headers: { "X-Company-Id": "c1" } }));
   });
 
   it("keeps writes OFF on cancellation and saves the unchanged flag only on Save Changes", async () => {
@@ -114,7 +114,7 @@ describe("QuickBooks Write Access Features setting", () => {
     fireEvent.click(screen.getByTestId("button-save-features"));
     await waitFor(() => expect(apiRequest).toHaveBeenCalledExactlyOnceWith("PATCH", "/api/settings", {
       featureFlags: JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: false }),
-    }));
+    }, { headers: { "X-Company-Id": "c1" } }));
   });
 
   it("turns saved writes OFF without confirmation or an immediate save", async () => {
@@ -128,16 +128,16 @@ describe("QuickBooks Write Access Features setting", () => {
     fireEvent.click(screen.getByTestId("button-save-features"));
     await waitFor(() => expect(apiRequest).toHaveBeenCalledExactlyOnceWith("PATCH", "/api/settings", {
       featureFlags: JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: false }),
-    }));
+    }, { headers: { "X-Company-Id": "c1" } }));
   });
 
   it.each([false, true])("disables the isolated non-admin switch when writes are %s", enabled => {
-    fx.user = { activeRole: "office", isSuperAdminBool: false };
+    fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office", isSuperAdminBool: false };
     fx.isolateFeatures = true;
     fx.settings.featureFlags = JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: enabled });
     renderFeatures();
     expect(qboSwitch().disabled).toBe(true);
-    expect(screen.getByText("Only admins can change this", { exact: true })).toBeTruthy();
+    expect(qboSwitch().parentElement?.textContent).toContain("Only admins can change this");
     fireEvent.click(qboSwitch());
     expect(qboSwitch().getAttribute("aria-checked")).toBe(String(enabled));
     expect(window.confirm).not.toHaveBeenCalled();
@@ -146,7 +146,7 @@ describe("QuickBooks Write Access Features setting", () => {
   });
 
   it("still excludes Features from non-admin navigation and direct links", () => {
-    fx.user = { activeRole: "office", isSuperAdminBool: false };
+    fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office", isSuperAdminBool: false };
     renderFeatures();
     expect(screen.queryByTestId("rail-features")).toBeNull();
     expect(screen.queryByTestId("switch-qbo-write")).toBeNull();

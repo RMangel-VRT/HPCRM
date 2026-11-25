@@ -12,6 +12,8 @@ import { categoryLabel } from "./documents/categories";
 import { invoiceDocumentHtml } from "./documents/invoice";
 import { renderDocumentPdf } from "./documents/render";
 import { isCalendarDate } from "@workspace/db/estimate-contracts";
+import { basisPointsToPercentString } from "@workspace/db/estimate-math";
+import { propertyAddress } from "./invoiceReads";
 
 interface InvoiceDisplay {
   companyName: string; customerName: string; customerAddress: string;
@@ -21,6 +23,8 @@ export interface InvoiceDocumentModel {
   companyName: string; companyDocument: DocumentSettings; customerName: string; customerAddress: string; workLocation: string | null;
   number: string; revision: number; draft: boolean; documentDate: string; dueDate: string | null; termsLabel: string | null;
   poNumber: string | null; title: string; memo: string | null; subtotalCents: number;
+  preTaxTotalCents?: number;
+  discounts?: { kind: "labor" | "total"; label: string; displayValue: string | null; cents: number }[];
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
   groups: { label: string; lines: { description: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null }[] }[];
 }
@@ -48,10 +52,20 @@ export function buildInvoiceDocumentModel(detail: InvoiceDetailDto, display: Inv
   return {
     companyName: display.companyName, companyDocument: documentSettingsModel(display.companyDocument),
     customerName: bill?.name ?? display.customerName, customerAddress: bill?.address ?? display.customerAddress,
-    workLocation: work ? [work.name, work.address].filter(Boolean).join("\n") : display.workLocation ?? null,
+    workLocation: work ? [work.name, work.address].filter(Boolean).join("\n")
+      : [detail.workLocationLabel?.trim(), detail.workLocationDescription?.trim()].filter(Boolean).join("\n") || display.workLocation || null,
     number: detail.number, revision: detail.revision, draft, documentDate: detail.txnDate ?? today,
     dueDate: detail.dueDate, termsLabel: detail.termsLabel, poNumber: detail.poNumber, title: detail.title, memo: detail.memo,
-    subtotalCents: detail.subtotalCents, taxCents: draft ? null : detail.taxCents,
+    subtotalCents: detail.subtotalCents, preTaxTotalCents: detail.preTaxTotalCents ?? detail.subtotalCents,
+    discounts: (["labor", "total"] as const).flatMap(kind => {
+      const cents = kind === "labor" ? detail.laborDiscountCents : detail.totalDiscountCents;
+      const setting = kind === "labor" ? detail.laborDiscountKind : detail.totalDiscountKind;
+      const value = kind === "labor" ? detail.laborDiscountValue : detail.totalDiscountValue;
+      const label = kind === "labor" ? detail.laborDiscountLabel : detail.totalDiscountLabel;
+      return cents > 0 ? [{ kind, label: label || (kind === "labor" ? "Labor discount" : "Discount"),
+        displayValue: setting === "percent" && value != null ? `${basisPointsToPercentString(value)}%` : null, cents }] : [];
+    }),
+    taxCents: draft ? null : detail.taxCents,
     totalCents: draft ? null : detail.totalCents, balanceCents: draft ? null : detail.balanceCents, groups,
   };
 }
@@ -67,6 +81,7 @@ export async function renderInvoicePdf(companyId: string, invoiceId: string): Pr
     const [company] = await tx.select({ name: settings.companyName }).from(settings).where(eq(settings.companyId, companyId));
     return buildInvoiceDocumentModel(detail, { companyName: company?.name || "High Plains Property Maintenance",
       customerName: billTo.name, customerAddress: billTo.address,
+      workLocation: propertyAddress(customer),
       companyDocument: await readDocumentSettings(companyId, tx) }, coloradoDate(new Date()));
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
   const number = `${model.number}${model.revision > 0 ? ` · Rev ${model.revision}` : ""}`;

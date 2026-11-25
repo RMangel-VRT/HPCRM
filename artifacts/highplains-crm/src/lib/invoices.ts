@@ -1,0 +1,174 @@
+import { useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { companyHeaders } from "@/lib/hardscapeCatalog";
+import type {
+  InvoiceCategory, InvoiceDetailDto, InvoiceEventDto, InvoiceListItemDto, InvoicePrefix, InvoiceReadinessProblem,
+} from "@shared/schema";
+import type { RatePreviewRow } from "@/lib/estimateSettings";
+
+export const INVOICES_API = "/api/invoices";
+export const INVOICING_BASE = "/dashboard/invoicing";
+export const INVOICING_DRAFTS_PATH = `${INVOICING_BASE}/drafts`;
+export const INVOICING_IN_QBO_PATH = `${INVOICING_BASE}/in-quickbooks`;
+export const INVOICING_PAID_PATH = `${INVOICING_BASE}/paid`;
+export const INVOICING_QBO_REVIEW_PATH = `${INVOICING_BASE}/quickbooks-review`;
+export const QBO_CUSTOMERS_PATH = "/dashboard/settings/qbo-customers";
+export const invoiceEditorPath = (id: string) => `${INVOICING_BASE}/invoices/${encodeURIComponent(id)}`;
+export const isInvoicingPage = (location: string) => location === INVOICING_BASE || location.startsWith(`${INVOICING_BASE}/`);
+
+export const LABOR_CATEGORIES: readonly InvoiceCategory[] = ["landscape_labor", "irrigation_labor"];
+
+/** Labor-rate menu shape returned by GET /:id/labor-rates (previewEstimateRates). */
+export interface InvoiceLaborRates {
+  items: RatePreviewRow[];
+  governingContexts?: { line: string; termId: string | null; seasonLabel: string | null }[];
+}
+
+// Query keys always carry company and user so a switch never reuses another tenant's cache.
+export const invoiceKeys = {
+  all: (companyId: string, userId: string) => [INVOICES_API, companyId, userId] as const,
+  feature: (companyId: string, userId: string) => [INVOICES_API, companyId, userId, "feature"] as const,
+  list: (companyId: string, userId: string) => [INVOICES_API, companyId, userId, "list"] as const,
+  detail: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "detail", id] as const,
+  events: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "events", id] as const,
+  laborRates: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "labor-rates", id] as const,
+};
+
+/** Any INVOICE_CENTER_DISABLED answer flips that company's cached flag off: the hub falls back and the editor leaves. */
+export function markInvoiceCenterDisabled(companyId: string) {
+  queryClient.setQueriesData<{ enabled: boolean }>(
+    { predicate: (q) => q.queryKey[0] === INVOICES_API && q.queryKey[1] === companyId && q.queryKey[3] === "feature" },
+    { enabled: false },
+  );
+}
+export function noteInvoiceError(error: unknown, companyId: string) {
+  if (parseInvoiceError(error).code === "INVOICE_CENTER_DISABLED") markInvoiceCenterDisabled(companyId);
+}
+export async function invoiceGet<T>(url: string, companyId: string, signal?: AbortSignal): Promise<T> {
+  try {
+    const res = await apiRequest("GET", url, undefined, { headers: companyHeaders(companyId), signal });
+    return await (res.json() as Promise<T>);
+  } catch (error) { noteInvoiceError(error, companyId); throw error; }
+}
+export async function invoiceSend<T>(method: "POST" | "PATCH" | "DELETE", url: string, companyId: string, body?: unknown): Promise<T> {
+  try {
+    const res = await apiRequest(method, url, body, { headers: companyHeaders(companyId) });
+    return await (res.json() as Promise<T>);
+  } catch (error) { noteInvoiceError(error, companyId); throw error; }
+}
+
+/** Reads the flag. Loading or failing both count as off, so today's page is the fallback. */
+export function useInvoiceCenterFeature(companyId: string | null | undefined, userId: string | null | undefined, enabled = true) {
+  const q = useQuery<{ enabled: boolean }>({
+    queryKey: invoiceKeys.feature(companyId ?? "", userId ?? ""),
+    queryFn: ({ signal }) => invoiceGet(`${INVOICES_API}/feature`, companyId ?? "", signal),
+    enabled: enabled && !!companyId && !!userId,
+    staleTime: 30_000,
+    refetchOnMount: true,
+  });
+  return { enabled: q.data?.enabled === true, settled: !q.isLoading };
+}
+
+export function useInvoiceList(companyId: string, userId: string, enabled = true) {
+  return useQuery<InvoiceListItemDto[]>({
+    queryKey: invoiceKeys.list(companyId, userId),
+    queryFn: ({ signal }) => invoiceGet(INVOICES_API, companyId, signal),
+    enabled: enabled && !!companyId,
+    staleTime: 15_000,
+    refetchOnMount: true,
+  });
+}
+
+/** Mirror of the latest captured company so async completions can detect a switch. */
+export function useCompanyGuard(companyId: string) {
+  const ref = useRef(companyId);
+  const mounted = useRef(true);
+  useEffect(() => { ref.current = companyId; }, [companyId]);
+  // Views are keyed by company, so an unmounted view means the company changed: drop its late responses.
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  return (captured: string) => mounted.current && ref.current === captured;
+}
+
+/** Stores an authoritative detail returned by any mutation, plus list/event refreshes. */
+export function storeInvoiceDetail(companyId: string, userId: string, detail: InvoiceDetailDto) {
+  queryClient.setQueryData(invoiceKeys.detail(companyId, userId, detail.id), detail);
+  void queryClient.invalidateQueries({ queryKey: invoiceKeys.list(companyId, userId) });
+  void queryClient.invalidateQueries({ queryKey: invoiceKeys.events(companyId, userId, detail.id) });
+  // The customer may have changed; the rate menu must preview the current customer's contract.
+  void queryClient.invalidateQueries({ queryKey: invoiceKeys.laborRates(companyId, userId, detail.id) });
+}
+
+export type InvoiceErrorInfo = { status: number | null; code: string | null };
+export function parseInvoiceError(error: unknown): InvoiceErrorInfo {
+  if (!(error instanceof Error)) return { status: null, code: null };
+  const m = /^(\d{3}): ([\s\S]*)$/.exec(error.message);
+  if (!m) return { status: null, code: null };
+  let code: string | null = null;
+  try { const body = JSON.parse(m[2]); code = typeof body?.error === "string" ? body.error : typeof body?.code === "string" ? body.code : null; } catch { /* plain-text body */ }
+  return { status: Number(m[1]), code };
+}
+
+type T = (key: string, opts?: Record<string, unknown>) => string;
+/** Plain-English message for any invoice request failure. */
+export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix): string {
+  const { status, code } = parseInvoiceError(error);
+  if (code === "INVOICE_NOT_DRAFT") return t("invoiceCenter.errors.notDraft");
+  if (code === "PREFIX_CATEGORY_MISMATCH") return t("invoiceCenter.errors.prefixMismatch", { type: prefix ? t(`invoiceCenter.typeShort.${prefix}`) : "" });
+  if (code === "RATE_NOT_FOUND") return t("invoiceCenter.errors.rateNotFound");
+  if (code === "INVOICE_CENTER_DISABLED") return t("invoiceCenter.errors.disabled");
+  if (code === "CUSTOMER_NOT_FOUND") return t("invoiceCenter.errors.customerNotFound");
+  if (code === "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE") return t("invoiceCenter.errors.customerLocked");
+  if (status === 422) return t("invoiceCenter.errors.tooLarge");
+  if (status === 404) return t("invoiceCenter.errors.notFound");
+  if (status === 403) return t("invoiceCenter.errors.forbidden");
+  if (status === 400) return t("invoiceCenter.errors.invalid");
+  return t("invoiceCenter.errors.generic");
+}
+export const isFeatureDisabledError = (error: unknown) => parseInvoiceError(error).code === "INVOICE_CENTER_DISABLED";
+
+/** Exact dollars → cents with no float math. Blank → null; invalid → undefined. */
+export function dollarsToCents(input: string): number | null | undefined {
+  const s = input.trim().replace(/^\$/, "").replace(/,/g, "");
+  if (s === "") return null;
+  const m = /^(\d{1,8})(?:\.(\d{0,2}))?$/.exec(s);
+  if (!m) return undefined;
+  return Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0") || "0");
+}
+export function centsToInput(cents: number | null): string {
+  if (cents == null) return "";
+  return `${Math.trunc(cents / 100)}.${String(cents % 100).padStart(2, "0")}`;
+}
+/** Quantity is sent exactly as typed (the server validates up to two decimals). */
+export function normalizeQty(input: string): string | null | undefined {
+  const s = input.trim();
+  if (s === "") return null;
+  return /^\d{1,10}(\.\d{1,2})?$/.test(s) && Number(s) > 0 ? s : undefined;
+}
+export function displayQty(q: string | null): string {
+  if (q == null) return "";
+  return q.replace(/\.00$/, "").replace(/(\.\d)0$/, "$1");
+}
+
+const denverDateTime = (lang: string) => new Intl.DateTimeFormat(lang === "es" ? "es-US" : "en-US", {
+  timeZone: "America/Denver", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
+});
+const denverDate = (lang: string) => new Intl.DateTimeFormat(lang === "es" ? "es-US" : "en-US", {
+  timeZone: "America/Denver", month: "short", day: "numeric", year: "numeric",
+});
+/** Colorado time: "Nov 24, 3:10 PM". */
+export function formatDenver(iso: string | null | undefined, lang: string, withTime = true): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return (withTime ? denverDateTime(lang) : denverDate(lang)).format(d);
+}
+
+/** Status pill copy: "Ready to push", or the first blocking problem. */
+export function firstProblemKey(problems: InvoiceReadinessProblem[]): string | null {
+  const p = problems[0];
+  if (!p) return null;
+  return `invoiceCenter.problemShort.${p.code}`;
+}
+
+export type { InvoiceDetailDto, InvoiceEventDto, InvoiceListItemDto };

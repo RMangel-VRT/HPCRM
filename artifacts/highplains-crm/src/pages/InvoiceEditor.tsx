@@ -1,0 +1,232 @@
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useQuery } from "@tanstack/react-query";
+import { Link, Redirect, useLocation, useParams } from "wouter";
+import { ArrowLeft, Ban, FileText, Upload } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
+import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { DocumentPdfPreviewDialog } from "@/components/estimates/PdfPreviewDialog";
+import { InvoicingLayout } from "@/components/invoices/InvoicingRail";
+import { InvoiceStatusPill, Pill } from "@/components/invoices/InvoiceStatusPill";
+import { InvoiceDetailsCard } from "@/components/invoices/InvoiceDetailsCard";
+import { DEFAULT_MANUAL_CATEGORY, InvoiceLinesCard, type LinesActions } from "@/components/invoices/InvoiceLinesCard";
+import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
+import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
+import { queryClient } from "@/lib/queryClient";
+import {
+  INVOICES_API, INVOICING_BASE, INVOICING_DRAFTS_PATH, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend, isFeatureDisabledError,
+  noteInvoiceError, parseInvoiceError, storeInvoiceDetail, useCompanyGuard, useInvoiceCenterFeature, type InvoiceDetailDto,
+} from "@/lib/invoices";
+import type { PatchInvoiceInput } from "@shared/schema";
+
+export default function InvoiceEditorPage() {
+  const { user } = useAuth();
+  const params = useParams<{ id: string }>();
+  const companyId = user?.activeCompanyId ?? "";
+  const userId = user?.id ?? "";
+  const feature = useInvoiceCenterFeature(companyId, userId, !!user);
+  if (!user || !params.id) return null;
+  if (!feature.enabled) return feature.settled ? <Redirect to={INVOICING_BASE} replace /> : <EditorSkeleton />;
+  return (
+    <InvoicingLayout key={`${companyId}:${userId}`} activeKey="drafts" companyId={companyId} userId={userId}>
+      <InvoiceEditor key={`${companyId}:${userId}:${params.id}`} id={params.id} companyId={companyId} userId={userId} />
+    </InvoicingLayout>
+  );
+}
+
+function EditorSkeleton() {
+  return (
+    <div className="space-y-4" role="status" data-testid="invoice-editor-loading">
+      <div className="h-6 w-64 animate-pulse rounded bg-muted" />
+      <div className="grid gap-4 min-[1100px]:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="space-y-4"><div className="h-48 animate-pulse rounded-md bg-muted" /><div className="h-64 animate-pulse rounded-md bg-muted" /></div>
+        <div className="h-56 animate-pulse rounded-md bg-muted" />
+      </div>
+    </div>
+  );
+}
+
+export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId: string; userId: string }) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const sameCompany = useCompanyGuard(companyId);
+  const [pdfOpen, setPdfOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [focus, setFocus] = useState<{ lineId: string; field: "description" | "quantity" } | null>(null);
+  const detailKey = invoiceKeys.detail(companyId, userId, id);
+  const q = useQuery<InvoiceDetailDto>({
+    queryKey: detailKey,
+    queryFn: ({ signal }) => invoiceGet(`${INVOICES_API}/${encodeURIComponent(id)}`, companyId, signal),
+    refetchOnMount: true,
+  });
+  const invoice = q.data;
+  const base = `${INVOICES_API}/${encodeURIComponent(id)}`;
+
+  useEffect(() => { if (q.error && isFeatureDisabledError(q.error)) navigate(INVOICING_BASE, { replace: true }); }, [q.error, navigate]);
+
+  /** Every mutation: captured company, server detail stored as truth, late responses dropped. */
+  // Mutations run one at a time, so each stored detail is newer than the last; no response can overwrite a later one.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [busy, setBusy] = useState(0);
+  function run(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<InvoiceDetailDto | null> {
+    setBusy((n) => n + 1);
+    const next = queue.current.then(() => send(method, url, body)).finally(() => setBusy((n) => n - 1));
+    queue.current = next.catch(() => undefined);
+    return next;
+  }
+  async function send(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<InvoiceDetailDto | null> {
+    const captured = companyId;
+    try {
+      const detail = await invoiceSend<InvoiceDetailDto>(method, url, captured, body);
+      if (!sameCompany(captured)) return null;
+      storeInvoiceDetail(captured, userId, detail);
+      return detail;
+    } catch (err) {
+      if (!sameCompany(captured)) return null;
+      if (isFeatureDisabledError(err)) { navigate(INVOICING_BASE, { replace: true }); return null; }
+      if (parseInvoiceError(err).code === "INVOICE_NOT_DRAFT") void queryClient.invalidateQueries({ queryKey: detailKey });
+      toast({ title: invoiceErrorMessage(err, t, invoice?.invoicePrefix), variant: "destructive" });
+      return null;
+    }
+  }
+  const runRef = useRef(run);
+  runRef.current = run;
+
+  if (q.isLoading) return <EditorSkeleton />;
+  if (q.isError || !invoice) {
+    return (
+      <div className="mx-auto max-w-md rounded-md border bg-card p-6 text-center" role="alert" data-testid="invoice-editor-error">
+        <p className="text-sm">{invoiceErrorMessage(q.error, t)}</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()} data-testid="button-invoice-retry">{t("invoiceCenter.retry")}</Button>
+          <Button size="sm" asChild><Link href={INVOICING_DRAFTS_PATH}>{t("invoiceCenter.backToDrafts")}</Link></Button>
+        </div>
+      </div>
+    );
+  }
+
+  const editable = invoice.status === "draft";
+  const patch = async (p: PatchInvoiceInput) => !!(await runRef.current("PATCH", base, p));
+  const actions: LinesActions = {
+    addLabor: async (rateKey) => {
+      const before = new Set(invoice.lines.map((l) => l.id));
+      const d = await runRef.current("POST", `${base}/lines`, { rateKey });
+      const added = d?.lines.find((l) => !before.has(l.id));
+      if (added) setFocus({ lineId: added.id, field: "quantity" });
+    },
+    addLine: async () => {
+      const before = new Set(invoice.lines.map((l) => l.id));
+      const d = await runRef.current("POST", `${base}/lines`, { category: DEFAULT_MANUAL_CATEGORY[invoice.invoicePrefix], description: "", unit: "each", quantity: "1" });
+      const added = d?.lines.find((l) => !before.has(l.id));
+      if (added) setFocus({ lineId: added.id, field: "description" });
+    },
+    patchLine: async (lineId, p) => !!(await runRef.current("PATCH", `${base}/lines/${encodeURIComponent(lineId)}`, p)),
+    deleteLine: async (lineId) => { await runRef.current("DELETE", `${base}/lines/${encodeURIComponent(lineId)}`); },
+    reorder: async (lineIds) => { await runRef.current("POST", `${base}/lines/reorder`, { lineIds }); },
+  };
+
+  return (
+    <div className="space-y-4" data-testid="page-invoice-editor" aria-busy={busy > 0 || undefined}>
+      <header className="space-y-2">
+        <Link href={INVOICING_DRAFTS_PATH} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" data-testid="link-back-drafts">
+          <ArrowLeft className="h-3.5 w-3.5" />{t("invoiceCenter.backToDrafts")}
+        </Link>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-mono text-[15px] font-semibold" data-testid="text-invoice-number">{invoice.number}</span>
+              {invoice.status === "draft" ? <Pill tone="muted" testId="status-invoice-draft">{t("invoiceCenter.status.draft")}</Pill> : <InvoiceStatusPill invoice={invoice} />}
+              <span className="text-muted-foreground" data-testid="text-invoice-type">{t(`invoiceCenter.typeLabel.${invoice.invoicePrefix}`)}</span>
+            </div>
+            <TitleField key={invoice.id} title={invoice.title} editable={editable} onSave={(title) => patch({ title })} />
+            <p className="text-sm text-muted-foreground" data-testid="text-invoice-customer-source">
+              {invoice.customerName}{invoice.sourceSummary ? ` · ${invoice.sourceSummary}` : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {editable && <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft"><Ban className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.cancel.action")}</Button>}
+            {editable ? (
+              <Button size="sm" variant="outline" onClick={() => setPdfOpen(true)} data-testid="button-preview-pdf"><FileText className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.previewPdf")}</Button>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0} data-testid="wrap-preview-pdf"><Button size="sm" variant="outline" disabled data-testid="button-preview-pdf"><FileText className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.previewPdf")}</Button></span>
+                </TooltipTrigger>
+                <TooltipContent>{t("invoiceCenter.pdfDraftOnly")}</TooltipContent>
+              </Tooltip>
+            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span tabIndex={0} data-testid="wrap-push-qbo"><Button size="sm" disabled data-testid="button-push-qbo"><Upload className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.push")}</Button></span>
+              </TooltipTrigger>
+              <TooltipContent>{t("invoiceCenter.pushLater")}</TooltipContent>
+            </Tooltip>
+          </div>
+        </div>
+        {invoice.status === "cancelled" && (
+          <div className="rounded-md border border-dashed bg-muted/50 px-4 py-2.5 text-sm" data-testid="banner-cancelled">
+            <span className="font-medium">{t("invoiceCenter.cancel.banner", { reason: invoice.cancelReason ?? "" })}</span>
+            <span className="block text-xs text-muted-foreground">{t("invoiceCenter.cancel.numberUsed", { number: invoice.number })}</span>
+          </div>
+        )}
+        {invoice.status !== "draft" && invoice.status !== "cancelled" && (
+          <p className="text-xs text-muted-foreground" data-testid="text-read-only">{t("invoiceCenter.readOnly")}</p>
+        )}
+      </header>
+
+      <div className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0 space-y-4">
+          <InvoiceDetailsCard invoice={invoice} editable={editable} companyId={companyId} userId={userId} onPatch={patch} />
+          <InvoiceLinesCard invoice={invoice} editable={editable} companyId={companyId} userId={userId} actions={actions} focus={focus} />
+          <InvoiceTotalsCard invoice={invoice} editable={editable}
+            onDiscount={(scope, input) => patch(scope === "labor" ? { laborDiscount: input } : { totalDiscount: input } as PatchInvoiceInput)} />
+        </div>
+        <aside className="space-y-4">
+          {editable && <ReadinessCard invoice={invoice} />}
+          <ActivityCard invoice={invoice} companyId={companyId} userId={userId} />
+          {editable && (
+            <section className="rounded-md border bg-card px-4 py-3 text-sm">
+              <h2 className="font-semibold">{t("invoiceCenter.cancel.action")}</h2>
+              <p className="mt-1 text-xs text-muted-foreground">{t("invoiceCenter.cancel.numberUsed", { number: invoice.number })}</p>
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft-rail">{t("invoiceCenter.cancel.action")}</Button>
+            </section>
+          )}
+        </aside>
+      </div>
+
+      <CancelDraftDialog open={cancelOpen} onOpenChange={setCancelOpen} number={invoice.number}
+        onCancel={async (reason) => !!(await runRef.current("POST", `${base}/cancel`, { reason }))} />
+      {pdfOpen && (
+        <DocumentPdfPreviewDialog open onClose={() => setPdfOpen(false)} companyId={companyId} url={`${base}/pdf`}
+          fallbackFilename={`${invoice.number}.pdf`} reloadKey={invoice.updatedAt}
+          filenameFromResponse={(res) => res.headers.get("Content-Disposition")?.match(/filename="([A-Z]{2}-\d+(?:-rev\d+)?\.pdf)"/)?.[1]}
+          onError={(err) => noteInvoiceError(err, companyId)} title={() => invoice.number} description={t("invoiceCenter.pdf.desc")} frameTitle={t("invoiceCenter.pdf.frame", { number: invoice.number })} />
+      )}
+    </div>
+  );
+}
+
+function TitleField({ title, editable, onSave }: { title: string; editable: boolean; onSave: (title: string) => Promise<boolean> }) {
+  const { t } = useTranslation();
+  const [value, setValue] = useState(title);
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setValue(title); }, [title]);
+  if (!editable) return <h1 className="text-xl font-semibold tracking-tight" data-testid="text-invoice-title">{title}</h1>;
+  return (
+    <input value={value} aria-label={t("invoiceCenter.titleLabel")} maxLength={500}
+      onFocus={() => { focused.current = true; }}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setValue(title); e.currentTarget.blur(); } }}
+      onBlur={async () => {
+        focused.current = false;
+        const next = value.trim();
+        if (!next) { setValue(title); return; }
+        if (next !== title && !(await onSave(next))) setValue(title);
+      }}
+      className="-ml-1.5 w-full max-w-2xl rounded border border-transparent bg-transparent px-1.5 py-0.5 text-xl font-semibold tracking-tight hover:border-input focus:border-input focus:bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+      data-testid="input-invoice-title" />
+  );
+}

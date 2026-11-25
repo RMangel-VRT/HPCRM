@@ -17,7 +17,7 @@ import type { InvoicePrefix, InvoiceStatus } from "@workspace/db/invoice-contrac
 
 const a = `invoice-${randomUUID()}`, b = `invoice-${randomUUID()}`, actor = randomUUID();
 let customerA: string, customerB: string, parent: string;
-const fresh = (prefix: InvoicePrefix = "MA", customerId = customerA) =>
+const fresh = (prefix: InvoicePrefix = "PR", customerId = customerA) =>
   createDraftInvoice(a, actor, { customerId, prefix, kind: "standalone", title: "Disposable IC1 draft" });
 const manual = { category: "plants" as const, description: "Captured line", unit: "ea", quantity: "2.5", rateCents: 33 };
 type Draft = Awaited<ReturnType<typeof fresh>>;
@@ -69,15 +69,15 @@ describe("real PostgreSQL invoice drafts", () => {
     expect(await db.select().from(invoiceNumberSequences).where(eq(invoiceNumberSequences.companyId, a))).toEqual([]);
   });
   it("allocates the first three committed development numbers independently per prefix", async () => {
-    const numbers: Record<string, string[]> = { MA: [], SN: [] };
-    for (const prefix of ["MA", "SN"] as const) for (let i = 0; i < 3; i++) {
+    const numbers: Record<string, string[]> = { MA: [], SN: [], PR: [] };
+    for (const prefix of ["MA", "SN", "PR"] as const) for (let i = 0; i < 3; i++) {
       const draft = await fresh(prefix);
       numbers[prefix].push(draft.number);
       expect(draft).toMatchObject({ status: "draft", sourceSummary: "Manual", revision: 0, subtotalCents: 0,
         billToSnapshot: null, workLocationSnapshot: null, taxCents: null, totalCents: null, balanceCents: null });
       expect((await readInvoiceEvents(a, draft.id))[0].kind).toBe("created");
     }
-    expect(numbers).toEqual({ MA: ["MA-1001", "MA-1002", "MA-1003"], SN: ["SN-1001", "SN-1002", "SN-1003"] });
+    expect(numbers).toEqual({ MA: ["MA-1001", "MA-1002", "MA-1003"], SN: ["SN-1001", "SN-1002", "SN-1003"], PR: ["PR-1001", "PR-1002", "PR-1003"] });
     console.info("IC1 disposable development fixture numbers", JSON.stringify(numbers));
   });
   it("serializes ten concurrent creates to unique contiguous numbers", async () => {
@@ -243,8 +243,8 @@ describe("real PostgreSQL invoice drafts", () => {
   });
   it("keeps frozen snapshots and QBO mirrors untouched, including linked-customer readiness", async () => {
     await db.update(customers).set({ qboCustomerId: `fixture-${randomUUID()}` }).where(eq(customers.id, parent));
-    const d = await fresh("MA", parent), detail = await createInvoiceLine(a, actor, d.id, manual);
-    expect(detail.pushReadiness).toEqual({ ready: true, problems: [] });
+    const d = await fresh("PR", parent), detail = await createInvoiceLine(a, actor, d.id, manual);
+    expect(detail.pushReadiness).toEqual({ ready: true, problems: [], warnings: [] });
     expect(detail).toMatchObject({ billToSnapshot: null, workLocationSnapshot: null, taxCents: null,
       totalCents: null, balanceCents: null, qboInvoiceId: null, qboLastSyncedAt: null, issuedAt: null });
     expect(await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.companyId, a))).toEqual([]);

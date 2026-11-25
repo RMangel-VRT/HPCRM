@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { pgTable, varchar, text, integer, numeric, boolean, timestamp, date, jsonb, unique, uniqueIndex, index, check, type AnyPgColumn, primaryKey, foreignKey } from "drizzle-orm/pg-core";
-import { companies, customers, users, emailLogs } from "./schema";
+import { companies, customers, users, emailLogs, agreementTerms } from "./schema";
+import type { EstimateDiscountKind } from "../estimateContracts";
 import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES } from "../invoiceContracts";
 export * from "../invoiceContracts";
 
@@ -27,6 +28,12 @@ export const invoices = pgTable("invoices", {
   // Frozen snapshot, written at issue by IC3
   billToSnapshot: jsonb("bill_to_snapshot"), workLocationSnapshot: jsonb("work_location_snapshot"),
   subtotalCents: integer("subtotal_cents").notNull().default(0),
+  workLocationLabel: text("work_location_label"), workLocationDescription: text("work_location_description"),
+  laborDiscountKind: text("labor_discount_kind").$type<EstimateDiscountKind>(), laborDiscountValue: integer("labor_discount_value"), laborDiscountLabel: text("labor_discount_label"),
+  totalDiscountKind: text("total_discount_kind").$type<EstimateDiscountKind>(), totalDiscountValue: integer("total_discount_value"), totalDiscountLabel: text("total_discount_label"),
+  laborDiscountCents: integer("labor_discount_cents").notNull().default(0),
+  totalDiscountCents: integer("total_discount_cents").notNull().default(0),
+  preTaxTotalCents: integer("pre_tax_total_cents").notNull().default(0),
   // QBO mirror, written only by pushInvoice/pullPayments
   taxCents: integer("tax_cents"), totalCents: integer("total_cents"), balanceCents: integer("balance_cents"),
   // QBO mirror, written only by pushInvoice/pullPayments
@@ -41,7 +48,10 @@ export const invoices = pgTable("invoices", {
   index("invoices_company_customer_idx").on(t.companyId, t.customerId),
   index("invoices_company_status_idx").on(t.companyId, t.status),
   index("invoices_company_period_idx").on(t.companyId, t.periodMonth),
-  check("invoices_invoice_prefix_check", sql`${t.invoicePrefix} IN ('MA','SN')`),
+  check("invoices_invoice_prefix_v2_check", sql`${t.invoicePrefix} IN ('MA','SN','PR')`),
+  check("invoices_labor_discount_check", sql`(${t.laborDiscountKind} IS NULL AND ${t.laborDiscountValue} IS NULL AND ${t.laborDiscountLabel} IS NULL) OR (${t.laborDiscountKind} IS NOT NULL AND ${t.laborDiscountValue} IS NOT NULL AND ((${t.laborDiscountKind} = 'percent' AND ${t.laborDiscountValue} BETWEEN 1 AND 10000) OR (${t.laborDiscountKind} = 'amount' AND ${t.laborDiscountValue} >= 1)))`),
+  check("invoices_total_discount_check", sql`(${t.totalDiscountKind} IS NULL AND ${t.totalDiscountValue} IS NULL AND ${t.totalDiscountLabel} IS NULL) OR (${t.totalDiscountKind} IS NOT NULL AND ${t.totalDiscountValue} IS NOT NULL AND ((${t.totalDiscountKind} = 'percent' AND ${t.totalDiscountValue} BETWEEN 1 AND 10000) OR (${t.totalDiscountKind} = 'amount' AND ${t.totalDiscountValue} >= 1)))`),
+  check("invoices_discount_amounts_check", sql`${t.laborDiscountCents} >= 0 AND ${t.totalDiscountCents} >= 0 AND ${t.preTaxTotalCents} >= 0`),
   check("invoices_invoice_seq_check", sql`${t.invoiceSeq} > 0`),
   check("invoices_revision_check", sql`${t.revision} >= 0`),
   check("invoices_kind_check", sql`${t.kind} IN ('standalone','monthly')`),
@@ -65,6 +75,9 @@ export const invoiceLines = pgTable("invoice_lines", {
   quantity: numeric("quantity", { precision: 12, scale: 2 }), unit: text("unit").notNull(), rateCents: integer("rate_cents"),
   // Captured billed value; calculateExtendedCents is the sole calculated writer.
   amountCents: integer("amount_cents"),
+  rateKey: text("rate_key"), termId: varchar("term_id"),
+  rateSource: text("rate_source").$type<"contract" | "rate_card" | "quoted" | "estimate">(),
+  resolvedRateCents: integer("resolved_rate_cents"),
   sourceType: text("source_type").notNull().default("manual").$type<typeof INVOICE_SOURCE_TYPES[number]>(),
   sourceId: varchar("source_id"), sourceLabel: text("source_label"), live: boolean("live").notNull().default(true),
   addedById: user("added_by_id"), ...times(),
@@ -74,6 +87,9 @@ export const invoiceLines = pgTable("invoice_lines", {
   check("invoice_lines_category_check", sql`${t.category} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services')`),
   check("invoice_lines_quantity_check", sql`${t.quantity} IS NULL OR ${t.quantity} > 0`),
   check("invoice_lines_rate_cents_check", sql`${t.rateCents} IS NULL OR ${t.rateCents} >= 0`),
+  check("invoice_lines_rate_source_check", sql`${t.rateSource} IS NULL OR ${t.rateSource} IN ('contract','rate_card','quoted','estimate')`),
+  check("invoice_lines_resolved_rate_check", sql`${t.resolvedRateCents} IS NULL OR ${t.resolvedRateCents} >= 0`),
+  foreignKey({ name: "invoice_lines_term_id_fkey", columns: [t.termId], foreignColumns: [agreementTerms.id] }).onDelete("set null"),
   check("invoice_lines_check", sql`(${t.amountCents} IS NULL) = (${t.quantity} IS NULL OR ${t.rateCents} IS NULL)`),
   check("invoice_lines_source_type_check", sql`${t.sourceType} IN ('estimate_line','term_billing_month','ticket','campaign_item','snow_impact','manual')`),
   check("invoice_lines_check1", sql`(${t.sourceId} IS NULL) = (${t.sourceType} = 'manual')`),
@@ -86,7 +102,7 @@ export const invoiceNumberSequences = pgTable("invoice_number_sequences", {
   companyId: company(), prefix: text("prefix").notNull().$type<InvoicePrefix>(), nextValue: integer("next_value").notNull().default(1001),
 }, (t) => [
   uniqueIndex("invoice_number_sequences_company_prefix_idx").on(t.companyId, t.prefix),
-  check("invoice_number_sequences_prefix_check", sql`${t.prefix} IN ('MA','SN')`),
+  check("invoice_number_sequences_prefix_v2_check", sql`${t.prefix} IN ('MA','SN','PR')`),
   foreignKey({ name: "invoice_number_sequences_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
 ]);
 // Reserved for IC3; IC1 never writes push attempts.

@@ -1,5 +1,54 @@
 # Invoice Center IC1: data foundation and draft API
 
+## IC2 extension — current contract
+
+The original IC1 handoff below is historical where this section supersedes it.
+
+- Access is now `canSeeBilling`: admin, office, or the active company's `billing`
+  tag. Authentication, no-store, company isolation and captured `X-Company-Id`
+  expectations remain unchanged.
+- `GET /api/invoices/feature` returns `{enabled}` after access checks but without
+  the flag guard. Every other invoice endpoint remains flag-gated.
+- Prefixes are MA/SN/PR. Standalone creation defaults to PR; the source chooses
+  the prefix, never its lines. `INVOICE_CATEGORIES_BY_PREFIX` is the eligibility
+  authority; fees are allowed on every prefix.
+- Header PATCH additionally accepts `laborDiscount`, `totalDiscount` using the
+  estimate wire schema (percent/dollar decimal strings and optional labels).
+  Omitted preserves; null clears. Manual work text uses `workLocationLabel` and
+  `workLocationDescription`; empty text falls back to the property address.
+- `GET /api/invoices/:id/labor-rates` returns `previewEstimateRates` for the
+  company-qualified invoice's customer. A line POST can send `{rateKey}` alone.
+  Resolution occurs inside the invoice transaction; the inferred category,
+  unit, description, `rateCents`, `resolvedRateCents`, `rateSource` and `termId`
+  are captured. `rateKey` with `rateCents` is invalid; unknown or ineligible
+  labor keys return 404 `RATE_NOT_FOUND`. Text-only rates remain unpriced.
+- Manual lines accept blank descriptions while being composed. Category and
+  unit are required unless a labor key is supplied. Edits never rewrite rate
+  provenance; resetting means PATCHing the captured `resolvedRateCents`.
+- Only `mutateDraft` recomputes persisted money: gross `subtotalCents`,
+  `laborDiscountCents`, `totalDiscountCents`, and `preTaxTotalCents`, atomically
+  after every mutation. Shared estimate helpers perform exact conversion,
+  half-up discounts and largest-remainder allocation. Labor categories receive
+  the first discount; the remaining balance receives the total discount.
+- Detail adds `propertyAddress`, discount settings/computed values and line
+  provenance. Lists include `lineCount`, `unpricedCount`, `pushReadiness` and
+  use two batched queries, not one query per invoice.
+- `pushReadiness` is `{ready, problems, warnings}`. The original four blockers
+  remain; ZERO_TOTAL reads pre-tax total. Warnings are
+  `RATE_DIFFERS_FROM_CONTRACT` (line IDs), `LABOR_DISCOUNT_NO_LABOR_LINES` and
+  `DISCOUNT_CAPPED`. Warnings never block readiness.
+- Draft PDF uses captured pre-tax total, safe named nonzero discount rows and
+  manual work text/property fallback. Undiscounted document HTML is unchanged.
+  An unavailable renderer returns safe 503 `DOCUMENT_RENDERER_UNAVAILABLE`.
+- Migration `0097_invoice_draft_editor.sql` is additive/rerunnable and widens
+  prefix checks under new names after removing historical narrow checks.
+  Reruns cannot overwrite a subsequently discounted total.
+
+IC2 exposes the hub/editor and admin flag setting. Flag off/loading/error keeps
+legacy BillingPage and QuickBooks review unchanged. Push stays disabled; sending,
+payments and later-source feeders are not implemented. No existing invoice
+tickets or billing endpoints change ownership.
+
 ## Shared draft PDF preview
 
 IC4 adds `GET /api/invoices/:id/pdf` under the existing access-before-flag guard.

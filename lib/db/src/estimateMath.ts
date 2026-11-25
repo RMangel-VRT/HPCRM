@@ -1,4 +1,4 @@
-import { ESTIMATE_UMBRELLAS, type EstimateDiscountKind, type EstimateUmbrella } from "./estimateContracts";
+import { ESTIMATE_UMBRELLAS, type EstimateDiscountInput, type EstimateDiscountKind, type EstimateUmbrella } from "./estimateContracts";
 
 const INT_MAX = 2147483647n;
 function bounded(value: bigint, maximum = INT_MAX): number {
@@ -66,7 +66,7 @@ function discountValue(setting: DiscountSetting): bigint {
   return BigInt(setting.value);
 }
 /** Returns the (possibly capped) discount and whether an amount exceeded its base. */
-function applyDiscount(base: bigint, setting: DiscountSetting | null | undefined): { cents: bigint; capped: boolean } {
+export function applyDiscount(base: bigint, setting: DiscountSetting | null | undefined): { cents: bigint; capped: boolean } {
   if (!setting) return { cents: 0n, capped: false };
   const value = discountValue(setting);
   if (setting.kind === "percent") return { cents: (base * value + 5000n) / 10000n, capped: false };
@@ -74,7 +74,7 @@ function applyDiscount(base: bigint, setting: DiscountSetting | null | undefined
 }
 /** Integer largest-remainder split of `amount` across `weights` (amount ≤ Σ weights).
  * Remainder ties go to the lower sortOrder, then lower id, then earlier input. */
-function allocate(amount: bigint, weights: readonly bigint[], lines: readonly TotalsLine[]): bigint[] {
+export function allocate(amount: bigint, weights: readonly bigint[], lines: readonly Pick<TotalsLine, "id" | "sortOrder">[]): bigint[] {
   const total = weights.reduce((sum, w) => sum + w, 0n);
   if (amount === 0n || total === 0n) return weights.map(() => 0n);
   const shares = weights.map(w => (amount * w) / total);
@@ -156,6 +156,14 @@ export function computeVersionTotals(lines: readonly TotalsLine[], discounts: Ve
   };
 }
 export type VersionTotals = ReturnType<typeof computeVersionTotals>;
+
+/** Shared exact wire → stored conversion; omitted preserves, null clears. */
+export function discountColumns(input: EstimateDiscountInput | null | undefined) {
+  if (input === undefined) return { kind: undefined, value: undefined, label: undefined };
+  if (input === null) return { kind: null, value: null, label: null };
+  return { kind: input.kind, value: input.kind === "percent" ? percentStringToBasisPoints(input.value) : moneyStringToCents(input.value),
+    label: input.label?.trim() || null };
+}
 
 /** Versions carry their discount settings as nullable kind/value columns. */
 export function versionDiscounts(version: {

@@ -1,22 +1,27 @@
-import { and, eq, desc, asc, or, ilike, sql } from "drizzle-orm";
+import { and, eq, desc, asc, or, ilike, sql, inArray } from "drizzle-orm";
 import { invoices, invoiceLines, invoiceEvents, customers, type Invoice } from "@workspace/db";
 import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
-import { pushReadiness } from "./invoiceMath";
+import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
+import { versionDiscounts } from "@workspace/db/estimate-math";
 
 type Reader = AppTransaction | typeof db;
 /** One consistent JSON boundary for direct service callers and HTTP responses. */
 function json<T>(value: unknown): T { return JSON.parse(JSON.stringify(value)) as T; }
 export async function invoicePayload(tx: Reader, companyId: string, invoice: Invoice): Promise<InvoiceDetailDto> {
-  const customer = requireInvoice((await tx.select({ name: customers.name, qboCustomerId: customers.qboCustomerId })
+  const customer = requireInvoice((await tx.select({ name: customers.name, qboCustomerId: customers.qboCustomerId,
+    street: customers.street, city: customers.city, state: customers.state, zip: customers.zip })
     .from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, invoice.customerId))))[0]);
   const lines = await tx.select().from(invoiceLines)
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id)))
     .orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.createdAt), asc(invoiceLines.id));
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
-    customerName: customer.name, lines,
-    pushReadiness: pushReadiness({ lines, subtotalCents: invoice.subtotalCents, qboCustomerId: customer.qboCustomerId }),
+    customerName: customer.name, lines, lineCount: lines.length,
+    propertyAddress: propertyAddress(customer),
+    unpricedCount: lines.filter(l => l.amountCents === null).length,
+    pushReadiness: pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
+      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }),
   });
 }
 export async function readInvoice(companyId: string, id: string): Promise<InvoiceDetailDto> {
@@ -37,12 +42,27 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
     filters.push(or(ilike(invoices.title, search), ilike(customers.name, search),
       ilike(sql`${invoices.invoicePrefix} || '-' || ${invoices.invoiceSeq}::text`, search))!);
   }
-  const rows = await db.select({ invoice: invoices, customerName: customers.name }).from(invoices)
+  const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId }).from(invoices)
     .innerJoin(customers, and(eq(customers.id, invoices.customerId), eq(customers.companyId, companyId)))
     .where(and(...filters)).orderBy(desc(invoices.updatedAt), asc(invoices.id));
-  return rows.map(({ invoice, customerName }) => json<InvoiceListItemDto>({
-    ...invoice, customerName, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
-  }));
+  const lines = rows.length ? await db.select().from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId),
+    inArray(invoiceLines.invoiceId, rows.map(r => r.invoice.id)))) : [];
+  const byInvoice = new Map<string, typeof lines>();
+  for (const line of lines) {
+    const group = byInvoice.get(line.invoiceId) ?? []; group.push(line); byInvoice.set(line.invoiceId, group);
+  }
+  return rows.map(({ invoice, customerName, qboCustomerId }) => {
+    const members = byInvoice.get(invoice.id) ?? [];
+    return json<InvoiceListItemDto>({
+    ...invoice, customerName, lineCount: members.length, unpricedCount: members.filter(l => l.amountCents === null).length,
+    pushReadiness: pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,
+      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId }),
+    number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
+  });
+  });
+}
+export function propertyAddress(customer: { street: string | null; city: string | null; state: string | null; zip: string | null }): string {
+  return [customer.street, [customer.city, customer.state, customer.zip].filter(Boolean).join(" ")].filter(Boolean).join("\n");
 }
 export async function readInvoiceEvents(companyId: string, id: string): Promise<InvoiceEventDto[]> {
   requireInvoice((await db.select({ id: invoices.id }).from(invoices)

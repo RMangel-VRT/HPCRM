@@ -1,12 +1,14 @@
 import { and, eq, sql } from "drizzle-orm";
 import { invoices, invoiceLines, invoiceNumberSequences, invoiceEvents, customers, users, type Invoice } from "@workspace/db";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
-  reorderInvoiceLinesSchema, cancelInvoiceSchema, prefixForCategory, type CreateInvoiceInput, type PatchInvoiceInput,
+  reorderInvoiceLinesSchema, cancelInvoiceSchema, categoryAllowedOnPrefix, type CreateInvoiceInput, type PatchInvoiceInput,
   type CreateInvoiceLineInput, type PatchInvoiceLineInput, type InvoiceStatus, type InvoiceCategory } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { normalizeQuantity } from "./estimateMath";
-import { invoiceLineAmount, computeInvoiceSubtotal } from "./invoiceMath";
+import { invoiceLineAmount, computeInvoiceTotals } from "./invoiceMath";
+import { discountColumns, versionDiscounts } from "@workspace/db/estimate-math";
+import { loadEstimateRateContext, resolveEstimateRate, isLaborRelevant } from "./estimateRates";
 import { invoicePayload } from "./invoiceReads";
 export { pushReadiness } from "./invoiceMath";
 
@@ -45,9 +47,10 @@ async function mutateDraft(companyId: string, id: string, work: (ctx: Context) =
     const invoice = requireInvoice((await tx.select().from(invoices).where(invoiceWhere(companyId, id)).for("update"))[0]);
     if (invoice.status !== "draft") throw new InvoiceError(409, "INVOICE_NOT_DRAFT");
     await work({ tx, invoice });
-    const lines = await tx.select({ amountCents: invoiceLines.amountCents }).from(invoiceLines).where(linesWhere(companyId, id));
-    const subtotalCents = computeInvoiceSubtotal(lines);
-    const [updated] = await tx.update(invoices).set({ subtotalCents, updatedAt: new Date() }).where(invoiceWhere(companyId, id)).returning();
+    const lines = await tx.select().from(invoiceLines).where(linesWhere(companyId, id));
+    const [current] = await tx.select().from(invoices).where(invoiceWhere(companyId, id));
+    const { subtotalCents, laborDiscountCents, totalDiscountCents, preTaxTotalCents } = computeInvoiceTotals(lines, versionDiscounts(current));
+    const [updated] = await tx.update(invoices).set({ subtotalCents, laborDiscountCents, totalDiscountCents, preTaxTotalCents, updatedAt: new Date() }).where(invoiceWhere(companyId, id)).returning();
     return invoicePayload(tx, companyId, updated);
   });
 }
@@ -59,12 +62,17 @@ export async function patchDraftInvoice(companyId: string, userId: string | null
         throw new InvoiceError(409, "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE");
       await customerLock(tx, companyId, input.customerId);
     }
-    await tx.update(invoices).set(input).where(invoiceWhere(companyId, id));
+    const { laborDiscount, totalDiscount, ...header } = input;
+    const labor = discountColumns(laborDiscount), total = discountColumns(totalDiscount);
+    await tx.update(invoices).set({ ...header,
+      laborDiscountKind: labor.kind, laborDiscountValue: labor.value, laborDiscountLabel: labor.label,
+      totalDiscountKind: total.kind, totalDiscountValue: total.value, totalDiscountLabel: total.label,
+    }).where(invoiceWhere(companyId, id));
     await event(tx, invoice, userId, "header_updated", { fields: Object.keys(input) });
   });
 }
 function checkCategory(invoice: Invoice, category: InvoiceCategory) {
-  if (prefixForCategory(category) !== invoice.invoicePrefix) throw new InvoiceError(409, "PREFIX_CATEGORY_MISMATCH");
+  if (!categoryAllowedOnPrefix(invoice.invoicePrefix, category)) throw new InvoiceError(409, "PREFIX_CATEGORY_MISMATCH");
 }
 async function lineFor(tx: AppTransaction, companyId: string, id: string, lineId: string) {
   const line = requireInvoice((await tx.select().from(invoiceLines)
@@ -75,12 +83,26 @@ async function lineFor(tx: AppTransaction, companyId: string, id: string, lineId
 export async function createInvoiceLine(companyId: string, userId: string | null, id: string, raw: CreateInvoiceLineInput) {
   const input = createInvoiceLineSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
-    checkCategory(invoice, input.category);
+    let category = input.category!, description = input.description ?? "", unit = input.unit ?? "hour";
+    let rateCents = input.rateCents ?? null;
+    let provenance: { rateKey?: string; termId?: string | null; rateSource?: "contract" | "rate_card"; resolvedRateCents?: number | null } = {};
+    if (input.rateKey) {
+      const context = await loadEstimateRateContext(companyId, invoice.customerId, tx);
+      const card = context.card.find(r => r.rateKey === input.rateKey && isLaborRelevant(r));
+      if (!card) throw new InvoiceError(404, "RATE_NOT_FOUND");
+      const resolved = await resolveEstimateRate(companyId, invoice.customerId, input.rateKey, context);
+      category = card.line === "irrigation" ? "irrigation_labor" : "landscape_labor";
+      rateCents = resolved.rateCents;
+      unit = resolved.unit || card.unit || "hour";
+      description ||= resolved.label;
+      provenance = { rateKey: input.rateKey, termId: resolved.termId ?? null,
+        rateSource: resolved.source === "contract" ? "contract" : "rate_card", resolvedRateCents: rateCents };
+    }
+    checkCategory(invoice, category);
     const [actor] = userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, userId)) : [];
     const [last] = await tx.select({ order: sql<number>`coalesce(max(${invoiceLines.displayOrder}), -1)` }).from(invoiceLines).where(linesWhere(companyId, id));
     const quantity = input.quantity == null ? null : normalizeQuantity(input.quantity);
-    const rateCents = input.rateCents ?? null;
-    const [line] = await tx.insert(invoiceLines).values({ ...input, companyId, invoiceId: id,
+    const [line] = await tx.insert(invoiceLines).values({ category, description, unit, ...provenance, companyId, invoiceId: id,
       quantity, rateCents, amountCents: invoiceLineAmount(quantity, rateCents), displayOrder: last.order + 1,
       sourceType: "manual", sourceId: null, sourceLabel: `Added by ${actor?.name.trim().split(/\s+/)[0] || "Unknown"}`, addedById: userId,
     }).returning();
