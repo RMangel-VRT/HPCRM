@@ -3,6 +3,18 @@ name: Invoice Center integration direction
 description: Uploaded draft, locked business decisions, superseded invoice plans, and open review items.
 ---
 
+## Current direction — November 25, 2026
+
+The current rules and IC2 slice take precedence over the historical notes below. Read `attached_assets/invoice-center-RULES_1795635873170.md`, `attached_assets/invoice-center-slice-IC2-invoicing-hub-replit-prompt_1795635873171.md` and the broader v2.4 spec `attached_assets/Pasted--Invoice-Center-Integration-Design-Spec-Status-v2-4-Nov_1795635875195.txt`. The visual reference is `attached_assets/invoicing-hub-mockup_1795636097237.html`; its sample data and later-slice actions are not implementation scope.
+
+Current locked decisions supersede older numbering/access/sending notes: the source determines MA (contract maintenance), SN (snow), or PR (project/manual/extra work), each starting at 1001; IrrigoPro alone owns IR. Irrigation on CRM project invoices uses PR. Admin, office and active billing-tagged users work invoices. Gmail through the shared M-family owns invoice sending, never SendGrid. Invoice discounts follow the labor-first/total-second estimate rules; gross subtotal and discounted pre-tax total are distinct.
+
+**Why:** The owner supplied the updated rules, freshly scoped IC2 and interactive hub reference, and requested a draft implementation task. Older notes below predate PR numbering, billing-tag access and the confirmed Gmail sender.
+
+**How to apply:** Implement only the accepted slice; the master design is context, not authorization for all later slices. IC2 keeps push disabled, legacy billing unchanged and the new UI behind invoiceCenter. No publishing or production writes. Recheck open items against v2.4 instead of treating the historical list below as current.
+
+## Historical context — superseded where inconsistent
+
 Read `attached_assets/Pasted--Invoice-Center-Integration-Design-Spec-Status-Draft-fo_1793654380991.txt` before planning Invoice Center work. This November 2 upload supersedes the previous uploaded draft, refining PDF pagination. It is explicitly a draft for review, with identified locked decisions, not authorization to build or publish. It supersedes the earlier invoice-center brief and estimate-builder invoice trigger/push and Phase 5 slice list. Code baselines, migration numbers, and claims about existing features must be checked against current code.
 
 **Why:** The user supplied a consolidated integration design rather than an implementation request.
