@@ -5,6 +5,14 @@ description: Uploaded draft, locked business decisions, superseded invoice plans
 
 ## Current direction — November 25, 2026
 
+The expanded rules in `attached_assets/invoice-center-RULES_1_1795637545415.md` supersede the shorter rules upload. Required merge order is IC2 → IC3 → IC5 → IC6 → IC7 → IC8 → IC9 → IC10 → IC11, even where individual slices list fewer prerequisites.
+
+Accepted-estimate invoices preserve the estimate's sections; other invoices group by category. Optional ticket-owned Quoted price supplies an initial draft snapshot, never an automatic later rewrite. PNC/1st Bank has no contracted snow; statements read QuickBooks-only invoices on both master and branch sub-customers and attach QuickBooks' own PDFs. The contract-billing QuickBooks service items have been created, but linkage remains an explicit setup step.
+
+**Why:** The owner supplied expanded shared rules and fresh briefs for all remaining slices, resolving earlier grouping and statement questions and specifying a fully sequential rollout.
+
+**How to apply:** Read the expanded rules and the relevant latest slice before implementation. Do not overlap slice execution or reinterpret the broader design's old open questions as unresolved where these rules answer them. Existing IC2 work is not to be duplicated or restarted.
+
 The current rules and IC2 slice take precedence over the historical notes below. Read `attached_assets/invoice-center-RULES_1795635873170.md`, `attached_assets/invoice-center-slice-IC2-invoicing-hub-replit-prompt_1795635873171.md` and the broader v2.4 spec `attached_assets/Pasted--Invoice-Center-Integration-Design-Spec-Status-v2-4-Nov_1795635875195.txt`. The visual reference is `attached_assets/invoicing-hub-mockup_1795636097237.html`; its sample data and later-slice actions are not implementation scope.
 
 Current locked decisions supersede older numbering/access/sending notes: the source determines MA (contract maintenance), SN (snow), or PR (project/manual/extra work), each starting at 1001; IrrigoPro alone owns IR. Irrigation on CRM project invoices uses PR. Admin, office and active billing-tagged users work invoices. Gmail through the shared M-family owns invoice sending, never SendGrid. Invoice discounts follow the labor-first/total-second estimate rules; gross subtotal and discounted pre-tax total are distinct.
