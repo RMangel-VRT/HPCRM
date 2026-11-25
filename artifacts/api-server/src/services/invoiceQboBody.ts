@@ -1,0 +1,52 @@
+import type { InvoiceDetailDto, InvoiceCategory } from "@workspace/db/invoice-contracts";
+import { allocate, basisPointsToPercentString } from "@workspace/db/estimate-math";
+import { InvoiceError } from "./invoiceErrors";
+
+/** Decimal boundary only: all monetary calculations happen in integer cents. */
+export function centsDollars(cents: number): number {
+  if (!Number.isSafeInteger(cents)) throw new RangeError("Invalid cents");
+  const n = BigInt(cents), abs = n < 0n ? -n : n;
+  return Number(`${n < 0n ? "-" : ""}${abs / 100n}.${String(abs % 100n).padStart(2, "0")}`);
+}
+export function dollarsCents(value: unknown): number {
+  if (typeof value !== "number" && typeof value !== "string") throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+  const m = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(String(value));
+  if (!m) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+  const cents = (BigInt(m[2]) * 100n + BigInt((m[3] ?? "").padEnd(2, "0"))) * (m[1] ? -1n : 1n);
+  if (cents < 0n || cents > 2147483647n) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+  return Number(cents);
+}
+function label(d: InvoiceDetailDto, kind: "labor" | "total") {
+  const text = (kind === "labor" ? d.laborDiscountLabel : d.totalDiscountLabel) || (kind === "labor" ? "Labor discount" : "Discount");
+  const setting = kind === "labor" ? d.laborDiscountKind : d.totalDiscountKind;
+  const value = kind === "labor" ? d.laborDiscountValue : d.totalDiscountValue;
+  return setting === "percent" && value != null ? `${text} (${basisPointsToPercentString(value)}%)` : text;
+}
+export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, items: Partial<Record<InvoiceCategory, string>>, today: string) {
+  const sales = (category: InvoiceCategory, description: string, qty: number, unitPrice: number, amount: number) => {
+    const item = items[category];
+    if (!item) throw new InvoiceError(409, "CATEGORY_NOT_LINKED");
+    return { DetailType: "SalesItemLineDetail", Description: description, Amount: centsDollars(amount),
+      SalesItemLineDetail: { ItemRef: { value: item }, Qty: qty, UnitPrice: unitPrice } };
+  };
+  const lines = [...d.lines].sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id));
+  const Line: unknown[] = lines.map(l => {
+    if (l.quantity === null || l.rateCents === null || l.amountCents === null) throw new InvoiceError(409, "UNPRICED_LINE");
+    return sales(l.category, l.description, Number(l.quantity), centsDollars(l.rateCents), l.amountCents);
+  });
+  // Split by category, not line: category's first display position/id breaks ties.
+  const categories = [...new Set(lines.filter(l => ["landscape_labor", "irrigation_labor"].includes(l.category)).map(l => l.category))];
+  const weights = categories.map(c => lines.filter(l => l.category === c).reduce((n, l) => n + BigInt(l.amountCents!), 0n));
+  const shares = allocate(BigInt(d.laborDiscountCents), weights, categories.map(c => {
+    const l = lines.find(l => l.category === c)!; return { id: l.id, sortOrder: l.displayOrder };
+  }));
+  shares.forEach((share, i) => { if (share > 0n) Line.push(sales(categories[i], label(d, "labor"), 1, centsDollars(-Number(share)), -Number(share))); });
+  if (d.totalDiscountCents > 0) Line.push({ DetailType: "DiscountLineDetail", Description: label(d, "total"),
+    Amount: centsDollars(d.totalDiscountCents), DiscountLineDetail: { PercentBased: false } });
+  return { CustomerRef: { value: customerId }, DocNumber: d.number, TxnDate: d.txnDate ?? today, Line,
+    ApplyTaxAfterDiscount: true,
+    CustomerMemo: { value: [d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n") },
+    // Ownership marker distinguishes our timed-out writes from unrelated number collisions.
+    PrivateNote: `CRM invoice ${d.id} revision ${d.revision}`,
+    EmailStatus: "NotSet" };
+}

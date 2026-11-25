@@ -1,7 +1,7 @@
 import { Router, type Express, type RequestHandler } from "express";
 import { z } from "zod/v4";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
-  reorderInvoiceLinesSchema, cancelInvoiceSchema, invoiceListQuerySchema, invoiceIdSchema } from "@workspace/db/invoice-contracts";
+   reorderInvoiceLinesSchema, cancelInvoiceSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
 import { invoiceAccess } from "../lib/invoiceAccess";
 import { logger } from "../lib/logger";
@@ -10,6 +10,8 @@ import { postgresCode } from "../services/estimateErrors";
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoiceReads";
 import { renderInvoicePdf } from "../services/invoicePdf";
+import { pushInvoice, voidInvoice } from "../services/invoiceQbo";
+import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
 import { previewEstimateRates } from "../services/estimateRates";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
@@ -69,6 +71,27 @@ export function registerInvoiceRoutes(app: Express) {
   router.patch("/:id", handle(async (req, res) => {
     const u = req.user as UserWithContext;
     res.json(await patchDraftInvoice(u.activeCompanyId, u.id, path.parse(req.params).id, patchInvoiceSchema.parse(req.body)));
+  }));
+  router.post("/:id/push", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    res.json(await pushInvoice(u.activeCompanyId, u.id, path.parse(req.params).id, pushInvoiceSchema.parse(req.body)));
+  }));
+  router.post("/:id/void", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (u.activeRole !== "admin") { res.status(403).json({ error: "ADMIN_REQUIRED" }); return; }
+    res.json(await voidInvoice(u.activeCompanyId, u.id, path.parse(req.params).id, voidInvoiceSchema.parse(req.body)));
+  }));
+  router.post("/:id/pdf/issued", handle(async (req, res) => {
+    const companyId = (req.user as UserWithContext).activeCompanyId, id = path.parse(req.params).id;
+    await ensureIssuedInvoicePdf(companyId, id);
+    res.json(await readInvoice(companyId, id));
+  }));
+  router.get("/:id/pdf/issued", handle(async (req, res) => {
+    const result = await readIssuedInvoicePdf((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id);
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader("Content-Disposition", `${req.query.download === "1" ? "attachment" : "inline"}; filename="${result.filename}"`);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(result.buffer);
   }));
   router.post("/:id/lines", handle(async (req, res) => {
     const u = req.user as UserWithContext;

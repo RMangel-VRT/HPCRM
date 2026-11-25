@@ -59,7 +59,7 @@ describe("IC2 rates, money and document integration", () => {
     expect(changed.lines[0]).toMatchObject({ resolvedRateCents: 8500, termId, rateCents: 9500, amountCents: 23750 });
     expect(changed.pushReadiness.warnings).toContainEqual({ code: "RATE_DIFFERS_FROM_CONTRACT", lineIds: [line.id] });
     const reset = await patchInvoiceLine(companyId, null, d.id, line.id, { rateCents: line.resolvedRateCents });
-    expect(reset.preTaxTotalCents).toBe(21250); expect(reset.pushReadiness.warnings).toEqual([]);
+    expect(reset.preTaxTotalCents).toBe(21250); expect(reset.pushReadiness.warnings).toEqual([{ code: "NO_BILLING_EMAIL" }]);
     expect(reset.lines[0].resolvedRateCents).toBe(8500);
   });
   it("keeps text-only rates unpriced, rejects unknown keys and enforces source prefix", async () => {
@@ -107,7 +107,7 @@ describe("IC2 rates, money and document integration", () => {
     expect(detail).toMatchObject({ subtotalCents: 2000, laborDiscountCents: 0, totalDiscountCents: 500, preTaxTotalCents: 1500 });
     detail = await patchDraftInvoice(companyId, null, d.id, { laborDiscount: null, totalDiscount: null });
     expect(detail).toMatchObject({ laborDiscountKind: null, totalDiscountKind: null, preTaxTotalCents: 2000 });
-    expect(detail.pushReadiness.warnings).toEqual([]);
+    expect(detail.pushReadiness.warnings).toEqual([{ code: "NO_BILLING_EMAIL" }]);
   });
   it("renders discounted PDF with escaped named rows, pre-tax figures and work-location fallback without writes", async () => {
     const d = await fresh();

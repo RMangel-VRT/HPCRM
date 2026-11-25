@@ -3,7 +3,7 @@ import { useLocation } from "wouter";
 import { FileText } from "lucide-react";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { formatDenver, invoiceEditorPath, type InvoiceListItemDto } from "@/lib/invoices";
-import { InvoiceStatusPill } from "./InvoiceStatusPill";
+import { InvoiceStatusPill, Pill } from "./InvoiceStatusPill";
 
 export function InvoiceTableSkeleton() {
   return (
@@ -25,7 +25,9 @@ export function InvoiceEmpty({ text, testId }: { text: string; testId: string })
 }
 
 /** Dense invoice table shared by To invoice, Drafts, In QuickBooks and Paid. */
-export function InvoiceTable({ rows, compact = false }: { rows: InvoiceListItemDto[]; compact?: boolean }) {
+const QBO_TONE = { reconciled: "ok", mismatch: "warn", drift: "warn", error: "warn", pushed: "info", not_pushed: "muted" } as const;
+
+export function InvoiceTable({ rows, compact = false, qbo = false }: { rows: InvoiceListItemDto[]; compact?: boolean; qbo?: boolean }) {
   const { t, i18n } = useTranslation();
   const [, navigate] = useLocation();
   const lang = i18n.language;
@@ -40,6 +42,8 @@ export function InvoiceTable({ rows, compact = false }: { rows: InvoiceListItemD
             {!compact && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.source")}</th>}
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.lines")}</th>
             <th className="px-3 py-2 text-right font-medium">{t("invoiceCenter.col.subtotal")}</th>
+            {qbo && <th className="px-3 py-2 text-right font-medium">{t("invoiceCenter.col.balance")}</th>}
+            {qbo && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.qbo")}</th>}
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.updated")}</th>
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.status")}</th>
           </tr>
@@ -60,6 +64,8 @@ export function InvoiceTable({ rows, compact = false }: { rows: InvoiceListItemD
                 {r.unpricedCount > 0 && <span className="text-[hsl(var(--est-warn))]"> · {t("invoiceCenter.unpricedCount", { count: r.unpricedCount })}</span>}
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatCents(r.subtotalCents, lang)}</td>
+              {qbo && <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums" data-testid={`text-invoice-balance-${r.id}`}>{r.balanceCents == null ? "—" : formatCents(r.balanceCents, lang)}</td>}
+              {qbo && <td className="px-3 py-2"><Pill tone={QBO_TONE[r.qboState]} testId={`status-invoice-qbo-${r.id}`}>{t(`invoiceCenter.qboState.${r.qboState}`)}</Pill></td>}
               <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{formatDenver(r.updatedAt, lang)}</td>
               <td className="px-3 py-2"><InvoiceStatusPill invoice={r} /></td>
             </tr>

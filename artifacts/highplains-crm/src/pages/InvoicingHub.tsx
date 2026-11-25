@@ -49,8 +49,8 @@ function PageHead({ title, sub, onNew }: { title: string; sub?: string; onNew?: 
   );
 }
 
-function ListBody({ query, rows, empty, emptyTestId, compact }: {
-  query: ReturnType<typeof useInvoiceList>; rows: InvoiceListItemDto[]; empty: string; emptyTestId: string; compact?: boolean;
+function ListBody({ query, rows, empty, emptyTestId, compact, qbo }: {
+  query: ReturnType<typeof useInvoiceList>; rows: InvoiceListItemDto[]; empty: string; emptyTestId: string; compact?: boolean; qbo?: boolean;
 }) {
   const { t } = useTranslation();
   if (query.isLoading) return <InvoiceTableSkeleton />;
@@ -61,7 +61,7 @@ function ListBody({ query, rows, empty, emptyTestId, compact }: {
     </div>
   );
   if (!rows.length) return <InvoiceEmpty text={empty} testId={emptyTestId} />;
-  return <InvoiceTable rows={rows} compact={compact} />;
+  return <InvoiceTable rows={rows} compact={compact} qbo={qbo} />;
 }
 
 const newestFirst = (a: InvoiceListItemDto, b: InvoiceListItemDto) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
@@ -125,13 +125,13 @@ function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quick
   );
 
   const inQbo = view === "in_quickbooks";
-  const rows = all.filter((i) => i.status === "issued" && (inQbo ? i.paymentState === "unpaid" || i.paymentState === "partial" : i.paymentState === "paid"));
+  const rows = all.filter((i) => i.status === "issued" && (inQbo ? i.paymentState === "unpaid" : i.paymentState === "paid"));
   return (
     <div data-testid={inQbo ? "page-invoicing-in-quickbooks" : "page-invoicing-paid"}>
       <PageHead title={t(inQbo ? "invoiceCenter.rail.inQuickBooks" : "invoiceCenter.rail.paid")} />
       <Section title={<>{t(inQbo ? "invoiceCenter.rail.inQuickBooks" : "invoiceCenter.rail.paid")} <span className="font-normal text-muted-foreground">· {rows.length}</span></>}>
         <ListBody query={list} rows={rows} empty={t(inQbo ? "invoiceCenter.empty.inQuickBooks" : "invoiceCenter.empty.paid")}
-          emptyTestId={inQbo ? "empty-in-quickbooks" : "empty-paid"} />
+          emptyTestId={inQbo ? "empty-in-quickbooks" : "empty-paid"} qbo={inQbo} />
       </Section>
     </div>
   );

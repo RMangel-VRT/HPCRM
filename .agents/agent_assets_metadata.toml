@@ -574,3 +574,31 @@ mtime_ms = 1795639480182
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/365fcc84-9a9d-40e2-a1b5-a020db89e7d3/dda79a27-41d2-44c4-a251-723ad9d933e0"
 storage_version_token = "1795639509035067"
 content_type = "text/html"
+
+[[outputs]]
+id = "XIOoiOIEwtZsuBff3kkhD"
+uri = "file://generated-artifacts/ic3/screenshots/01-discounted-issued-BROWSER-MOCKED-LOCAL-CRM.png"
+type = "image"
+title = "Discounted issued invoice — local mocked CRM"
+description = "Browser-verified CRM fixture, not a real QuickBooks or sandbox invoice."
+logical_id = "b5b73f51-a41d-4949-a9a8-739e1b6a25c8"
+content_hash = "sha256:0c2075d2e23434e3a7c676704285c1aef14e71ca9a1b17adcdb2099e3451663d"
+size = 138810
+mtime_ms = 1795641358188
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/b5b73f51-a41d-4949-a9a8-739e1b6a25c8/c84f1477-b3ef-4f89-89f8-c11a67664e78"
+storage_version_token = "1795641642788583"
+content_type = "image/png"
+
+[[outputs]]
+id = "ZBsDYBxm1r_Iy5AM-WZ59"
+uri = "file://generated-artifacts/ic3/screenshots/04-plain-issued-BROWSER-MOCKED-LOCAL-CRM-fullpage.png"
+type = "image"
+title = "Undiscounted issued invoice — local mocked CRM"
+description = "Browser-verified CRM fixture. No external QuickBooks write was made."
+logical_id = "02786a39-67a5-4a27-b06a-39c894bfad24"
+content_hash = "sha256:de0af15cadb2c47f353da6b947992ce3a5c7924d65426af3be414fef54b96829"
+size = 137908
+mtime_ms = 1795641472151
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/02786a39-67a5-4a27-b06a-39c894bfad24/44db337c-8e49-4674-83b6-6959cb1b5a7b"
+storage_version_token = "1795641643377255"
+content_type = "image/png"

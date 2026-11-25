@@ -281,7 +281,8 @@ export async function qboRequest(
   companyId: string,
   method: string,
   path: string,
-  body?: unknown
+  body?: unknown,
+  expectedConnection?: { realmId: string; environment: string },
 ): Promise<Response> {
   const [conn] = await db
     .select()
@@ -292,8 +293,14 @@ export async function qboRequest(
   if (conn.status !== "connected") {
     throw new Error(`QBO connection is not active: ${conn.status}`);
   }
+  const checkExpected = (candidate: QboConnection) => {
+    if (expectedConnection && (candidate.realmId !== expectedConnection.realmId || candidate.environment !== expectedConnection.environment))
+      throw new Error("QuickBooks connection changed before invoice request");
+  };
+  checkExpected(conn);
 
   let freshConn = await ensureFreshToken(conn);
+  checkExpected(freshConn);
   const accessToken = decryptToken(freshConn.accessTokenEnc);
   if (!accessToken) throw new Error("Cannot decrypt QBO access token");
 
@@ -330,6 +337,7 @@ export async function qboRequest(
   if (resp.status === 401) {
     logger.warn({ companyId, path }, "QBO 401 — forcing token refresh through single-flight guard");
     freshConn = await ensureFreshToken(freshConn, true);
+    checkExpected(freshConn);
     const retryToken = decryptToken(freshConn.accessTokenEnc);
     if (!retryToken) throw new Error("Cannot decrypt QBO access token after refresh");
     headers["Authorization"] = `Bearer ${retryToken}`;

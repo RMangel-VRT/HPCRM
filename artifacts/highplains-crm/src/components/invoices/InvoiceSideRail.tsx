@@ -9,7 +9,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import {
-  INVOICES_API, QBO_CUSTOMERS_PATH, formatDenver, invoiceGet, invoiceKeys, type InvoiceDetailDto, type InvoiceEventDto,
+  INVOICES_API, QBO_CUSTOMERS_PATH, QBO_ITEMS_SETTINGS_PATH, formatDenver, invoiceGet, invoiceKeys, type InvoiceDetailDto, type InvoiceEventDto,
 } from "@/lib/invoices";
 
 const card = "rounded-md border bg-card";
@@ -33,6 +33,20 @@ export function readinessItems(invoice: InvoiceDetailDto, t: (k: string, o?: Rec
       : t("invoiceCenter.ready.ok.linked") },
     { key: "ZERO_TOTAL", ok: !has("ZERO_TOTAL"), text: has("ZERO_TOTAL") ? t("invoiceCenter.ready.ZERO_TOTAL") : t("invoiceCenter.ready.ok.total") },
   ];
+  // QuickBooks blockers only appear when present, so a clean draft keeps the short checklist.
+  for (const p of r.problems) {
+    if (p.code === "CATEGORY_NOT_LINKED") {
+      for (const c of p.categories) {
+        items.push({ key: `CATEGORY_NOT_LINKED-${c}`, ok: false, text:
+          <Link href={QBO_ITEMS_SETTINGS_PATH} className="underline decoration-dotted underline-offset-2 hover:decoration-solid" data-testid={`link-readiness-category-${c}`}>
+            {t("invoiceCenter.ready.CATEGORY_NOT_LINKED", { category: t(`invoiceCenter.category.${c}`) })}</Link> });
+      }
+    } else if (p.code === "QBO_NOT_CONNECTED" || p.code === "QBO_WRITE_OFF" || p.code === "CUSTOMER_NOT_SYNCED") {
+      items.push({ key: p.code, ok: false, text: p.code === "CUSTOMER_NOT_SYNCED"
+        ? <Link href={QBO_CUSTOMERS_PATH} className="underline decoration-dotted underline-offset-2 hover:decoration-solid" data-testid="link-readiness-customer-sync">{t("invoiceCenter.ready.CUSTOMER_NOT_SYNCED")}</Link>
+        : t(`invoiceCenter.ready.${p.code}`) });
+    }
+  }
   for (const w of r.warnings ?? []) {
     if (w.code === "RATE_DIFFERS_FROM_CONTRACT") items.push({ key: w.code, ok: false, warning: true, text: t("invoiceCenter.ready.RATE_DIFFERS_FROM_CONTRACT", { count: w.lineIds.length }) });
     else items.push({ key: w.code, ok: false, warning: true, text: t(`invoiceCenter.ready.${w.code}`) });

@@ -110,7 +110,8 @@ describe("real PostgreSQL invoice drafts", () => {
     expect(detail.lines[0]).toMatchObject({ quantity: "2.50", amountCents: 83, sourceLabel: "Added by Casey", sourceType: "manual", sourceId: null, live: true });
     expect(detail.subtotalCents).toBe(83);
     expect(typeof detail.createdAt).toBe("string"); expect(typeof detail.lines[0].createdAt).toBe("string");
-    expect(detail.pushReadiness.problems).toEqual([{ code: "CUSTOMER_NOT_LINKED" }]);
+    expect(detail.pushReadiness.problems).toEqual([{ code: "CUSTOMER_NOT_LINKED" }, { code: "CATEGORY_NOT_LINKED", categories: ["plants"] },
+      { code: "QBO_NOT_CONNECTED" }, { code: "QBO_WRITE_OFF" }]);
     expect((await readInvoiceEvents(a, d.id))[0]).toMatchObject({ kind: "line_added", detail: { lineId: detail.lines[0].id } });
   });
   it("preserves omissions, clears explicit nulls and recomputes after every line PATCH", async () => {
@@ -244,7 +245,8 @@ describe("real PostgreSQL invoice drafts", () => {
   it("keeps frozen snapshots and QBO mirrors untouched, including linked-customer readiness", async () => {
     await db.update(customers).set({ qboCustomerId: `fixture-${randomUUID()}` }).where(eq(customers.id, parent));
     const d = await fresh("PR", parent), detail = await createInvoiceLine(a, actor, d.id, manual);
-    expect(detail.pushReadiness).toEqual({ ready: true, problems: [], warnings: [] });
+    expect(detail.pushReadiness).toEqual({ ready: false, problems: [{ code: "CATEGORY_NOT_LINKED", categories: ["plants"] },
+      { code: "QBO_NOT_CONNECTED" }, { code: "QBO_WRITE_OFF" }, { code: "CUSTOMER_NOT_SYNCED" }], warnings: [{ code: "NO_BILLING_EMAIL" }] });
     expect(detail).toMatchObject({ billToSnapshot: null, workLocationSnapshot: null, taxCents: null,
       totalCents: null, balanceCents: null, qboInvoiceId: null, qboLastSyncedAt: null, issuedAt: null });
     expect(await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.companyId, a))).toEqual([]);

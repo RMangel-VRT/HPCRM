@@ -209,6 +209,38 @@ flag, 409 company-switch/draft/category/order/customer/source/unique conflicts,
 422 amount overflow, generic 500 otherwise. Logging contains only sanitized
 codes, never raw errors, bodies or PostgreSQL detail.
 
+## IC3 lifecycle additions
+
+All routes retain the existing session, billing-access, captured-company and
+`invoiceCenter` gates. Requests send `X-Company-Id`.
+
+| Route | Input / result |
+| --- | --- |
+| `POST /api/invoices/:id/push` | `{ acknowledgeWarnings: boolean }`; current `InvoiceDetailDto` |
+| `POST /api/invoices/:id/void` | Active admin only, `{ reason: string }` (trimmed, nonempty); current detail |
+| `POST /api/invoices/:id/pdf/issued` | Retry missing issued PDF only; current detail |
+| `GET /api/invoices/:id/pdf/issued` | Authorized stored PDF bytes, no-store; optional `?download=1` |
+
+Detail readiness adds category linkage (only active bindings), connection,
+write flag, initial customer baseline and clean customer state/reviews. Missing
+QuickBooks billing email is a warning. The list keeps the original two-query
+summary readiness; only detail and the serialized push evaluate authoritative
+external readiness. Detail includes optional safe `lastPushError`.
+
+A committed per-revision claim precedes external writes. An uncertain result
+leaves a draft but freezes edits and cancellation. Retrying looks up/adopts the
+owned QuickBooks invoice; absence is **not** permission to post again.
+`QBO_OUTCOME_UNKNOWN` and `PUSH_RECOVERY_REQUIRED` expose this state explicitly.
+Foreign numbers produce `DOC_NUMBER_IN_USE`; connection replacement produces
+`QBO_COMPANY_CHANGED`. Development writes reject non-sandbox connections with
+`QBO_SANDBOX_REQUIRED`, even with both company flags enabled.
+
+Issued PDFs use a company namespace before the requested number/revision
+suffix: `invoices/{companyId}/{number}/r{revision}.pdf`. This prevents two
+companies' independent `PR-1001` sequences overwriting each other's documents.
+Rendering/upload failure never undoes issuance. Generic object routes, upload
+grants and ACL registration cannot access this reserved prefix.
+
 ## Verification evidence
 
 See `docs/invoicing/reports/invoice-center-ic1-verification.md` for the migration, focused/full

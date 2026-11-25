@@ -53,6 +53,8 @@ export const patchInvoiceLineSchema = z.object({
 }).strict().refine(nonempty, "Empty PATCH");
 export const reorderInvoiceLinesSchema = z.object({ lineIds: z.array(invoiceIdSchema) }).strict();
 export const cancelInvoiceSchema = z.object({ reason: z.string().trim().min(1).max(10000) }).strict();
+export const pushInvoiceSchema = z.object({ acknowledgeWarnings: z.boolean().default(false) }).strict();
+export const voidInvoiceSchema = cancelInvoiceSchema;
 export const invoiceListQuerySchema = z.object({
   status: z.enum(INVOICE_STATUSES).optional(), customerId: invoiceIdSchema.optional(),
   prefix: z.enum(INVOICE_PREFIXES).optional(), search: z.string().max(500).optional(),
@@ -88,13 +90,14 @@ export interface InvoiceLineDto {
   live: boolean; addedById: string | null; createdAt: string; updatedAt: string;
 }
 export type InvoiceReadinessProblem =
-  | { code: "NO_LINES" | "CUSTOMER_NOT_LINKED" | "ZERO_TOTAL" }
+  | { code: "NO_LINES" | "CUSTOMER_NOT_LINKED" | "ZERO_TOTAL" | "QBO_NOT_CONNECTED" | "QBO_WRITE_OFF" | "CUSTOMER_NOT_SYNCED" }
+  | { code: "CATEGORY_NOT_LINKED"; categories: InvoiceCategory[] }
   | { code: "UNPRICED_LINE"; lineIds: string[] };
 export type InvoiceReadinessWarning = { code: "RATE_DIFFERS_FROM_CONTRACT"; lineIds: string[] }
-  | { code: "LABOR_DISCOUNT_NO_LABOR_LINES" | "DISCOUNT_CAPPED" };
+  | { code: "LABOR_DISCOUNT_NO_LABOR_LINES" | "DISCOUNT_CAPPED" | "NO_BILLING_EMAIL" };
 export interface InvoicePushReadiness { ready: boolean; problems: InvoiceReadinessProblem[]; warnings: InvoiceReadinessWarning[] }
 export interface InvoiceListItemDto extends InvoiceDto { number: string; customerName: string; lineCount: number; unpricedCount: number; pushReadiness: InvoicePushReadiness }
-export interface InvoiceDetailDto extends InvoiceListItemDto { lines: InvoiceLineDto[]; propertyAddress: string }
+export interface InvoiceDetailDto extends InvoiceListItemDto { lines: InvoiceLineDto[]; propertyAddress: string; lastPushError?: { code: string; message: string } | null }
 export interface InvoiceEventDto {
   id: string; companyId: string; invoiceId: string; revision: number; kind: string;
   detail: unknown; actorId: string | null; createdAt: string;

@@ -181,7 +181,8 @@ describe("Draft editor", () => {
     mountEditor();
     expect((await screen.findByTestId("text-invoice-number")).textContent).toBe("PR-1001");
     expect(screen.getByTestId("text-invoice-type").textContent).toBe("Project invoice");
-    expect(screen.getByTestId("button-push-qbo").hasAttribute("disabled")).toBe(true);
+    // IC3: a ready draft with an idle queue can push.
+    expect(screen.getByTestId("button-push-qbo").hasAttribute("disabled")).toBe(false);
     fireEvent.change(screen.getByTestId("input-invoice-title"), { target: { value: "Replace junipers" } });
     fireEvent.blur(screen.getByTestId("input-invoice-title"));
     await waitFor(() => expect(sent("PATCH", "/api/invoices/i1")[0][2]).toEqual({ title: "Replace junipers" }));
@@ -320,7 +321,7 @@ describe("Draft editor", () => {
     expect(screen.getByTestId("button-preview-pdf").hasAttribute("disabled")).toBe(true);
   });
 
-  it("In QuickBooks lists issued unpaid and partial only, never voided", async () => {
+  it("In QuickBooks lists issued unpaid only, never partial, voided or paid", async () => {
     routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/pending-invoices": [], "GET /api/invoices": [
       inv({ id: "a", number: "PR-2001", status: "issued", paymentState: "unpaid" }),
       inv({ id: "b", number: "PR-2002", status: "issued", paymentState: "partial" }),
@@ -328,7 +329,7 @@ describe("Draft editor", () => {
       inv({ id: "d", number: "PR-2004", status: "issued", paymentState: "paid" })] });
     mount(<InvoicingHub view="in_quickbooks" />, "/dashboard/invoicing/in-quickbooks");
     await screen.findByText("PR-2001");
-    expect(screen.getByText("PR-2002")).toBeTruthy();
+    expect(screen.queryByText("PR-2002")).toBeNull();
     expect(screen.queryByText("PR-2003")).toBeNull();
     expect(screen.queryByText("PR-2004")).toBeNull();
   });
@@ -381,6 +382,120 @@ describe("Draft editor", () => {
     render(<QueryClientProvider client={queryClient}><TooltipProvider><Router hook={hook}>
       <Route path="/dashboard/invoicing/invoices/:id" component={InvoiceEditorPage} /></Router></TooltipProvider></QueryClientProvider>);
     await waitFor(() => expect(history.at(-1)).toBe("/dashboard/invoicing"));
+  });
+});
+
+describe("IC3 QuickBooks push, issued view and void", () => {
+  const issued = (over: Record<string, unknown> = {}) => inv({ status: "issued", qboState: "reconciled", taxCents: 1241, totalCents: 18241, balanceCents: 18241,
+    dueDate: "2026-12-24", pdfObjectKey: "invoices/PR-1001/r0.pdf", issuedAt: T, qboLastSyncedAt: T, ...over });
+
+  it("push is disabled with blockers, lists QuickBooks blockers with exact wording and the items link", async () => {
+    editorRoutes({}, inv({ pushReadiness: { ready: false, problems: [
+      { code: "CATEGORY_NOT_LINKED", categories: ["plants"] }, { code: "QBO_WRITE_OFF" }], warnings: [{ code: "NO_BILLING_EMAIL" }] } }));
+    mountEditor();
+    expect((await screen.findByTestId("button-push-qbo")).hasAttribute("disabled")).toBe(true);
+    const link = screen.getByTestId("link-readiness-category-plants");
+    expect(link.textContent).toBe("Plants isn't linked to a QuickBooks item");
+    expect(link.getAttribute("href")).toBe("/dashboard/estimates/settings/quickbooks");
+    expect(screen.getByTestId("readiness-QBO_WRITE_OFF").textContent).toBe("QuickBooks writing is turned off in Settings");
+    expect(screen.getByTestId("readiness-NO_BILLING_EMAIL").textContent).toBe("No billing email on the QuickBooks customer — sending will be blocked");
+  });
+
+  it("confirm dialog requires warning acknowledgement and posts acknowledgeWarnings", async () => {
+    editorRoutes({ "POST /api/invoices/i1/push": () => issued() }, inv({ pushReadiness: { ready: true, problems: [], warnings: [{ code: "NO_BILLING_EMAIL" }] } }));
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-push-qbo"));
+    const dlg = within(screen.getByTestId("dialog-push-qbo"));
+    expect(dlg.getByTestId("push-warning-NO_BILLING_EMAIL")).toBeTruthy();
+    expect(dlg.getByTestId("button-push-confirm").hasAttribute("disabled")).toBe(true);
+    fireEvent.click(dlg.getByTestId("checkbox-push-ack"));
+    fireEvent.click(dlg.getByTestId("button-push-confirm"));
+    await screen.findByTestId("issued-tiles");
+    expect(sent("POST", "/api/invoices/i1/push")[0][2]).toEqual({ acknowledgeWarnings: true });
+    expect(sent("POST", "/api/invoices/i1/push")[0][3].headers).toMatchObject({ "X-Company-Id": "c1" });
+    expect(screen.getByTestId("tile-qbo-value").textContent).toBe("Totals match");
+    expect(screen.getByTestId("tile-payment-value").textContent).toBe("Unpaid");
+    expect(screen.getByTestId("tile-payment").textContent).toContain("$182.41");
+    expect(screen.getByTestId("tile-sent-value").textContent).toBe("Not sent");
+    expect(screen.queryByTestId("button-push-qbo")).toBeNull();
+    expect(screen.queryByTestId("button-void-invoice")).toBeNull();
+  });
+
+  it("push failure shows a safe message, keeps the draft and refetches readiness", async () => {
+    let gets = 0;
+    editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code: "DOC_NUMBER_IN_USE", message: "x" } } : {}); },
+      "POST /api/invoices/i1/push": new Error('409: {"error":"DOC_NUMBER_IN_USE"}') });
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-push-qbo"));
+    fireEvent.click(within(screen.getByTestId("dialog-push-qbo")).getByTestId("button-push-confirm"));
+    expect((await screen.findByTestId("text-push-error")).textContent).toContain("already has a different invoice");
+    expect(gets).toBeGreaterThan(1);
+    expect(sent("POST", "/api/invoices/i1/push")[0][2]).toEqual({ acknowledgeWarnings: false });
+    expect(screen.getByTestId("dialog-push-qbo")).toBeTruthy();
+    expect(screen.getByTestId("input-invoice-title")).toBeTruthy();
+  });
+
+  it.each([
+    ["QBO_OUTCOME_UNKNOWN", "another one won't be created"],
+    ["PUSH_RECOVERY_REQUIRED", "nothing new will be posted"],
+  ])("recovery error %s shows safe translated text, never the raw message", async (code, text) => {
+    let gets = 0;
+    editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code, message: "raw secret detail" } } : {}); },
+      "POST /api/invoices/i1/push": new Error(`409: {"error":"${code}","message":"raw secret detail"}`) });
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-push-qbo"));
+    fireEvent.click(within(screen.getByTestId("dialog-push-qbo")).getByTestId("button-push-confirm"));
+    expect((await screen.findByTestId("text-push-error")).textContent).toContain(text);
+    expect(document.body.textContent).not.toContain("raw secret detail");
+  });
+
+  it("void/PDF errors never claim the invoice is still a draft", () => {
+    const t = (k: string, o?: Record<string, unknown>) => i18n.t(k, o) as string;
+    expect(invoiceErrorMessage(new Error('403: {"error":"ADMIN_REQUIRED"}'), t)).toBe("Only an admin can do this.");
+    expect(invoiceErrorMessage(new Error('404: {"error":"ISSUED_PDF_NOT_FOUND"}'), t)).toContain("Make PDF");
+    for (const c of ["QBO_ERROR", "QBO_STALE_OBJECT", "QBO_REQUEST_FAILED", "UNKNOWN_X"]) {
+      expect(invoiceErrorMessage(new Error(`502: {"error":"${c}"}`), t)).not.toMatch(/draft/i);
+    }
+  });
+
+  it("mismatch shows both figures; missing PDF offers Make PDF", async () => {
+    editorRoutes({ "POST /api/invoices/i1/pdf/issued": () => issued({ qboState: "mismatch", totalCents: 18341 }) },
+      issued({ qboState: "mismatch", totalCents: 18341, pdfObjectKey: null }));
+    mountEditor();
+    expect((await screen.findByTestId("tile-qbo-value")).textContent).toBe("Mismatch");
+    expect(screen.getByTestId("tile-qbo").textContent).toContain("$170.00");
+    expect(screen.getByTestId("tile-qbo").textContent).toContain("$171.00");
+    expect(screen.getByTestId("banner-qbo-mismatch")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("button-make-pdf"));
+    await screen.findByTestId("button-issued-pdf");
+    expect(sent("POST", "/api/invoices/i1/pdf/issued")).toHaveLength(1);
+  });
+
+  it("admin voids with a required reason", async () => {
+    fx.user = { ...fx.user, activeRole: "admin" };
+    editorRoutes({ "POST /api/invoices/i1/void": () => issued({ status: "void" }) }, issued());
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-void-invoice"));
+    fireEvent.click(screen.getByTestId("button-void-confirm"));
+    expect(screen.getByTestId("text-void-reason-required")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("input-void-reason"), { target: { value: "Duplicate" } });
+    fireEvent.click(screen.getByTestId("button-void-confirm"));
+    await screen.findByTestId("banner-void");
+    expect(sent("POST", "/api/invoices/i1/void")[0][2]).toEqual({ reason: "Duplicate" });
+  });
+
+  it("In QuickBooks shows QuickBooks state and balance", async () => {
+    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/pending-invoices": [], "GET /api/invoices": [issued({ balanceCents: 9050 })] });
+    mount(<InvoicingHub view="in_quickbooks" />, "/dashboard/invoicing/in-quickbooks");
+    expect((await screen.findByTestId("text-invoice-balance-i1")).textContent).toBe("$90.50");
+    expect(screen.getByTestId("status-invoice-qbo-i1").textContent).toBe("Totals match");
+  });
+
+  it("every new key has a Spanish translation", async () => {
+    await i18n.changeLanguage("es");
+    expect(i18n.t("invoiceCenter.ready.CATEGORY_NOT_LINKED", { category: "Plantas" })).toContain("Plantas");
+    expect(i18n.t("invoiceCenter.void.confirm")).toBe("Anular factura");
+    await i18n.changeLanguage("en");
   });
 });
 

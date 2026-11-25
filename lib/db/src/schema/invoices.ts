@@ -110,6 +110,8 @@ export const invoiceQboPushes = pgTable("invoice_qbo_pushes", {
   id: id(), companyId: company(), invoiceId: invoiceRef(), revision: integer("revision").notNull(),
   operation: text("operation").notNull(), idempotencyKey: text("idempotency_key").notNull(),
   status: text("status").notNull(), errorCode: text("error_code"), errorMessage: text("error_message"), ...times(),
+  // Durable recovery evidence, committed before any external invoice write.
+  requestSnapshot: jsonb("request_snapshot"), qboRealmId: text("qbo_realm_id"), qboEnvironment: text("qbo_environment"),
 }, (t) => [
   check("invoice_qbo_pushes_operation_check", sql`${t.operation} IN ('create','update','void')`),
   check("invoice_qbo_pushes_status_check", sql`${t.status} IN ('pending','succeeded','failed')`),

@@ -55,7 +55,7 @@
 - [Estimate exhibit boundaries](estimate-exhibit-boundaries.md) — live display defaults are not commercial snapshots; the approved linked-only intro distinguishes NULL from empty text.
 - [PDF image-size verification](pdf-image-size-verification.md) — repeated flat-color images deduplicate; use distinct high-detail synthetic images for representative size evidence.
 - [Customer QuickBooks sync](customer-qbo-sync-direction.md) — CQ1–CQ5 run in order; initial reconciliation gates all customer pushes, independently of build progress.
-- [QBO sync transactions](qbo-sync-transaction-boundary.md) — OAuth rotation must commit independently of customer reconciliation rollback.
+- [QBO sync transactions](qbo-sync-transaction-boundary.md) — OAuth rotation and invoice recovery evidence must survive local rollback; uncertain invoice creates are lookup-only.
 - [Artifact test runner context](artifact-test-runner.md) — archived baselines need the artifact-local launcher; identical Vitest versions can resolve different Vite peers.
 - [Browser checks and hot reload](browser-hot-reload-verification.md) — freeze app/locale edits during draft checks; distinguish HMR remounts from repeatable navigation failures.
 - [Customer pages direction](customer-pages-direction.md) — slices integrate sequentially; snow ownership has a production gate; customer notes are shared, not author-private.

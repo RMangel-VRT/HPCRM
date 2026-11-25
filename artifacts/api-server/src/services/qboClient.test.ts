@@ -81,6 +81,17 @@ function makeDeleteChain() {
 
 import { db } from "../db";
 
+describe("invoice request connection pinning", () => {
+  it.each([{ realmId: "other", environment: "sandbox" }, { realmId: "r1", environment: "production" }])(
+    "refuses changed remote-company identity before refresh or fetch", async expected => {
+      vi.mocked(db.select).mockReturnValue(makeSelectChain([{ companyId: "c1", realmId: "r1", environment: "sandbox",
+        status: "connected", tokenExpiresAt: new Date(0) }]) as never);
+      const { qboRequest } = await import("./qboClient");
+      await expect(qboRequest("c1", "POST", "/invoice", {}, expected)).rejects.toThrow("connection changed");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+});
+
 // ── isQboConfigured ────────────────────────────────────────────────────────────
 describe("isQboConfigured", () => {
   afterEach(() => setEnv());

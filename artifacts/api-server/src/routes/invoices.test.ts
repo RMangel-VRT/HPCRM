@@ -7,18 +7,24 @@ const mocks = vi.hoisted(() => ({
   listInvoices: vi.fn(), readInvoice: vi.fn(), readInvoiceEvents: vi.fn(), isInvoiceCenterEnabled: vi.fn(), log: vi.fn(),
   renderInvoicePdf: vi.fn(),
   previewEstimateRates: vi.fn(),
+  pushInvoice: vi.fn(), voidInvoice: vi.fn(), ensureIssuedInvoicePdf: vi.fn(), readIssuedInvoicePdf: vi.fn(),
 }));
 vi.mock("../services/invoices", () => mocks);
 vi.mock("../services/invoiceReads", () => mocks);
 vi.mock("../services/invoiceFeature", () => mocks);
 vi.mock("../services/invoicePdf", () => mocks);
 vi.mock("../services/estimateRates", () => mocks);
+vi.mock("../services/invoiceQbo", () => mocks);
+vi.mock("../services/invoiceIssuedPdf", () => mocks);
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerInvoiceRoutes } from "./invoices";
 import { InvoiceError } from "../services/invoiceErrors";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 
 const endpoints = [
+  ["post", "/api/invoices/i/push", { acknowledgeWarnings: true }, "pushInvoice", 200],
+  ["post", "/api/invoices/i/pdf/issued", {}, "ensureIssuedInvoicePdf", 200],
+  ["get", "/api/invoices/i/pdf/issued", {}, "readIssuedInvoicePdf", 200],
   ["get", "/api/invoices/i/labor-rates", {}, "previewEstimateRates", 200],
   ["get", "/api/invoices/i/pdf", {}, "renderInvoicePdf", 200],
   ["get", "/api/invoices", {}, "listInvoices", 200],
@@ -46,6 +52,28 @@ beforeEach(() => {
   for (const [key, fn] of Object.entries(mocks)) if (key !== "log") fn.mockResolvedValue({ id: "i" });
   mocks.isInvoiceCenterEnabled.mockResolvedValue(true);
   mocks.renderInvoicePdf.mockResolvedValue({ buffer: Buffer.from("%PDF fixture"), filename: "MA-1001.pdf" });
+  mocks.readIssuedInvoicePdf.mockResolvedValue({ buffer: Buffer.from("%PDF issued"), filename: "PR-1001.pdf" });
+});
+describe("invoice push, void and issued PDF boundaries", () => {
+  it("only allows active admins to void and validates a required reason", async () => {
+    for (const role of ["office", "field"]) expect((await request(appFor(role, "a", ["billing"]))
+      .post("/api/invoices/i/void").send({ reason: "Correction" })).status).toBe(403);
+    expect(mocks.voidInvoice).not.toHaveBeenCalled();
+    expect((await request(appFor()).post("/api/invoices/i/void").send({ reason: " " })).status).toBe(400);
+    expect((await request(appFor()).post("/api/invoices/i/void").send({ reason: "Correction" })).status).toBe(200);
+    expect(mocks.voidInvoice).toHaveBeenCalledWith("a", "actor", "i", { reason: "Correction" });
+  });
+  it("passes explicit warning acknowledgement, scopes stored PDF access, and exposes safe failures only", async () => {
+    expect((await request(appFor()).post("/api/invoices/i/push").send({ acknowledgeWarnings: true })).status).toBe(200);
+    expect(mocks.pushInvoice).toHaveBeenCalledWith("a", "actor", "i", { acknowledgeWarnings: true });
+    expect((await request(appFor()).post("/api/invoices/i/push").send({ acknowledgeWarnings: "yes" })).status).toBe(400);
+    mocks.pushInvoice.mockRejectedValueOnce(new InvoiceError(409, "DOC_NUMBER_IN_USE"));
+    expect((await request(appFor()).post("/api/invoices/i/push").send({})).body).toEqual({ error: "DOC_NUMBER_IN_USE" });
+    const pdf = await request(appFor()).get("/api/invoices/i/pdf/issued");
+    expect(pdf.headers["cache-control"]).toBe("no-store");
+    expect(pdf.headers["content-type"]).toContain("application/pdf");
+    expect(mocks.readIssuedInvoicePdf).toHaveBeenCalledWith("a", "i");
+  });
 });
 describe("invoice PDF disposition", () => {
   it("preserves unavailable-renderer handling without exposing internal details", async () => {
@@ -101,7 +129,7 @@ describe("all ten invoice route boundaries", () => {
     for (const role of ["admin", "office"]) {
       const response = await request(appFor(role))[method](url).set("X-Company-Id", "a").send(body);
       expect(response.status).toBe(success);
-      if (service === "renderInvoicePdf") expect(response.headers["content-type"]).toContain("application/pdf");
+      if (service === "renderInvoicePdf" || service === "readIssuedInvoicePdf") expect(response.headers["content-type"]).toContain("application/pdf");
       else expect(response.body).toEqual({ id: "i" });
       expect(response.headers["cache-control"]).toBe("no-store");
       expect(mocks[service].mock.calls.at(-1)?.[0]).toBe("a");

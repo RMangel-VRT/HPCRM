@@ -10,6 +10,7 @@ import { invoiceLineAmount, computeInvoiceTotals } from "./invoiceMath";
 import { discountColumns, versionDiscounts } from "@workspace/db/estimate-math";
 import { loadEstimateRateContext, resolveEstimateRate, isLaborRelevant } from "./estimateRates";
 import { invoicePayload } from "./invoiceReads";
+import { assertInvoiceNotClaimed } from "./invoicePushGuard";
 export { pushReadiness } from "./invoiceMath";
 
 const invoiceWhere = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
@@ -46,6 +47,7 @@ async function mutateDraft(companyId: string, id: string, work: (ctx: Context) =
   return db.transaction(async tx => {
     const invoice = requireInvoice((await tx.select().from(invoices).where(invoiceWhere(companyId, id)).for("update"))[0]);
     if (invoice.status !== "draft") throw new InvoiceError(409, "INVOICE_NOT_DRAFT");
+    await assertInvoiceNotClaimed(tx, companyId, id);
     await work({ tx, invoice });
     const lines = await tx.select().from(invoiceLines).where(linesWhere(companyId, id));
     const [current] = await tx.select().from(invoices).where(invoiceWhere(companyId, id));

@@ -30,7 +30,12 @@ export function InvoiceTotalsCard({ invoice, editable, onDiscount }: {
         <div className="border-t pt-2">
           <Row strong label={t("invoiceCenter.totals.preTax")} value={formatCents(invoice.preTaxTotalCents, lang)} testId="text-invoice-pretax" />
         </div>
-        <Row muted label={t("invoiceCenter.totals.tax")} value="—" testId="text-invoice-tax" />
+        <Row muted={invoice.taxCents == null} label={t("invoiceCenter.totals.tax")} value={invoice.taxCents == null ? "—" : formatCents(invoice.taxCents, lang)} testId="text-invoice-tax" />
+        {invoice.totalCents != null && (
+          <div className="border-t pt-2">
+            <Row strong label={t("invoiceCenter.totals.qboTotal")} value={formatCents(invoice.totalCents, lang)} testId="text-invoice-total" />
+          </div>
+        )}
       </div>
     </section>
   );

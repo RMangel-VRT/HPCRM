@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Redirect, useLocation, useParams } from "wouter";
-import { ArrowLeft, Ban, FileText, Upload } from "lucide-react";
+import { ArrowLeft, Ban, FileText, RefreshCw, Upload, XCircle } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { InvoiceDetailsCard } from "@/components/invoices/InvoiceDetailsCard";
 import { DEFAULT_MANUAL_CATEGORY, InvoiceLinesCard, type LinesActions } from "@/components/invoices/InvoiceLinesCard";
 import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
+import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
 import { queryClient } from "@/lib/queryClient";
 import {
   INVOICES_API, INVOICING_BASE, INVOICING_DRAFTS_PATH, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend, isFeatureDisabledError,
@@ -31,7 +32,7 @@ export default function InvoiceEditorPage() {
   if (!feature.enabled) return feature.settled ? <Redirect to={INVOICING_BASE} replace /> : <EditorSkeleton />;
   return (
     <InvoicingLayout key={`${companyId}:${userId}`} activeKey="drafts" companyId={companyId} userId={userId}>
-      <InvoiceEditor key={`${companyId}:${userId}:${params.id}`} id={params.id} companyId={companyId} userId={userId} />
+      <InvoiceEditor key={`${companyId}:${userId}:${params.id}`} id={params.id} companyId={companyId} userId={userId} isAdmin={user.activeRole === "admin"} />
     </InvoicingLayout>
   );
 }
@@ -48,13 +49,16 @@ function EditorSkeleton() {
   );
 }
 
-export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId: string; userId: string }) {
+export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: string; companyId: string; userId: string; isAdmin?: boolean }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const sameCompany = useCompanyGuard(companyId);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [pushOpen, setPushOpen] = useState(false);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [issuedPdfOpen, setIssuedPdfOpen] = useState(false);
   const [focus, setFocus] = useState<{ lineId: string; field: "description" | "quantity" } | null>(null);
   const detailKey = invoiceKeys.detail(companyId, userId, id);
   const q = useQuery<InvoiceDetailDto>({
@@ -71,13 +75,13 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
   // Mutations run one at a time, so each stored detail is newer than the last; no response can overwrite a later one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [busy, setBusy] = useState(0);
-  function run(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<InvoiceDetailDto | null> {
+  function run(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown, opts: { refetchOnError?: boolean } = {}): Promise<InvoiceDetailDto | null> {
     setBusy((n) => n + 1);
-    const next = queue.current.then(() => send(method, url, body)).finally(() => setBusy((n) => n - 1));
+    const next = queue.current.then(() => send(method, url, body, opts)).finally(() => setBusy((n) => n - 1));
     queue.current = next.catch(() => undefined);
     return next;
   }
-  async function send(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown): Promise<InvoiceDetailDto | null> {
+  async function send(method: "POST" | "PATCH" | "DELETE", url: string, body: unknown, opts: { refetchOnError?: boolean }): Promise<InvoiceDetailDto | null> {
     const captured = companyId;
     try {
       const detail = await invoiceSend<InvoiceDetailDto>(method, url, captured, body);
@@ -87,7 +91,8 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
     } catch (err) {
       if (!sameCompany(captured)) return null;
       if (isFeatureDisabledError(err)) { navigate(INVOICING_BASE, { replace: true }); return null; }
-      if (parseInvoiceError(err).code === "INVOICE_NOT_DRAFT") void queryClient.invalidateQueries({ queryKey: detailKey });
+      // A failed push refetches the server's readiness (and any saved push error); typed edits live in local state and stay.
+      if (opts.refetchOnError || parseInvoiceError(err).code === "INVOICE_NOT_DRAFT") void queryClient.invalidateQueries({ queryKey: detailKey });
       toast({ title: invoiceErrorMessage(err, t, invoice?.invoicePrefix), variant: "destructive" });
       return null;
     }
@@ -109,6 +114,10 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
   }
 
   const editable = invoice.status === "draft";
+  const issuedLike = invoice.status === "issued" || invoice.status === "void" || invoice.status === "superseded";
+  const pushReady = editable && invoice.pushReadiness?.ready === true;
+  const canPush = pushReady && busy === 0;
+  const pushHint = !editable ? null : !pushReady ? t("invoiceCenter.pushBlocked") : busy > 0 ? t("invoiceCenter.pushWaitSave") : null;
   const patch = async (p: PatchInvoiceInput) => !!(await runRef.current("PATCH", base, p));
   const actions: LinesActions = {
     addLabor: async (rateKey) => {
@@ -148,7 +157,7 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
           </div>
           <div className="flex flex-wrap gap-2">
             {editable && <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft"><Ban className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.cancel.action")}</Button>}
-            {editable ? (
+            {issuedLike ? null : editable ? (
               <Button size="sm" variant="outline" onClick={() => setPdfOpen(true)} data-testid="button-preview-pdf"><FileText className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.previewPdf")}</Button>
             ) : (
               <Tooltip>
@@ -158,12 +167,25 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
                 <TooltipContent>{t("invoiceCenter.pdfDraftOnly")}</TooltipContent>
               </Tooltip>
             )}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <span tabIndex={0} data-testid="wrap-push-qbo"><Button size="sm" disabled data-testid="button-push-qbo"><Upload className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.push")}</Button></span>
-              </TooltipTrigger>
-              <TooltipContent>{t("invoiceCenter.pushLater")}</TooltipContent>
-            </Tooltip>
+            {issuedLike && (invoice.pdfObjectKey ? (
+              <Button size="sm" variant="outline" onClick={() => setIssuedPdfOpen(true)} data-testid="button-issued-pdf"><FileText className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.issued.pdf")}</Button>
+            ) : (
+              <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => void runRef.current("POST", `${base}/pdf/issued`)} data-testid="button-make-pdf">
+                <RefreshCw className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.issued.makePdf")}</Button>
+            ))}
+            {invoice.status === "issued" && isAdmin && (
+              <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setVoidOpen(true)} data-testid="button-void-invoice"><XCircle className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.void.action")}</Button>
+            )}
+            {editable && (pushHint ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0} data-testid="wrap-push-qbo"><Button size="sm" disabled data-testid="button-push-qbo"><Upload className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.push")}</Button></span>
+                </TooltipTrigger>
+                <TooltipContent>{pushHint}</TooltipContent>
+              </Tooltip>
+            ) : (
+              <Button size="sm" disabled={!canPush} onClick={() => setPushOpen(true)} data-testid="button-push-qbo"><Upload className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.push")}</Button>
+            ))}
           </div>
         </div>
         {invoice.status === "cancelled" && (
@@ -174,6 +196,11 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
         )}
         {invoice.status !== "draft" && invoice.status !== "cancelled" && (
           <p className="text-xs text-muted-foreground" data-testid="text-read-only">{t("invoiceCenter.readOnly")}</p>
+        )}
+        <PushErrorBanner invoice={invoice} />
+        {issuedLike && <IssuedTiles invoice={invoice} />}
+        {issuedLike && !invoice.pdfObjectKey && (
+          <p className="text-xs text-[hsl(var(--est-warn))]" data-testid="text-pdf-missing">{t("invoiceCenter.issued.pdfMissing")}</p>
         )}
       </header>
 
@@ -199,6 +226,20 @@ export function InvoiceEditor({ id, companyId, userId }: { id: string; companyId
 
       <CancelDraftDialog open={cancelOpen} onOpenChange={setCancelOpen} number={invoice.number}
         onCancel={async (reason) => !!(await runRef.current("POST", `${base}/cancel`, { reason }))} />
+      {editable && (
+        <PushDialog canConfirm={pushReady && busy === 0} open={pushOpen} onOpenChange={setPushOpen} invoice={invoice}
+          onPush={async (acknowledgeWarnings) => !!(await runRef.current("POST", `${base}/push`, { acknowledgeWarnings }, { refetchOnError: true }))} />
+      )}
+      {isAdmin && invoice.status === "issued" && (
+        <VoidDialog open={voidOpen} onOpenChange={setVoidOpen} number={invoice.number}
+          onVoid={async (reason) => !!(await runRef.current("POST", `${base}/void`, { reason }))} />
+      )}
+      {issuedPdfOpen && invoice.pdfObjectKey && (
+        <DocumentPdfPreviewDialog open onClose={() => setIssuedPdfOpen(false)} companyId={companyId} url={`${base}/pdf/issued`}
+          fallbackFilename={`${invoice.number}.pdf`} reloadKey={invoice.pdfObjectKey}
+          filenameFromResponse={(res) => res.headers.get("Content-Disposition")?.match(/filename="([A-Z]{2}-\d+(?:-rev\d+)?\.pdf)"/)?.[1]}
+          onError={(err) => noteInvoiceError(err, companyId)} title={() => invoice.number} description={t("invoiceCenter.issued.pdfDesc")} frameTitle={t("invoiceCenter.pdf.frame", { number: invoice.number })} />
+      )}
       {pdfOpen && (
         <DocumentPdfPreviewDialog open onClose={() => setPdfOpen(false)} companyId={companyId} url={`${base}/pdf`}
           fallbackFilename={`${invoice.number}.pdf`} reloadKey={invoice.updatedAt}

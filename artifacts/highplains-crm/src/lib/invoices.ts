@@ -13,6 +13,7 @@ export const INVOICING_DRAFTS_PATH = `${INVOICING_BASE}/drafts`;
 export const INVOICING_IN_QBO_PATH = `${INVOICING_BASE}/in-quickbooks`;
 export const INVOICING_PAID_PATH = `${INVOICING_BASE}/paid`;
 export const INVOICING_QBO_REVIEW_PATH = `${INVOICING_BASE}/quickbooks-review`;
+export const QBO_ITEMS_SETTINGS_PATH = "/dashboard/estimates/settings/quickbooks";
 export const QBO_CUSTOMERS_PATH = "/dashboard/settings/qbo-customers";
 export const invoiceEditorPath = (id: string) => `${INVOICING_BASE}/invoices/${encodeURIComponent(id)}`;
 export const isInvoicingPage = (location: string) => location === INVOICING_BASE || location.startsWith(`${INVOICING_BASE}/`);
@@ -109,6 +110,19 @@ export function parseInvoiceError(error: unknown): InvoiceErrorInfo {
   return { status: Number(m[1]), code };
 }
 
+/** Safe server codes from push, void and issued-PDF calls that have their own plain wording. */
+export const PUSH_ERROR_CODES = new Set([
+  "DOC_NUMBER_IN_USE", "PUSH_IN_PROGRESS", "NOT_READY", "WARNINGS_NOT_ACKNOWLEDGED", "QBO_NOT_CONNECTED", "QBO_WRITE_OFF",
+  "QBO_AUTH", "QBO_VALIDATION", "QBO_UNAVAILABLE", "QBO_ERROR", "CATEGORY_NOT_LINKED", "CUSTOMER_NOT_SYNCED", "CUSTOMER_NOT_LINKED",
+  "INVOICE_NOT_ISSUED", "VOID_REQUIRES_ADMIN", "PDF_RENDER_FAILED", "PDF_NOT_READY", "REASON_REQUIRED",
+  "QBO_OUTCOME_UNKNOWN", "PUSH_RECOVERY_REQUIRED", "QBO_REQUEST_FAILED", "QBO_INVALID_RESPONSE", "QBO_COMPANY_CHANGED", "QBO_ISSUANCE_NOT_VERIFIED",
+  "QBO_SANDBOX_REQUIRED", "QBO_STALE_OBJECT", "ADMIN_REQUIRED", "ISSUED_PDF_NOT_FOUND",
+]);
+/** Error text for a persisted lastPushError: known codes translate, anything else uses the generic push failure. */
+export function pushErrorText(err: { code: string; message: string }, t: (key: string, opts?: Record<string, unknown>) => string): string {
+  return PUSH_ERROR_CODES.has(err.code) ? t(`invoiceCenter.errors.push.${err.code}`) : t("invoiceCenter.errors.push.QBO_ERROR");
+}
+
 type T = (key: string, opts?: Record<string, unknown>) => string;
 /** Plain-English message for any invoice request failure. */
 export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix): string {
@@ -119,6 +133,9 @@ export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix
   if (code === "INVOICE_CENTER_DISABLED") return t("invoiceCenter.errors.disabled");
   if (code === "CUSTOMER_NOT_FOUND") return t("invoiceCenter.errors.customerNotFound");
   if (code === "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE") return t("invoiceCenter.errors.customerLocked");
+  if (code && PUSH_ERROR_CODES.has(code)) return t(`invoiceCenter.errors.push.${code}`);
+  if (status === 409) return t("invoiceCenter.errors.conflict");
+  if (status === 502 || status === 503 || status === 504) return t("invoiceCenter.errors.qboUnavailable");
   if (status === 422) return t("invoiceCenter.errors.tooLarge");
   if (status === 404) return t("invoiceCenter.errors.notFound");
   if (status === 403) return t("invoiceCenter.errors.forbidden");

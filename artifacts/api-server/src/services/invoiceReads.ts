@@ -1,10 +1,11 @@
 import { and, eq, desc, asc, or, ilike, sql, inArray } from "drizzle-orm";
-import { invoices, invoiceLines, invoiceEvents, customers, type Invoice } from "@workspace/db";
+import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, customers, type Invoice } from "@workspace/db";
 import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
 import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
 import { versionDiscounts } from "@workspace/db/estimate-math";
+import { invoiceQboContext, extendInvoiceReadiness } from "./invoiceReadiness";
 
 type Reader = AppTransaction | typeof db;
 /** One consistent JSON boundary for direct service callers and HTTP responses. */
@@ -16,12 +17,17 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   const lines = await tx.select().from(invoiceLines)
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id)))
     .orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.createdAt), asc(invoiceLines.id));
+  const context = await invoiceQboContext(tx, companyId, invoice.customerId);
+  const [lastPush] = await tx.select().from(invoiceQboPushes).where(and(eq(invoiceQboPushes.companyId, companyId),
+    eq(invoiceQboPushes.invoiceId, invoice.id), eq(invoiceQboPushes.revision, invoice.revision)))
+    .orderBy(desc(invoiceQboPushes.updatedAt)).limit(1);
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
     customerName: customer.name, lines, lineCount: lines.length,
     propertyAddress: propertyAddress(customer),
     unpricedCount: lines.filter(l => l.amountCents === null).length,
-    pushReadiness: pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
-      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }),
+    lastPushError: lastPush?.errorCode ? { code: lastPush.errorCode, message: lastPush.errorMessage ?? "QuickBooks operation failed" } : null,
+    pushReadiness: extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
+      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context),
   });
 }
 export async function readInvoice(companyId: string, id: string): Promise<InvoiceDetailDto> {
@@ -55,6 +61,8 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
     const members = byInvoice.get(invoice.id) ?? [];
     return json<InvoiceListItemDto>({
     ...invoice, customerName, lineCount: members.length, unpricedCount: members.filter(l => l.amountCents === null).length,
+    // The list retains its two-query draft summary. Authoritative push gates are
+    // evaluated on the detail and again inside the serialized push claim.
     pushReadiness: pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,
       preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId }),
     number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
