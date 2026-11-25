@@ -1,4 +1,4 @@
-import { communicationAuditLog, communicationLinks, communications, estimateVersions, unsortedEmails } from "@workspace/db";
+import { communicationAuditLog, communicationLinks, communications, estimateVersions, invoiceSends, unsortedEmails } from "@workspace/db";
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import type { AppTransaction } from "../db";
 import { isRfcMessageId, type SendEmailResult } from "./gmailSender";
@@ -35,6 +35,9 @@ export async function mergeSentCopy(tx: AppTransaction, companyId: string, canon
 }
 
 export async function hasEstimateReceiptReference(tx: AppTransaction, companyId: string, id: string) {
+  const [invoice] = await tx.select({ id: invoiceSends.id }).from(invoiceSends)
+    .where(and(eq(invoiceSends.companyId, companyId), eq(invoiceSends.communicationId, id))).limit(1);
+  if (invoice) return true;
   const [referenced] = await tx.select({ id: estimateVersions.id }).from(estimateVersions)
     .where(and(eq(estimateVersions.companyId, companyId), sql`(
       ${estimateVersions.emailIssue}->>'firstCommunicationId' = ${id}

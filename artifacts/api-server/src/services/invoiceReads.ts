@@ -1,5 +1,5 @@
 import { and, eq, desc, asc, or, ilike, sql, inArray } from "drizzle-orm";
-import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, customers, type Invoice } from "@workspace/db";
+import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, invoiceSends, customers, type Invoice } from "@workspace/db";
 import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
@@ -21,7 +21,11 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   const [lastPush] = await tx.select().from(invoiceQboPushes).where(and(eq(invoiceQboPushes.companyId, companyId),
     eq(invoiceQboPushes.invoiceId, invoice.id), eq(invoiceQboPushes.revision, invoice.revision)))
     .orderBy(desc(invoiceQboPushes.updatedAt)).limit(1);
+  const [lastSent] = invoice.status !== "draft" ? await tx.select({ sentAt: invoiceSends.sentAt, to: invoiceSends.toAddresses })
+    .from(invoiceSends).where(and(eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, invoice.id),
+      eq(invoiceSends.revision, invoice.revision), eq(invoiceSends.status, "sent"))).orderBy(desc(invoiceSends.sentAt)).limit(1) : [];
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
+    lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
     customerName: customer.name, lines, lineCount: lines.length,
     propertyAddress: propertyAddress(customer),
     unpricedCount: lines.filter(l => l.amountCents === null).length,
@@ -48,7 +52,11 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
     filters.push(or(ilike(invoices.title, search), ilike(customers.name, search),
       ilike(sql`${invoices.invoicePrefix} || '-' || ${invoices.invoiceSeq}::text`, search))!);
   }
-  const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId }).from(invoices)
+  const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId,
+    lastSent: sql<{ sentAt: string; to: string[] } | null>`(SELECT jsonb_build_object('sentAt', s.sent_at, 'to', s.to_addresses)
+      FROM invoice_sends s WHERE s.company_id = invoices.company_id AND s.invoice_id = invoices.id
+      AND s.revision = invoices.revision AND s.status = 'sent' ORDER BY s.sent_at DESC LIMIT 1)`,
+  }).from(invoices)
     .innerJoin(customers, and(eq(customers.id, invoices.customerId), eq(customers.companyId, companyId)))
     .where(and(...filters)).orderBy(desc(invoices.updatedAt), asc(invoices.id));
   const lines = rows.length ? await db.select().from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId),
@@ -57,10 +65,11 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   for (const line of lines) {
     const group = byInvoice.get(line.invoiceId) ?? []; group.push(line); byInvoice.set(line.invoiceId, group);
   }
-  return rows.map(({ invoice, customerName, qboCustomerId }) => {
+  return rows.map(({ invoice, customerName, qboCustomerId, lastSent }) => {
     const members = byInvoice.get(invoice.id) ?? [];
     return json<InvoiceListItemDto>({
     ...invoice, customerName, lineCount: members.length, unpricedCount: members.filter(l => l.amountCents === null).length,
+    lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
     // The list retains its two-query draft summary. Authoritative push gates are
     // evaluated on the detail and again inside the serialized push claim.
     pushReadiness: pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,

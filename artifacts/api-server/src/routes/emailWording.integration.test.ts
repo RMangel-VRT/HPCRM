@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import express from "express";
 import request from "supertest";
 import { eq } from "drizzle-orm";
-import { companies, companyDocumentSettings, companyEmailWording, communicationAuditLog, emailRules, emailTemplates, users,
+import { companies, companyDocumentSettings, companyEmailWording, communicationAuditLog, emailRules, emailTemplates, users, settings,
   LEGACY_CHEMICAL_TEMPLATE_NAMES } from "@workspace/db";
 import { expect, it } from "vitest";
 import { db, inTransaction } from "../db";
@@ -41,8 +41,20 @@ it("scopes wording, audits writes and uses the real estimate and chemical render
     const draft = { ...original, subject: "Review {estimateNumber} — {customerName}", intro: "A note from {companyName}." };
     const list = await api.get(root).set("x-role", "office").expect(200);
     expect(list.body).toHaveLength(14);
-    expect(new Set(list.body.map((e: { key: string }) => e.key))).toEqual(new Set(Object.keys(DEFAULT_WORDING)));
-    for (const { key, wording, placeholders } of list.body) {
+    const legacyPreview = await api.post(`${root}/invoice_project/preview`).send(DEFAULT_WORDING.invoice_project).expect(200);
+    expect(legacyPreview.body.text).toContain("Plant warranty");
+    for (const key of ["invoice_snow", "invoice_revised", "statement"]) {
+      await api.post(`${root}/${key}/preview`).send(DEFAULT_WORDING[key as keyof typeof DEFAULT_WORDING]).expect(404);
+      await api.put(`${root}/${key}`).send(DEFAULT_WORDING[key as keyof typeof DEFAULT_WORDING]).expect(404);
+      await api.delete(`${root}/${key}`).expect(404);
+    }
+    await tx.insert(settings).values({ companyId: a, companyName: "A & Lawn", featureFlags: '{"invoiceCenter":true}' });
+    const enabledList = await api.get(root).expect(200);
+    expect(enabledList.body).toHaveLength(17);
+    const livePreview = await api.post(`${root}/invoice_project/preview`).send(DEFAULT_WORDING.invoice_project).expect(200);
+    expect(livePreview.body.text).not.toContain("Plant warranty");
+    expect(new Set(enabledList.body.map((e: { key: string }) => e.key))).toEqual(new Set(Object.keys(DEFAULT_WORDING)));
+    for (const { key, wording, placeholders } of enabledList.body) {
       const result = await api.post(`${root}/${key}/preview`).set("x-role", "office").send(wording).expect(200);
       expect(result.body).toMatchObject({ subject: expect.any(String), preview: expect.any(String), html: expect.any(String),
         text: expect.stringContaining("123 Sample St"), fieldErrors: null });

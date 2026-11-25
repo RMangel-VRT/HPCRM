@@ -1,5 +1,48 @@
 # Invoice Center IC1: data foundation and draft API
 
+## IC5 extension — issued invoice Gmail delivery
+
+All invoice routes retain billing access, the captured `X-Company-Id` expectation,
+company scoping, no-store responses and the company `invoiceCenter` gate.
+
+- `GET /api/invoices/:id/send-preview?subject=...&note=...` accepts optional
+  send-local text and returns `{subject,html,text,defaultTo,sender,attachment,
+  history,blocked}`. `attachment` contains `filename` and byte `size`; history
+  contains send attempts with dates, recipients, subjects, status and actor/
+  communication references. `sender` is null when the approved visible shared
+  info mailbox is unavailable. `blocked` is null, `INVOICE_EMAIL_IN_PROGRESS`,
+  or `INVOICE_EMAIL_DELIVERY_UNCERTAIN`.
+- Only `issued` invoices with an existing issued PDF and QuickBooks mirror
+  balance/tax/due date can preview or send. Missing PDF returns 409
+  `PDF_NOT_READY`; use the existing IC3 `POST /:id/pdf/issued` first.
+- `POST /api/invoices/:id/send` accepts `{to:string[],subject?:string,note?:string}`
+  and returns the updated `InvoiceDetailDto`. Addresses are validated and
+  case-insensitively deduplicated. Defaults are a read-only projection of the
+  company-qualified QuickBooks customer-cache email, split at commas/semicolons.
+  Neither preview nor send rewrites customer or QuickBooks recipient data.
+- The approved sender is the visible, connected, active shared
+  `info@highplainsprop.com` mailbox, with Gmail OAuth. No SendGrid fallback.
+- A committed hidden Gmail communication and pending `invoice_sends` row reserve
+  the RFC Message-ID before transport. Invoice row locks and the partial unique
+  pending index block overlapping sends. Acknowledgement uses the shared Gmail
+  receipt reconciliation and reveals the original communication, never a second
+  thread row. A definitive rejection releases the hidden communication and marks
+  the attempt failed; an uncertain result retains the claim and blocks retries.
+  Receipt-persistence failure likewise never releases a claim or retries Gmail.
+- Acknowledged sends update delivery state and append an attributed `sent` event;
+  rejected/uncertain sends append a safe `send_failed` event. Re-sends create a
+  new attempt and message. `email_log_id` remains unused; `communication_id` links
+  the canonical Gmail communication. Pending/uncertain sends also block voiding,
+  and an existing pending void blocks sending.
+- List/detail add `lastSentAt` and `lastSentTo` for the current revision. The list
+  still uses two queries, including its correlated latest-receipt projection.
+- The wording catalog adds `invoice_snow`, `invoice_revised`, and `statement`;
+  new keys are hidden and their settings routes return disabled 404 while
+  Invoice Center is off. Only PR/MA/SN sending is implemented. Revised invoices,
+  statements, reminders, batch sending, and ambiguous-send recovery remain out
+  of this slice. Existing wording entries and legacy billing remain unchanged
+  with the flag off.
+
 ## IC2 extension — current contract
 
 The original IC1 handoff below is historical where this section supersedes it.

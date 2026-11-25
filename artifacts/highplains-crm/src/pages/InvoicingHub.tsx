@@ -49,8 +49,9 @@ function PageHead({ title, sub, onNew }: { title: string; sub?: string; onNew?: 
   );
 }
 
-function ListBody({ query, rows, empty, emptyTestId, compact, qbo }: {
+function ListBody({ query, rows, empty, emptyTestId, compact, qbo, send }: {
   query: ReturnType<typeof useInvoiceList>; rows: InvoiceListItemDto[]; empty: string; emptyTestId: string; compact?: boolean; qbo?: boolean;
+  send?: { companyId: string; userId: string };
 }) {
   const { t } = useTranslation();
   if (query.isLoading) return <InvoiceTableSkeleton />;
@@ -61,7 +62,7 @@ function ListBody({ query, rows, empty, emptyTestId, compact, qbo }: {
     </div>
   );
   if (!rows.length) return <InvoiceEmpty text={empty} testId={emptyTestId} />;
-  return <InvoiceTable rows={rows} compact={compact} qbo={qbo} />;
+  return <InvoiceTable rows={rows} compact={compact} qbo={qbo} send={send} />;
 }
 
 const newestFirst = (a: InvoiceListItemDto, b: InvoiceListItemDto) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
@@ -131,7 +132,7 @@ function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quick
       <PageHead title={t(inQbo ? "invoiceCenter.rail.inQuickBooks" : "invoiceCenter.rail.paid")} />
       <Section title={<>{t(inQbo ? "invoiceCenter.rail.inQuickBooks" : "invoiceCenter.rail.paid")} <span className="font-normal text-muted-foreground">· {rows.length}</span></>}>
         <ListBody query={list} rows={rows} empty={t(inQbo ? "invoiceCenter.empty.inQuickBooks" : "invoiceCenter.empty.paid")}
-          emptyTestId={inQbo ? "empty-in-quickbooks" : "empty-paid"} qbo={inQbo} />
+          emptyTestId={inQbo ? "empty-in-quickbooks" : "empty-paid"} qbo={inQbo} send={inQbo ? { companyId, userId } : undefined} />
       </Section>
     </div>
   );

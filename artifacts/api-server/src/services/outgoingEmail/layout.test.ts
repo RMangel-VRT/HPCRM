@@ -98,9 +98,9 @@ describe("wording catalog", () => {
       .toThrow("Unknown email placeholder: CompanyPhone");
     expect(() => fillWording("{total}", { total: "$4" }, PLACEHOLDERS.documents)).toThrow("Unknown email placeholder: total");
   });
-  it("provides all six fields for each of the 14 approved keys", () => {
+  it("provides all six fields for each of the 17 approved keys", () => {
     const keys = Object.keys(DEFAULT_WORDING) as EmailKey[];
-    expect(keys).toHaveLength(14);
+    expect(keys).toHaveLength(17);
     for (const key of keys) {
       expect(Object.keys(DEFAULT_WORDING[key])).toEqual([...WORDING_FIELDS]);
       const values = Object.fromEntries(PLACEHOLDERS[key].map(name => [name, `valueFor${name}`]));

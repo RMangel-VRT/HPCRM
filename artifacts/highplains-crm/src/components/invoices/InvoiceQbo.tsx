@@ -181,7 +181,13 @@ export function IssuedTiles({ invoice }: { invoice: InvoiceDetailDto }) {
             {invoice.dueDate && t("invoiceCenter.issued.due", { date: formatDenver(`${invoice.dueDate}T12:00:00Z`, lang, false) })}
           </span>} />
         <Tile testId="tile-sent" label={t("invoiceCenter.issued.sent")} tone={invoice.deliveryState === "sent" ? "ok" : invoice.deliveryState === "failed" ? "bad" : "muted"}
-          value={t(`invoiceCenter.issued.delivery.${invoice.deliveryState}`)} sub={t("invoiceCenter.issued.sendLater")} />
+          value={t(`invoiceCenter.issued.delivery.${invoice.deliveryState}`)}
+          sub={invoice.lastSentAt ? (
+            <span data-testid="text-tile-sent-detail">
+              <span className="tabular-nums">{invoice.deliveryState === "sent" ? formatDenver(invoice.lastSentAt, lang) : t("invoiceCenter.issued.lastSent", { when: formatDenver(invoice.lastSentAt, lang) })}</span>
+              {invoice.lastSentTo?.length ? <span className="block truncate" title={invoice.lastSentTo.join(", ")}>{t("invoiceCenter.issued.sentTo", { to: invoice.lastSentTo.join(", ") })}</span> : null}
+            </span>
+          ) : null} />
       </div>
     </div>
   );

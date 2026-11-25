@@ -83,3 +83,4 @@
 - [Generated Zod compatibility](generated-zod-compatibility.md) — use the same Zod entry point as Orval when composing generated validators.
 - [Estimate discount boundaries](estimate-discount-boundaries.md) — labor first, then total; subtotal stays gross; frozen total falls back to frozen subtotal.
 - [PostgreSQL CHECK NULL safety](postgres-check-null-safety.md) — NULL-valued check expressions pass; pairing checks need explicit NOT NULL guards and a real-DB test.
+- [Integration fixture workers](integration-fixture-workers.md) — stop development API workers during fake-token database tests; workers can change fixture connection status mid-run.

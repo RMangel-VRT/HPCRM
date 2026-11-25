@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   renderInvoicePdf: vi.fn(),
   previewEstimateRates: vi.fn(),
   pushInvoice: vi.fn(), voidInvoice: vi.fn(), ensureIssuedInvoicePdf: vi.fn(), readIssuedInvoicePdf: vi.fn(),
+  emailInvoice: vi.fn(), previewInvoiceEmail: vi.fn(),
 }));
 vi.mock("../services/invoices", () => mocks);
 vi.mock("../services/invoiceReads", () => mocks);
@@ -16,12 +17,15 @@ vi.mock("../services/invoicePdf", () => mocks);
 vi.mock("../services/estimateRates", () => mocks);
 vi.mock("../services/invoiceQbo", () => mocks);
 vi.mock("../services/invoiceIssuedPdf", () => mocks);
+vi.mock("../services/invoiceEmail", () => mocks);
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerInvoiceRoutes } from "./invoices";
 import { InvoiceError } from "../services/invoiceErrors";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 
 const endpoints = [
+  ["post", "/api/invoices/i/send", { to: ["owner@example.test"] }, "emailInvoice", 200],
+  ["get", "/api/invoices/i/send-preview", {}, "previewInvoiceEmail", 200],
   ["post", "/api/invoices/i/push", { acknowledgeWarnings: true }, "pushInvoice", 200],
   ["post", "/api/invoices/i/pdf/issued", {}, "ensureIssuedInvoicePdf", 200],
   ["get", "/api/invoices/i/pdf/issued", {}, "readIssuedInvoicePdf", 200],
@@ -132,7 +136,9 @@ describe("all ten invoice route boundaries", () => {
       if (service === "renderInvoicePdf" || service === "readIssuedInvoicePdf") expect(response.headers["content-type"]).toContain("application/pdf");
       else expect(response.body).toEqual({ id: "i" });
       expect(response.headers["cache-control"]).toBe("no-store");
-      expect(mocks[service].mock.calls.at(-1)?.[0]).toBe("a");
+      const firstArg = mocks[service].mock.calls.at(-1)?.[0];
+      if (service === "emailInvoice" || service === "previewInvoiceEmail") expect(firstArg.activeCompanyId).toBe("a");
+      else expect(firstArg).toBe("a");
     }
   });
   it.each(endpoints)("returns disabled 404 before parsing input on %s %s", async (method, url, _body, service) => {

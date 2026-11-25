@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { pgTable, varchar, text, integer, numeric, boolean, timestamp, date, jsonb, unique, uniqueIndex, index, check, type AnyPgColumn, primaryKey, foreignKey } from "drizzle-orm/pg-core";
-import { companies, customers, users, emailLogs, agreementTerms } from "./schema";
+import { companies, customers, users, emailLogs, agreementTerms, communications } from "./schema";
 import type { EstimateDiscountKind } from "../estimateContracts";
 import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES } from "../invoiceContracts";
 export * from "../invoiceContracts";
@@ -125,13 +125,16 @@ export const invoiceSends = pgTable("invoice_sends", {
   id: id(), companyId: company(), invoiceId: invoiceRef(), revision: integer("revision").notNull(),
   toAddresses: text("to_addresses").array().notNull(), subject: text("subject"),
   emailLogId: varchar("email_log_id"),
+  communicationId: varchar("communication_id"),
   pdfObjectKey: text("pdf_object_key"), status: text("status").notNull(),
   sentById: user("sent_by_id"), sentAt: timestamp("sent_at"), createdAt: created(),
 }, (t) => [
-  check("invoice_sends_status_check", sql`${t.status} IN ('sent','failed')`),
+  check("invoice_sends_status_v2_check", sql`${t.status} IN ('pending','uncertain','sent','failed')`),
+  uniqueIndex("invoice_sends_pending_idx").on(t.companyId, t.invoiceId).where(sql`${t.status} IN ('pending','uncertain')`),
   primaryKey({ name: "invoice_sends_pkey", columns: [t.id] }),
   foreignKey({ name: "invoice_sends_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "invoice_sends_email_log_id_fkey", columns: [t.emailLogId], foreignColumns: [emailLogs.id] }).onDelete("set null"),
+  foreignKey({ name: "invoice_sends_communication_id_fkey", columns: [t.communicationId], foreignColumns: [communications.id] }).onDelete("set null"),
   foreignKey({ name: "invoice_sends_invoice_id_fkey", columns: [t.invoiceId], foreignColumns: [invoices.id] }).onDelete("cascade"),
   foreignKey({ name: "invoice_sends_sent_by_id_fkey", columns: [t.sentById], foreignColumns: [users.id] }).onDelete("set null"),
 ]);

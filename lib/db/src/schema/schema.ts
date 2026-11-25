@@ -2420,7 +2420,7 @@ export const companyEmailWording = pgTable("company_email_wording", {
   updatedById: varchar("updated_by_id"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
-  check("company_email_wording_email_key_check", sql`${table.emailKey} IN (${sql.raw(EMAIL_WORDING_KEYS.map(key => `'${key}'`).join(", "))})`),
+  check("company_email_wording_email_key_v2_check", sql`${table.emailKey} IN (${sql.raw(EMAIL_WORDING_KEYS.map(key => `'${key}'`).join(", "))})`),
   unique("company_email_wording_company_key_unique").on(table.companyId, table.emailKey),
   foreignKey({ name: "company_email_wording_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "company_email_wording_updated_by_id_fkey", columns: [table.updatedById], foreignColumns: [users.id] }).onDelete("set null"),
@@ -4016,7 +4016,7 @@ export const communications = pgTable("communications", {
   bccAddresses: text("bcc_addresses").array().default(sql`'{}'::text[]`),
   receivedAt: timestamp("received_at"),
   providerThreadId: text("provider_thread_id"),
-  routingMethod: text("routing_method").$type<"manual" | "email_match" | "thread_match" | "content_match" | "llm" | "company_documents" | "estimate_email">(),
+  routingMethod: text("routing_method").$type<"manual" | "email_match" | "thread_match" | "content_match" | "llm" | "company_documents" | "estimate_email" | "invoice_email">(),
   routingConfidence: real("routing_confidence"),
   attachmentsJson: jsonb("attachments_json").default(sql`'[]'::jsonb`),
   automationRuleId: varchar("automation_rule_id"),

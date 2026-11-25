@@ -541,3 +541,166 @@ describe("helpers and translations", () => {
     expect(screen.getByTestId("button-new-invoice").textContent).toBe("Nueva factura");
   });
 });
+
+describe("IC5 send invoices", () => {
+  const issued = (over: Record<string, unknown> = {}) => inv({ status: "issued", qboState: "reconciled", taxCents: 1241, totalCents: 18241, balanceCents: 18241,
+    dueDate: "2026-12-24", pdfObjectKey: "invoices/PR-1001/r0.pdf", issuedAt: T, qboLastSyncedAt: T, ...over });
+  const pv = (over: Record<string, unknown> = {}) => ({ subject: "Invoice PR-1001 – Northview", html: "<p>Hello</p>", text: "Hello",
+    defaultTo: ["ap@northview.com", "board@northview.com"], sender: "info@highplainsprop.com",
+    attachment: { filename: "PR-1001 – Replace 3 dead junipers.pdf", size: 48213 }, history: [], blocked: null, ...over });
+  const openDialog = async () => { fireEvent.click(await screen.findByTestId("button-send-invoice")); return within(await screen.findByTestId("dialog-send-invoice")); };
+
+  it("shows chips, help, sandboxed preview; add/remove; send posts recipients with company header", async () => {
+    editorRoutes({ "GET /api/invoices/i1/send-preview": pv(),
+      "POST /api/invoices/i1/send": () => issued({ deliveryState: "sent", lastSentAt: T, lastSentTo: ["ap@northview.com", "x@y.com"] }) }, issued());
+    mountEditor();
+    const dlg = await openDialog();
+    await dlg.findByTestId("chip-recipient-ap@northview.com");
+    expect(dlg.getByTestId("text-recipient-help").textContent).toBe("To change these for good, edit the customer's email in QuickBooks.");
+    expect(dlg.getByTestId("text-send-sender").textContent).toBe("info@highplainsprop.com");
+    const frame = dlg.getByTestId("frame-send-preview");
+    expect(frame.getAttribute("sandbox")).toBe("");
+    fireEvent.click(dlg.getByTestId("button-remove-recipient-board@northview.com"));
+    fireEvent.change(dlg.getByTestId("input-add-recipient"), { target: { value: "not-an-email" } });
+    fireEvent.click(dlg.getByTestId("button-add-recipient"));
+    expect(dlg.getByTestId("text-recipient-invalid")).toBeTruthy();
+    fireEvent.change(dlg.getByTestId("input-add-recipient"), { target: { value: "x@y.com; AP@northview.com" } });
+    fireEvent.click(dlg.getByTestId("button-add-recipient"));
+    expect(dlg.getByTestId("chip-recipient-x@y.com")).toBeTruthy();
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false), { timeout: 2000 });
+    fireEvent.click(dlg.getByTestId("button-send-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("dialog-send-invoice")).toBeNull());
+    const call = sent("POST", "/api/invoices/i1/send")[0];
+    expect(call[2]).toEqual({ to: ["ap@northview.com", "x@y.com"] });
+    expect(call[3].headers).toMatchObject({ "X-Company-Id": "c1" });
+    expect(screen.getByTestId("tile-sent-value").textContent).toBe("Sent");
+    expect(screen.getByTestId("text-tile-sent-detail").textContent).toContain("x@y.com");
+  });
+
+  it("no recipients disables send; missing sender disables send with error", async () => {
+    editorRoutes({ "GET /api/invoices/i1/send-preview": pv({ defaultTo: [], sender: null }) }, issued());
+    mountEditor();
+    const dlg = await openDialog();
+    await dlg.findByTestId("text-no-recipients");
+    expect(dlg.getByTestId("text-send-sender-missing").textContent).toContain("info@");
+    await new Promise((r) => setTimeout(r, 500));
+    expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(true);
+  });
+
+  it("note change refetches preview via URLSearchParams and holds send until fresh", async () => {
+    editorRoutes({ "GET /api/invoices/i1/send-preview": pv() }, issued());
+    mountEditor();
+    const dlg = await openDialog();
+    await dlg.findByTestId("frame-send-preview");
+    fireEvent.change(dlg.getByTestId("input-send-note"), { target: { value: "Thanks & see you" } });
+    expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(true);
+    await waitFor(() => expect(fx.request.mock.calls.some((c) => String(c[1]).includes("note=Thanks+%26+see+you"))).toBe(true), { timeout: 2000 });
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false), { timeout: 2000 });
+  });
+
+  it("re-send shows history with date and recipients after a later failed attempt; uncertain blocks", async () => {
+    const history = [
+      { id: "s1", toAddresses: ["ap@northview.com"], subject: "x", status: "sent", sentAt: T, createdAt: T, sentById: "u1", communicationId: "m1" },
+      { id: "s2", toAddresses: ["new@northview.com"], subject: "x", status: "failed", sentAt: null, createdAt: "2026-11-25T10:00:00.000Z", sentById: "u1", communicationId: null },
+    ];
+    editorRoutes({ "GET /api/invoices/i1/send-preview": pv({ history, blocked: "INVOICE_EMAIL_DELIVERY_UNCERTAIN" }) },
+      issued({ deliveryState: "failed", lastSentAt: T, lastSentTo: ["ap@northview.com"] }));
+    mountEditor();
+    expect((await screen.findByTestId("button-send-invoice")).textContent).toBe("Re-send");
+    expect(screen.getByTestId("text-tile-sent-detail").textContent).toContain("ap@northview.com");
+    const dlg = await openDialog();
+    expect((await dlg.findByTestId("row-send-s1")).textContent).toContain("ap@northview.com");
+    expect(dlg.getByTestId("status-send-s2").textContent).toBe("Failed");
+    expect(screen.getByTestId("text-send-blocked").textContent).toContain("couldn't confirm");
+    expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(true);
+  });
+
+  it("send failure shows a safe translated error and refetches", async () => {
+    let gets = 0;
+    editorRoutes({ "GET /api/invoices/i1/send-preview": () => { gets++; return pv(); },
+      "POST /api/invoices/i1/send": new Error('502: {"error":"INVOICE_EMAIL_FAILED","message":"raw smtp"}') }, issued());
+    mountEditor();
+    const dlg = await openDialog();
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false), { timeout: 2000 });
+    fireEvent.click(dlg.getByTestId("button-send-confirm"));
+    expect((await screen.findByTestId("text-send-error")).textContent).toContain("Gmail didn't send");
+    expect(document.body.textContent).not.toContain("raw smtp");
+    await waitFor(() => expect(gets).toBeGreaterThan(1));
+  });
+
+  it("a failed fresh preview disables send even with a previous preview shown", async () => {
+    editorRoutes({ "GET /api/invoices/i1/send-preview": (_b: unknown) => pv() }, issued());
+    let fail = false;
+    const base = handler;
+    handler = (m, u, b, o) => (fail && u.includes("send-preview") ? (() => { throw new Error('500: {"error":"X"}'); })() : base(m, u, b, o));
+    mountEditor();
+    const dlg = await openDialog();
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false), { timeout: 2000 });
+    fail = true;
+    fireEvent.change(dlg.getByTestId("input-send-note"), { target: { value: "x" } });
+    await waitFor(() => expect(screen.queryByTestId("send-preview-stale-error") ?? screen.queryByTestId("send-preview-error")).toBeTruthy(), { timeout: 2000 });
+    expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(true);
+  });
+
+  it("a typed but un-added address blocks send until Add, so nothing is dropped", async () => {
+    editorRoutes({ "GET /api/invoices/i1/send-preview": pv(), "POST /api/invoices/i1/send": () => issued({ deliveryState: "sent" }) }, issued());
+    mountEditor();
+    const dlg = await openDialog();
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false), { timeout: 2000 });
+    fireEvent.change(dlg.getByTestId("input-add-recipient"), { target: { value: "late@northview.com" } });
+    expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(true);
+    expect(dlg.getByTestId("text-send-hint").textContent).toContain("Press Add");
+    fireEvent.click(dlg.getByTestId("button-add-recipient"));
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false));
+    fireEvent.click(dlg.getByTestId("button-send-confirm"));
+    await waitFor(() => expect(sent("POST", "/api/invoices/i1/send")).toHaveLength(1));
+    expect((sent("POST", "/api/invoices/i1/send")[0][2] as { to: string[] }).to).toContain("late@northview.com");
+  });
+
+  it("Escape does not close the dialog while sending", async () => {
+    let release: (v: unknown) => void = () => {};
+    editorRoutes({ "GET /api/invoices/i1/send-preview": pv(),
+      "POST /api/invoices/i1/send": () => new Promise((r) => { release = r; }) }, issued());
+    mountEditor();
+    const dlg = await openDialog();
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").hasAttribute("disabled")).toBe(false), { timeout: 2000 });
+    fireEvent.click(dlg.getByTestId("button-send-confirm"));
+    await waitFor(() => expect(dlg.getByTestId("button-send-confirm").textContent).toContain("Sending"));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(screen.getByTestId("dialog-send-invoice")).toBeTruthy();
+    release(issued({ deliveryState: "sent" }));
+    await waitFor(() => expect(screen.queryByTestId("dialog-send-invoice")).toBeNull());
+  });
+
+  it("missing PDF never offers send; preview never requested", async () => {
+    editorRoutes({}, issued({ pdfObjectKey: null }));
+    mountEditor();
+    await screen.findByTestId("button-make-pdf");
+    expect(screen.queryByTestId("button-send-invoice")).toBeNull();
+  });
+
+  it("In QuickBooks list shows sent pills and Send on unsent issued rows that opens the dialog", async () => {
+    routes({ "GET /api/invoices/feature": { enabled: true },
+      "GET /api/invoices": [issued(), issued({ id: "i2", number: "PR-1002", deliveryState: "sent", lastSentAt: T }), issued({ id: "i3", number: "PR-1003", status: "void" })],
+      "GET /api/invoices/i1": issued(), "GET /api/invoices/i1/send-preview": pv() });
+    mount(<InvoicingHub view="in_quickbooks" />, "/dashboard/invoicing/in-quickbooks");
+    expect((await screen.findByTestId("status-invoice-sent-i1")).textContent).toBe("Not sent");
+    expect(screen.getByTestId("status-invoice-sent-i2").textContent).toMatch(/^Sent Nov 24, 2026$/);
+    expect(screen.queryByTestId("button-send-invoice-i2")).toBeNull();
+    expect(screen.queryByTestId("button-send-invoice-i3")).toBeNull();
+    fireEvent.click(screen.getByTestId("button-send-invoice-i1"));
+    const dlg = within(await screen.findByTestId("dialog-send-invoice"));
+    await dlg.findByTestId("chip-recipient-ap@northview.com");
+  });
+
+  it("translates every send error code in en and es and wording key labels exist", async () => {
+    const codes = ["INVOICE_EMAIL_MAILBOX_UNAVAILABLE", "INVOICE_EMAIL_IN_PROGRESS", "INVOICE_EMAIL_DELIVERY_UNCERTAIN", "INVOICE_EMAIL_RECEIPT_FAILED",
+      "INVOICE_EMAIL_FAILED", "INVOICE_EMAIL_TOO_LARGE", "PDF_NOT_READY", "INVOICE_EMAIL_MIRROR_MISSING"];
+    for (const lng of ["en", "es"]) {
+      await i18n.changeLanguage(lng);
+      const t = (k: string, o?: Record<string, unknown>) => i18n.t(k, o) as string;
+      for (const c of codes) expect(invoiceErrorMessage(new Error(`409: {"error":"${c}"}`), t)).not.toMatch(/invoiceCenter\./);
+      for (const k of ["invoice_snow", "invoice_revised", "statement"]) expect(i18n.exists(`emailWording.keys.${k}`)).toBe(true);
+    }
+  });
+});

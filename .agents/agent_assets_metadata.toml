@@ -602,3 +602,59 @@ mtime_ms = 1795641472151
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/02786a39-67a5-4a27-b06a-39c894bfad24/44db337c-8e49-4674-83b6-6959cb1b5a7b"
 storage_version_token = "1795641643377255"
 content_type = "image/png"
+
+[[outputs]]
+id = "6rWxPB7cFBb0fDPB8A6PP"
+uri = "file://docs/invoicing/reports/ic5-invoice-email.md"
+type = "text"
+title = "Invoice email verification report"
+description = "Implementation, migration proof, baseline deltas, browser evidence and the approved-sender blocker. No live email was sent."
+logical_id = "2b12a915-99dc-41e3-9bef-34201de2357e"
+content_hash = "sha256:04319423129000a6f34958ea621da695a5c52061b7e5375a20182576187ce34b"
+size = 11228
+mtime_ms = 1795644763673
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/2b12a915-99dc-41e3-9bef-34201de2357e/171f0e8d-37e3-40ae-b7c1-15e5132673b5"
+storage_version_token = "1795644802854816"
+content_type = "text/markdown"
+
+[[outputs]]
+id = "zt_NKMqONE-lwoKTKP_PP"
+uri = "file://generated-artifacts/ic5/send-dialog-phone-390x844.png"
+type = "image"
+title = "Invoice email dialog — phone"
+description = "390px dialog with the stored PDF, send-local recipient and safely disabled Send while the approved mailbox is unavailable."
+logical_id = "d42b9538-610c-46ec-a456-c2c4f685fed0"
+content_hash = "sha256:48c59a525e94b51bbad0b6ddc93618c1100afc362faab5bb1fc02f261b98e9f1"
+size = 55289
+mtime_ms = 1795644516282
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/d42b9538-610c-46ec-a456-c2c4f685fed0/1d6f8122-50b2-4150-98c6-2f67a69fe3f3"
+storage_version_token = "1795644803365604"
+content_type = "image/png"
+
+[[outputs]]
+id = "ulhZQ3ZDDJPSUHA1JvcXg"
+uri = "file://generated-artifacts/ic5/send-dialog-desktop-scrolled-totals.png"
+type = "image"
+title = "Invoice email preview — totals"
+description = "Gross subtotal, discounts, mirrored tax and amount due in the branded sandboxed preview."
+logical_id = "f06e7185-ec6f-4e70-ad44-5da58516d8c9"
+content_hash = "sha256:dee130b3c051aa3611f35f1e85cd99ee7023c04bf899c588048435e7ebad2cc1"
+size = 77865
+mtime_ms = 1795644497582
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/f06e7185-ec6f-4e70-ad44-5da58516d8c9/0247c6af-a280-47a7-80a1-3eaab92614ba"
+storage_version_token = "1795644803888058"
+content_type = "image/png"
+
+[[outputs]]
+id = "zqJ_4u7p-BUWADDexbeny"
+uri = "file://generated-artifacts/ic5/threads-empty-desktop.png"
+type = "image"
+title = "Threads — no live email sent"
+description = "The disposable company has no messages or shared sender. This is blocked-send evidence, not proof of a live delivery."
+logical_id = "a16f2422-4ad3-47b6-b4d3-9ab33396170d"
+content_hash = "sha256:dc44142d62b153b6b0c8fb0b6c1871125df9c57062846fdff166e7af4808e42d"
+size = 129782
+mtime_ms = 1795644593217
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/a16f2422-4ad3-47b6-b4d3-9ab33396170d/78291447-3777-4f56-81a3-25a5d4f3ce5b"
+storage_version_token = "1795644804513325"
+content_type = "image/png"

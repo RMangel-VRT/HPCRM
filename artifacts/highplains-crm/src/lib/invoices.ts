@@ -124,6 +124,11 @@ export function pushErrorText(err: { code: string; message: string }, t: (key: s
 }
 
 type T = (key: string, opts?: Record<string, unknown>) => string;
+/** Safe send-email codes with their own wording (definitive ones release; uncertain/receipt ones block a duplicate). */
+export const SEND_ERROR_CODES = new Set([
+  "INVOICE_EMAIL_MAILBOX_UNAVAILABLE", "INVOICE_EMAIL_IN_PROGRESS", "INVOICE_EMAIL_DELIVERY_UNCERTAIN", "INVOICE_EMAIL_RECEIPT_FAILED",
+  "INVOICE_EMAIL_FAILED", "INVOICE_EMAIL_TOO_LARGE", "INVOICE_EMAIL_MIRROR_MISSING",
+]);
 /** Plain-English message for any invoice request failure. */
 export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix): string {
   const { status, code } = parseInvoiceError(error);
@@ -133,6 +138,7 @@ export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix
   if (code === "INVOICE_CENTER_DISABLED") return t("invoiceCenter.errors.disabled");
   if (code === "CUSTOMER_NOT_FOUND") return t("invoiceCenter.errors.customerNotFound");
   if (code === "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE") return t("invoiceCenter.errors.customerLocked");
+  if (code && SEND_ERROR_CODES.has(code)) return t(`invoiceCenter.errors.send.${code}`);
   if (code && PUSH_ERROR_CODES.has(code)) return t(`invoiceCenter.errors.push.${code}`);
   if (status === 409) return t("invoiceCenter.errors.conflict");
   if (status === 502 || status === 503 || status === 504) return t("invoiceCenter.errors.qboUnavailable");

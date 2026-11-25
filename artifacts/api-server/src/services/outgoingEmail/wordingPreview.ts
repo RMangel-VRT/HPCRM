@@ -1,6 +1,8 @@
 import { publicAppUrl } from "../../lib/publicAppUrl";
+import { isInvoiceCenterEnabled } from "../invoiceFeature";
 import { loadEmailCompany } from "./company";
 import { buildEstimateEmail } from "./estimateEmail";
+import { buildInvoiceEmail, invoiceEmailFilename, type InvoiceEmailFacts } from "./invoiceEmail";
 import { renderChemicalEmail, type ChemicalEmailFields } from "./chemicalEmail";
 import { buildDocumentsEmail, buildGeneralMessage } from "./serviceEmails";
 import { buildWorkCompletedEmail } from "./workCompletedEmail";
@@ -45,7 +47,7 @@ export function chemicalWordingSample(post: boolean) {
   };
 }
 
-type PreviewOnlyKey = "invoice_contract" | "invoice_project" | "reminder_friendly" | "reminder_past_due" |
+type PreviewOnlyKey = "invoice_contract" | "invoice_project" | "invoice_revised" | "statement" | "reminder_friendly" | "reminder_past_due" |
   "reminder_final" | "contract_renewal" | "contract_welcome";
 type PreviewCompany = EmailCompany & { paymentInstructions: string };
 
@@ -64,7 +66,8 @@ function genericPreview(key: PreviewOnlyKey, wording: EmailWording, company: Pre
   const pastDueText = key === "reminder_final" ? "62 days past due" : key === "reminder_past_due" ? "35 days past due" : "12 days past due";
   const values = { customerName, companyName: company.name, companyPhone: company.phone, companyEmail: company.email,
     invoiceNumber, title, period, contractName, amountDue, dueDate, completedDate, paymentOf, pastDueText,
-    renewalStart, renewalTotal: "$17,400.00", startDate: renewalStart };
+    renewalStart, renewalTotal: "$17,400.00", startDate: renewalStart,
+    statementNumber: "ST-2026-0011", previousSentDate: "Nov 16, 2026" };
   const fill = (value: string) => fillWording(value, values, PLACEHOLDERS[key]);
   let stripe: Stripe = "lime";
   let docType = "Invoice";
@@ -75,7 +78,13 @@ function genericPreview(key: PreviewOnlyKey, wording: EmailWording, company: Pre
     filename: `${invoiceNumber} – ${project ? title : `${customerName} – Nov 2026`}.pdf`,
     detail: key.startsWith("reminder_") ? undefined : "1 page",
   }] };
-  if (key === "invoice_contract") {
+  if (key === "statement" || key === "invoice_revised") {
+    docType = key === "statement" ? "Statement" : "Invoice";
+    docNumber = key === "statement" ? values.statementNumber : invoiceNumber;
+    blocks.push({ kind: "facts", rows: [{ label: "Period", value: period }],
+      total: { label: "Amount due", value: amountDue } },
+      { kind: "attachments", items: [{ title: docType, filename: `${docNumber}.pdf` }] });
+  } else if (key === "invoice_contract") {
     blocks.push({ kind: "facts", rows: [{ label: "Invoice", value: invoiceNumber }, { label: "Service period", value: servicePeriod },
       { label: "Contract", value: `${contractName} · ${paymentOf}` }, { label: "Due", value: dueDate }],
       total: { label: "Amount due", value: amountDue } });
@@ -115,6 +124,21 @@ function genericPreview(key: PreviewOnlyKey, wording: EmailWording, company: Pre
 export async function renderWordingPreview(key: EmailKey, wording: EmailWording, companyId: string) {
   const company = await loadEmailCompany(companyId);
   switch (key) {
+    case "invoice_project": case "invoice_contract": case "invoice_snow": {
+      if (key !== "invoice_snow" && !await isInvoiceCenterEnabled(companyId))
+        return genericPreview(key, wording, company);
+      const invoice: InvoiceEmailFacts = {
+        companyId, customerName, title, invoicePrefix: key === "invoice_project" ? "PR" : key === "invoice_snow" ? "SN" : "MA",
+        number: key === "invoice_project" ? "PR-1009" : key === "invoice_snow" ? "SN-1001" : "MA-1042",
+        kind: key === "invoice_project" ? "standalone" : "monthly", periodMonth: key === "invoice_project" ? null : "2026-11-01",
+        dueDate: "2026-12-30", poNumber: "PO-1042", subtotalCents: 145000, balanceCents: 145000, taxCents: 0,
+        laborDiscountCents: 0, totalDiscountCents: 0, laborDiscountKind: null, laborDiscountValue: null, laborDiscountLabel: null,
+        totalDiscountKind: null, totalDiscountValue: null, totalDiscountLabel: null,
+      };
+      return buildInvoiceEmail({ invoice, company, wording, attachment: { filename: invoiceEmailFilename(invoice) },
+        completedDate: key === "invoice_project" ? "2026-11-20" : null,
+        contractName: key === "invoice_snow" ? "2026 Snow" : "2026 Landscape Maintenance", paymentOf: "payment 11 of 12" });
+    }
     case "estimate": case "estimate_revised":
       return buildEstimateEmail({ ...estimateWordingSample(companyId, key === "estimate_revised", company), wording });
     case "chemical_upcoming": case "chemical_completed": {

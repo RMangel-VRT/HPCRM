@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
 import { apiRequest } from "@/lib/queryClient";
+import { useInvoiceCenterFeature } from "@/lib/invoices";
 import { guardLinkClick, unsavedGuard } from "@/lib/unsavedGuard";
 import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
 import { Button } from "@/components/ui/button";
@@ -77,6 +78,9 @@ export default function EmailWordingPage() {
 type BodyProps = { companyId: string; userId: string; role: string; canWrite: boolean };
 
 function WordingBody({ companyId, userId, role, canWrite }: BodyProps) {
+  const invoiceFeature = useInvoiceCenterFeature(companyId, userId);
+  const notSending = (entry: EmailWordingEntry) => NOT_LIVE_GROUPS.has(entry.group)
+    && !(invoiceFeature.enabled && ["invoice_project", "invoice_contract", "invoice_snow"].includes(entry.key));
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -310,7 +314,7 @@ function WordingBody({ companyId, userId, role, canWrite }: BodyProps) {
   }
 
   const group = entry.group;
-  const notLive = NOT_LIVE_GROUPS.has(group);
+  const notLive = notSending(entry);
   const preview = previews[entry.key];
   const dateFmt = (iso: string) => new Date(iso).toLocaleDateString(i18n.language === "es" ? "es-US" : "en-US", { month: "short", day: "numeric", year: "numeric" });
 
@@ -355,7 +359,7 @@ function WordingBody({ companyId, userId, role, canWrite }: BodyProps) {
                         >
                           <span className="min-w-0 flex-1 truncate">{t(`emailWording.keys.${e.key}`, { defaultValue: e.label })}</span>
                           {e.isCustom && <span className="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-[hsl(var(--rail-heading))]" data-testid={`badge-custom-${e.key}`}>{t("emailWording.custom")}</span>}
-                          {NOT_LIVE_GROUPS.has(e.group) && <span className="rounded border border-dashed px-1.5 py-0.5 text-[10px] text-muted-foreground" data-testid={`badge-not-live-${e.key}`}>{t("emailWording.notSending")}</span>}
+                          {notSending(e) && <span className="rounded border border-dashed px-1.5 py-0.5 text-[10px] text-muted-foreground" data-testid={`badge-not-live-${e.key}`}>{t("emailWording.notSending")}</span>}
                         </button>
                       </li>
                     );

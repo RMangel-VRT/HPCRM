@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Redirect, useLocation, useParams } from "wouter";
-import { ArrowLeft, Ban, FileText, RefreshCw, Upload, XCircle } from "lucide-react";
+import { ArrowLeft, Ban, FileText, RefreshCw, Send, Upload, XCircle } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { DEFAULT_MANUAL_CATEGORY, InvoiceLinesCard, type LinesActions } from "@/
 import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
 import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
+import { SendInvoiceDialog } from "@/components/invoices/SendInvoiceDialog";
 import { queryClient } from "@/lib/queryClient";
 import {
   INVOICES_API, INVOICING_BASE, INVOICING_DRAFTS_PATH, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend, isFeatureDisabledError,
@@ -59,6 +60,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
   const [pushOpen, setPushOpen] = useState(false);
   const [voidOpen, setVoidOpen] = useState(false);
   const [issuedPdfOpen, setIssuedPdfOpen] = useState(false);
+  const [sendOpen, setSendOpen] = useState(false);
   const [focus, setFocus] = useState<{ lineId: string; field: "description" | "quantity" } | null>(null);
   const detailKey = invoiceKeys.detail(companyId, userId, id);
   const q = useQuery<InvoiceDetailDto>({
@@ -176,6 +178,10 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
             {invoice.status === "issued" && isAdmin && (
               <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setVoidOpen(true)} data-testid="button-void-invoice"><XCircle className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.void.action")}</Button>
             )}
+            {invoice.status === "issued" && invoice.pdfObjectKey && (
+              <Button size="sm" disabled={busy > 0} onClick={() => setSendOpen(true)} data-testid="button-send-invoice">
+                <Send className="mr-1 h-3.5 w-3.5" />{t(invoice.deliveryState === "sent" || invoice.lastSentAt ? "invoiceCenter.send.resendAction" : "invoiceCenter.send.action")}</Button>
+            )}
             {editable && (pushHint ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -233,6 +239,9 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
       {isAdmin && invoice.status === "issued" && (
         <VoidDialog open={voidOpen} onOpenChange={setVoidOpen} number={invoice.number}
           onVoid={async (reason) => !!(await runRef.current("POST", `${base}/void`, { reason }))} />
+      )}
+      {invoice.status === "issued" && (
+        <SendInvoiceDialog open={sendOpen} onOpenChange={setSendOpen} invoiceId={invoice.id} companyId={companyId} userId={userId} />
       )}
       {issuedPdfOpen && invoice.pdfObjectKey && (
         <DocumentPdfPreviewDialog open onClose={() => setIssuedPdfOpen(false)} companyId={companyId} url={`${base}/pdf/issued`}

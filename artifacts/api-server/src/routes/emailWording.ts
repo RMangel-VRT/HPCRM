@@ -7,13 +7,18 @@ import { isEmailKey } from "../../../../lib/db/src/emailWordingContracts";
 import { validateWording, type EmailKey, type EmailWording } from "../services/outgoingEmail/wording";
 import { listCompanyWording, resetCompanyWording, saveCompanyWording } from "../services/outgoingEmail/wordingAdmin";
 import { renderWordingPreview } from "../services/outgoingEmail/wordingPreview";
+import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 
 export function registerEmailWording(app: Express) {
   const router = Router();
   router.use(invoiceAccess);
   const admin = requireCommPermission("manage_automations");
-  router.param("key", (_req, res, next, key: string) => {
+  router.param("key", async (req, res, next, key: string) => {
     if (!isEmailKey(key)) { res.status(404).json({ message: "Unknown email wording key." }); return; }
+    if (["invoice_snow", "invoice_revised", "statement"].includes(key)
+      && !await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId)) {
+      res.status(404).json({ error: "INVOICE_CENTER_DISABLED" }); return;
+    }
     next();
   });
 

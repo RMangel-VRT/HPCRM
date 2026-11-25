@@ -1,0 +1,261 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`issued invoice M-family layout > builds MA with and without both discounts and uses mirrored balance > MA discounts false 1`] = `
+{
+  "subject": "Invoice MA-1001 – Test <Property> – November 2026",
+  "text": "High Plains
+
+Your November 2026 invoice is ready
+
+Hello Test <Property>,
+
+Your invoice for November 2026 is attached.
+
+A note from High Plains
+Staff <note>
+
+Service period: November 2026
+Due: Dec 25, 2026
+
+Invoice: MA-1001
+Service period: November 2026
+PO: PO-20
+Subtotal: $2,000.00
+Sales tax: $100.00
+Amount due: $1,234.56
+
+How to pay
+Please remit by check payable to High Plains. Reference the invoice number.
+
+Attached: MA-1001 – Test <Property> – Nov 2026.pdf
+
+Questions about this invoice? Reply to this email or call us at 303-555-0100.
+
+Thank you,
+High Plains
+
+Test street
+303-555-0100
+info@highplainsprop.com",
+}
+`;
+
+exports[`issued invoice M-family layout > builds MA with and without both discounts and uses mirrored balance > MA discounts true 1`] = `
+{
+  "subject": "Invoice MA-1001 – Test <Property> – November 2026",
+  "text": "High Plains
+
+Your November 2026 invoice is ready
+
+Hello Test <Property>,
+
+Your invoice for November 2026 is attached.
+
+A note from High Plains
+Staff <note>
+
+Service period: November 2026
+Due: Dec 25, 2026
+
+Invoice: MA-1001
+Service period: November 2026
+PO: PO-20
+Subtotal: $2,000.00
+Labor discount (10%): −$100.00
+Customer <credit>: −$50.00
+Sales tax: $100.00
+Amount due: $1,234.56
+
+How to pay
+Please remit by check payable to High Plains. Reference the invoice number.
+
+Attached: MA-1001 – Test <Property> – Nov 2026.pdf
+
+Questions about this invoice? Reply to this email or call us at 303-555-0100.
+
+Thank you,
+High Plains
+
+Test street
+303-555-0100
+info@highplainsprop.com",
+}
+`;
+
+exports[`issued invoice M-family layout > builds PR with and without both discounts and uses mirrored balance > PR discounts false 1`] = `
+{
+  "subject": "Invoice PR-1001 – Project <title>",
+  "text": "High Plains
+
+Thank you — here’s your project invoice
+
+Hello Test <Property>,
+
+We finished Project <title> on Nov 20, 2026. Your invoice is attached; payment is due by Dec 25, 2026.
+
+A note from High Plains
+Staff <note>
+
+Completed: Nov 20, 2026
+Due: Dec 25, 2026
+
+Invoice: PR-1001
+Project: Project <title>
+PO: PO-20
+Subtotal: $2,000.00
+Sales tax: $100.00
+Amount due: $1,234.56
+
+How to pay
+Please remit by check payable to High Plains. Reference the invoice number.
+
+Attached: PR-1001 – Project <title>.pdf
+
+Questions about this invoice? Reply to this email or call us at 303-555-0100.
+
+Thank you,
+High Plains
+
+Test street
+303-555-0100
+info@highplainsprop.com",
+}
+`;
+
+exports[`issued invoice M-family layout > builds PR with and without both discounts and uses mirrored balance > PR discounts true 1`] = `
+{
+  "subject": "Invoice PR-1001 – Project <title>",
+  "text": "High Plains
+
+Thank you — here’s your project invoice
+
+Hello Test <Property>,
+
+We finished Project <title> on Nov 20, 2026. Your invoice is attached; payment is due by Dec 25, 2026.
+
+A note from High Plains
+Staff <note>
+
+Completed: Nov 20, 2026
+Due: Dec 25, 2026
+
+Invoice: PR-1001
+Project: Project <title>
+PO: PO-20
+Subtotal: $2,000.00
+Labor discount (10%): −$100.00
+Customer <credit>: −$50.00
+Sales tax: $100.00
+Amount due: $1,234.56
+
+How to pay
+Please remit by check payable to High Plains. Reference the invoice number.
+
+Attached: PR-1001 – Project <title>.pdf
+
+Questions about this invoice? Reply to this email or call us at 303-555-0100.
+
+Thank you,
+High Plains
+
+Test street
+303-555-0100
+info@highplainsprop.com",
+}
+`;
+
+exports[`issued invoice M-family layout > builds PR with and without both discounts and uses mirrored balance > shared branded invoice HTML 1`] = `
+"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><meta name="supported-color-schemes" content="light"><meta name="format-detection" content="telephone=no,date=no,address=no,email=no"><title>Invoice PR-1001 – Project &lt;title&gt;</title></head>
+<body style="margin:0;padding:0;background:#f1f2ef"><div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all">Work complete · $1,234.56 due Dec 25, 2026&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;&#847;&zwnj;&nbsp;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f1f2ef"><tr><td align="center" style="padding:24px 12px"><table role="presentation" width="600" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="width:100%;max-width:600px;border-radius:14px"><tr><td bgcolor="#37443D" style="padding:20px 32px;border-radius:14px 14px 0 0"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td valign="middle" width="82"><img src="https://app.highplainsprop.com/email/hp-logo-white-horizontal.png" height="44" alt="High Plains" style="display:block;height:44px;width:auto"></td>
+<td valign="middle" align="right" style="padding-left:8px;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#d6ecb8">Invoice</div>
+<div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:18px;font-weight:800;color:#fff">PR-1001</div></td></tr></table></td></tr><tr><td bgcolor="#8CC640" height="6" style="height:6px;line-height:6px;font-size:0">&nbsp;</td></tr><tr><td height="28" style="height:28px;line-height:28px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#4d7a1c;margin:0 0 6px">Project complete</div><h1 style="margin:0 0 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:26px;line-height:1.25;color:#1f2a24;font-weight:800">Thank you — here’s your project invoice</h1><p style="margin:0 0 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#1f2a24">Hello Test &lt;Property&gt;,</p><p style="margin:0 0 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.6;color:#3d4842">We finished Project &lt;title&gt; on Nov 20, 2026. Your invoice is attached; payment is due by Dec 25, 2026.</p></td></tr><tr><td height="4" style="height:4px;line-height:4px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#EEF6E3" style="border-left:4px solid #8CC640;border-radius:8px"><tr><td style="padding:14px 18px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2a24;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#4d7a1c;margin:0 0 6px">A note from High Plains</div>Staff &lt;note&gt;</td></tr></table></td></tr><tr><td height="18" style="height:18px;line-height:18px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr><td valign="top" width="50%" style="padding-right:6px;overflow-wrap:anywhere"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="border:1px solid #e4e6e2;border-radius:10px"><tr><td style="padding:10px 12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;color:#1f2a24;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5c665f;margin:0 0 6px">Completed</div><strong>Nov 20, 2026</strong></td></tr></table></td><td valign="top" width="50%" style="padding-right:0px;overflow-wrap:anywhere"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="border:1px solid #e4e6e2;border-radius:10px"><tr><td style="padding:10px 12px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;color:#1f2a24;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5c665f;margin:0 0 6px">Due</div><strong>Dec 25, 2026</strong></td></tr></table></td></tr></table></td></tr><tr><td height="18" style="height:18px;line-height:18px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#ffffff" style="border:1px solid #e4e6e2;border-radius:10px;border-collapse:separate;table-layout:fixed"><tr><td style="padding:10px 16px;border-top:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#5c665f">Invoice</td><td align="right" style="padding:10px 16px;border-top:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#1f2a24;font-weight:600">PR-1001</td></tr><tr><td style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#5c665f">Project</td><td align="right" style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#1f2a24;font-weight:600">Project &lt;title&gt;</td></tr><tr><td style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#5c665f">PO</td><td align="right" style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#1f2a24;font-weight:600">PO-20</td></tr><tr><td style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#5c665f">Subtotal</td><td align="right" style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#1f2a24;font-weight:600">$2,000.00</td></tr><tr><td style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#5c665f">Sales tax</td><td align="right" style="padding:10px 16px;border-top:1px solid #eef0ec;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;overflow-wrap:anywhere;color:#1f2a24;font-weight:600">$100.00</td></tr><tr><td bgcolor="#37443D" style="padding:14px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;font-weight:700;color:#fff;border-radius:0 0 0 9px">Amount due</td>
+<td align="right" bgcolor="#37443D" style="padding:14px 16px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:22px;font-weight:800;color:#fff;border-radius:0 0 9px 0;overflow-wrap:anywhere">$1,234.56</td></tr></table></td></tr><tr><td height="18" style="height:18px;line-height:18px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#EEF6E3" style="border-left:4px solid #8CC640;border-radius:8px"><tr><td style="padding:14px 18px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2a24;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#4d7a1c;margin:0 0 6px">How to pay</div>Please remit by check payable to High Plains. Reference the invoice number.</td></tr></table></td></tr><tr><td height="18" style="height:18px;line-height:18px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5c665f;margin:0 0 6px">Attached</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#f7f8f5" style="border:1px solid #e4e6e2;border-radius:10px;margin-bottom:8px;table-layout:fixed"><tr><td width="44" align="center" style="padding:12px 0 12px 12px">
+<table role="presentation" width="30" cellpadding="0" cellspacing="0"><tr><td width="30" height="36" align="center" bgcolor="#37443D" style="border-radius:4px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:9px;font-weight:800;color:#8CC640;letter-spacing:.04em">PDF</td></tr></table>
+</td><td style="padding:12px 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;color:#1f2a24;overflow-wrap:anywhere"><strong>Invoice</strong><div style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;line-height:1.45;color:#5c665f">PR-1001 – Project &lt;title&gt;.pdf</div></td></tr></table></td></tr><tr><td height="10" style="height:10px;line-height:10px;font-size:0">&nbsp;</td></tr><tr><td style="padding:0 32px;overflow-wrap:anywhere"><p style="margin:0 0 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#3d4842">Questions about this invoice? Reply to this email or call us at <a href="tel:+13035550100" style="color:inherit;text-decoration:underline">303-555-0100</a>.</p><p style="margin:0 0 14px;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1f2a24">Thank you,<br><strong>High Plains</strong></p></td></tr><tr><td height="14" style="height:14px;line-height:14px;font-size:0">&nbsp;</td></tr><tr><td bgcolor="#27312C" style="padding:0;line-height:0"><img src="https://app.highplainsprop.com/email/mountains-footer.png" width="600" alt="" style="display:block;width:100%;height:auto;border:0"></td></tr>
+<tr><td bgcolor="#27312C" style="padding:22px 32px;border-radius:0 0 14px 14px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" width="54"><img src="https://app.highplainsprop.com/email/hp-logo-badge.png" width="42" height="42" alt="" style="display:block"></td>
+<td valign="top" style="font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12.5px;line-height:1.6;color:#c9d2cc;overflow-wrap:anywhere"><strong style="color:#fff;font-size:13.5px">High Plains</strong><br>Test street<br><a href="tel:+13035550100" style="color:#c9d2cc;text-decoration:none">303-555-0100</a> · <a href="mailto:info@highplainsprop.com" style="color:#b8dc8a;text-decoration:none">info@highplainsprop.com</a></td></tr></table></td></tr></table></td></tr></table></body></html>"
+`;
+
+exports[`issued invoice M-family layout > builds SN with and without both discounts and uses mirrored balance > SN discounts false 1`] = `
+{
+  "subject": "Invoice SN-1001 – Test <Property> – November 2026",
+  "text": "High Plains
+
+Your November 2026 snow invoice is ready
+
+Hello Test <Property>,
+
+Your invoice for November 2026 is attached.
+
+A note from High Plains
+Staff <note>
+
+Service period: November 2026
+Due: Dec 25, 2026
+
+Invoice: SN-1001
+Service period: November 2026
+PO: PO-20
+Subtotal: $2,000.00
+Sales tax: $100.00
+Amount due: $1,234.56
+
+How to pay
+Please remit by check payable to High Plains. Reference the invoice number.
+
+Attached: SN-1001 – Test <Property> – Nov 2026.pdf
+
+Questions about this invoice? Reply to this email or call us at 303-555-0100.
+
+Thank you,
+High Plains
+
+Test street
+303-555-0100
+info@highplainsprop.com",
+}
+`;
+
+exports[`issued invoice M-family layout > builds SN with and without both discounts and uses mirrored balance > SN discounts true 1`] = `
+{
+  "subject": "Invoice SN-1001 – Test <Property> – November 2026",
+  "text": "High Plains
+
+Your November 2026 snow invoice is ready
+
+Hello Test <Property>,
+
+Your invoice for November 2026 is attached.
+
+A note from High Plains
+Staff <note>
+
+Service period: November 2026
+Due: Dec 25, 2026
+
+Invoice: SN-1001
+Service period: November 2026
+PO: PO-20
+Subtotal: $2,000.00
+Labor discount (10%): −$100.00
+Customer <credit>: −$50.00
+Sales tax: $100.00
+Amount due: $1,234.56
+
+How to pay
+Please remit by check payable to High Plains. Reference the invoice number.
+
+Attached: SN-1001 – Test <Property> – Nov 2026.pdf
+
+Questions about this invoice? Reply to this email or call us at 303-555-0100.
+
+Thank you,
+High Plains
+
+Test street
+303-555-0100
+info@highplainsprop.com",
+}
+`;

@@ -1,5 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
-import { invoices, invoiceEvents, invoiceQboPushes, qboConnections, type Invoice } from "@workspace/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { invoices, invoiceEvents, invoiceQboPushes, invoiceSends, qboConnections, type Invoice } from "@workspace/db";
 import { pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
@@ -173,6 +173,9 @@ export async function voidInvoice(companyId: string, actorId: string | null, id:
   const claim = await serialized(companyId, id, async (tx, invoice) => {
     if (invoice.status === "void") return null;
     if (invoice.status !== "issued" || !invoice.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    const [sending] = await tx.select({ id: invoiceSends.id }).from(invoiceSends).where(and(
+      eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, id), inArray(invoiceSends.status, ["pending", "uncertain"]))).limit(1);
+    if (sending) throw new InvoiceError(409, "INVOICE_EMAIL_IN_PROGRESS");
     // IDs are realm-local. A new void must inherit the successful issuance's
     // company identity, never the identity of a newly connected realm.
     const issued = await requireIssuance(tx, companyId, invoice);

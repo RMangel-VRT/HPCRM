@@ -12,6 +12,7 @@ import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoic
 import { renderInvoicePdf } from "../services/invoicePdf";
 import { pushInvoice, voidInvoice } from "../services/invoiceQbo";
 import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
+import { emailInvoice, previewInvoiceEmail } from "../services/invoiceEmail";
 import { previewEstimateRates } from "../services/estimateRates";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
@@ -60,6 +61,12 @@ export function registerInvoiceRoutes(app: Express) {
     const companyId = (req.user as UserWithContext).activeCompanyId;
     const invoice = await readInvoice(companyId, path.parse(req.params).id);
     res.json(await previewEstimateRates(companyId, invoice.customerId));
+  }));
+  router.get("/:id/send-preview", handle(async (req, res) => {
+    res.json(await previewInvoiceEmail(req.user as UserWithContext, path.parse(req.params).id, req.query));
+  }));
+  router.post("/:id/send", handle(async (req, res) => {
+    res.json(await emailInvoice(req.user as UserWithContext, path.parse(req.params).id, req.body));
   }));
   router.get("/:id/pdf", handle(async (req, res) => {
     const result = await renderInvoicePdf((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id);

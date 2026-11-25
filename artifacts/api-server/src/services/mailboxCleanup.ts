@@ -42,7 +42,7 @@ export function cleanLegacyMailbox(companyId: string, mailboxId: string, confirm
     // Actor FK is SET NULL when staff are removed. Delivery/receipt evidence
     // prevents losing their CRM-authored emails even after that happens.
     const imported = rows.filter(r => r.actor === null && !r.provider && !r.estimateReceipt
-      && r.routing !== "estimate_email" && r.routing !== "company_documents");
+      && r.routing !== "estimate_email" && r.routing !== "invoice_email" && r.routing !== "company_documents");
     const importedIds = imported.map(r => r.id);
     const importedSet = new Set(importedIds);
     const detachedIds = rows.filter(r => !importedSet.has(r.id)).map(r => r.id);

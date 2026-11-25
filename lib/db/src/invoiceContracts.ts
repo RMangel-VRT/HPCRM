@@ -2,6 +2,7 @@
 import { z } from "zod/v4";
 import { estimateQuantitySchema, estimateDiscountInputSchema, type EstimateDiscountKind } from "./estimateContracts";
 import { isCalendarDate } from "./schema/calendarDate";
+export * from "./invoiceEmailContracts";
 
 export const INVOICE_PREFIXES = ["MA", "SN", "PR"] as const;
 export const INVOICE_KINDS = ["standalone", "monthly"] as const;
@@ -65,6 +66,7 @@ export type CreateInvoiceLineInput = z.infer<typeof createInvoiceLineSchema>;
 export type PatchInvoiceLineInput = z.infer<typeof patchInvoiceLineSchema>;
 export type InvoiceListQuery = z.infer<typeof invoiceListQuerySchema>;
 export interface InvoiceDto {
+  lastSentAt?: string | null; lastSentTo?: string[];
   id: string; companyId: string; customerId: string; invoicePrefix: InvoicePrefix; invoiceSeq: number;
   revision: number; kind: typeof INVOICE_KINDS[number]; periodMonth: string | null; title: string;
   status: InvoiceStatus; qboState: "not_pushed" | "pushed" | "reconciled" | "mismatch" | "drift" | "error";

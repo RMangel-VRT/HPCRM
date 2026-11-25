@@ -1,11 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { communicationAuditLog, companyEmailWording, users } from "@workspace/db";
 import { db } from "../../db";
+import { isInvoiceCenterEnabled } from "../invoiceFeature";
 import { DEFAULT_WORDING, PLACEHOLDERS, selectWording, type EmailKey, type EmailWording } from "./wording";
 
 const groups = {
   estimates: { estimate: "Estimate sent", estimate_revised: "Estimate revised" },
   invoices: { invoice_contract: "Monthly contract invoice", invoice_project: "Project invoice",
+    invoice_snow: "Snow invoice", invoice_revised: "Revised invoice", statement: "Statement",
     reminder_friendly: "Friendly reminder", reminder_past_due: "Past due reminder", reminder_final: "Final notice" },
   chemical: { chemical_upcoming: "Upcoming application", chemical_completed: "Application completed" },
   work: { work_completed: "Work completed", documents: "Requested documents", general_message: "General message" },
@@ -27,10 +29,11 @@ const scope = (companyId: string, key: EmailKey) =>
   and(eq(companyEmailWording.companyId, companyId), eq(companyEmailWording.emailKey, key));
 
 export async function listCompanyWording(companyId: string) {
+  const invoiceCenter = await isInvoiceCenterEnabled(companyId);
   const rows = await db.select({ row: companyEmailWording, updatedBy: users.name }).from(companyEmailWording)
     .leftJoin(users, eq(companyEmailWording.updatedById, users.id)).where(eq(companyEmailWording.companyId, companyId));
   const byKey = new Map(rows.map(value => [value.row.emailKey, value]));
-  return catalog.map(meta => {
+  return catalog.filter(meta => invoiceCenter || !["invoice_snow", "invoice_revised", "statement"].includes(meta.key)).map(meta => {
     const saved = byKey.get(meta.key);
     return entry(meta, saved?.row, saved?.updatedBy);
   });
