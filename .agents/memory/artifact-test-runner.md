@@ -3,6 +3,17 @@ name: Artifact test runner context
 description: Archived baseline tests must use the artifact-local launcher, not the root Vitest launcher.
 ---
 
+For targeted API checks, use `pnpm --filter @workspace/api-server exec vitest run <files>`,
+not `pnpm --filter @workspace/api-server test -- <files>`.
+
+**Why:** The latter forwards an extra `--` to this package's `vitest run`
+script, so intended file filters may be treated as passthrough arguments and
+the whole integration suite runs instead. Interrupted suites can leave
+synthetic connected accounts and incomplete workflows in Development.
+
+**How to apply:** Use the direct artifact-local executable for targeted runs;
+package-script argument separators are not interchangeable with file filters.
+
 Run archived baseline tests through the artifact's own `node_modules/.bin/vitest`
 with the archive artifact as the working directory.
 

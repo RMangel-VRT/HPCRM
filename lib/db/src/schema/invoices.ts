@@ -39,6 +39,8 @@ export const invoices = pgTable("invoices", {
   // QBO mirror, written only by pushInvoice/pullPayments
   qboInvoiceId: text("qbo_invoice_id"), qboSyncToken: text("qbo_sync_token"),
   qboDocNumber: text("qbo_doc_number"), qboLastSyncedAt: timestamp("qbo_last_synced_at"),
+  qboObservedSyncToken: text("qbo_observed_sync_token"),
+  paidAt: timestamp("paid_at"),
   supersedesInvoiceId: varchar("supersedes_invoice_id"),
   pdfObjectKey: text("pdf_object_key"), sourceSummary: text("source_summary").notNull().default("Manual"),
   createdById: user("created_by_id"), issuedById: user("issued_by_id"), issuedAt: timestamp("issued_at"),
@@ -150,3 +152,10 @@ export const invoiceEvents = pgTable("invoice_events", {
 ]);
 export type Invoice = typeof invoices.$inferSelect;
 export type InvoiceLine = typeof invoiceLines.$inferSelect;
+/** Sole owner of successful company payment-pull timing. */
+export const invoicePaymentPulls = pgTable("invoice_payment_pulls", {
+  companyId: company().primaryKey(),
+  lastCheckedAt: timestamp("last_checked_at").notNull(),
+}, t => [
+  foreignKey({ name: "invoice_payment_pulls_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+]);

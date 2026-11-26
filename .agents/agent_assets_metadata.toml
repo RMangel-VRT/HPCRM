@@ -658,3 +658,31 @@ mtime_ms = 1795644593217
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/a16f2422-4ad3-47b6-b4d3-9ab33396170d/78291447-3777-4f56-81a3-25a5d4f3ce5b"
 storage_version_token = "1795644804513325"
 content_type = "image/png"
+
+[[outputs]]
+id = "7mhyX6GUzwN5OOnJphUIZ"
+uri = "file://generated-artifacts/ic6/05-drift-detail-desktop-FIXTURE.png"
+type = "image"
+title = "QuickBooks change review — desktop fixture"
+description = "Seeded CRM fixture showing the ownership warning and safe re-push confirmation. This is not live QuickBooks sandbox evidence."
+logical_id = "30212226-d720-4d05-bf6e-0c8bfbd586f3"
+content_hash = "sha256:8c445c0010c70421cddb853e5763530e97d7d48d20eda4aa07c8cfb70423b84a"
+size = 150993
+mtime_ms = 1795647350608
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/30212226-d720-4d05-bf6e-0c8bfbd586f3/efbe8296-d129-4506-8b5c-7db5b0e30303"
+storage_version_token = "1795647474493463"
+content_type = "image/png"
+
+[[outputs]]
+id = "padTHyYavkiXM9N-b4YyZ"
+uri = "file://generated-artifacts/ic6/06-drift-detail-phone-390x844-FIXTURE.png"
+type = "image"
+title = "QuickBooks change review — phone fixture"
+description = "390×844 signed-in fixture check. The warning and actions fit without horizontal overflow; no QuickBooks write was performed."
+logical_id = "13c23401-4889-4acd-9120-92cfecab3b31"
+content_hash = "sha256:c582ee8d4c591d4686649307a236c4d809567e7d6b3c7cdd489ddec623b168ae"
+size = 69253
+mtime_ms = 1795647362116
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/13c23401-4889-4acd-9120-92cfecab3b31/57dc1173-3865-4989-9179-d75ff279b578"
+storage_version_token = "1795647475050504"
+content_type = "image/png"

@@ -9,6 +9,8 @@ const mocks = vi.hoisted(() => ({
   previewEstimateRates: vi.fn(),
   pushInvoice: vi.fn(), voidInvoice: vi.fn(), ensureIssuedInvoicePdf: vi.fn(), readIssuedInvoicePdf: vi.fn(),
   emailInvoice: vi.fn(), previewInvoiceEmail: vi.fn(),
+  updateQboInvoice: vi.fn(), acknowledgeInvoiceDrift: vi.fn(),
+  paymentPullStatus: vi.fn(), pullPayments: vi.fn(), requestPaymentRefresh: vi.fn(),
 }));
 vi.mock("../services/invoices", () => mocks);
 vi.mock("../services/invoiceReads", () => mocks);
@@ -18,12 +20,17 @@ vi.mock("../services/estimateRates", () => mocks);
 vi.mock("../services/invoiceQbo", () => mocks);
 vi.mock("../services/invoiceIssuedPdf", () => mocks);
 vi.mock("../services/invoiceEmail", () => mocks);
+vi.mock("../services/invoicePayments", () => mocks);
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerInvoiceRoutes } from "./invoices";
 import { InvoiceError } from "../services/invoiceErrors";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 
 const endpoints = [
+  ["post", "/api/invoices/payments/refresh", { force: true }, "pullPayments", 200],
+  ["get", "/api/invoices/payments/status", {}, "paymentPullStatus", 200],
+  ["post", "/api/invoices/i/repush", {}, "updateQboInvoice", 200],
+  ["post", "/api/invoices/i/acknowledge-drift", { note: "Reviewed" }, "acknowledgeInvoiceDrift", 200],
   ["post", "/api/invoices/i/send", { to: ["owner@example.test"] }, "emailInvoice", 200],
   ["get", "/api/invoices/i/send-preview", {}, "previewInvoiceEmail", 200],
   ["post", "/api/invoices/i/push", { acknowledgeWarnings: true }, "pushInvoice", 200],
@@ -59,6 +66,17 @@ beforeEach(() => {
   mocks.readIssuedInvoicePdf.mockResolvedValue({ buffer: Buffer.from("%PDF issued"), filename: "PR-1001.pdf" });
 });
 describe("invoice push, void and issued PDF boundaries", () => {
+  it("restricts drift actions, requires notes and refresh payloads, never permits manual Paid", async () => {
+    expect((await request(appFor("field", "a", ["billing"])).post("/api/invoices/i/repush").send({})).status).toBe(403);
+    expect((await request(appFor("office")).post("/api/invoices/i/repush").send({})).status).toBe(200);
+    expect((await request(appFor("office")).post("/api/invoices/i/acknowledge-drift").send({ note: "Reviewed" })).status).toBe(403);
+    expect((await request(appFor()).post("/api/invoices/i/acknowledge-drift").send({ note: " " })).status).toBe(400);
+    expect((await request(appFor()).post("/api/invoices/i/acknowledge-drift").send({ note: " Reviewed " })).status).toBe(200);
+    expect(mocks.acknowledgeInvoiceDrift).toHaveBeenCalledWith("a", "actor", "i", { note: "Reviewed" });
+    expect((await request(appFor()).post("/api/invoices/payments/refresh").send({ force: "yes" })).status).toBe(400);
+    expect((await request(appFor()).patch("/api/invoices/i").send({ paymentState: "paid" })).status).toBe(400);
+    expect((await request(appFor("field", "a", ["billing"])).post("/api/invoices/payments/refresh").send({ force: true })).status).toBe(200);
+  });
   it("only allows active admins to void and validates a required reason", async () => {
     for (const role of ["office", "field"]) expect((await request(appFor(role, "a", ["billing"]))
       .post("/api/invoices/i/void").send({ reason: "Correction" })).status).toBe(403);
@@ -132,6 +150,7 @@ describe("all ten invoice route boundaries", () => {
     expect(mocks[service]).not.toHaveBeenCalled();
     for (const role of ["admin", "office"]) {
       const response = await request(appFor(role))[method](url).set("X-Company-Id", "a").send(body);
+      if (service === "acknowledgeInvoiceDrift" && role === "office") { expect(response.status).toBe(403); continue; }
       expect(response.status).toBe(success);
       if (service === "renderInvoicePdf" || service === "readIssuedInvoicePdf") expect(response.headers["content-type"]).toContain("application/pdf");
       else expect(response.body).toEqual({ id: "i" });

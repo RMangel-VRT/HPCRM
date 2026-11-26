@@ -16,6 +16,8 @@ import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
 import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
 import { SendInvoiceDialog } from "@/components/invoices/SendInvoiceDialog";
+import { InvoiceDriftBanner } from "@/components/invoices/InvoicePayments";
+import { useInvoicePayments } from "@/lib/invoicePayments";
 import { queryClient } from "@/lib/queryClient";
 import {
   INVOICES_API, INVOICING_BASE, INVOICING_DRAFTS_PATH, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend, isFeatureDisabledError,
@@ -69,6 +71,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
     refetchOnMount: true,
   });
   const invoice = q.data;
+  useInvoicePayments(companyId, userId, invoice?.status === "issued");
   const base = `${INVOICES_API}/${encodeURIComponent(id)}`;
 
   useEffect(() => { if (q.error && isFeatureDisabledError(q.error)) navigate(INVOICING_BASE, { replace: true }); }, [q.error, navigate]);
@@ -205,6 +208,9 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
         )}
         <PushErrorBanner invoice={invoice} />
         {issuedLike && <IssuedTiles invoice={invoice} />}
+        <InvoiceDriftBanner invoice={invoice} busy={busy > 0}
+          onRepush={async () => !!(await runRef.current("POST", `${base}/repush`, {}, { refetchOnError: true }))}
+          onAccept={async note => !!(await runRef.current("POST", `${base}/acknowledge-drift`, { note }, { refetchOnError: true }))} />
         {issuedLike && !invoice.pdfObjectKey && (
           <p className="text-xs text-[hsl(var(--est-warn))]" data-testid="text-pdf-missing">{t("invoiceCenter.issued.pdfMissing")}</p>
         )}

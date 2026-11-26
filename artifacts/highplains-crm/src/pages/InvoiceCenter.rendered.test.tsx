@@ -32,6 +32,7 @@ import InvoiceEditorPage from "./InvoiceEditor";
 import { invoiceErrorMessage, dollarsToCents, normalizeQty } from "@/lib/invoices";
 import { mergeFeatureFlags, parseStoredFlags } from "./SettingsPage";
 import { moveWithinGroup } from "@/components/invoices/InvoiceLinesCard";
+import { invoiceOverdue } from "@/lib/invoicePayments";
 
 const T = "2026-11-24T22:10:00.000Z";
 const ready = { ready: true, problems: [], warnings: [] };
@@ -58,7 +59,10 @@ const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { "Conte
 function routes(map: Record<string, unknown | ((body: unknown) => unknown)>) {
   handler = (method, url, body) => {
     const key = `${method} ${url.split("?")[0]}`;
-    if (!(key in map)) throw new Error(`404: {"error":"NOT_MOCKED","key":"${key}"}`);
+    if (!(key in map)) {
+      if (key === "GET /api/invoices/payments/status" || key === "POST /api/invoices/payments/refresh") return { lastCheckedAt: null, running: false };
+      throw new Error(`404: {"error":"NOT_MOCKED","key":"${key}"}`);
+    }
     const v = map[key];
     if (v instanceof Error) throw v;
     return typeof v === "function" ? (v as (b: unknown) => unknown)(body) : v;
@@ -78,6 +82,82 @@ function mount(el: React.ReactNode, path: string) {
   return render(<QueryClientProvider client={queryClient}><TooltipProvider><Router hook={hook}>{el}</Router></TooltipProvider></QueryClientProvider>);
 }
 const sent = (method: string, url: string) => fx.request.mock.calls.filter((c) => c[0] === method && c[1] === url);
+
+describe("IC6 payment and drift screens", () => {
+  it("includes partial and externally voided invoices, mirrored totals and Colorado overdue dates", async () => {
+    routes({
+      "GET /api/invoices/feature": { enabled: true }, "GET /api/pending-invoices": [],
+      "GET /api/invoices": [
+        inv({ status: "issued", paymentState: "partial", balanceCents: 5000, totalCents: 19000, dueDate: "2020-01-01", txnDate: "2019-12-01", deliveryState: "sent", lastSentAt: T }),
+        inv({ id: "voided", number: "PR-1002", status: "issued", paymentState: "voided_in_qbo", totalCents: 0, balanceCents: 0 }),
+        inv({ id: "paid", number: "PR-1003", status: "issued", paymentState: "paid", paidAt: T }),
+      ],
+      "GET /api/invoices/payments/status": { lastCheckedAt: T, running: false },
+      "POST /api/invoices/payments/refresh": { lastCheckedAt: T, running: false },
+    });
+    mount(<InvoicingHub view="in_quickbooks" />, "/dashboard/invoicing/in-quickbooks");
+    expect((await screen.findByTestId("row-invoice-i1")).textContent).toContain("$190.00");
+    expect(screen.getByTestId("text-invoice-due-i1").className).toContain("text-destructive");
+    expect(screen.getByTestId("row-invoice-i1").textContent).toContain("Partly paid");
+    expect(screen.getByTestId("row-invoice-voided").textContent).toContain("Voided in QuickBooks");
+    expect(screen.queryByTestId("row-invoice-paid")).toBeNull();
+    expect(screen.getByTestId("payment-check").textContent).toContain("Payments checked");
+    expect(screen.getByTestId("status-invoice-sent-i1").textContent).toContain("Sent");
+    fireEvent.click(screen.getByTestId("button-check-payments"));
+    await waitFor(() => expect(sent("POST", "/api/invoices/payments/refresh").some(c => c[2].force === true)).toBe(true));
+    expect(sent("POST", "/api/invoices/payments/refresh").every(c => c[3].headers["X-Company-Id"] === "c1")).toBe(true);
+  });
+  it("sorts Paid by first observed paid date, not invoice edit time", async () => {
+    routes({
+      "GET /api/invoices/feature": { enabled: true }, "GET /api/pending-invoices": [],
+      "GET /api/invoices": [inv({ id: "older", status: "issued", paymentState: "paid", paidAt: "2026-10-01T12:00:00Z", updatedAt: "2026-11-25T12:00:00Z" }),
+        inv({ id: "newer", status: "issued", paymentState: "paid", paidAt: T, updatedAt: "2026-11-01T12:00:00Z" })],
+    });
+    mount(<InvoicingHub view="paid" />, "/dashboard/invoicing/paid");
+    await screen.findByTestId("row-invoice-newer");
+    expect(screen.getAllByTestId(/^row-invoice-/).map(r => r.dataset.testid)).toEqual(["row-invoice-newer", "row-invoice-older"]);
+  });
+  it.each([["admin", true, true], ["office", true, false], ["field", false, false]] as const)(
+    "shows safe drift actions to %s", async (role, repush, accept) => {
+      fx.user.activeRole = role; fx.user.activeTags = ["billing"];
+      let current = inv({ status: "issued", qboState: "drift", qboInvoiceId: "remote", paymentState: "partial", balanceCents: 5000 });
+      routes({
+        "GET /api/invoices/feature": { enabled: true }, "GET /api/pending-invoices": [], "GET /api/invoices/i1": () => current,
+        "GET /api/invoices/i1/events": [],
+        "POST /api/invoices/i1/repush": () => { current = { ...current, qboState: "reconciled" }; return current; },
+        "POST /api/invoices/i1/acknowledge-drift": () => { current = { ...current, qboState: "reconciled" }; return current; },
+      });
+      mountEditor();
+      // Params are provided by the same router helper as the other editor tests.
+      await screen.findByTestId("page-invoice-editor");
+      expect(screen.getByTestId("banner-qbo-drift").textContent).toContain("Changes made in QuickBooks are never copied back.");
+      expect(screen.getByTestId("tile-payment-value").textContent).toBe("Partially paid ($50.00 left)");
+      expect(!!screen.queryByTestId("button-repush")).toBe(repush);
+      expect(!!screen.queryByTestId("button-accept-drift")).toBe(accept);
+      if (accept) {
+        fireEvent.click(screen.getByTestId("button-accept-drift"));
+        const confirm = screen.getByTestId("button-accept-drift-confirm") as HTMLButtonElement;
+        expect(confirm.disabled).toBe(true);
+        fireEvent.change(screen.getByTestId("input-drift-note"), { target: { value: "Reviewed with bookkeeper" } });
+        fireEvent.click(confirm);
+        await waitFor(() => expect(screen.queryByTestId("banner-qbo-drift")).toBeNull());
+        expect(sent("POST", "/api/invoices/i1/acknowledge-drift")[0][2]).toEqual({ note: "Reviewed with bookkeeper" });
+      } else if (repush) {
+        fireEvent.click(screen.getByTestId("button-repush"));
+        expect(screen.getByTestId("confirm-repush").textContent).toContain("No new invoice is created.");
+        fireEvent.click(screen.getByTestId("button-repush-confirm"));
+        await waitFor(() => expect(screen.queryByTestId("banner-qbo-drift")).toBeNull());
+        expect(sent("POST", "/api/invoices/i1/repush")[0][2]).toEqual({});
+      }
+    });
+  it("uses the Colorado calendar at UTC midnight and never marks paid/void overdue", () => {
+    const now = new Date("2026-11-26T02:00:00Z");
+    expect(invoiceOverdue("2026-11-25", "partial", now)).toBe(false);
+    expect(invoiceOverdue("2026-11-24", "partial", now)).toBe(true);
+    expect(invoiceOverdue("2026-11-24", "paid", now)).toBe(false);
+    expect(invoiceOverdue("2026-11-24", "voided_in_qbo", now)).toBe(false);
+  });
+});
 
 describe("Invoicing hub", () => {
   it("flag off renders today's billing page and no rail", async () => {
@@ -321,7 +401,7 @@ describe("Draft editor", () => {
     expect(screen.getByTestId("button-preview-pdf").hasAttribute("disabled")).toBe(true);
   });
 
-  it("In QuickBooks lists issued unpaid only, never partial, voided or paid", async () => {
+  it("In QuickBooks lists issued non-paid invoices including partial and remotely voided", async () => {
     routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/pending-invoices": [], "GET /api/invoices": [
       inv({ id: "a", number: "PR-2001", status: "issued", paymentState: "unpaid" }),
       inv({ id: "b", number: "PR-2002", status: "issued", paymentState: "partial" }),
@@ -329,8 +409,8 @@ describe("Draft editor", () => {
       inv({ id: "d", number: "PR-2004", status: "issued", paymentState: "paid" })] });
     mount(<InvoicingHub view="in_quickbooks" />, "/dashboard/invoicing/in-quickbooks");
     await screen.findByText("PR-2001");
-    expect(screen.queryByText("PR-2002")).toBeNull();
-    expect(screen.queryByText("PR-2003")).toBeNull();
+    expect(screen.getByText("PR-2002")).toBeTruthy();
+    expect(screen.getByText("PR-2003")).toBeTruthy();
     expect(screen.queryByText("PR-2004")).toBeNull();
   });
 
@@ -436,8 +516,8 @@ describe("IC3 QuickBooks push, issued view and void", () => {
   });
 
   it.each([
-    ["QBO_OUTCOME_UNKNOWN", "another one won't be created"],
-    ["PUSH_RECOVERY_REQUIRED", "nothing new will be posted"],
+    ["QBO_OUTCOME_UNKNOWN", "another invoice won't be created"],
+    ["PUSH_RECOVERY_REQUIRED", "before making other changes"],
   ])("recovery error %s shows safe translated text, never the raw message", async (code, text) => {
     let gets = 0;
     editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code, message: "raw secret detail" } } : {}); },

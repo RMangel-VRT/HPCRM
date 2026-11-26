@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { communications, customers, invoices, invoiceSends, invoiceEvents, invoiceQboPushes, qboCustomerCache, tickets, invoiceLines, type Invoice } from "@workspace/db";
 import { invoiceEmailInput, invoiceEmailPreviewInput, parseInvoiceRecipients, formatInvoiceNumber,
   type InvoiceSendDto, type InvoiceSendPreviewDto } from "@workspace/db/invoice-contracts";
@@ -90,7 +90,8 @@ export async function emailInvoice(user: UserWithContext, id: string, body: unkn
     eligible(invoice);
     const [voiding] = await tx.select({ id: invoiceQboPushes.id }).from(invoiceQboPushes).where(and(
       eq(invoiceQboPushes.companyId, companyId), eq(invoiceQboPushes.invoiceId, id),
-      eq(invoiceQboPushes.operation, "void"), eq(invoiceQboPushes.status, "pending"))).limit(1);
+      inArray(invoiceQboPushes.operation, ["void", "update"]),
+      or(eq(invoiceQboPushes.status, "pending"), eq(invoiceQboPushes.errorCode, "QBO_OUTCOME_UNKNOWN")))).limit(1);
     if (voiding) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
     const [claim] = await tx.select().from(invoiceSends).where(pending(companyId, id)).limit(1);
     if (claim) throw new InvoiceError(409, claim.status === "uncertain" ? "INVOICE_EMAIL_DELIVERY_UNCERTAIN" : "INVOICE_EMAIL_IN_PROGRESS");

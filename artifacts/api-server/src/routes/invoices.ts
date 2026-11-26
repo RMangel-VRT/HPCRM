@@ -11,6 +11,9 @@ import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoiceReads";
 import { renderInvoicePdf } from "../services/invoicePdf";
 import { pushInvoice, voidInvoice } from "../services/invoiceQbo";
+import { updateQboInvoice, acknowledgeInvoiceDrift } from "../services/invoiceQbo";
+import { paymentPullStatus, pullPayments, requestPaymentRefresh } from "../services/invoicePayments";
+import { acknowledgeInvoiceDriftSchema, refreshInvoicePaymentsSchema } from "@workspace/db/invoice-contracts";
 import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
 import { emailInvoice, previewInvoiceEmail } from "../services/invoiceEmail";
 import { previewEstimateRates } from "../services/estimateRates";
@@ -48,14 +51,43 @@ export function registerInvoiceRoutes(app: Express) {
     next();
   }));
   router.get("/", handle(async (req, res) => {
-    res.json(await listInvoices((req.user as UserWithContext).activeCompanyId, invoiceListQuerySchema.parse(req.query)));
+    const companyId = (req.user as UserWithContext).activeCompanyId;
+    res.json(await listInvoices(companyId, invoiceListQuerySchema.parse(req.query)));
+  }));
+  router.post("/payments/refresh", handle(async (req, res) => {
+    const companyId = (req.user as UserWithContext).activeCompanyId;
+    const { force } = refreshInvoicePaymentsSchema.parse(req.body);
+    if (force) {
+      const result = await pullPayments(companyId);
+      res.json({ ...await paymentPullStatus(companyId), ...result });
+    } else {
+      requestPaymentRefresh(companyId);
+      res.json(await paymentPullStatus(companyId));
+    }
+  }));
+  router.get("/payments/status", handle(async (req, res) => {
+    res.json(await paymentPullStatus((req.user as UserWithContext).activeCompanyId));
   }));
   router.post("/", handle(async (req, res) => {
     const u = req.user as UserWithContext;
     res.status(201).json(await createDraftInvoice(u.activeCompanyId, u.id, createInvoiceSchema.parse(req.body)));
   }));
   router.get("/:id", handle(async (req, res) => {
-    res.json(await readInvoice((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id));
+    const companyId = (req.user as UserWithContext).activeCompanyId;
+    const invoice = await readInvoice(companyId, path.parse(req.params).id);
+    if (invoice.status === "issued") requestPaymentRefresh(companyId);
+    res.json(invoice);
+  }));
+  router.post("/:id/repush", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (!["admin", "office"].includes(u.activeRole)) { res.status(403).json({ error: "OFFICE_REQUIRED" }); return; }
+    z.object({}).strict().parse(req.body);
+    res.json(await updateQboInvoice(u.activeCompanyId, u.id, path.parse(req.params).id));
+  }));
+  router.post("/:id/acknowledge-drift", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (u.activeRole !== "admin") { res.status(403).json({ error: "ADMIN_REQUIRED" }); return; }
+    res.json(await acknowledgeInvoiceDrift(u.activeCompanyId, u.id, path.parse(req.params).id, acknowledgeInvoiceDriftSchema.parse(req.body)));
   }));
   router.get("/:id/labor-rates", handle(async (req, res) => {
     const companyId = (req.user as UserWithContext).activeCompanyId;

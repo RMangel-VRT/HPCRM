@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { InvoicingLayout, type InvoicingRailKey } from "@/components/invoices/InvoicingRail";
 import { InvoiceEmpty, InvoiceTable, InvoiceTableSkeleton } from "@/components/invoices/InvoiceTable";
 import { NewInvoiceDialog } from "@/components/invoices/NewInvoiceDialog";
+import { PaymentCheck } from "@/components/invoices/InvoicePayments";
 import { cn } from "@/lib/utils";
 import { INVOICING_BASE, invoiceErrorMessage, useInvoiceCenterFeature, useInvoiceList, type InvoiceListItemDto } from "@/lib/invoices";
 import type { InvoicePrefix } from "@shared/schema";
@@ -126,13 +127,15 @@ function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quick
   );
 
   const inQbo = view === "in_quickbooks";
-  const rows = all.filter((i) => i.status === "issued" && (inQbo ? i.paymentState === "unpaid" : i.paymentState === "paid"));
+  const rows = all.filter((i) => i.status === "issued" && (inQbo ? i.paymentState !== "paid" : i.paymentState === "paid"));
+  if (!inQbo) rows.sort((a, b) => (b.paidAt ?? "").localeCompare(a.paidAt ?? "") || a.id.localeCompare(b.id));
   return (
     <div data-testid={inQbo ? "page-invoicing-in-quickbooks" : "page-invoicing-paid"}>
       <PageHead title={t(inQbo ? "invoiceCenter.rail.inQuickBooks" : "invoiceCenter.rail.paid")} />
+      <PaymentCheck companyId={companyId} userId={userId} />
       <Section title={<>{t(inQbo ? "invoiceCenter.rail.inQuickBooks" : "invoiceCenter.rail.paid")} <span className="font-normal text-muted-foreground">· {rows.length}</span></>}>
         <ListBody query={list} rows={rows} empty={t(inQbo ? "invoiceCenter.empty.inQuickBooks" : "invoiceCenter.empty.paid")}
-          emptyTestId={inQbo ? "empty-in-quickbooks" : "empty-paid"} qbo={inQbo} send={inQbo ? { companyId, userId } : undefined} />
+          emptyTestId={inQbo ? "empty-in-quickbooks" : "empty-paid"} qbo send={inQbo ? { companyId, userId } : undefined} />
       </Section>
     </div>
   );

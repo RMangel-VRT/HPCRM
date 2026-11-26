@@ -151,7 +151,7 @@ export function IssuedTiles({ invoice }: { invoice: InvoiceDetailDto }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const qboPre = qboPreTaxCents(invoice);
-  const mismatch = invoice.qboState === "mismatch" || (qboPre != null && qboPre !== invoice.preTaxTotalCents);
+  const mismatch = invoice.qboState === "mismatch" || (invoice.qboState !== "reconciled" && qboPre != null && qboPre !== invoice.preTaxTotalCents);
   const payment = invoice.paymentState;
   return (
     <div className="space-y-3">
@@ -167,14 +167,16 @@ export function IssuedTiles({ invoice }: { invoice: InvoiceDetailDto }) {
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-3" data-testid="issued-tiles">
-        <Tile testId="tile-qbo" label={t("invoiceCenter.issued.qbo")} tone={mismatch ? "bad" : "ok"}
-          value={mismatch ? t("invoiceCenter.issued.mismatch") : t("invoiceCenter.issued.match")}
+        <Tile testId="tile-qbo" label={t("invoiceCenter.issued.qbo")} tone={mismatch || ["drift", "error"].includes(invoice.qboState) ? "bad" : "ok"}
+          value={["drift", "error"].includes(invoice.qboState) ? t(`invoiceCenter.qboState.${invoice.qboState}`) : mismatch ? t("invoiceCenter.issued.mismatch") : t("invoiceCenter.issued.match")}
           sub={mismatch
             ? <span className="tabular-nums">{t("invoiceCenter.issued.crmFigure", { amount: formatCents(invoice.preTaxTotalCents, lang) })} · {t("invoiceCenter.issued.qboFigure", { amount: qboPre == null ? "—" : formatCents(qboPre, lang) })}</span>
             : invoice.qboLastSyncedAt ? t("invoiceCenter.issued.synced", { when: formatDenver(invoice.qboLastSyncedAt, lang) }) : null} />
         <Tile testId="tile-payment" label={t("invoiceCenter.issued.payment")}
           tone={payment === "paid" ? "ok" : payment === "voided_in_qbo" ? "muted" : "info"}
-          value={t(`invoiceCenter.issued.paymentState.${payment}`)}
+          value={payment === "partial" ? t("invoiceCenter.payments.partial", { balance: formatCents(invoice.balanceCents ?? 0, lang) })
+            : payment === "paid" && invoice.paidAt ? t("invoiceCenter.payments.paidOn", { date: formatDenver(invoice.paidAt, lang, false) })
+            : t(`invoiceCenter.issued.paymentState.${payment}`)}
           sub={<span className="tabular-nums">
             {invoice.balanceCents != null && t("invoiceCenter.issued.balance", { amount: formatCents(invoice.balanceCents, lang) })}
             {invoice.balanceCents != null && invoice.dueDate && " · "}

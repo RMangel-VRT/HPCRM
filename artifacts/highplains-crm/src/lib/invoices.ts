@@ -117,6 +117,7 @@ export const PUSH_ERROR_CODES = new Set([
   "INVOICE_NOT_ISSUED", "VOID_REQUIRES_ADMIN", "PDF_RENDER_FAILED", "PDF_NOT_READY", "REASON_REQUIRED",
   "QBO_OUTCOME_UNKNOWN", "PUSH_RECOVERY_REQUIRED", "QBO_REQUEST_FAILED", "QBO_INVALID_RESPONSE", "QBO_COMPANY_CHANGED", "QBO_ISSUANCE_NOT_VERIFIED",
   "QBO_SANDBOX_REQUIRED", "QBO_STALE_OBJECT", "ADMIN_REQUIRED", "ISSUED_PDF_NOT_FOUND",
+  "INVOICE_NOT_DRIFTED", "OFFICE_REQUIRED",
 ]);
 /** Error text for a persisted lastPushError: known codes translate, anything else uses the generic push failure. */
 export function pushErrorText(err: { code: string; message: string }, t: (key: string, opts?: Record<string, unknown>) => string): string {

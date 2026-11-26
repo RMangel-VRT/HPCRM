@@ -7,6 +7,7 @@ import { SendInvoiceDialog } from "./SendInvoiceDialog";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { formatDenver, invoiceEditorPath, type InvoiceListItemDto } from "@/lib/invoices";
 import { InvoiceStatusPill, Pill } from "./InvoiceStatusPill";
+import { invoiceOverdue } from "@/lib/invoicePayments";
 
 export function InvoiceTableSkeleton() {
   return (
@@ -54,13 +55,15 @@ export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.number")}</th>
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.customer")}</th>
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.title")}</th>
-            {!compact && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.source")}</th>}
-            <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.lines")}</th>
-            <th className="px-3 py-2 text-right font-medium">{t("invoiceCenter.col.subtotal")}</th>
+            {qbo ? <><th className="px-3 py-2 font-medium">{t("invoiceCenter.payments.invoiceDate")}</th>
+              <th className="px-3 py-2 font-medium">{t("invoiceCenter.payments.dueDate")}</th></>
+              : <>{!compact && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.source")}</th>}
+              <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.lines")}</th></>}
+            <th className="px-3 py-2 text-right font-medium">{t(qbo ? "invoiceCenter.payments.total" : "invoiceCenter.col.subtotal")}</th>
             {qbo && <th className="px-3 py-2 text-right font-medium">{t("invoiceCenter.col.balance")}</th>}
             {qbo && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.email")}</th>}
             {qbo && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.qbo")}</th>}
-            <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.updated")}</th>
+            <th className="px-3 py-2 font-medium">{t(qbo ? "invoiceCenter.payments.paidDate" : "invoiceCenter.col.updated")}</th>
             <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.status")}</th>
           </tr>
         </thead>
@@ -74,12 +77,14 @@ export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
               <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] font-medium" data-testid={`text-invoice-number-${r.id}`}>{r.number}</td>
               <td className="max-w-[200px] truncate px-3 py-2">{r.customerName}</td>
               <td className="max-w-[260px] truncate px-3 py-2 text-foreground/90">{r.title}</td>
-              {!compact && <td className="max-w-[180px] truncate px-3 py-2 text-muted-foreground">{r.sourceSummary}</td>}
+              {qbo ? <><td className="whitespace-nowrap px-3 py-2">{formatDenver(r.txnDate ? `${r.txnDate}T12:00:00Z` : null, lang, false) || "—"}</td>
+                <td className={`whitespace-nowrap px-3 py-2 ${invoiceOverdue(r.dueDate, r.paymentState) ? "text-destructive" : ""}`} data-testid={`text-invoice-due-${r.id}`}>{formatDenver(r.dueDate ? `${r.dueDate}T12:00:00Z` : null, lang, false) || "—"}</td></>
+                : <>{!compact && <td className="max-w-[180px] truncate px-3 py-2 text-muted-foreground">{r.sourceSummary}</td>}
               <td className="whitespace-nowrap px-3 py-2 tabular-nums" data-testid={`text-invoice-lines-${r.id}`}>
                 {r.lineCount}
                 {r.unpricedCount > 0 && <span className="text-[hsl(var(--est-warn))]"> · {t("invoiceCenter.unpricedCount", { count: r.unpricedCount })}</span>}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{formatCents(r.subtotalCents, lang)}</td>
+              </td></>}
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qbo ? r.totalCents == null ? "—" : formatCents(r.totalCents, lang) : formatCents(r.subtotalCents, lang)}</td>
               {qbo && <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums" data-testid={`text-invoice-balance-${r.id}`}>{r.balanceCents == null ? "—" : formatCents(r.balanceCents, lang)}</td>}
               {qbo && (
                 <td className="whitespace-nowrap px-3 py-2">
@@ -94,8 +99,8 @@ export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
                 </td>
               )}
               {qbo && <td className="px-3 py-2"><Pill tone={QBO_TONE[r.qboState]} testId={`status-invoice-qbo-${r.id}`}>{t(`invoiceCenter.qboState.${r.qboState}`)}</Pill></td>}
-              <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{formatDenver(r.updatedAt, lang)}</td>
-              <td className="px-3 py-2"><InvoiceStatusPill invoice={r} /></td>
+              <td className="whitespace-nowrap px-3 py-2 text-muted-foreground">{qbo ? formatDenver(r.paidAt, lang, false) || "—" : formatDenver(r.updatedAt, lang)}</td>
+              <td className="px-3 py-2">{qbo ? <Pill tone={r.paymentState === "paid" ? "ok" : r.paymentState === "partial" ? "info" : "muted"}>{t(`invoiceCenter.issued.paymentState.${r.paymentState}`)}</Pill> : <InvoiceStatusPill invoice={r} />}</td>
             </tr>
           ))}
         </tbody>

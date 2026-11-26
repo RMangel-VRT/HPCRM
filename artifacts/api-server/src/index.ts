@@ -11,6 +11,7 @@ import { startRouteScheduler, stopRouteScheduler } from "./lib/routeScheduler";
 import { startPlantEnrichmentScheduler } from "./lib/plantEnrichment";
 import { startQboProactiveRefresh } from "./services/qboClient";
 import { startQboCustomerSync } from "./services/qboCustomerSync";
+import { startInvoicePaymentSync } from "./services/invoicePayments";
 import { startContractNonRenewalSweep } from "./lib/contractNonRenewalSweep";
 import { startContractQuestionSweep } from "./lib/contractQuestionFlags";
 import { startCompanyDocumentExpirySweep } from "./lib/companyDocumentExpiryFlags";
@@ -63,6 +64,7 @@ registerRoutes(app)
       startPlantEnrichmentScheduler();
       startQboProactiveRefresh();
       server.once("close", startQboCustomerSync());
+      server.once("close", startInvoicePaymentSync());
       server.once("close", startContractNonRenewalSweep());
       server.once("close", startContractQuestionSweep());
       server.once("close", startCompanyDocumentExpirySweep());

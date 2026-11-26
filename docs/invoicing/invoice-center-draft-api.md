@@ -284,6 +284,70 @@ companies' independent `PR-1001` sequences overwriting each other's documents.
 Rendering/upload failure never undoes issuance. Generic object routes, upload
 grants and ACL registration cannot access this reserved prefix.
 
+## IC6 payment and QuickBooks-change additions
+
+Every endpoint retains session/billing access, `X-Company-Id`, company scoping,
+no-store and the `invoiceCenter` flag.
+
+| Route | Input / result |
+| --- | --- |
+| `GET /api/invoices/payments/status` | `{ lastCheckedAt: string \| null, running: boolean }` |
+| `POST /api/invoices/payments/refresh` | `{ force: boolean }`; false starts a stale-only nonblocking pull, true waits for a forced pull; status plus optional `skipped` |
+| `POST /api/invoices/:id/repush` | Admin/office only, strict `{}`; current detail |
+| `POST /api/invoices/:id/acknowledge-drift` | Admin only, `{ note: string }`, trimmed/nonempty, max 10,000; current detail |
+
+There is no payment-state setter. A strict draft PATCH rejects `paymentState`,
+`paidAt`, money mirrors and known/observed remote tokens.
+
+`pullPayments(companyId, staleOnly?)` shares in-flight work, uses the same
+company advisory lock as all invoice QuickBooks writes, and skips disconnected
+or feature-disabled companies. Issuance provenance must match the connected
+realm/environment before a remote ID is eligible. It queries up to 200 IDs at a
+time and commits mirrors/events/last-check timing atomically after a connection
+identity recheck. OAuth rotation is independently committed.
+QuickBooks queries use supported `SELECT * FROM Invoice ... MAXRESULTS 200`;
+only ID, sync token, total, balance and due date are projected locally.
+
+Candidate invoices are issued, have a remote ID, and are either non-paid/
+non-voided or paid with a local material update/paid observation in the last
+30 days. An unchanged pull never updates `updatedAt`, so polling cannot
+perpetually renew that window. `paidAt` is the first observation of the current
+paid episode: retained across paid polls, cleared on reversal, newly captured
+if paid again. Paid list ordering and date display use it.
+
+Payment state follows exact integer cents: zero total/zero balance is
+`voided_in_qbo`; positive total/zero balance is `paid`; positive balance below
+total is `partial`; equal balance/total is `unpaid`. Invalid/negative amounts,
+balance above total, malformed dates, duplicate/unexpected IDs and malformed
+query responses abort the pull. Missing records set error and record
+`missing_in_qbo`; changed payment state records from/to/amounts.
+
+`qboSyncToken` remains the known token. A different token becomes
+`qboObservedSyncToken`, sets drift and records deduplicated `drift_detected`
+evidence. Pulls update remote amount/due/payment mirrors, never line/header
+composition or the known token. Admin acknowledgement records its note/actor
+and observed token without modifying composition or money.
+
+`updateQboInvoice` is the IC6 sparse-update interface for later revisions to
+reuse. It requires verified issuance and the existing write/development-sandbox
+guards, replaces lines using IC3's builder, targets the original remote ID and
+original customer identity, omits `TxnDate`, and never reaches the create path.
+A committed operation=`update` claim freezes the body and request ID before
+writing. A 5010 permits one read/one retry; its refreshed body and distinct retry
+ID commit before that second write too. Ambiguous retries reuse the frozen
+request. Pending/uncertain updates block void, acknowledgement and email
+reservation. Success installs designated QBO push mirrors, records `repushed`,
+and reconciles the known token. Issued PDF bytes remain the original snapshot.
+Pending/uncertain voids reciprocally block re-push. Both operations recheck
+the conflicting durable claims at reservation and execution boundaries.
+
+The six-hour unref'd scheduler is single-flight and stops with the server.
+Opening issued detail or either payment list requests a company pull only
+when older than 15 minutes; status polling is read-only and completion
+invalidates captured-company/user list/detail/event caches.
+
+Report: `docs/invoicing/reports/invoice-center-ic6.md`.
+
 ## Verification evidence
 
 See `docs/invoicing/reports/invoice-center-ic1-verification.md` for the migration, focused/full

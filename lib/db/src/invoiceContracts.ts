@@ -2,6 +2,7 @@
 import { z } from "zod/v4";
 import { estimateQuantitySchema, estimateDiscountInputSchema, type EstimateDiscountKind } from "./estimateContracts";
 import { isCalendarDate } from "./schema/calendarDate";
+export { isCalendarDate } from "./schema/calendarDate";
 export * from "./invoiceEmailContracts";
 
 export const INVOICE_PREFIXES = ["MA", "SN", "PR"] as const;
@@ -56,6 +57,9 @@ export const reorderInvoiceLinesSchema = z.object({ lineIds: z.array(invoiceIdSc
 export const cancelInvoiceSchema = z.object({ reason: z.string().trim().min(1).max(10000) }).strict();
 export const pushInvoiceSchema = z.object({ acknowledgeWarnings: z.boolean().default(false) }).strict();
 export const voidInvoiceSchema = cancelInvoiceSchema;
+export const acknowledgeInvoiceDriftSchema = z.object({ note: z.string().trim().min(1).max(10000) }).strict();
+export const refreshInvoicePaymentsSchema = z.object({ force: z.boolean().default(false) }).strict();
+export interface InvoicePaymentPullDto { lastCheckedAt: string | null; running: boolean; skipped?: boolean }
 export const invoiceListQuerySchema = z.object({
   status: z.enum(INVOICE_STATUSES).optional(), customerId: invoiceIdSchema.optional(),
   prefix: z.enum(INVOICE_PREFIXES).optional(), search: z.string().max(500).optional(),
@@ -66,6 +70,7 @@ export type CreateInvoiceLineInput = z.infer<typeof createInvoiceLineSchema>;
 export type PatchInvoiceLineInput = z.infer<typeof patchInvoiceLineSchema>;
 export type InvoiceListQuery = z.infer<typeof invoiceListQuerySchema>;
 export interface InvoiceDto {
+  paidAt?: string | null; qboObservedSyncToken?: string | null;
   lastSentAt?: string | null; lastSentTo?: string[];
   id: string; companyId: string; customerId: string; invoicePrefix: InvoicePrefix; invoiceSeq: number;
   revision: number; kind: typeof INVOICE_KINDS[number]; periodMonth: string | null; title: string;
