@@ -6,7 +6,8 @@ import { requireInvoice } from "./invoiceErrors";
 import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
 import { versionDiscounts } from "@workspace/db/estimate-math";
 import { invoiceQboContext, extendInvoiceReadiness } from "./invoiceReadiness";
-import { invoiceJobContext, estimateTotalProblem } from "./invoiceJobSources";
+import { invoiceJobContext, estimateTotalProblem, estimateInvoiceSnapshot } from "./invoiceJobSources";
+import { invoiceSourceLink } from "./invoiceChangeOrders";
 import { invoiceRevisionDiff } from "./invoiceRevisionDiff";
 
 type Reader = AppTransaction | typeof db;
@@ -32,7 +33,7 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id)))
     .orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.createdAt), asc(invoiceLines.id));
   const context = await invoiceQboContext(tx, companyId, invoice.customerId);
-  const hasJobSource = lines.some(l => l.sourceType === "ticket" || l.sourceType === "estimate_line");
+  const hasJobSource = !!invoice.supplementsInvoiceId || lines.some(l => l.sourceType === "ticket" || l.sourceType === "estimate_line");
   const jobContext: Partial<Pick<InvoiceDetailDto, "sourceJob" | "acceptedEstimate" | "workLocationLabel" | "workLocationDescription">> =
     hasJobSource ? await invoiceJobContext(tx, companyId, invoice.id) : {};
   const family = await tx.select({ id: invoices.id, revision: invoices.revision, status: invoices.status,
@@ -53,9 +54,18 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   }
   const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
     preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context);
-  const mismatch = lines.some(l => l.sourceType === "estimate_line")
+  const mismatch = invoice.supplementsInvoiceId || lines.some(l => l.sourceType === "estimate_line")
     ? await estimateTotalProblem(tx, companyId, invoice.id, invoice.preTaxTotalCents) : null;
   if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
+  const [original] = invoice.supplementsInvoiceId ? await tx.select().from(invoices).where(and(
+    eq(invoices.companyId, companyId), eq(invoices.id, invoice.supplementsInvoiceId))) : [];
+  const snapshot = original ? await estimateInvoiceSnapshot(tx, companyId, invoice.id) : null;
+  const supplements = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
+    or(inArray(invoices.supplementsInvoiceId, family.map(i => i.id)),
+      sql`EXISTS (SELECT 1 FROM invoice_events e WHERE e.company_id = invoices.company_id
+        AND e.invoice_id = invoices.id AND e.kind = 'supplement_created'
+        AND (${sql.join(family.map(i => sql`e.detail->'originalIds' ? ${i.id}`), sql` OR `)}))`),
+    currentInvoiceRow()));
   const [lastPush] = await tx.select().from(invoiceQboPushes).where(and(eq(invoiceQboPushes.companyId, companyId),
     eq(invoiceQboPushes.invoiceId, invoice.id), eq(invoiceQboPushes.revision, invoice.revision)))
     .orderBy(desc(invoiceQboPushes.updatedAt)).limit(1);
@@ -81,6 +91,9 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   }
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
     ...jobContext,
+    ...(original && snapshot ? { supplementalContext: { original: invoiceSourceLink(original),
+      estimateId: snapshot.id, estimateNumber: snapshot.number, version: snapshot.version } } : {}),
+    supplementalInvoices: supplements.map(invoiceSourceLink),
     revisions: family, revisionSends: sends, revisionChanges,
     ...((invoice.status !== "draft" || invoice.supersedesInvoiceId && hasJobSource) && invoice.workLocationSnapshot ? {
       workLocationLabel: (invoice.workLocationSnapshot as { name?: string }).name || null,
@@ -141,11 +154,14 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   for (const line of lines) {
     const group = byInvoice.get(line.invoiceId) ?? []; group.push(line); byInvoice.set(line.invoiceId, group);
   }
-  return rows.map(({ invoice, customerName, qboCustomerId, lastSent, sourceTotalProblem }) => {
+  return Promise.all(rows.map(async ({ invoice, customerName, qboCustomerId, lastSent, sourceTotalProblem }) => {
     const members = byInvoice.get(invoice.id) ?? [];
     const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,
       preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId });
-    if (sourceTotalProblem) { readiness.problems.unshift({ code: "ESTIMATE_TOTAL_MISMATCH", ...sourceTotalProblem }); readiness.ready = false; }
+    const mismatch = invoice.supplementsInvoiceId
+      ? await estimateTotalProblem(db, companyId, invoice.id, invoice.preTaxTotalCents)
+      : sourceTotalProblem ? { code: "ESTIMATE_TOTAL_MISMATCH" as const, ...sourceTotalProblem } : null;
+    if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
     return json<InvoiceListItemDto>({
     ...invoice, customerName, lineCount: members.length, unpricedCount: members.filter(l => l.amountCents === null).length,
     lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
@@ -154,7 +170,7 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
     pushReadiness: readiness,
     number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
   });
-  });
+  }));
 }
 export function propertyAddress(customer: { street: string | null; city: string | null; state: string | null; zip: string | null }): string {
   return [customer.street, [customer.city, customer.state, customer.zip].filter(Boolean).join(" ")].filter(Boolean).join("\n");

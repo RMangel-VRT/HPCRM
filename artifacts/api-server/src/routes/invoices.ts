@@ -1,5 +1,6 @@
 import { Router, type Express, type RequestHandler } from "express";
 import { z } from "zod/v4";
+import { CreateInvoiceSupplementBody, ListInvoiceChangeOrdersResponse } from "@workspace/api-zod";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
    reorderInvoiceLinesSchema, cancelInvoiceSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
@@ -21,6 +22,7 @@ import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
   deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice, reviseInvoice } from "../services/invoices";
 import { monthlyRunInput, componentCategoryInput } from "@workspace/db/invoice-contracts";
+import { createSupplementalInvoice, listInvoiceChangeOrders } from "../services/invoiceChangeOrders";
 import { createDraftFromJob, waitingInvoiceJobs } from "../services/invoiceFeeders";
 import { sourceInvoicePanel } from "../services/invoiceJobSources";
 import { applyInvoiceQuote, acknowledgeEstimateTotal } from "../services/invoiceJobActions";
@@ -61,6 +63,19 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/jobs/waiting", handle(async (req, res) => {
     res.json(await waitingInvoiceJobs((req.user as UserWithContext).activeCompanyId));
+  }));
+  router.get("/change-orders", handle(async (req, res) => {
+    res.json(ListInvoiceChangeOrdersResponse.parse(await listInvoiceChangeOrders((req.user as UserWithContext).activeCompanyId)));
+  }));
+  router.post("/estimates/:estimateId/supplement", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    // Generated validators use the default Zod entry point; do not rely on
+    // instanceof the route's zod/v4 error class for their request failures.
+    const parsed = CreateInvoiceSupplementBody.strict().safeParse(req.body);
+    if (!parsed.success) throw new InvoiceError(400, "INVALID_REQUEST");
+    const { versionId } = parsed.data;
+    res.status(201).json(await createSupplementalInvoice(u.activeCompanyId, u.id,
+      invoiceIdSchema.parse(req.params.estimateId), versionId));
   }));
   router.post("/jobs/:ticketId/draft", handle(async (req, res) => {
     const u = req.user as UserWithContext;

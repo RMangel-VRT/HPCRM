@@ -5,6 +5,77 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface InvoiceSupplementInput {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  versionId: string;
+}
+
+export type InvoiceSupplementResultStatus =
+  (typeof InvoiceSupplementResultStatus)[keyof typeof InvoiceSupplementResultStatus];
+
+export const InvoiceSupplementResultStatus = {
+  draft: "draft",
+  issued: "issued",
+  cancelled: "cancelled",
+  void: "void",
+  superseded: "superseded",
+} as const;
+
+/**
+ * Full invoice detail retains the existing shared InvoiceDetailDto contract
+ */
+export interface InvoiceSupplementResult {
+  id: string;
+  number: string;
+  /** @nullable */
+  supplementsInvoiceId: string | null;
+  /** @nullable */
+  supersedesInvoiceId: string | null;
+  preTaxTotalCents: number;
+  status: InvoiceSupplementResultStatus;
+  [key: string]: unknown;
+}
+
+export type InvoiceChangeOrderLinkStatus =
+  (typeof InvoiceChangeOrderLinkStatus)[keyof typeof InvoiceChangeOrderLinkStatus];
+
+export const InvoiceChangeOrderLinkStatus = {
+  draft: "draft",
+  issued: "issued",
+  cancelled: "cancelled",
+  void: "void",
+  superseded: "superseded",
+} as const;
+
+export interface InvoiceChangeOrderLink {
+  id: string;
+  number: string;
+  status: InvoiceChangeOrderLinkStatus;
+  preTaxTotalCents: number;
+}
+
+/**
+ * @nullable
+ */
+export type InvoiceChangeOrderReviseInvoice = {
+  id: string;
+  number: string;
+} | null;
+
+export interface InvoiceChangeOrder {
+  estimateId: string;
+  estimateNumber: string;
+  versionId: string;
+  version: number;
+  differenceCents: number;
+  originals: InvoiceChangeOrderLink[];
+  /** @nullable */
+  reviseInvoice: InvoiceChangeOrderReviseInvoice;
+}
+
 export interface RevenuePlanPatch {
   /**
    * @minimum -10

@@ -15,3 +15,15 @@ current task's own migration and declarations match.
 work, retain the check output, and let the owning work merge before rechecking.
 Do not copy another task's incomplete declarations or suppress the parity check.
 An unrelated parity failure is still a failed validation, not a passing result.
+
+The owner may explicitly authorize a bounded exception for another unmerged
+task's known schema objects. That permission is not a blanket Snow or schema
+exemption: retain every ordinary prerequisite and compare the complete approved
+object definitions, rejecting additional or changed differences.
+
+**Why:** Shared Development can contain another task's schema before its code
+merges; the owner can permit an independent task to finish without importing or
+deleting that work.
+
+**How to apply:** Record the exact approved scope and evidence, keep the default
+checker strict, and restore ordinary validation after the authorized one-off run.

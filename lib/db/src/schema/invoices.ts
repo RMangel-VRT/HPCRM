@@ -42,6 +42,7 @@ export const invoices = pgTable("invoices", {
   qboObservedSyncToken: text("qbo_observed_sync_token"),
   paidAt: timestamp("paid_at"),
   supersedesInvoiceId: varchar("supersedes_invoice_id"),
+  supplementsInvoiceId: varchar("supplements_invoice_id"),
   pdfObjectKey: text("pdf_object_key"), sourceSummary: text("source_summary").notNull().default("Manual"),
   createdById: user("created_by_id"), issuedById: user("issued_by_id"), issuedAt: timestamp("issued_at"),
   cancelledAt: timestamp("cancelled_at"), cancelReason: text("cancel_reason"), ...times(),
@@ -70,6 +71,7 @@ export const invoices = pgTable("invoices", {
   foreignKey({ name: "invoices_customer_id_fkey", columns: [t.customerId], foreignColumns: [customers.id] }).onDelete("restrict"),
   foreignKey({ name: "invoices_issued_by_id_fkey", columns: [t.issuedById], foreignColumns: [users.id] }).onDelete("set null"),
   foreignKey({ name: "invoices_supersedes_invoice_id_fkey", columns: [t.supersedesInvoiceId], foreignColumns: [t.id] }).onDelete("set null"),
+  foreignKey({ name: "invoices_supplements_invoice_id_fkey", columns: [t.supplementsInvoiceId], foreignColumns: [t.id] }).onDelete("set null"),
 ]);
 const invoiceRef = () => varchar("invoice_id").notNull();
 export const invoiceLines = pgTable("invoice_lines", {

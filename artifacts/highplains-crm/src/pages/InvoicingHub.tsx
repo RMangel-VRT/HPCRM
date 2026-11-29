@@ -21,6 +21,7 @@ import {
 } from "@/lib/invoices";
 import { invalidateInvoiceSources, useWaitingInvoiceJobs } from "@/lib/invoiceSources";
 import type { InvoicePrefix } from "@shared/schema";
+import { ChangeOrdersSection } from "@/components/invoices/InvoiceChangeOrders";
 
 type HubView = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review";
 
@@ -151,6 +152,7 @@ function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quick
         <ListBody query={list} rows={drafts} empty={t("invoiceCenter.empty.draftsToFinish")} emptyTestId="empty-drafts-to-finish" compact />
       </Section>
       <WaitingJobsSection companyId={companyId} userId={userId} />
+      <ChangeOrdersSection companyId={companyId} userId={userId} />
       <BillingView key={`${companyId}:${userId}`} scope="all" showAssignee legacyInvoicesOnly role={user.activeRole} activeTags={user.activeTags}
         userId={user.id} companyId={user.activeCompanyId} users={new Map()} />
       {dialog}

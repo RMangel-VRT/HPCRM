@@ -812,3 +812,45 @@ mtime_ms = 1795988650333
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/52d11375-3cc9-43f0-8f67-fc4ab201206f/7341b0d8-cb02-4113-843e-386a51d06fcc"
 storage_version_token = "1795988728117503"
 content_type = "image/png"
+
+[[outputs]]
+id = "HHVhk0mUOKXcPSgOEM8oV"
+uri = "file://generated-artifacts/ic10/screenshots/01-queue-positive.png"
+type = "image"
+title = "Positive change order"
+description = "Offers a separately numbered supplemental invoice for the added amount."
+logical_id = "5f0bc94c-4058-4756-b2fb-83b9228666f9"
+content_hash = "sha256:831c1800fc7960edc4c7bf20f9b22c240babfd74825ab187965e1624e0e30efe"
+size = 176035
+mtime_ms = 1795992939121
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/5f0bc94c-4058-4756-b2fb-83b9228666f9/dc9ae6af-2238-435d-883d-ca707a64dc28"
+storage_version_token = "1795993292569406"
+content_type = "image/png"
+
+[[outputs]]
+id = "uxeXzk779G0JuczSTAlWO"
+uri = "file://generated-artifacts/ic10/screenshots/02-queue-negative-revise.png"
+type = "image"
+title = "Negative change order"
+description = "Offers an eligible unpaid revision instead of a supplemental invoice."
+logical_id = "b3ce677f-73fc-4692-9fb3-9b30197feb0f"
+content_hash = "sha256:d5e397fac2ad913d1cae94a84d6ed9eb37df0fb793f53bff9e4380ec5d487316"
+size = 174335
+mtime_ms = 1795992964913
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/b3ce677f-73fc-4692-9fb3-9b30197feb0f/58b1bcd6-47a4-41ce-92f4-939e0814ba87"
+storage_version_token = "1795993292994055"
+content_type = "image/png"
+
+[[outputs]]
+id = "Y78n78HmbPhpIuO3f59UY"
+uri = "file://generated-artifacts/ic10/screenshots/04-queue-zero-no-notice.png"
+type = "image"
+title = "Zero change-order difference"
+description = "Shows no change-order section when there is no remaining difference."
+logical_id = "78b92d72-d183-4a0e-8e71-cddd32c69a2e"
+content_hash = "sha256:3db7115af5a25219ffbd2cf203e195b6b56e70d23b8e3e369a8066b5c754d1c3"
+size = 168100
+mtime_ms = 1795993207256
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/78b92d72-d183-4a0e-8e71-cddd32c69a2e/dade0bf1-4c92-4ce5-9a12-83183bc59834"
+storage_version_token = "1795993293378056"
+content_type = "image/png"

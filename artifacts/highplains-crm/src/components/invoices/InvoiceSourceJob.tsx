@@ -100,8 +100,8 @@ export function EstimateMismatchBanner({ invoice, editable, busy, onAcknowledge 
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [invalid, setInvalid] = useState(false);
-  const p = invoice.pushReadiness?.problems.find((x) => x.code === "ESTIMATE_TOTAL_MISMATCH");
-  if (!p || p.code !== "ESTIMATE_TOTAL_MISMATCH" || invoice.status !== "draft") return null;
+  const p = invoice.pushReadiness?.problems.find((x) => x.code === "ESTIMATE_TOTAL_MISMATCH" || x.code === "SUPPLEMENT_TOTAL_MISMATCH");
+  if (!p || (p.code !== "ESTIMATE_TOTAL_MISMATCH" && p.code !== "SUPPLEMENT_TOTAL_MISMATCH") || invoice.status !== "draft") return null;
   const est = invoice.acceptedEstimate;
   async function submit() {
     if (!note.trim()) { setInvalid(true); return; }
@@ -112,7 +112,9 @@ export function EstimateMismatchBanner({ invoice, editable, busy, onAcknowledge 
       <div className="flex items-start gap-2">
         <AlertTriangle aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--est-warn))]" />
         <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-medium text-[hsl(var(--est-warn))]">{t("invoiceCenter.ic8.mismatchTitle")}</p>
+          <p className="font-medium text-[hsl(var(--est-warn))]">{p.code === "SUPPLEMENT_TOTAL_MISMATCH"
+            ? t("invoiceCenter.ic10.mismatch", { actual: formatCents(p.actualCents, i18n.language), expected: formatCents(p.expectedCents, i18n.language) })
+            : t("invoiceCenter.ic8.mismatchTitle")}</p>
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs">
             <span>{est ? t("invoiceCenter.ic8.acceptedTotalOf", { number: est.number, version: est.version }) : t("invoiceCenter.ic8.acceptedTotal")}{" "}
               <strong className="tabular-nums" data-testid="text-mismatch-expected">{formatCents(p.expectedCents, i18n.language)}</strong></span>

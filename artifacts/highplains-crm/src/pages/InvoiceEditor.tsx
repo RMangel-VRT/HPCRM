@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { SupplementalContext } from "@/components/invoices/InvoiceChangeOrders";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Redirect, useLocation, useParams } from "wouter";
@@ -216,6 +217,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
         {invoice.status !== "draft" && invoice.status !== "cancelled" && (
           <p className="text-xs text-muted-foreground" data-testid="text-read-only">{t("invoiceCenter.readOnly")}</p>
         )}
+        <SupplementalContext invoice={invoice} />
         <EstimateMismatchBanner invoice={invoice} editable={editable} busy={busy > 0}
           onAcknowledge={async (note) => !!(await runRef.current("POST", `${base}/acknowledge-estimate-total`, { note }, { refetchOnError: true }))} />
         <PushErrorBanner invoice={invoice} />

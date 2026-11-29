@@ -88,6 +88,7 @@ export interface InvoiceDto {
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
   qboInvoiceId: string | null; qboSyncToken: string | null; qboDocNumber: string | null; qboLastSyncedAt: string | null;
   supersedesInvoiceId: string | null; pdfObjectKey: string | null; sourceSummary: string;
+  supplementsInvoiceId?: string | null;
   createdById: string | null; issuedById: string | null; issuedAt: string | null;
   cancelledAt: string | null; cancelReason: string | null; createdAt: string; updatedAt: string;
 }
@@ -101,7 +102,7 @@ export interface InvoiceLineDto {
   live: boolean; addedById: string | null; createdAt: string; updatedAt: string;
 }
 export type InvoiceReadinessProblem =
-  | { code: "ESTIMATE_TOTAL_MISMATCH"; expectedCents: number; actualCents: number }
+  | { code: "ESTIMATE_TOTAL_MISMATCH" | "SUPPLEMENT_TOTAL_MISMATCH"; expectedCents: number; actualCents: number }
   | { code: "NO_LINES" | "CUSTOMER_NOT_LINKED" | "ZERO_TOTAL" | "QBO_NOT_CONNECTED" | "QBO_WRITE_OFF" | "CUSTOMER_NOT_SYNCED" }
   | { code: "CATEGORY_NOT_LINKED"; categories: InvoiceCategory[] }
   | { code: "UNPRICED_LINE"; lineIds: string[] };
@@ -110,6 +111,8 @@ export type InvoiceReadinessWarning = { code: "RATE_DIFFERS_FROM_CONTRACT"; line
 export interface InvoicePushReadiness { ready: boolean; problems: InvoiceReadinessProblem[]; warnings: InvoiceReadinessWarning[] }
 export interface InvoiceListItemDto extends InvoiceDto { number: string; customerName: string; lineCount: number; unpricedCount: number; pushReadiness: InvoicePushReadiness }
 export interface InvoiceDetailDto extends InvoiceListItemDto {
+  supplementalContext?: { original: InvoiceSourceLinkDto; estimateId: string; estimateNumber: string; version: number };
+  supplementalInvoices?: InvoiceSourceLinkDto[];
   revisions?: Array<{ id: string; revision: number; status: InvoiceStatus; issuedAt: string | null; pdfObjectKey: string | null }>;
   revisionChanges?: { added: number; removed: number; changed: number; beforeCents: number; afterCents: number };
   revisionSends?: Array<{ id: string; revision: number; sentAt: string | null; to: string[] }>;
@@ -132,9 +135,17 @@ export interface InvoiceSourceLinkDto {
   id: string; number: string; status: InvoiceStatus; preTaxTotalCents: number;
 }
 export interface InvoiceSourcePanelDto {
+  changeOrder?: InvoiceChangeOrderDto | null;
+  invoicedTotalCents?: number;
   invoices: InvoiceSourceLinkDto[];
   acceptedTotalCents: number | null; differenceCents: number | null;
   acceptedEstimate: { id: string; number: string } | null;
+}
+export interface InvoiceChangeOrderDto {
+  estimateId: string; estimateNumber: string; versionId: string; version: number;
+  differenceCents: number;
+  originals: InvoiceSourceLinkDto[];
+  reviseInvoice: { id: string; number: string } | null;
 }
 export interface WaitingInvoiceJobDto {
   id: string; title: string; customerName: string; typeName: string;

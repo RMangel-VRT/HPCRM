@@ -1250,6 +1250,19 @@ const es = {
     stepBackWarning: 'El ticket de factura "{{title}}" ya se completó. Retroceder más allá de Ready to invoice eliminará permanentemente este ticket de factura y todos sus datos.',
   },
   invoiceCenter: {
+    ic10: {
+      title: "Órdenes de cambio aceptadas",
+      positive: "{{number}} v{{version}} agrega {{amount}} a lo ya facturado",
+      negative: "{{number}} v{{version}} es {{amount}} menos de lo ya facturado",
+      create: "Crear factura suplementaria",
+      revise: "Revisar {{number}}",
+      credit: "Consulta al contador sobre un crédito",
+      context: "Factura separada por trabajo adicional de {{number}} versión {{version}}. La factura original no cambia.",
+      original: "Suplementaria a {{number}}",
+      linked: "Facturas suplementarias",
+      mismatch: "Esta factura suplementaria es de {{actual}} y la orden de cambio es de {{expected}}",
+      reviewRequired: "Revisar los totales de la factura suplementaria y de la orden de cambio",
+    },
     ic8: {
       sourceLineKept: "Línea de origen: edítela, o cancele el borrador para liberar el trabajo.",
       groupedSections: "agrupadas por sección del presupuesto, como en el PDF", additionalWork: "Trabajo adicional", pickSection: "Agregar la línea a la sección",
@@ -1317,7 +1330,7 @@ const es = {
       paid: "Las facturas pagadas aparecen aquí cuando QuickBooks reporta el pago.",
     },
     status: { ready: "Lista para enviar", paid: "Pagada", inQuickBooks: "En QuickBooks", draft: "Borrador", issued: "Emitida", void: "Anulada", superseded: "Reemplazada", cancelled: "Cancelada" },
-    problemShort: { ESTIMATE_TOTAL_MISMATCH: "Total distinto al presupuesto", CATEGORY_NOT_LINKED: "Artículo sin vincular", QBO_NOT_CONNECTED: "QuickBooks no conectado", QBO_WRITE_OFF: "Escritura en QuickBooks apagada", CUSTOMER_NOT_SYNCED: "Cliente sin sincronizar", NO_LINES: "Sin líneas", UNPRICED_LINE: "Faltan precios", CUSTOMER_NOT_LINKED: "Cliente sin vincular", ZERO_TOTAL: "Total en $0" },
+    problemShort: { SUPPLEMENT_TOTAL_MISMATCH: "Total distinto a la orden de cambio", ESTIMATE_TOTAL_MISMATCH: "Total distinto al presupuesto", CATEGORY_NOT_LINKED: "Artículo sin vincular", QBO_NOT_CONNECTED: "QuickBooks no conectado", QBO_WRITE_OFF: "Escritura en QuickBooks apagada", CUSTOMER_NOT_SYNCED: "Cliente sin sincronizar", NO_LINES: "Sin líneas", UNPRICED_LINE: "Faltan precios", CUSTOMER_NOT_LINKED: "Cliente sin vincular", ZERO_TOTAL: "Total en $0" },
     typeShort: { PR: "proyecto", MA: "mantenimiento por contrato", SN: "nieve" },
     typeOption: { PR: "Proyecto (PR)", MA: "Mantenimiento (MA)", SN: "Nieve (SN)" },
     typeLabel: { PR: "Factura de proyecto", MA: "Mantenimiento por contrato", SN: "Nieve" },
@@ -1489,6 +1502,7 @@ const es = {
     },
     activity: { title: "Actividad", empty: "Nada todavía.", error: "No se pudo cargar la actividad." },
     event: {
+      supplement_created: "Factura suplementaria creada",
       payment_state_changed: "Estado de pago cambiado", missing_in_qbo: "Factura no encontrada en QuickBooks",
       drift_detected: "Cambio detectado en QuickBooks", repushed: "Versión del CRM reenviada", drift_acknowledged: "Cambio de QuickBooks aceptado",
       pushed: "Enviada a QuickBooks", voided: "Anulada", push_failed: "Falló el envío a QuickBooks", pdf_generated: "PDF creado", created: "Borrador creado", header_updated: "Detalles de la factura cambiados", line_added: "Línea agregada", line_updated: "Línea cambiada",

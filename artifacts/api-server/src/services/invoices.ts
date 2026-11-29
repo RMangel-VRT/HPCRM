@@ -275,7 +275,7 @@ export async function reviseInvoice(companyId: string, userId: string, id: strin
     }
     // Preserve source-owner snapshots/acknowledgements used by IC7/IC8 readers.
     const provenance = await tx.select().from(invoiceEvents).where(and(eq(invoiceEvents.companyId, companyId),
-      eq(invoiceEvents.invoiceId, old.id), inArray(invoiceEvents.kind, ["monthly_sources_added", "job_source_created", "estimate_total_acknowledged"])));
+       eq(invoiceEvents.invoiceId, old.id), inArray(invoiceEvents.kind, ["monthly_sources_added", "job_source_created", "estimate_total_acknowledged", "supplement_created"])));
     for (const e of provenance) await event(tx, draft, e.actorId, e.kind, e.detail);
     const detail = { predecessorId: old.id, revisionId: draft.id, lineIds, partialPayment: old.paymentState === "partial" };
     await event(tx, old, userId, "revision_started", detail);

@@ -5,6 +5,33 @@ description: Uploaded draft, locked business decisions, superseded invoice plans
 
 ## Current direction — November 25, 2026
 
+Change-order accounting and job lifecycle have different revision semantics.
+The billing difference counts the newest active composition of each invoice
+number once, including a revision draft instead of its issued predecessor.
+The existing job/campaign mirrors keep the issued predecessor effective during
+revision editing. A separately numbered supplemental draft is a new obligation,
+so it returns the job to Ready to invoice through the existing lifecycle owner.
+
+**Why:** Counting both revision rows duplicates the charge; treating an open
+revision like a new supplemental would undo the explicitly preserved revision
+workflow's job/campaign behavior.
+
+**How to apply:** Reuse the appropriate projection rather than replacing both
+with a single “live invoice” predicate. Do not add another job-status writer.
+Downstream slices must use the merged predecessor's number guards, current-row
+projection and revision lifecycle rather than private copies.
+
+Each supplemental's mismatch check must use its own accepted version and the
+predecessor billing cohort captured when that supplemental was created. Later
+change-order obligations never enter an earlier supplemental's baseline;
+revisions within a baseline invoice family still replace that family's amount.
+
+**Why:** Subtracting all current invoices from an earlier accepted total makes
+a valid earlier supplemental appear too large as soon as another is drafted.
+
+**How to apply:** Preserve the invoice-owned cohort provenance through revisions
+and test two successive supplementals in both issuance orders.
+
 The expanded rules in `attached_assets/invoice-center-RULES_1_1795637545415.md` supersede the shorter rules upload. Required merge order is IC2 → IC3 → IC5 → IC6 → IC7 → IC8 → IC9 → IC10 → IC11, even where individual slices list fewer prerequisites.
 
 Accepted-estimate invoices preserve the estimate's sections; other invoices group by category. Optional ticket-owned Quoted price supplies an initial draft snapshot, never an automatic later rewrite. PNC/1st Bank has no contracted snow; statements read QuickBooks-only invoices on both master and branch sub-customers and attach QuickBooks' own PDFs. The contract-billing QuickBooks service items have been created, but linkage remains an explicit setup step.

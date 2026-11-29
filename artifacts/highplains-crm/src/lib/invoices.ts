@@ -111,6 +111,8 @@ export function useCompanyGuard(companyId: string) {
 /** Stores an authoritative detail returned by any mutation, plus list/event refreshes. */
 export function storeInvoiceDetail(companyId: string, userId: string, detail: InvoiceDetailDto) {
   queryClient.setQueryData(invoiceKeys.detail(companyId, userId, detail.id), detail);
+  void queryClient.invalidateQueries({ queryKey: [...invoiceKeys.all(companyId, userId), "change-orders"] });
+  if (detail.supplementsInvoiceId) void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(companyId, userId, detail.supplementsInvoiceId) });
   for (const member of detail.revisions ?? []) if (member.id !== detail.id) {
     void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(companyId, userId, member.id) });
     void queryClient.invalidateQueries({ queryKey: invoiceKeys.events(companyId, userId, member.id) });

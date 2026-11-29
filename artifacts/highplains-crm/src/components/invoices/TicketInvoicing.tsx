@@ -14,6 +14,7 @@ import { canViewBilling } from "@/lib/billing";
 import { centsToInput, dollarsToCents, formatDenver, invoiceEditorPath, invoiceKeys, useCompanyGuard, useInvoiceCenterFeature } from "@/lib/invoices";
 import { invalidateInvoiceSources, quotedPriceMode, useInvoiceSourcePanel } from "@/lib/invoiceSources";
 import type { InvoiceSourcePanelDto } from "@shared/schema";
+import { ChangeOrderNotice } from "./InvoiceChangeOrders";
 
 interface TicketLike { id: string; billingBehavior?: string | null; quotedPriceCents?: number | null; quotedAt?: string | Date | null }
 
@@ -169,7 +170,7 @@ export function EstimateInvoicingPanel({ estimateId }: { estimateId: string }) {
   if (!ctx.on) return null;
   const d = panel.data;
   if (panel.isSuccess && d && d.acceptedTotalCents == null && d.invoices.length === 0) return null;
-  const invoiced = (d?.invoices ?? []).filter((i) => i.status !== "cancelled" && i.status !== "void" && i.status !== "superseded")
+  const invoiced = d?.invoicedTotalCents ?? (d?.invoices ?? []).filter((i) => i.status !== "cancelled" && i.status !== "void" && i.status !== "superseded")
     .reduce((s, i) => s + i.preTaxTotalCents, 0);
   return (
     <section className="mt-3 rounded-md border bg-card" data-testid="card-estimate-invoicing">
@@ -181,6 +182,7 @@ export function EstimateInvoicingPanel({ estimateId }: { estimateId: string }) {
         ) : d && (
           <>
             <InvoiceChips panel={d} />
+            <ChangeOrderNotice key={`${ctx.companyId}:${ctx.userId}:${estimateId}`} change={d.changeOrder} companyId={ctx.companyId} userId={ctx.userId} />
             <dl className="grid grid-cols-[auto_auto] justify-start gap-x-6 gap-y-0.5 text-xs">
               {d.acceptedTotalCents != null && <><dt className="text-muted-foreground">{t("invoiceCenter.ic8.acceptedTotal")}</dt>
                 <dd className="tabular-nums" data-testid="text-estimate-accepted-total">{formatCents(d.acceptedTotalCents, i18n.language)}</dd></>}

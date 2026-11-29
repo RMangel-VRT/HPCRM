@@ -1249,6 +1249,19 @@ const en = {
     stepBackWarning: 'Invoice ticket "{{title}}" has already been completed. Stepping back past Ready to invoice will permanently delete this invoice ticket and all its data.',
   },
   invoiceCenter: {
+    ic10: {
+      title: "Accepted change orders",
+      positive: "{{number}} v{{version}} adds {{amount}} over what's been invoiced",
+      negative: "{{number}} v{{version}} is {{amount}} less than what's been invoiced",
+      create: "Create supplemental invoice",
+      revise: "Revise {{number}}",
+      credit: "Ask the bookkeeper about a credit",
+      context: "Separate invoice for extra work from {{number}} version {{version}}. The original invoice is unchanged.",
+      original: "Supplemental to {{number}}",
+      linked: "Supplemental invoices",
+      mismatch: "This supplemental is {{actual}} and the change order is {{expected}}",
+      reviewRequired: "Review the supplemental and change-order totals",
+    },
     ic8: {
       sourceLineKept: "Source line: edit it, or cancel the draft to release the job.",
       groupedSections: "grouped by estimate section, as on the PDF", additionalWork: "Additional work", pickSection: "Add the line to section",
@@ -1316,7 +1329,7 @@ const en = {
       paid: "Paid invoices appear here once QuickBooks reports payment.",
     },
     status: { ready: "Ready to push", paid: "Paid", inQuickBooks: "In QuickBooks", draft: "Draft", issued: "Issued", void: "Void", superseded: "Replaced", cancelled: "Cancelled" },
-    problemShort: { ESTIMATE_TOTAL_MISMATCH: "Estimate total differs", CATEGORY_NOT_LINKED: "Item not linked", QBO_NOT_CONNECTED: "QuickBooks not connected", QBO_WRITE_OFF: "QuickBooks writing off", CUSTOMER_NOT_SYNCED: "Customer not synced", NO_LINES: "No lines", UNPRICED_LINE: "Needs prices", CUSTOMER_NOT_LINKED: "Customer not linked", ZERO_TOTAL: "Total is $0" },
+    problemShort: { SUPPLEMENT_TOTAL_MISMATCH: "Change-order total differs", ESTIMATE_TOTAL_MISMATCH: "Estimate total differs", CATEGORY_NOT_LINKED: "Item not linked", QBO_NOT_CONNECTED: "QuickBooks not connected", QBO_WRITE_OFF: "QuickBooks writing off", CUSTOMER_NOT_SYNCED: "Customer not synced", NO_LINES: "No lines", UNPRICED_LINE: "Needs prices", CUSTOMER_NOT_LINKED: "Customer not linked", ZERO_TOTAL: "Total is $0" },
     typeShort: { PR: "project", MA: "contract maintenance", SN: "snow" },
     typeOption: { PR: "Project (PR)", MA: "Maintenance (MA)", SN: "Snow (SN)" },
     typeLabel: { PR: "Project invoice", MA: "Contract maintenance", SN: "Snow" },
@@ -1488,6 +1501,7 @@ const en = {
     },
     activity: { title: "Activity", empty: "Nothing yet.", error: "Activity couldn't be loaded." },
     event: {
+      supplement_created: "Supplemental invoice created",
       payment_state_changed: "Payment state changed", missing_in_qbo: "Invoice missing in QuickBooks",
       drift_detected: "Change detected in QuickBooks", repushed: "CRM version re-pushed", drift_acknowledged: "QuickBooks change accepted",
       pushed: "Pushed to QuickBooks", voided: "Voided", push_failed: "Push to QuickBooks failed", pdf_generated: "PDF made", created: "Draft created", header_updated: "Invoice details changed", line_added: "Line added", line_updated: "Line changed",

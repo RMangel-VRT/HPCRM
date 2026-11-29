@@ -7,6 +7,54 @@
  */
 import * as zod from "zod";
 
+export const ListInvoiceChangeOrdersHeader = zod.object({
+  "X-Company-Id": zod.string(),
+});
+
+export const ListInvoiceChangeOrdersResponseItem = zod.object({
+  estimateId: zod.string(),
+  estimateNumber: zod.string(),
+  versionId: zod.string(),
+  version: zod.number(),
+  differenceCents: zod.number(),
+  originals: zod.array(
+    zod.object({
+      id: zod.string(),
+      number: zod.string(),
+      status: zod.enum(["draft", "issued", "cancelled", "void", "superseded"]),
+      preTaxTotalCents: zod.number(),
+    }),
+  ),
+  reviseInvoice: zod
+    .object({
+      id: zod.string(),
+      number: zod.string(),
+    })
+    .nullable(),
+});
+export const ListInvoiceChangeOrdersResponse = zod.array(
+  ListInvoiceChangeOrdersResponseItem,
+);
+
+export const createInvoiceSupplementPathEstimateIdMax = 200;
+
+export const CreateInvoiceSupplementParams = zod.object({
+  estimateId: zod.coerce
+    .string()
+    .min(1)
+    .max(createInvoiceSupplementPathEstimateIdMax),
+});
+
+export const CreateInvoiceSupplementHeader = zod.object({
+  "X-Company-Id": zod.string(),
+});
+
+export const createInvoiceSupplementBodyVersionIdMax = 200;
+
+export const CreateInvoiceSupplementBody = zod.object({
+  versionId: zod.string().min(1).max(createInvoiceSupplementBodyVersionIdMax),
+});
+
 export const getRevenuePlanPathYearMin = 2015;
 export const getRevenuePlanPathYearMax = 2100;
 

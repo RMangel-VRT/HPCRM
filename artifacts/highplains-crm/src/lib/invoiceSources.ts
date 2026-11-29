@@ -34,6 +34,7 @@ export function useInvoiceSourcePanel(companyId: string, userId: string, kind: I
 }
 
 export function invalidateInvoiceSources(companyId: string, userId: string) {
+  void queryClient.invalidateQueries({ queryKey: [...invoiceKeys.all(companyId, userId), "change-orders"] });
   void queryClient.invalidateQueries({ queryKey: [...invoiceKeys.all(companyId, userId), "source"] });
   void queryClient.invalidateQueries({ queryKey: invoiceSourceKeys.waiting(companyId, userId) });
 }

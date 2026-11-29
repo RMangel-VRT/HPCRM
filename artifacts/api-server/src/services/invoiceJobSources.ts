@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNull, desc, asc, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, desc, asc, or, sql } from "drizzle-orm";
 import { estimates, estimateVersions, estimateLines, invoiceLines, invoices, invoiceEvents,
   tickets, ticketTypes, ticketTypeStatuses, ticketComments, users } from "@workspace/db";
 import { formatInvoiceNumber, type InvoiceSourcePanelDto, type InvoiceDetailDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
+import { estimateInvoiceAccounting, changeOrderDifferenceForInvoice } from "./invoiceSupplementReads";
 
 type Reader = AppTransaction | typeof db;
 export async function acceptedJobEstimate(tx: Reader, companyId: string, ticketId: string) {
@@ -23,7 +24,13 @@ export async function invoiceJobIds(tx: Reader, companyId: string, invoiceId: st
     .innerJoin(estimateVersions, and(eq(estimateVersions.id, estimateLines.versionId), eq(estimateVersions.companyId, companyId)))
     .innerJoin(estimates, and(eq(estimates.id, estimateVersions.estimateId), eq(estimates.companyId, companyId)))
     .where(and(eq(estimateLines.companyId, companyId), inArray(estimateLines.id, estimateIds))) : [];
-  return [...new Set([...direct, ...linked.flatMap(l => l.id ? [l.id] : [])])].sort();
+  const snapshots = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(
+    eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoiceId), eq(invoiceEvents.kind, "job_source_created")));
+  const snapshotJobs = snapshots.flatMap(s => {
+    const id = (s.detail as { ticketId?: string } | null)?.ticketId;
+    return id ? [id] : [];
+  });
+  return [...new Set([...direct, ...linked.flatMap(l => l.id ? [l.id] : []), ...snapshotJobs])].sort();
 }
 export async function jobInvoiceLinks(tx: Reader, companyId: string, ticketId: string) {
   const estimateLineIds = await tx.select({ id: estimateLines.id }).from(estimates)
@@ -36,8 +43,12 @@ export async function jobInvoiceLinks(tx: Reader, companyId: string, ticketId: s
       and(eq(invoiceLines.sourceType, "ticket"), eq(invoiceLines.sourceId, ticketId)),
       ...(estimateLineIds.length ? [and(eq(invoiceLines.sourceType, "estimate_line"), inArray(invoiceLines.sourceId, estimateLineIds.map(l => l.id)))] : []))));
   const ids = new Set(estimateLineIds.map(l => l.id));
-  return [...new Map(lines.filter(l => l.sourceType === "ticket" && l.sourceId === ticketId
-    || l.sourceType === "estimate_line" && l.sourceId && ids.has(l.sourceId)).map(l => [l.invoice.id, l.invoice])).values()];
+  const snapshots = await tx.select({ invoice: invoices }).from(invoiceEvents)
+    .innerJoin(invoices, and(eq(invoices.id, invoiceEvents.invoiceId), eq(invoices.companyId, companyId)))
+    .where(and(eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.kind, "job_source_created"),
+      sql`${invoiceEvents.detail}->>'ticketId' = ${ticketId}`));
+  return [...new Map([...lines.filter(l => l.sourceType === "ticket" && l.sourceId === ticketId
+    || l.sourceType === "estimate_line" && l.sourceId && ids.has(l.sourceId)), ...snapshots].map(l => [l.invoice.id, l.invoice])).values()];
 }
 export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "estimate", sourceId: string): Promise<InvoiceSourcePanelDto> {
   return db.transaction(async tx => {
@@ -60,6 +71,15 @@ export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "es
       rows = [...new Map(linked.map(r => [r.invoice.id, r.invoice])).values()];
     }
     const total = accepted ? accepted.version.frozenTotalCents ?? accepted.version.frozenSubtotalCents : null;
+    if (kind === "estimate") {
+      const a = await estimateInvoiceAccounting(tx, companyId, sourceId);
+      return { invoices: a.rows.map(i => ({ id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq),
+        status: i.status, preTaxTotalCents: i.preTaxTotalCents })),
+        acceptedTotalCents: a.total, invoicedTotalCents: a.total == null || a.difference == null ? 0 : a.total - a.difference,
+        // Keep IC8's historical display sign; IC10's changeOrder owns the explicit new-minus-billed direction.
+        differenceCents: a.difference == null ? null : a.difference === 0 ? 0 : -a.difference, changeOrder: a.changeOrder,
+        acceptedEstimate: a.accepted ? { id: a.estimate.id, number: a.estimate.estimateNumber } : null };
+    }
     const effective = new Set(rows.filter(i => i.status === "issued").map(i => i.id));
     const liveTotal = rows.filter(i => i.status === "issued" || i.status === "draft" && !effective.has(i.supersedesInvoiceId!))
       .reduce((sum, i) => sum + BigInt(i.preTaxTotalCents), 0n);
@@ -103,12 +123,14 @@ export async function estimateInvoiceSnapshot(tx: Reader, companyId: string, inv
 }
 export async function estimateTotalProblem(tx: Reader, companyId: string, invoiceId: string, actualCents: number) {
   const snapshot = await estimateInvoiceSnapshot(tx, companyId, invoiceId);
-  if (!snapshot || snapshot.totalCents === actualCents) return null;
+  const supplementalExpected = await changeOrderDifferenceForInvoice(tx, companyId, invoiceId);
+  const expected = supplementalExpected ?? snapshot?.totalCents;
+  if (expected == null || expected === actualCents) return null;
   const acknowledgments = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(eq(invoiceEvents.companyId, companyId),
     eq(invoiceEvents.invoiceId, invoiceId), eq(invoiceEvents.kind, "estimate_total_acknowledged")));
   if (acknowledgments.some(a => {
     const d = a.detail as { expectedCents: number; actualCents: number; note: string } | null;
-    return d?.expectedCents === snapshot.totalCents && d.actualCents === actualCents && !!d.note?.trim();
+    return d?.expectedCents === expected && d.actualCents === actualCents && !!d.note?.trim();
   })) return null;
-  return { code: "ESTIMATE_TOTAL_MISMATCH" as const, expectedCents: snapshot.totalCents, actualCents };
+  return { code: supplementalExpected == null ? "ESTIMATE_TOTAL_MISMATCH" as const : "SUPPLEMENT_TOTAL_MISMATCH" as const, expectedCents: expected, actualCents };
 }

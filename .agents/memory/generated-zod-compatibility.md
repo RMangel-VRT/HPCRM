@@ -15,6 +15,16 @@ inside validation.
 `.pipe()` or nested schema builders. Verify at least one nonempty,
 valid request at the HTTP boundary.
 
+Generated-validator request errors may also fail an `instanceof ZodError`
+check imported from the other entry point. Use `safeParse` and translate
+failure explicitly at mixed-entry-point request boundaries.
+
+**Why:** Otherwise an ordinary invalid request can become an internal-server
+error even though valid requests and all service tests pass.
+
+**How to apply:** Include an invalid-body HTTP assertion whenever adding a
+generated validator to a route whose existing validators use a different entry point.
+
 For strict numeric requests, verify the generated validators rather than
 assuming OpenAPI restrictions are enforced verbatim.
 

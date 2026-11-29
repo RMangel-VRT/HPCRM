@@ -32,6 +32,8 @@ import InvoiceEditorPage from "./InvoiceEditor";
 import { moveWithinGroup } from "@/components/invoices/InvoiceLinesCard";
 import { EditQuotedPriceField, EstimateInvoicingPanel, TicketInvoicingCard } from "@/components/invoices/TicketInvoicing";
 import { quotedPriceMode, splitDollarFigures } from "@/lib/invoiceSources";
+import { ChangeOrderNotice, ChangeOrdersSection, SupplementalContext } from "@/components/invoices/InvoiceChangeOrders";
+import type { InvoiceChangeOrderDto, InvoiceDetailDto } from "@shared/schema";
 
 const T = "2026-11-24T22:10:00.000Z";
 const ready = { ready: true, problems: [], warnings: [] };
@@ -56,6 +58,7 @@ type Handler = (method: string, url: string, body: unknown) => unknown;
 let handler: Handler;
 const json = (v: unknown) => new Response(JSON.stringify(v), { headers: { "Content-Type": "application/json" } });
 function routes(map: Record<string, unknown>) {
+  map = { "GET /api/invoices/change-orders": [], ...map };
   handler = (method, url, body) => {
     const key = `${method} ${url.split("?")[0]}`;
     if (!(key in map)) throw new Error(`404: {"error":"NOT_MOCKED","key":"${key}"}`);
@@ -70,6 +73,112 @@ beforeEach(async () => {
   fx.request.mockReset();
   fx.request.mockImplementation(async (m: string, u: string, b: unknown) => json(await handler(m, u, b)));
   await i18n.changeLanguage("en");
+});
+
+describe("IC10 accepted change orders", () => {
+  const change = (over: Partial<InvoiceChangeOrderDto> = {}): InvoiceChangeOrderDto => ({
+    estimateId: "e1", estimateNumber: "EST-2026-0042", versionId: "v3", version: 3, differenceCents: 25000,
+    originals: [{ id: "original", number: "PR-1001", status: "issued", preTaxTotalCents: 45000 }],
+    reviseInvoice: { id: "original", number: "PR-1001" }, ...over,
+  });
+  it.each([25000, -10000, 0])("shows the estimate panel's exact amount case %s", async differenceCents => {
+    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/sources/estimate/e1": {
+      invoices: [], acceptedTotalCents: 45000 + differenceCents, invoicedTotalCents: 45000, differenceCents: -differenceCents,
+      acceptedEstimate: { id: "e1", number: "EST-2026-0042" }, changeOrder: change({ differenceCents }),
+    } });
+    mount(<EstimateInvoicingPanel estimateId="e1" />);
+    await screen.findByTestId("text-estimate-accepted-total");
+    if (differenceCents > 0) {
+      expect(screen.getByText("EST-2026-0042 v3 adds $250.00 over what's been invoiced")).toBeTruthy();
+      expect(screen.getByTestId("button-create-supplement")).toBeTruthy();
+    } else if (differenceCents < 0) {
+      expect(screen.getByText("EST-2026-0042 v3 is $100.00 less than what's been invoiced")).toBeTruthy();
+      expect(screen.getByTestId("button-revise-change-order").textContent).toBe("Revise PR-1001");
+    } else expect(screen.queryByTestId("change-order-e1")).toBeNull();
+  });
+  it("creates a supplemental using the captured company/version and ignores duplicate clicks", async () => {
+    let finish!: (value: unknown) => void;
+    routes({ "POST /api/invoices/estimates/e1/supplement": () => new Promise(resolve => { finish = resolve; }) });
+    mount(<><ChangeOrderNotice change={change()} companyId="c1" userId="u1" />
+      <Route path="/dashboard/invoicing/invoices/i2"><div data-testid="new-supplement">New draft</div></Route></>);
+    const button = screen.getByTestId("button-create-supplement");
+    fireEvent.click(button); fireEvent.click(button);
+    expect(sent("POST", "/api/invoices/estimates/e1/supplement")).toHaveLength(1);
+    expect(sent("POST", "/api/invoices/estimates/e1/supplement")[0].slice(2)).toEqual([
+      { versionId: "v3" }, { headers: { "X-Company-Id": "c1" } },
+    ]);
+    await act(async () => finish(inv({ id: "i2", supplementsInvoiceId: "original" })));
+    await screen.findByTestId("new-supplement");
+  });
+  it("drops a late supplemental response after a company switch", async () => {
+    let finish!: (value: unknown) => void;
+    routes({ "POST /api/invoices/estimates/e1/supplement": () => new Promise(resolve => { finish = resolve; }) });
+    const { hook } = memoryLocation({ path: "/" });
+    const ui = (companyId: string) => <QueryClientProvider client={queryClient}><Router hook={hook}>
+      <ChangeOrderNotice key={companyId} change={change()} companyId={companyId} userId="u1" />
+      <Route path="/dashboard/invoicing/invoices/i2"><div data-testid="new-supplement">New draft</div></Route>
+    </Router></QueryClientProvider>;
+    const view = render(ui("c1"));
+    fireEvent.click(screen.getByTestId("button-create-supplement"));
+    fx.user = { ...fx.user, activeCompanyId: "c2" };
+    view.rerender(ui("c2"));
+    await act(async () => finish(inv({ id: "i2" })));
+    expect(screen.queryByTestId("new-supplement")).toBeNull();
+  });
+  it("opens an eligible unpaid revision instead of creating a supplement", async () => {
+    routes({ "POST /api/invoices/original/revise": inv({ id: "i2", supersedesInvoiceId: "original" }) });
+    mount(<ChangeOrderNotice change={change({ differenceCents: -1000 })} companyId="c1" userId="u1" />);
+    fireEvent.click(screen.getByTestId("button-revise-change-order"));
+    await waitFor(() => expect(sent("POST", "/api/invoices/original/revise")).toHaveLength(1));
+    expect(sent("POST", "/api/invoices/estimates/e1/supplement")).toHaveLength(0);
+  });
+  it("shows bookkeeper guidance for paid/partial originals and hides revision for billing-tagged staff", () => {
+    const view = mount(<ChangeOrderNotice change={change({ differenceCents: -1000, reviseInvoice: null })} companyId="c1" userId="u1" />);
+    expect(screen.getByTestId("text-credit-guidance").textContent).toBe("Ask the bookkeeper about a credit");
+    expect(screen.queryByTestId("button-create-supplement")).toBeNull();
+    fx.user = { ...fx.user, activeRole: "field", accessRole: "field", activeTags: ["billing"] };
+    view.rerender(<QueryClientProvider client={queryClient}><Router><ChangeOrderNotice change={change({ differenceCents: -1000 })} companyId="c1" userId="u1" /></Router></QueryClientProvider>);
+    expect(screen.queryByTestId("button-revise-change-order")).toBeNull();
+  });
+  it("shows positive and negative queue prompts and omits zero", async () => {
+    routes({ "GET /api/invoices/change-orders": [change(), change({ estimateId: "e2", differenceCents: -1000, reviseInvoice: null }), change({ estimateId: "e3", differenceCents: 0 })] });
+    mount(<ChangeOrdersSection companyId="c1" userId="u1" />);
+    await screen.findByTestId("change-order-e1");
+    expect(screen.getByTestId("change-order-e2")).toBeTruthy();
+    expect(screen.queryByTestId("change-order-e3")).toBeNull();
+    expect(screen.getAllByText("EST-2026-0042", { selector: "a" })).toHaveLength(2);
+    expect(sent("GET", "/api/invoices/change-orders")[0][3].headers).toMatchObject({ "X-Company-Id": "c1" });
+  });
+  it("renders nothing for a zero-only queue response", async () => {
+    routes({ "GET /api/invoices/change-orders": [change({ differenceCents: 0 })] });
+    mount(<ChangeOrdersSection companyId="c1" userId="u1" />);
+    await waitFor(() => expect(sent("GET", "/api/invoices/change-orders")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId("section-change-orders")).toBeNull());
+  });
+  it("explains the supplemental and links both invoice directions", () => {
+    const invoice = inv({ supplementalContext: { original: change().originals[0], estimateId: "e1", estimateNumber: "EST-2026-0042", version: 3 },
+      supplementalInvoices: [{ id: "i2", number: "PR-1002", status: "draft", preTaxTotalCents: 1000 }] });
+    mount(<SupplementalContext invoice={invoice as unknown as InvoiceDetailDto} />);
+    expect(screen.getByTestId("banner-supplemental").textContent).toContain("The original invoice is unchanged");
+    expect(screen.getByText("Supplemental to PR-1001").getAttribute("href")).toBe("/dashboard/invoicing/invoices/original");
+    expect(screen.getByTestId("links-supplemental").querySelector("a")?.getAttribute("href")).toBe("/dashboard/invoicing/invoices/i2");
+  });
+  it("blocks a mismatched supplemental with both figures and accepts an explicit note", async () => {
+    let current = inv({ supplementsInvoiceId: "original", pushReadiness: { ready: false, warnings: [],
+      problems: [{ code: "SUPPLEMENT_TOTAL_MISMATCH", actualCents: 17000, expectedCents: 15000 }] } });
+    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1": () => current,
+      "GET /api/invoices/i1/events": [], "POST /api/invoices/i1/acknowledge-estimate-total": () => {
+        current = { ...current, pushReadiness: ready }; return current;
+      } });
+    mountEditor();
+    expect((await screen.findByTestId("banner-estimate-mismatch")).textContent).toContain("This supplemental is $170.00 and the change order is $150.00");
+    expect(screen.getByTestId("readiness-SUPPLEMENT_TOTAL_MISMATCH")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("button-acknowledge-mismatch"));
+    fireEvent.change(screen.getByTestId("input-mismatch-note"), { target: { value: "Customer approved separate reduction treatment" } });
+    fireEvent.click(screen.getByTestId("button-acknowledge-mismatch-confirm"));
+    await waitFor(() => expect(screen.queryByTestId("banner-estimate-mismatch")).toBeNull());
+    expect(sent("POST", "/api/invoices/i1/acknowledge-estimate-total")[0][2]).toEqual({ note: "Customer approved separate reduction treatment" });
+  });
 });
 afterEach(cleanup);
 function mount(el: React.ReactNode, path = "/") {

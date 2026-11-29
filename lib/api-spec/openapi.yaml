@@ -23,6 +23,50 @@ tags:
   - name: ticket-work-items
     description: Per-ticket work items administered from the web CRM (Slice 2)
 paths:
+  /invoices/change-orders:
+    get:
+      operationId: listInvoiceChangeOrders
+      parameters:
+        - &invoiceChangeCompany
+          in: header
+          name: X-Company-Id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Nonzero accepted change orders calculated from effective invoice families
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/InvoiceChangeOrder" }
+        "403": { description: Billing access required }
+        "404": { description: Invoice Center disabled }
+  /invoices/estimates/{estimateId}/supplement:
+    post:
+      operationId: createInvoiceSupplement
+      parameters:
+        - *invoiceChangeCompany
+        - in: path
+          name: estimateId
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/InvoiceSupplementInput" }
+      responses:
+        "201":
+          description: Supplemental draft detail, including the existing result of an idempotent retry
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/InvoiceSupplementResult" }
+        "400": { description: Invalid request }
+        "403": { description: Billing access required }
+        "404": { description: Source not found or Invoice Center disabled }
+        "409": { description: Accepted version changed or no positive change order }
+        "422": { description: Monetary amount out of range }
   /revenue/plan/{year}:
     parameters:
       - &revenuePlanningYear
@@ -2224,6 +2268,50 @@ components:
       scheme: bearer
       bearerFormat: opaque
   schemas:
+    InvoiceSupplementInput:
+      type: object
+      additionalProperties: false
+      required: [versionId]
+      properties:
+        versionId: { type: string, minLength: 1, maxLength: 200 }
+    InvoiceSupplementResult:
+      description: Full invoice detail retains the existing shared InvoiceDetailDto contract
+      type: object
+      additionalProperties: true
+      required: [id, number, supplementsInvoiceId, supersedesInvoiceId, preTaxTotalCents, status]
+      properties:
+        id: { type: string }
+        number: { type: string }
+        supplementsInvoiceId: { type: ["string", "null"] }
+        supersedesInvoiceId: { type: ["string", "null"] }
+        preTaxTotalCents: { type: integer }
+        status: { type: string, enum: [draft, issued, cancelled, void, superseded] }
+    InvoiceChangeOrderLink:
+      type: object
+      required: [id, number, status, preTaxTotalCents]
+      properties:
+        id: { type: string }
+        number: { type: string }
+        status: { type: string, enum: [draft, issued, cancelled, void, superseded] }
+        preTaxTotalCents: { type: integer }
+    InvoiceChangeOrder:
+      type: object
+      required: [estimateId, estimateNumber, versionId, version, differenceCents, originals, reviseInvoice]
+      properties:
+        estimateId: { type: string }
+        estimateNumber: { type: string }
+        versionId: { type: string }
+        version: { type: integer }
+        differenceCents: { type: integer }
+        originals:
+          type: array
+          items: { $ref: "#/components/schemas/InvoiceChangeOrderLink" }
+        reviseInvoice:
+          type: ["object", "null"]
+          required: [id, number]
+          properties:
+            id: { type: string }
+            number: { type: string }
     RevenuePlanPatch:
       type: object
       additionalProperties: false
