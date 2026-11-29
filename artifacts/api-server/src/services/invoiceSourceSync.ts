@@ -17,7 +17,8 @@ export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, ac
   for (const job of jobs) {
     const all = await jobInvoiceLinks(tx, companyId, job.id);
     // Read the new state in this transaction, not the pre-issue argument.
-    const live = all.filter(i => i.status === "draft" || i.status === "issued");
+    const effective = new Set(all.filter(i => i.status === "issued").map(i => i.id));
+    const live = all.filter(i => i.status === "issued" || i.status === "draft" && !effective.has(i.supersedesInvoiceId!));
     const issued = live.filter(i => i.status === "issued");
     const numberOwner = [...issued].sort((a, b) => b.invoiceSeq - a.invoiceSeq || a.id.localeCompare(b.id))[0];
     const [type] = await tx.select().from(ticketTypes).where(and(eq(ticketTypes.companyId, companyId), eq(ticketTypes.id, job.ticketTypeId)));

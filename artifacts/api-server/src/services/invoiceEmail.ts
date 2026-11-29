@@ -15,6 +15,7 @@ import { readInvoice } from "./invoiceReads";
 import { loadEmailCompany } from "./outgoingEmail/company";
 import { buildInvoiceEmail, invoiceEmailFilename } from "./outgoingEmail/invoiceEmail";
 import { companyDateString } from "../lib/companyDay";
+import { assertNoOpenRevision } from "./invoicePushGuard";
 
 const dependencies = { send: sendEmail, storage: issuedInvoicePdfs, senders: visibleEstimateSenders };
 const scope = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
@@ -59,9 +60,12 @@ async function compose(tx: AppTransaction, invoice: Invoice, input: { subject?: 
   const paymentOf = invoice.kind === "monthly" && invoice.periodMonth
     ? `your ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${invoice.periodMonth}T12:00:00Z`))} payment`
     : undefined;
+  const [previous] = invoice.supersedesInvoiceId ? await tx.select({ sentAt: invoiceSends.sentAt }).from(invoiceSends)
+    .where(and(eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, invoice.supersedesInvoiceId),
+      eq(invoiceSends.status, "sent"))).orderBy(desc(invoiceSends.sentAt)).limit(1) : [];
   const rendered = await buildInvoiceEmail({ invoice: { ...invoice, number, customerName: customer.name },
     company: await loadEmailCompany(companyId, tx), attachment, connection: tx, ...input,
-    contractName, paymentOf,
+    contractName, paymentOf, previousSentDate: previous?.sentAt ? companyDateString(previous.sentAt) : null,
     completedDate: completedAt ? companyDateString(completedAt) : null });
   return { attachment, pdf, rendered, customer };
 }
@@ -104,6 +108,7 @@ export async function emailInvoice(user: UserWithContext, id: string, body: unkn
   const job = await db.transaction(async tx => {
     const invoice = requireInvoice((await tx.select().from(invoices).where(scope(companyId, id)).for("update"))[0]);
     eligible(invoice);
+    await assertNoOpenRevision(tx, companyId, id);
     const [voiding] = await tx.select({ id: invoiceQboPushes.id }).from(invoiceQboPushes).where(and(
       eq(invoiceQboPushes.companyId, companyId), eq(invoiceQboPushes.invoiceId, id),
       inArray(invoiceQboPushes.operation, ["void", "update"]),

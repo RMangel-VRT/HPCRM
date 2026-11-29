@@ -110,6 +110,9 @@ export type InvoiceReadinessWarning = { code: "RATE_DIFFERS_FROM_CONTRACT"; line
 export interface InvoicePushReadiness { ready: boolean; problems: InvoiceReadinessProblem[]; warnings: InvoiceReadinessWarning[] }
 export interface InvoiceListItemDto extends InvoiceDto { number: string; customerName: string; lineCount: number; unpricedCount: number; pushReadiness: InvoicePushReadiness }
 export interface InvoiceDetailDto extends InvoiceListItemDto {
+  revisions?: Array<{ id: string; revision: number; status: InvoiceStatus; issuedAt: string | null; pdfObjectKey: string | null }>;
+  revisionChanges?: { added: number; removed: number; changed: number; beforeCents: number; afterCents: number };
+  revisionSends?: Array<{ id: string; revision: number; sentAt: string | null; to: string[] }>;
   sourceJob?: InvoiceSourceJobDto;
   acceptedEstimate?: { id: string; number: string; version: number; totalCents: number };
   lines: InvoiceLineDto[]; propertyAddress: string; lastPushError?: { code: string; message: string } | null;

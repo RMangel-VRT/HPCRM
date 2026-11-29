@@ -55,7 +55,7 @@ export function PushDialog({ open, onOpenChange, invoice, onPush, canConfirm }: 
       <DialogContent className="max-w-md" data-testid="dialog-push-qbo">
         <DialogHeader>
           <DialogTitle>{t("invoiceCenter.pushDialog.title", { number: invoice.number })}</DialogTitle>
-          <DialogDescription>{t("invoiceCenter.pushDialog.desc")}</DialogDescription>
+          <DialogDescription>{t(invoice.supersedesInvoiceId ? "invoiceRevisions.pushDesc" : "invoiceCenter.pushDialog.desc")}</DialogDescription>
         </DialogHeader>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md border bg-muted/40 px-3 py-2 text-sm">
           <dt className="text-muted-foreground">{t("invoiceCenter.col.customer")}</dt><dd className="truncate">{invoice.customerName}</dd>
@@ -191,6 +191,14 @@ export function IssuedTiles({ invoice }: { invoice: InvoiceDetailDto }) {
             </span>
           ) : null} />
       </div>
+      {(invoice.revisionSends?.length ?? 0) > 0 && (invoice.revisions?.length ?? 0) > 1 && (
+        <section className="rounded-md border bg-card p-3 text-xs" data-testid="revision-send-history">
+          <h3 className="font-semibold">{t("invoiceRevisions.sends")}</h3>
+          <ul>{invoice.revisionSends!.map(s => <li key={s.id}>
+            {t("invoiceRevisions.rev", { revision: s.revision })} · {formatDenver(s.sentAt, lang)} · {s.to.join(", ")}
+          </li>)}</ul>
+        </section>
+      )}
     </div>
   );
 }

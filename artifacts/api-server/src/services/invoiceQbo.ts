@@ -12,10 +12,11 @@ import { invoiceBillTo } from "./invoiceBillTo";
 import { setInvoiceStatus } from "./invoices";
 import { invoiceSourceSync } from "./invoiceSourceSync";
 import { ensureIssuedInvoicePdf } from "./invoiceIssuedPdf";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { paymentMirrors } from "./invoicePaymentState";
 import { acknowledgeInvoiceDriftSchema } from "@workspace/db/invoice-contracts";
 import { lockVisitCompany } from "../lib/visitLocks";
+import { assertNoOpenRevision } from "./invoicePushGuard";
 
 const where = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
 const attemptWhere = (key: string) => eq(invoiceQboPushes.idempotencyKey, key);
@@ -96,6 +97,9 @@ async function failed(key: string, error: unknown, writeStarted: boolean, lookup
 
 export async function pushInvoice(companyId: string, actorId: string | null, id: string, input: unknown) {
   const { acknowledgeWarnings } = pushInvoiceSchema.parse(input);
+  const target = await readInvoice(companyId, id);
+  if (target.status === "issued") return target;
+  if (target.supersedesInvoiceId) return updateQboInvoice(companyId, actorId, id, acknowledgeWarnings);
   // Claim commits BEFORE the transaction containing the remote write. A rollback,
   // lost response, process exit or invalid read-back can never erase this evidence.
   const claim = await serialized(companyId, id, async (tx, invoice) => {
@@ -167,7 +171,7 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
 async function requireIssuance(tx: AppTransaction, companyId: string, invoice: Invoice) {
   const [issued] = await tx.select().from(invoiceQboPushes).where(and(
     eq(invoiceQboPushes.companyId, companyId), eq(invoiceQboPushes.invoiceId, invoice.id),
-    eq(invoiceQboPushes.revision, invoice.revision), eq(invoiceQboPushes.operation, "create"),
+    eq(invoiceQboPushes.revision, invoice.revision), eq(invoiceQboPushes.operation, invoice.supersedesInvoiceId ? "update" : "create"),
     eq(invoiceQboPushes.status, "succeeded")));
   if (!issued?.qboRealmId || !issued.qboEnvironment) throw new InvoiceError(409, "QBO_ISSUANCE_NOT_VERIFIED");
   await connection(tx, companyId, issued);
@@ -183,18 +187,40 @@ async function assertNoSend(tx: AppTransaction, companyId: string, id: string) {
     eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, id), inArray(invoiceSends.status, ["pending", "uncertain"]))).limit(1);
   if (sending) throw new InvoiceError(409, "INVOICE_EMAIL_IN_PROGRESS");
 }
+/** QBO caps requestid at 50 characters. Keep legacy short keys unchanged,
+ * while retaining the full, specified durable key in our own attempt record. */
+function updateRequestId(key: string, retry: number) {
+  const original = `${key}-${retry}`;
+  return original.length <= 50 ? original : `upd:${createHash("sha256").update(key).digest("base64url")}-${retry}`;
+}
 /** Replaces composition on the SAME remote Id. A committed request and stable
  * requestid survive timeout/rollback; retries never call the create path. */
-export async function updateQboInvoice(companyId: string, actorId: string | null, id: string) {
+export async function updateQboInvoice(companyId: string, actorId: string | null, id: string, acknowledgeWarnings = false) {
   const { attempt: claim, recovery } = await serialized(companyId, id, async (tx, invoice) => {
-    if (invoice.status !== "issued" || !invoice.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    if (invoice.supersedesInvoiceId && invoice.status === "issued" && invoice.qboState !== "drift") {
+      const [completed] = await tx.select().from(invoiceQboPushes).where(and(
+        attemptWhere(`inv:${id}:r${invoice.revision}:update`), eq(invoiceQboPushes.status, "succeeded")));
+      if (completed) return { attempt: null, recovery: false };
+    }
+    const revision = !!invoice.supersedesInvoiceId && invoice.status === "draft";
+    if ((!revision && invoice.status !== "issued") || !invoice.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    if (!revision) await assertNoOpenRevision(tx, companyId, id);
     if (await unresolvedOperation(tx, companyId, id, "void")) throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
     await assertNoSend(tx, companyId, id);
-    const issued = await requireIssuance(tx, companyId, invoice);
+    const predecessor = revision ? requireInvoice((await tx.select().from(invoices)
+      .where(where(companyId, invoice.supersedesInvoiceId!)).for("update"))[0]) : invoice;
+    if (revision && predecessor.status !== "issued") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    const issued = await requireIssuance(tx, companyId, predecessor);
     const pending = await unresolvedOperation(tx, companyId, id, "update");
     if (pending) { await connection(tx, companyId, pending); return { attempt: pending, recovery: true }; }
-    if (invoice.qboState !== "drift") throw new InvoiceError(409, "INVOICE_NOT_DRIFTED");
+    // Payment polling can observe an accepted remote revision before local
+    // promotion commits. Its durable attempt must remain recoverable even if
+    // that observation now makes the predecessor paid.
+    if (revision && predecessor.paymentState === "paid") throw new InvoiceError(409, "INVOICE_PAID");
+    if (!revision && invoice.qboState !== "drift") throw new InvoiceError(409, "INVOICE_NOT_DRIFTED");
     const detail = await invoicePayload(tx, companyId, invoice);
+    if (revision && !detail.pushReadiness.ready) throw new InvoiceError(409, detail.pushReadiness.problems[0].code);
+    if (revision && detail.pushReadiness.warnings.length && !acknowledgeWarnings) throw new InvoiceError(409, "WARNINGS_NOT_ACKNOWLEDGED");
     const context = await invoiceQboContext(tx, companyId, invoice.customerId);
     const original = issued.requestSnapshot as Snapshot;
     if (!original?.body?.CustomerRef?.value) throw new InvoiceError(409, "QBO_ISSUANCE_NOT_VERIFIED");
@@ -202,32 +228,48 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
     const result = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, issued);
     if (result.Invoice?.Id !== invoice.qboInvoiceId || typeof result.Invoice.SyncToken !== "string")
       throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+    if (revision) {
+      const state = paymentMirrors(result.Invoice).paymentState;
+      if (state === "paid") throw new InvoiceError(409, "INVOICE_PAID");
+      if (state === "voided_in_qbo") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    }
     const { TxnDate: _date, ...composition } = built;
     const body = { ...composition, sparse: true, Id: invoice.qboInvoiceId, SyncToken: result.Invoice.SyncToken };
-    const attempt = (await tx.insert(invoiceQboPushes).values({ companyId, invoiceId: id, revision: invoice.revision,
-      operation: "update", idempotencyKey: randomUUID(), status: "pending",
+    const values = { companyId, invoiceId: id, revision: invoice.revision,
+      operation: "update", idempotencyKey: revision ? `inv:${id}:r${invoice.revision}:update` : randomUUID(), status: "pending",
       qboRealmId: issued.qboRealmId, qboEnvironment: issued.qboEnvironment,
-      requestSnapshot: { body, retry: 0 } }).returning())[0];
+      errorCode: null, errorMessage: null, updatedAt: new Date(),
+      requestSnapshot: { body, retry: 0, billTo: invoice.billToSnapshot,
+        workLocation: revision ? { name: detail.workLocationLabel?.trim() || "", address: detail.workLocationDescription?.trim() || "" }
+          : invoice.workLocationSnapshot } };
+    const attempt = (await tx.insert(invoiceQboPushes).values(values).onConflictDoUpdate({
+      target: invoiceQboPushes.idempotencyKey, set: values }).returning())[0];
     return { attempt, recovery: false };
   });
+  if (!claim) return readInvoice(companyId, id);
   let writeStarted = false;
   try {
     await serialized(companyId, id, async (tx, invoice) => {
       const [attempt] = await tx.select().from(invoiceQboPushes).where(attemptWhere(claim.idempotencyKey));
       if (attempt.status === "succeeded") return;
-      if (invoice.status !== "issued" || !invoice.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+      const revision = !!invoice.supersedesInvoiceId && invoice.status === "draft";
+      if ((!revision && invoice.status !== "issued") || !invoice.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+      if (!revision) await assertNoOpenRevision(tx, companyId, id);
       if (await unresolvedOperation(tx, companyId, id, "void")) throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
       await assertNoSend(tx, companyId, id);
-      await requireIssuance(tx, companyId, invoice);
+      const predecessor = revision ? requireInvoice((await tx.select().from(invoices)
+        .where(where(companyId, invoice.supersedesInvoiceId!)).for("update"))[0]) : invoice;
+      if (revision && predecessor.status !== "issued") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+      await requireIssuance(tx, companyId, predecessor);
       await connection(tx, companyId, attempt);
-      let snapshot = attempt.requestSnapshot as { body: Raw; retry: number };
+      let snapshot = attempt.requestSnapshot as { body: Raw; retry: number; billTo?: unknown; workLocation?: unknown };
       if (!snapshot?.body?.sparse || snapshot.body.Id !== invoice.qboInvoiceId || "TxnDate" in snapshot.body)
         throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
       let raw: Raw | undefined;
       for (;;) {
         try {
           writeStarted = true;
-          const result = await remote(companyId, "POST", `/invoice?requestid=${attempt.idempotencyKey}-${snapshot.retry}`, snapshot.body, attempt);
+          const result = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(updateRequestId(attempt.idempotencyKey, snapshot.retry))}`, snapshot.body, attempt);
           raw = result.Invoice;
           break;
         } catch (error) {
@@ -235,7 +277,12 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
           const fresh = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, attempt);
           if (fresh.Invoice?.Id !== invoice.qboInvoiceId || typeof fresh.Invoice.SyncToken !== "string")
             throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
-          snapshot = { body: { ...snapshot.body, SyncToken: fresh.Invoice.SyncToken }, retry: 1 };
+          if (revision) {
+            const state = paymentMirrors(fresh.Invoice).paymentState;
+            if (state === "paid") throw new InvoiceError(409, "INVOICE_PAID");
+            if (state === "voided_in_qbo") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+          }
+          snapshot = { ...snapshot, body: { ...snapshot.body, SyncToken: fresh.Invoice.SyncToken }, retry: 1 };
           // Independently committed recovery evidence BEFORE the second write;
           // attempt row is not locked by this transaction.
           await db.update(invoiceQboPushes).set({ requestSnapshot: snapshot, updatedAt: new Date() }).where(attemptWhere(attempt.idempotencyKey));
@@ -246,15 +293,25 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       const payment = paymentMirrors(raw), now = new Date();
       await tx.update(invoices).set({ ...mirrors, ...payment, qboObservedSyncToken: mirrors.qboSyncToken,
         paidAt: payment.paymentState === "paid" ? invoice.paidAt ?? now : null,
-        qboState: "reconciled", qboLastSyncedAt: now, updatedAt: now }).where(where(companyId, id));
+        qboState: mirrors.totalCents - mirrors.taxCents === invoice.preTaxTotalCents ? "reconciled" : "mismatch",
+        ...(revision ? { issuedAt: now, issuedById: actorId, billToSnapshot: snapshot.billTo, workLocationSnapshot: snapshot.workLocation } : {}),
+        qboLastSyncedAt: now, updatedAt: now }).where(where(companyId, id));
+      if (revision) {
+        await setInvoiceStatus(tx, companyId, predecessor.id, "superseded");
+        await setInvoiceStatus(tx, companyId, id, "issued");
+        await invoiceSourceSync(tx, invoice, "issue", actorId);
+        await tx.insert(invoiceEvents).values({ companyId, invoiceId: predecessor.id, revision: predecessor.revision,
+          actorId, kind: "superseded", detail: { revisionId: id } });
+      }
       if (payment.paymentState !== invoice.paymentState) await tx.insert(invoiceEvents).values({
         companyId, invoiceId: id, revision: invoice.revision, kind: "payment_state_changed",
         detail: { from: invoice.paymentState, to: payment.paymentState, totalCents: payment.totalCents, balanceCents: payment.balanceCents } });
       await tx.update(invoiceQboPushes).set({ status: "succeeded", errorCode: null, errorMessage: null, updatedAt: now }).where(attemptWhere(attempt.idempotencyKey));
-      await tx.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: invoice.revision, actorId, kind: "repushed",
+      await tx.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: invoice.revision, actorId, kind: revision ? "revision_issued" : "repushed",
         detail: { qboInvoiceId: invoice.qboInvoiceId, syncToken: mirrors.qboSyncToken } });
     });
   } catch (error) { throw await failed(claim.idempotencyKey, error, writeStarted, recovery); }
+  try { await ensureIssuedInvoicePdf(companyId, id); } catch { /* retryable after atomic promotion */ }
   return readInvoice(companyId, id);
 }
 export async function acknowledgeInvoiceDrift(companyId: string, actorId: string, id: string, input: unknown) {
@@ -267,7 +324,7 @@ export async function acknowledgeInvoiceDrift(companyId: string, actorId: string
     const [conn] = await tx.select().from(qboConnections).where(eq(qboConnections.companyId, companyId));
     const [issued] = await tx.select().from(invoiceQboPushes).where(and(eq(invoiceQboPushes.companyId, companyId),
       eq(invoiceQboPushes.invoiceId, id), eq(invoiceQboPushes.revision, invoice.revision),
-      eq(invoiceQboPushes.operation, "create"), eq(invoiceQboPushes.status, "succeeded")));
+      eq(invoiceQboPushes.operation, invoice.supersedesInvoiceId ? "update" : "create"), eq(invoiceQboPushes.status, "succeeded")));
     if (conn?.status !== "connected") throw new InvoiceError(409, "QBO_NOT_CONNECTED");
     if (!issued || issued.qboRealmId !== conn.realmId || issued.qboEnvironment !== conn.environment)
       throw new InvoiceError(409, "QBO_COMPANY_CHANGED");
@@ -282,6 +339,7 @@ export async function voidInvoice(companyId: string, actorId: string | null, id:
   const claim = await serialized(companyId, id, async (tx, invoice) => {
     if (invoice.status === "void") return null;
     if (invoice.status !== "issued" || !invoice.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    await assertNoOpenRevision(tx, companyId, id);
     if (await unresolvedOperation(tx, companyId, id, "update")) throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
     const [sending] = await tx.select({ id: invoiceSends.id }).from(invoiceSends).where(and(
       eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, id), inArray(invoiceSends.status, ["pending", "uncertain"]))).limit(1);

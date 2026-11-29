@@ -30,7 +30,7 @@ export async function ensureIssuedInvoicePdf(companyId: string, id: string) {
   await db.transaction(async tx => {
     const condition = and(eq(invoices.companyId, companyId), eq(invoices.id, id));
     const invoice = requireInvoice((await tx.select().from(invoices).where(condition).for("update"))[0]);
-    if (!["issued", "void"].includes(invoice.status)) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    if (!["issued", "void", "superseded"].includes(invoice.status)) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
     if (invoice.pdfObjectKey) return;
     const detail = await invoicePayload(tx, companyId, invoice);
     const key = objectKey(companyId, detail.number, invoice.revision);
@@ -38,7 +38,7 @@ export async function ensureIssuedInvoicePdf(companyId: string, id: string) {
       const [company] = await tx.select({ name: settings.companyName }).from(settings).where(eq(settings.companyId, companyId));
       const model = buildInvoiceDocumentModel(detail, { companyName: company?.name || "High Plains Property Maintenance",
         customerName: "", customerAddress: "", companyDocument: await readDocumentSettings(companyId, tx) }, coloradoDate(new Date()));
-      const buffer = await renderDocumentPdf({ html: invoiceDocumentHtml(model), shortHeaderNumber: detail.number, draft: false,
+      const buffer = await renderDocumentPdf({ html: invoiceDocumentHtml(model), shortHeaderNumber: `${detail.number}${invoice.revision ? ` · Rev ${invoice.revision}` : ""}`, draft: false,
         footerLabel: `Invoice ${detail.number} · ${model.customerName} · ${model.companyDocument.invoiceFooterNote || "Thank you for your business"}` });
       await issuedInvoicePdfs.save(key, buffer);
     }
@@ -47,8 +47,8 @@ export async function ensureIssuedInvoicePdf(companyId: string, id: string) {
 }
 export async function readIssuedInvoicePdf(companyId: string, id: string) {
   const invoice = requireInvoice((await db.select().from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.id, id))))[0]);
-  if (!["issued", "void"].includes(invoice.status) || !invoice.pdfObjectKey) throw new InvoiceError(404, "ISSUED_PDF_NOT_FOUND");
+  if (!["issued", "void", "superseded"].includes(invoice.status) || !invoice.pdfObjectKey) throw new InvoiceError(404, "ISSUED_PDF_NOT_FOUND");
   const buffer = await issuedInvoicePdfs.read(invoice.pdfObjectKey);
   if (!buffer) throw new InvoiceError(404, "ISSUED_PDF_NOT_FOUND");
-  return { buffer, filename: `${invoice.invoicePrefix}-${invoice.invoiceSeq}.pdf` };
+  return { buffer, filename: `${invoice.invoicePrefix}-${invoice.invoiceSeq}${invoice.revision ? `-rev${invoice.revision}` : ""}.pdf` };
 }

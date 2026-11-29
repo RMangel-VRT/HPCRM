@@ -84,6 +84,76 @@ const job = (over: Record<string, unknown> = {}) => ({ id: "t1", title: "Replace
   completedAt: T, workCompletedDate: "2026-11-20T19:00:00.000Z", quotedPriceCents: 45000, quotedBy: "Randy", quotedAt: T, quoteChanged: false,
   notes: [{ id: "n1", body: "Old note", author: "Sam", createdAt: "2026-11-01T12:00:00Z" }, { id: "n2", body: "Customer agreed to $450 plus $1,200.50 for limbs", author: "Randy", createdAt: T }], ...over });
 
+describe("IC9 revision editor", () => {
+  const family = [
+    { id: "i0", revision: 0, status: "superseded", issuedAt: T, pdfObjectKey: "r0.pdf" },
+    { id: "i1", revision: 1, status: "draft", issuedAt: null, pdfObjectKey: null },
+  ];
+  function editorRoutes(current: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1": current, "GET /api/invoices/i1/events": [],
+      "GET /api/invoices/payments/status": { running: false, lastCheckedAt: T },
+      "POST /api/invoices/payments/refresh": { running: false, lastCheckedAt: T }, ...extra });
+  }
+  it.each(["admin", "office"])("%s can start an unpaid revision with a company-bound request", async role => {
+    fx.user.activeRole = role;
+    editorRoutes(inv({ status: "issued", paymentState: "unpaid" }), { "POST /api/invoices/i1/revise": inv({ id: "i2", revision: 1, supersedesInvoiceId: "i1" }),
+      "GET /api/invoices/i2": inv({ id: "i2", revision: 1, supersedesInvoiceId: "i1" }), "GET /api/invoices/i2/events": [] });
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-revise-invoice"));
+    fireEvent.click(screen.getByTestId("button-confirm-revise"));
+    await waitFor(() => expect(sent("POST", "/api/invoices/i1/revise")).toHaveLength(1));
+    expect(sent("POST", "/api/invoices/i1/revise")[0][3].headers["X-Company-Id"]).toBe("c1");
+    await screen.findByTestId("revision-banner");
+  });
+  it("hides Revise from billing-tagged non-office users and disables it when paid", async () => {
+    fx.user.activeRole = "account_manager"; fx.user.activeTags = ["billing"];
+    editorRoutes(inv({ status: "issued", paymentState: "unpaid" }));
+    const view = mountEditor(); await screen.findByTestId("page-invoice-editor");
+    expect(screen.queryByTestId("button-revise-invoice")).toBeNull();
+    view.unmount(); queryClient.clear(); fx.user.activeRole = "office";
+    editorRoutes(inv({ status: "issued", paymentState: "paid" }));
+    mountEditor(); expect((await screen.findByTestId("button-revise-invoice") as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("warns on partial payment and shows diff, frozen date and read-only revision history", async () => {
+    editorRoutes(inv({ revision: 1, supersedesInvoiceId: "i0", paymentState: "partial", txnDate: "2026-01-10", revisions: family, totalCents: 10000, taxCents: 0,
+      revisionChanges: { added: 2, removed: 1, changed: 3, beforeCents: 10000, afterCents: 17000 } }));
+    mountEditor();
+    expect((await screen.findByTestId("revision-banner")).textContent).toContain("Revision 1 of PR-1001");
+    expect(screen.getByTestId("revision-banner").textContent).toContain("partially paid");
+    expect(screen.getByTestId("revision-diff").textContent).toContain("2 lines added · 1 removed · 3 changed");
+    expect(screen.getByTestId("revision-diff").textContent).toContain("$100.00 → $170.00");
+    expect((screen.getByTestId("input-invoice-date") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByTestId("text-invoice-total")).toBeNull();
+    expect(screen.getByTestId("text-invoice-tax").textContent).toBe("—");
+    expect(within(screen.getByTestId("revision-history")).getByText(/Rev 0/).getAttribute("href")).toContain("/i0");
+  });
+  it("cancels without deletion, explains restoration and displays the retained row", async () => {
+    let cur = inv({ revision: 1, supersedesInvoiceId: "i0", revisions: family });
+    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1": () => cur, "GET /api/invoices/i1/events": [],
+      "POST /api/invoices/i1/cancel": () => { cur = { ...cur, status: "cancelled", cancelReason: "Keep original" }; return cur; } });
+    mountEditor(); fireEvent.click(await screen.findByTestId("button-cancel-draft"));
+    expect(screen.getByTestId("dialog-cancel-draft").textContent).toContain("restore the issued invoice");
+    fireEvent.change(screen.getByTestId("input-cancel-reason"), { target: { value: "Keep original" } });
+    fireEvent.click(screen.getByTestId("button-cancel-draft-confirm"));
+    await screen.findByTestId("banner-cancelled");
+    expect(sent("POST", "/api/invoices/i1/cancel")[0][2]).toEqual({ reason: "Keep original" });
+    expect(sent("DELETE", "/api/invoices/i1")).toHaveLength(0);
+    expect(screen.queryByTestId("input-invoice-title")).toBeNull();
+  });
+  it("shows stored-PDF history, both sends and no edit controls on a superseded row", async () => {
+    editorRoutes(inv({ status: "superseded", revision: 0, revisions: family, pdfObjectKey: "r0.pdf",
+      revisionSends: [{ id: "s0", revision: 0, sentAt: T, to: ["fixture@example.invalid"] },
+        { id: "s1", revision: 1, sentAt: T, to: ["fixture@example.invalid"] }] }));
+    mountEditor(); await screen.findByTestId("revision-history");
+    expect(screen.getByTestId("revision-send-history").textContent).toContain("Rev 0");
+    expect(screen.getByTestId("revision-send-history").textContent).toContain("Rev 1");
+    expect(screen.getByTestId("button-issued-pdf")).toBeTruthy();
+    expect(screen.queryByTestId("input-invoice-title")).toBeNull();
+    expect(screen.queryByTestId("button-send-invoice")).toBeNull();
+    expect(screen.queryByTestId("button-revise-invoice")).toBeNull();
+  });
+});
+
 describe("IC8 draft editor", () => {
   it("ticket-sourced draft: read-only location, source rail, notes newest first with dollars highlighted, no delete on source line", async () => {
     routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1/events": [],

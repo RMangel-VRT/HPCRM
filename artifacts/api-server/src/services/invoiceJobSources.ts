@@ -60,7 +60,9 @@ export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "es
       rows = [...new Map(linked.map(r => [r.invoice.id, r.invoice])).values()];
     }
     const total = accepted ? accepted.version.frozenTotalCents ?? accepted.version.frozenSubtotalCents : null;
-    const liveTotal = rows.filter(i => i.status === "draft" || i.status === "issued").reduce((sum, i) => sum + BigInt(i.preTaxTotalCents), 0n);
+    const effective = new Set(rows.filter(i => i.status === "issued").map(i => i.id));
+    const liveTotal = rows.filter(i => i.status === "issued" || i.status === "draft" && !effective.has(i.supersedesInvoiceId!))
+      .reduce((sum, i) => sum + BigInt(i.preTaxTotalCents), 0n);
     return { invoices: rows.map(i => ({ id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq),
       status: i.status, preTaxTotalCents: i.preTaxTotalCents })), acceptedTotalCents: total,
       differenceCents: total == null ? null : Number(liveTotal - BigInt(total)),

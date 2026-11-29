@@ -12,6 +12,9 @@ export function InvoiceTotalsCard({ invoice, editable, onDiscount }: {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const warnings = invoice.pushReadiness?.warnings ?? [];
+  // A revision copies the current remote mirrors, but those still describe the
+  // effective predecessor until push. Never present them as the edited total.
+  const issuedAmounts = ["issued", "void", "superseded"].includes(invoice.status);
   // The invoice carries the same discount column names as an estimate version, so the row is shared as-is.
   const version = invoice as never;
   const totals = {
@@ -30,8 +33,9 @@ export function InvoiceTotalsCard({ invoice, editable, onDiscount }: {
         <div className="border-t pt-2">
           <Row strong label={t("invoiceCenter.totals.preTax")} value={formatCents(invoice.preTaxTotalCents, lang)} testId="text-invoice-pretax" />
         </div>
-        <Row muted={invoice.taxCents == null} label={t("invoiceCenter.totals.tax")} value={invoice.taxCents == null ? "—" : formatCents(invoice.taxCents, lang)} testId="text-invoice-tax" />
-        {invoice.totalCents != null && (
+        <Row muted={!issuedAmounts || invoice.taxCents == null} label={t("invoiceCenter.totals.tax")} value={!issuedAmounts || invoice.taxCents == null ? "—" : formatCents(invoice.taxCents, lang)} testId="text-invoice-tax" />
+        {!issuedAmounts && invoice.supersedesInvoiceId && <p className="text-xs text-muted-foreground">{t("invoiceRevisions.totalsPending")}</p>}
+        {issuedAmounts && invoice.totalCents != null && (
           <div className="border-t pt-2">
             <Row strong label={t("invoiceCenter.totals.qboTotal")} value={formatCents(invoice.totalCents, lang)} testId="text-invoice-total" />
           </div>

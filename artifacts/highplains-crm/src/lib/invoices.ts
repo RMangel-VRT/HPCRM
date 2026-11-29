@@ -111,6 +111,10 @@ export function useCompanyGuard(companyId: string) {
 /** Stores an authoritative detail returned by any mutation, plus list/event refreshes. */
 export function storeInvoiceDetail(companyId: string, userId: string, detail: InvoiceDetailDto) {
   queryClient.setQueryData(invoiceKeys.detail(companyId, userId, detail.id), detail);
+  for (const member of detail.revisions ?? []) if (member.id !== detail.id) {
+    void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(companyId, userId, member.id) });
+    void queryClient.invalidateQueries({ queryKey: invoiceKeys.events(companyId, userId, member.id) });
+  }
   void queryClient.invalidateQueries({ queryKey: invoiceKeys.list(companyId, userId) });
   void queryClient.invalidateQueries({ queryKey: invoiceKeys.events(companyId, userId, detail.id) });
   // The customer may have changed; the rate menu must preview the current customer's contract.
@@ -150,6 +154,8 @@ export const SEND_ERROR_CODES = new Set([
 /** Plain-English message for any invoice request failure. */
 export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix): string {
   const { status, code } = parseInvoiceError(error);
+  if (code === "INVOICE_PAID") return t("invoiceRevisions.paid");
+  if (code === "REVISION_IN_PROGRESS" || code === "REVISION_IDENTITY_LOCKED") return t(`invoiceRevisions.${code}`);
   if (code === "INVOICE_NOT_DRAFT") return t("invoiceCenter.errors.notDraft");
   if (code === "PREFIX_CATEGORY_MISMATCH") return t("invoiceCenter.errors.prefixMismatch", { type: prefix ? t(`invoiceCenter.typeShort.${prefix}`) : "" });
   if (code === "SOURCE_LINE_REQUIRED") return t("invoiceCenter.ic8.sourceLineKept");

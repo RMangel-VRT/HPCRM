@@ -38,9 +38,10 @@ export function pullPayments(companyId: string, staleOnly = false): Promise<{ sk
           sql`${invoices.paidAt} >= ${cutoff}`)));
       // IDs are realm-local. A reconnect must never read another company's ID as ours.
       const issued = candidates.length ? await tx.select().from(invoiceQboPushes).where(and(
-        eq(invoiceQboPushes.companyId, companyId), eq(invoiceQboPushes.operation, "create"),
+        eq(invoiceQboPushes.companyId, companyId), inArray(invoiceQboPushes.operation, ["create", "update"]),
         eq(invoiceQboPushes.status, "succeeded"), inArray(invoiceQboPushes.invoiceId, candidates.map(i => i.id)))) : [];
       const eligible = candidates.filter(i => issued.some(a => a.invoiceId === i.id && a.revision === i.revision &&
+        a.operation === (i.supersedesInvoiceId ? "update" : "create") &&
         a.qboRealmId === conn.realmId && a.qboEnvironment === conn.environment));
       for (let offset = 0; offset < eligible.length; offset += 200) {
         const batch = eligible.slice(offset, offset + 200);

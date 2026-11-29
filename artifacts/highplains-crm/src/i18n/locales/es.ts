@@ -2,6 +2,22 @@ import { NON_RENEWAL_LABELS } from "@shared/contractCatalog";
 import { activeCustomersText } from "../../../../../lib/db/src/activeCustomersText";
 import { billingEs, customersEs } from "@/components/revenue-v2/revenueContractViews";
 const es = {
+  invoiceRevisions: {
+    action: "Revisar factura", open: "Abrir revisión", cancel: "Cancelar revisión", history: "Revisiones",
+    banner: "Revisión {{revision}} de {{number}} · la factura emitida sigue vigente hasta enviar esta actualización",
+    viewIssued: "Ver la factura emitida vigente",
+    partial: "Esta factura está pagada parcialmente. Los cambios alteran el saldo pendiente.",
+    paid: "Las facturas pagadas no se pueden revisar. Consulte al contador sobre un crédito.",
+    confirm: "Crear un borrador de revisión con el mismo número. La factura emitida sigue vigente hasta que la actualización se complete.",
+    changed: "Qué cambió", lineChanges: "{{added}} líneas añadidas · {{removed}} eliminadas · {{changed}} modificadas",
+    rev: "Rev {{revision}}", issued: "Emitida {{date}}", storedPdf: "PDF guardado disponible en esta revisión",
+    cancelDesc: "Conservar esta revisión cancelada en el historial y restaurar las fuentes de la factura emitida. No se elimina nada.",
+    pushDesc: "Actualizar la misma factura de QuickBooks con el mismo número y fecha. La versión anterior sigue vigente hasta que se complete.",
+    sends: "Envíos de todas las revisiones",
+    totalsPending: "El impuesto y el total de QuickBooks se actualizan al enviar esta revisión.",
+    REVISION_IN_PROGRESS: "Ya hay una revisión abierta. Ábrala o cancélela primero.",
+    REVISION_IDENTITY_LOCKED: "La revisión debe conservar el cliente y la fecha originales.",
+  },
   nextSeason: {
     heading: "{{customer}} ya tiene un contrato de {{line}}",
     line: { landscape: "Paisajismo", snow: "Nieve", both: "Paisajismo + Nieve" },

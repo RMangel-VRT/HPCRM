@@ -46,7 +46,8 @@ export const invoices = pgTable("invoices", {
   createdById: user("created_by_id"), issuedById: user("issued_by_id"), issuedAt: timestamp("issued_at"),
   cancelledAt: timestamp("cancelled_at"), cancelReason: text("cancel_reason"), ...times(),
 }, (t) => [
-  uniqueIndex("invoices_live_number_idx").on(t.companyId, t.invoicePrefix, t.invoiceSeq).where(sql`${t.status} <> 'superseded'`),
+  uniqueIndex("invoices_issued_number_idx").on(t.companyId, t.invoicePrefix, t.invoiceSeq).where(sql`${t.status} IN ('issued','void')`),
+  uniqueIndex("invoices_draft_number_idx").on(t.companyId, t.invoicePrefix, t.invoiceSeq).where(sql`${t.status} = 'draft'`),
   index("invoices_company_customer_idx").on(t.companyId, t.customerId),
   index("invoices_company_status_idx").on(t.companyId, t.status),
   index("invoices_company_period_idx").on(t.companyId, t.periodMonth),

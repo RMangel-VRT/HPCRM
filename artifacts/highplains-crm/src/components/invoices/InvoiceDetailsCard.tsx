@@ -37,11 +37,11 @@ export function InvoiceDetailsCard({ invoice, editable, companyId, userId, onPat
     if (!ok) setValues((v) => ({ ...v, [field]: current ?? "" }));
   }
   const bind = (field: Field) => ({
-    value: values[field], disabled: !editable,
+    value: values[field], disabled: !editable || (field === "txnDate" && !!invoice.supersedesInvoiceId),
     onChange: (e: { target: { value: string } }) => setValues((v) => ({ ...v, [field]: e.target.value })),
     onBlur: () => { void save(field); },
   });
-  const canChangeCustomer = editable && invoice.lines.length === 0;
+  const canChangeCustomer = editable && !invoice.supersedesInvoiceId && invoice.lines.length === 0;
 
   return (
     <section className="rounded-md border bg-card" data-testid="card-invoice-details">

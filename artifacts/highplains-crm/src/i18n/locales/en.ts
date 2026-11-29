@@ -2,6 +2,22 @@ import { NON_RENEWAL_LABELS } from "@shared/contractCatalog";
 import { activeCustomersText } from "../../../../../lib/db/src/activeCustomersText";
 import { billingEn, customersEn } from "@/components/revenue-v2/revenueContractViews";
 const en = {
+  invoiceRevisions: {
+    action: "Revise invoice", open: "Open revision", cancel: "Cancel revision", history: "Revisions",
+    banner: "Revision {{revision}} of {{number}} · the issued invoice stays in force until you push this",
+    viewIssued: "View the effective issued invoice",
+    partial: "This invoice is partially paid. Changing it alters what is still owed.",
+    paid: "Paid invoices can't be revised. Ask the bookkeeper about a credit.",
+    confirm: "Create a revision draft with the same invoice number. The issued invoice stays effective until the update succeeds.",
+    changed: "What changed", lineChanges: "{{added}} lines added · {{removed}} removed · {{changed}} changed",
+    rev: "Rev {{revision}}", issued: "Issued {{date}}", storedPdf: "Stored PDF available in this revision",
+    cancelDesc: "Keep this cancelled revision in history and restore the issued invoice's source claims. Nothing is deleted.",
+    pushDesc: "Update the same QuickBooks invoice and number in place. Its invoice date is preserved. The old issued version stays effective until success.",
+    sends: "Sends across revisions",
+    totalsPending: "Tax and the QuickBooks total update after this revision is pushed.",
+    REVISION_IN_PROGRESS: "An open revision already exists. Open it or cancel it first.",
+    REVISION_IDENTITY_LOCKED: "A revision must keep the original customer and invoice date.",
+  },
   nextSeason: {
     heading: "{{customer}} already has a {{line}} contract",
     line: { landscape: "Landscape", snow: "Snow", both: "Landscape + Snow" },

@@ -114,6 +114,7 @@ export function InvoiceLinesCard({ invoice, editable, companyId, userId, actions
                   </tr>
                   {g.lines.map((l, i) => (
                     <LineRow key={l.id} line={l} prefix={invoice.invoicePrefix} editable={editable} lang={lang} actions={actions}
+                      sourceProtected={!!invoice.supersedesInvoiceId && l.sourceType !== "manual"}
                       canUp={i > 0} canDown={i < g.lines.length - 1} focusField={focus?.lineId === l.id ? focus.field : null}
                       onMove={(dir) => { const ids = moveWithinGroup(invoice.lines, l.id, dir); if (ids) void actions.reorder(ids); }}
                       onDelete={() => setDeleting(l)} />
@@ -211,8 +212,9 @@ type Draft = { description: string; quantity: string; unit: string; rate: string
 const draftOf = (l: InvoiceLineDto): Draft => ({ description: l.description, quantity: displayQty(l.quantity), unit: l.unit, rate: centsToInput(l.rateCents) });
 const cellInput = "h-7 w-full rounded border border-transparent bg-transparent px-1.5 text-sm hover:border-input focus:border-input focus:bg-background focus:outline-none focus:ring-1 focus:ring-ring disabled:hover:border-transparent aria-[invalid=true]:border-destructive";
 
-function LineRow({ line, prefix, editable, lang, actions, canUp, canDown, focusField, onMove, onDelete }: {
+function LineRow({ line, prefix, editable, lang, actions, canUp, canDown, focusField, onMove, onDelete, sourceProtected }: {
   line: InvoiceLineDto; prefix: InvoicePrefix; editable: boolean; lang: string; actions: LinesActions;
+  sourceProtected: boolean;
   canUp: boolean; canDown: boolean; focusField: Focus; onMove: (dir: -1 | 1) => void; onDelete: () => void;
 }) {
   const { t } = useTranslation();
@@ -300,7 +302,7 @@ function LineRow({ line, prefix, editable, lang, actions, canUp, canDown, focusF
           <div className="flex justify-end gap-0.5">
             <IconBtn label={t("invoiceCenter.lines.moveUp")} disabled={!canUp} onClick={() => onMove(-1)} testId={`button-line-up-${line.id}`}><ArrowUp className="h-3.5 w-3.5" /></IconBtn>
             <IconBtn label={t("invoiceCenter.lines.moveDown")} disabled={!canDown} onClick={() => onMove(1)} testId={`button-line-down-${line.id}`}><ArrowDown className="h-3.5 w-3.5" /></IconBtn>
-            {isSourceLine(line)
+            {isSourceLine(line) || sourceProtected
               ? <span className="inline-block w-[22px]" title={t("invoiceCenter.ic8.sourceLineKept")} aria-label={t("invoiceCenter.ic8.sourceLineKept")} data-testid={`text-line-source-kept-${line.id}`} />
               : <IconBtn label={t("invoiceCenter.lines.delete")} onClick={onDelete} danger testId={`button-line-delete-${line.id}`}><Trash2 className="h-3.5 w-3.5" /></IconBtn>}
           </div>

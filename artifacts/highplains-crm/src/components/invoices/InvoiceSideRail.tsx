@@ -114,8 +114,8 @@ export function ActivityCard({ invoice, companyId, userId }: { invoice: InvoiceD
   );
 }
 
-export function CancelDraftDialog({ open, onOpenChange, number, onCancel }: {
-  open: boolean; onOpenChange: (o: boolean) => void; number: string; onCancel: (reason: string) => Promise<boolean>;
+export function CancelDraftDialog({ open, onOpenChange, number, onCancel, revision = false }: {
+  revision?: boolean; open: boolean; onOpenChange: (o: boolean) => void; number: string; onCancel: (reason: string) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
   const [reason, setReason] = useState("");
@@ -132,8 +132,8 @@ export function CancelDraftDialog({ open, onOpenChange, number, onCancel }: {
     <Dialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) { setInvalid(false); } }}>
       <DialogContent className="max-w-md" data-testid="dialog-cancel-draft">
         <DialogHeader>
-          <DialogTitle>{t("invoiceCenter.cancel.title", { number })}</DialogTitle>
-          <DialogDescription>{t("invoiceCenter.cancel.desc", { number })}</DialogDescription>
+          <DialogTitle>{t(revision ? "invoiceRevisions.cancel" : "invoiceCenter.cancel.title", { number })}</DialogTitle>
+          <DialogDescription>{t(revision ? "invoiceRevisions.cancelDesc" : "invoiceCenter.cancel.desc", { number })}</DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
           <label htmlFor="cancel-reason" className="text-xs font-medium text-muted-foreground">{t("invoiceCenter.cancel.reason")}</label>

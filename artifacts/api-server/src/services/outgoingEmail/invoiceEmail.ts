@@ -20,18 +20,20 @@ interface Input {
   invoice: InvoiceEmailFacts;
   company: EmailCompany & { paymentInstructions: string }; attachment: { filename: string };
   completedDate?: string | null; contractName?: string | null; paymentOf?: string | null;
+  previousSentDate?: string | null;
   subject?: string; note?: string; wording?: EmailWording; connection?: Parameters<typeof getEmailWording>[2];
 }
 /** Read-only issued facts: no repricing, guessed balance, or invented completion date. */
-export async function buildInvoiceEmail({ invoice: i, company, attachment, completedDate, contractName, paymentOf,
+export async function buildInvoiceEmail({ invoice: i, company, attachment, completedDate, contractName, paymentOf, previousSentDate,
   subject: override, note, wording, connection }: Input) {
-  const key = i.invoicePrefix === "PR" ? "invoice_project" : i.invoicePrefix === "SN" ? "invoice_snow" : "invoice_contract";
+  const key = previousSentDate ? "invoice_revised" : i.invoicePrefix === "PR" ? "invoice_project" : i.invoicePrefix === "SN" ? "invoice_snow" : "invoice_contract";
   const template = wording ?? await getEmailWording(i.companyId, key, connection);
   if (i.balanceCents == null || i.taxCents == null || !i.dueDate) throw new Error("INVOICE_EMAIL_MIRROR_MISSING");
   const period = invoiceEmailPeriod(i.periodMonth);
   const values = { customerName: i.customerName, companyName: company.name, companyPhone: company.phone, companyEmail: company.email,
     invoiceNumber: i.number, title: i.title, amountDue: money(i.balanceCents), dueDate: invoiceEmailDate(i.dueDate),
-    completedDate: invoiceEmailDate(completedDate ?? null), period, contractName: contractName ?? "", paymentOf: paymentOf ?? "" };
+    completedDate: invoiceEmailDate(completedDate ?? null), previousSentDate: invoiceEmailDate(previousSentDate ?? null),
+    period, contractName: contractName ?? "", paymentOf: paymentOf ?? "" };
   const fill = (value: string) => fillWording(value, values, PLACEHOLDERS[key]);
   const subject = override ?? (fill(template.subject) || `Invoice ${i.number} – ${i.title}`)
     .replace(/[\s\u0000]+/g, " ").slice(0, 255).trim();

@@ -62,8 +62,10 @@ afterAll(async () => {
 describe("real PostgreSQL invoice drafts", () => {
   it("reruns migration twice without changing schema or data", async () => {
     const migration = await readFile(new URL("../../../../.migration-backup/migrations/0060_invoices.sql", import.meta.url), "utf8");
+    const revisions = await readFile(new URL("../../../../.migration-backup/migrations/0105_invoice_revisions.sql", import.meta.url), "utf8");
     const before = await db.execute(sql`SELECT tablename,indexname,indexdef FROM pg_indexes WHERE tablename LIKE 'invoice%' ORDER BY tablename,indexname`);
-    await db.execute(sql.raw(migration)); await db.execute(sql.raw(migration));
+    await db.execute(sql.raw(migration)); await db.execute(sql.raw(revisions));
+    await db.execute(sql.raw(migration)); await db.execute(sql.raw(revisions));
     const after = await db.execute(sql`SELECT tablename,indexname,indexdef FROM pg_indexes WHERE tablename LIKE 'invoice%' ORDER BY tablename,indexname`);
     expect(after.rows).toEqual(before.rows);
     expect(await db.select().from(invoiceNumberSequences).where(eq(invoiceNumberSequences.companyId, a))).toEqual([]);

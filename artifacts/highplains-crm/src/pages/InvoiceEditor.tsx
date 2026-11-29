@@ -18,11 +18,12 @@ import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/componen
 import { EstimateMismatchBanner, SourceJobCard } from "@/components/invoices/InvoiceSourceJob";
 import { SendInvoiceDialog } from "@/components/invoices/SendInvoiceDialog";
 import { InvoiceDriftBanner } from "@/components/invoices/InvoicePayments";
+import { RevisionBanner, RevisionHistory } from "@/components/invoices/InvoiceRevisions";
 import { useInvoicePayments } from "@/lib/invoicePayments";
 import { queryClient } from "@/lib/queryClient";
 import {
   INVOICES_API, INVOICING_BASE, INVOICING_DRAFTS_PATH, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend, isFeatureDisabledError,
-  noteInvoiceError, parseInvoiceError, storeInvoiceDetail, useCompanyGuard, useInvoiceCenterFeature, type InvoiceDetailDto,
+  noteInvoiceError, parseInvoiceError, storeInvoiceDetail, useCompanyGuard, useInvoiceCenterFeature, invoiceEditorPath, type InvoiceDetailDto,
 } from "@/lib/invoices";
 import type { PatchInvoiceInput } from "@shared/schema";
 
@@ -36,7 +37,7 @@ export default function InvoiceEditorPage() {
   if (!feature.enabled) return feature.settled ? <Redirect to={INVOICING_BASE} replace /> : <EditorSkeleton />;
   return (
     <InvoicingLayout key={`${companyId}:${userId}`} activeKey="drafts" companyId={companyId} userId={userId}>
-      <InvoiceEditor key={`${companyId}:${userId}:${params.id}`} id={params.id} companyId={companyId} userId={userId} isAdmin={user.activeRole === "admin"} />
+      <InvoiceEditor key={`${companyId}:${userId}:${params.id}`} id={params.id} companyId={companyId} userId={userId} isAdmin={user.activeRole === "admin"} canRevise={["admin", "office"].includes(user.activeRole)} />
     </InvoicingLayout>
   );
 }
@@ -53,7 +54,7 @@ function EditorSkeleton() {
   );
 }
 
-export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: string; companyId: string; userId: string; isAdmin?: boolean }) {
+export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevise = isAdmin }: { id: string; companyId: string; userId: string; isAdmin?: boolean; canRevise?: boolean }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const [, navigate] = useLocation();
@@ -64,12 +65,14 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
   const [voidOpen, setVoidOpen] = useState(false);
   const [issuedPdfOpen, setIssuedPdfOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
+  const [reviseOpen, setReviseOpen] = useState(false);
   const [focus, setFocus] = useState<{ lineId: string; field: "description" | "quantity" } | null>(null);
   const detailKey = invoiceKeys.detail(companyId, userId, id);
   const q = useQuery<InvoiceDetailDto>({
     queryKey: detailKey,
     queryFn: ({ signal }) => invoiceGet(`${INVOICES_API}/${encodeURIComponent(id)}`, companyId, signal),
     refetchOnMount: true,
+    refetchInterval: 30_000,
   });
   const invoice = q.data;
   useInvoicePayments(companyId, userId, invoice?.status === "issued");
@@ -121,7 +124,8 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
 
   const editable = invoice.status === "draft";
   const issuedLike = invoice.status === "issued" || invoice.status === "void" || invoice.status === "superseded";
-  const pushReady = editable && invoice.pushReadiness?.ready === true;
+  const pushReady = editable && (!invoice.supersedesInvoiceId || canRevise) && invoice.pushReadiness?.ready === true;
+  const openRevision = invoice.revisions?.find(r => r.status === "draft" && r.id !== id);
   const canPush = pushReady && busy === 0;
   const pushHint = !editable ? null : !pushReady ? t("invoiceCenter.pushBlocked") : busy > 0 ? t("invoiceCenter.pushWaitSave") : null;
   const patch = async (p: PatchInvoiceInput) => !!(await runRef.current("PATCH", base, p));
@@ -162,7 +166,12 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {editable && <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft"><Ban className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.cancel.action")}</Button>}
+            {editable && <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft"><Ban className="mr-1 h-3.5 w-3.5" />{t(invoice.supersedesInvoiceId ? "invoiceRevisions.cancel" : "invoiceCenter.cancel.action")}</Button>}
+            {invoice.status === "issued" && canRevise && (
+              openRevision ? <Button size="sm" asChild variant="outline"><Link href={invoiceEditorPath(openRevision.id)}>{t("invoiceRevisions.open")}</Link></Button>
+                : <Button size="sm" variant="outline" data-testid="button-revise-invoice" disabled={busy > 0 || !["unpaid", "partial"].includes(invoice.paymentState)}
+                    title={invoice.paymentState === "paid" ? t("invoiceRevisions.paid") : undefined} onClick={() => setReviseOpen(true)}>{t("invoiceRevisions.action")}</Button>
+            )}
             {issuedLike ? null : editable ? (
               <Button size="sm" variant="outline" onClick={() => setPdfOpen(true)} data-testid="button-preview-pdf"><FileText className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.previewPdf")}</Button>
             ) : (
@@ -179,10 +188,10 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
               <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => void runRef.current("POST", `${base}/pdf/issued`)} data-testid="button-make-pdf">
                 <RefreshCw className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.issued.makePdf")}</Button>
             ))}
-            {invoice.status === "issued" && isAdmin && (
+            {invoice.status === "issued" && isAdmin && !openRevision && (
               <Button size="sm" variant="outline" disabled={busy > 0} onClick={() => setVoidOpen(true)} data-testid="button-void-invoice"><XCircle className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.void.action")}</Button>
             )}
-            {invoice.status === "issued" && invoice.pdfObjectKey && (
+            {invoice.status === "issued" && invoice.pdfObjectKey && !openRevision && (
               <Button size="sm" disabled={busy > 0} onClick={() => setSendOpen(true)} data-testid="button-send-invoice">
                 <Send className="mr-1 h-3.5 w-3.5" />{t(invoice.deliveryState === "sent" || invoice.lastSentAt ? "invoiceCenter.send.resendAction" : "invoiceCenter.send.action")}</Button>
             )}
@@ -210,6 +219,16 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
         <EstimateMismatchBanner invoice={invoice} editable={editable} busy={busy > 0}
           onAcknowledge={async (note) => !!(await runRef.current("POST", `${base}/acknowledge-estimate-total`, { note }, { refetchOnError: true }))} />
         <PushErrorBanner invoice={invoice} />
+        <RevisionBanner invoice={invoice} />
+        {reviseOpen && <section role="dialog" aria-label={t("invoiceRevisions.action")} className="rounded-md border bg-card p-4 text-sm space-y-3">
+          <p>{t("invoiceRevisions.confirm")}</p>
+          {invoice.paymentState === "partial" && <p role="alert">{t("invoiceRevisions.partial")}</p>}
+          <Button variant="outline" size="sm" disabled={busy > 0} onClick={() => setReviseOpen(false)}>{t("invoiceCenter.cancel.keep")}</Button>{" "}
+          <Button size="sm" disabled={busy > 0} data-testid="button-confirm-revise" onClick={async () => {
+            const draft = await runRef.current("POST", `${base}/revise`, {}, { refetchOnError: true });
+            if (draft) navigate(invoiceEditorPath(draft.id));
+          }}>{t("invoiceRevisions.action")}</Button>
+        </section>}
         {issuedLike && <IssuedTiles invoice={invoice} />}
         <InvoiceDriftBanner invoice={invoice} busy={busy > 0}
           onRepush={async () => !!(await runRef.current("POST", `${base}/repush`, {}, { refetchOnError: true }))}
@@ -231,17 +250,18 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
           <SourceJobCard invoice={invoice} editable={editable} busy={busy > 0}
             onApplyQuote={async () => !!(await runRef.current("POST", `${base}/apply-quote`, {}, { refetchOnError: true }))} />
           <ActivityCard invoice={invoice} companyId={companyId} userId={userId} />
+          <RevisionHistory invoice={invoice} />
           {editable && (
             <section className="rounded-md border bg-card px-4 py-3 text-sm">
-              <h2 className="font-semibold">{t("invoiceCenter.cancel.action")}</h2>
-              <p className="mt-1 text-xs text-muted-foreground">{t("invoiceCenter.cancel.numberUsed", { number: invoice.number })}</p>
-              <Button size="sm" variant="outline" className="mt-2" onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft-rail">{t("invoiceCenter.cancel.action")}</Button>
+              <h2 className="font-semibold">{t(invoice.supersedesInvoiceId ? "invoiceRevisions.cancel" : "invoiceCenter.cancel.action")}</h2>
+              <p className="mt-1 text-xs text-muted-foreground">{t(invoice.supersedesInvoiceId ? "invoiceRevisions.cancelDesc" : "invoiceCenter.cancel.numberUsed", { number: invoice.number })}</p>
+              <Button size="sm" variant="outline" className="mt-2" onClick={() => setCancelOpen(true)} data-testid="button-cancel-draft-rail">{t(invoice.supersedesInvoiceId ? "invoiceRevisions.cancel" : "invoiceCenter.cancel.action")}</Button>
             </section>
           )}
         </aside>
       </div>
 
-      <CancelDraftDialog open={cancelOpen} onOpenChange={setCancelOpen} number={invoice.number}
+      <CancelDraftDialog revision={!!invoice.supersedesInvoiceId} open={cancelOpen} onOpenChange={setCancelOpen} number={invoice.number}
         onCancel={async (reason) => !!(await runRef.current("POST", `${base}/cancel`, { reason }))} />
       {editable && (
         <PushDialog canConfirm={pushReady && busy === 0} open={pushOpen} onOpenChange={setPushOpen} invoice={invoice}

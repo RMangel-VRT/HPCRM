@@ -7,8 +7,21 @@ import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
 import { versionDiscounts } from "@workspace/db/estimate-math";
 import { invoiceQboContext, extendInvoiceReadiness } from "./invoiceReadiness";
 import { invoiceJobContext, estimateTotalProblem } from "./invoiceJobSources";
+import { invoiceRevisionDiff } from "./invoiceRevisionDiff";
 
 type Reader = AppTransaction | typeof db;
+/** Shared by every current-invoice projection, including monthly run totals.
+ * Explicit outer qualifiers are intentional for Drizzle correlated selects. */
+export function currentInvoiceRow() {
+  return sql`invoices.status <> 'superseded' AND NOT EXISTS (
+    SELECT 1 FROM invoices newer WHERE newer.company_id = invoices.company_id
+      AND newer.invoice_prefix = invoices.invoice_prefix AND newer.invoice_seq = invoices.invoice_seq
+      AND newer.revision > invoices.revision AND newer.status IN ('draft','issued','void'))
+    AND (invoices.status <> 'cancelled' OR NOT EXISTS (
+      SELECT 1 FROM invoices active WHERE active.company_id = invoices.company_id
+      AND active.invoice_prefix = invoices.invoice_prefix AND active.invoice_seq = invoices.invoice_seq
+      AND active.status IN ('draft','issued','void')))`;
+}
 /** One consistent JSON boundary for direct service callers and HTTP responses. */
 function json<T>(value: unknown): T { return JSON.parse(JSON.stringify(value)) as T; }
 export async function invoicePayload(tx: Reader, companyId: string, invoice: Invoice): Promise<InvoiceDetailDto> {
@@ -22,6 +35,22 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   const hasJobSource = lines.some(l => l.sourceType === "ticket" || l.sourceType === "estimate_line");
   const jobContext: Partial<Pick<InvoiceDetailDto, "sourceJob" | "acceptedEstimate" | "workLocationLabel" | "workLocationDescription">> =
     hasJobSource ? await invoiceJobContext(tx, companyId, invoice.id) : {};
+  const family = await tx.select({ id: invoices.id, revision: invoices.revision, status: invoices.status,
+    issuedAt: invoices.issuedAt, pdfObjectKey: invoices.pdfObjectKey }).from(invoices).where(and(
+    eq(invoices.companyId, companyId), eq(invoices.invoicePrefix, invoice.invoicePrefix), eq(invoices.invoiceSeq, invoice.invoiceSeq)))
+    .orderBy(asc(invoices.revision));
+  const sends = await tx.select({ id: invoiceSends.id, revision: invoiceSends.revision, sentAt: invoiceSends.sentAt, to: invoiceSends.toAddresses })
+    .from(invoiceSends).where(and(eq(invoiceSends.companyId, companyId), inArray(invoiceSends.invoiceId, family.map(r => r.id)),
+      eq(invoiceSends.status, "sent"))).orderBy(desc(invoiceSends.sentAt));
+  let revisionChanges: InvoiceDetailDto["revisionChanges"];
+  if (invoice.supersedesInvoiceId) {
+    const [old] = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.id, invoice.supersedesInvoiceId)));
+    const before = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.supersedesInvoiceId)));
+    const [started] = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(
+      eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoice.id), eq(invoiceEvents.kind, "revision_started"))).limit(1);
+    const ids = (started?.detail as { lineIds?: Record<string, string> } | null)?.lineIds;
+    if (old && ids) revisionChanges = invoiceRevisionDiff(before, lines, ids, old.preTaxTotalCents, invoice.preTaxTotalCents);
+  }
   const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
     preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context);
   const mismatch = lines.some(l => l.sourceType === "estimate_line")
@@ -52,7 +81,8 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   }
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
     ...jobContext,
-    ...(invoice.status !== "draft" && jobContext.sourceJob && invoice.workLocationSnapshot ? {
+    revisions: family, revisionSends: sends, revisionChanges,
+    ...((invoice.status !== "draft" || invoice.supersedesInvoiceId && hasJobSource) && invoice.workLocationSnapshot ? {
       workLocationLabel: (invoice.workLocationSnapshot as { name?: string }).name || null,
       workLocationDescription: (invoice.workLocationSnapshot as { address?: string }).address || null,
     } : {}),
@@ -75,6 +105,9 @@ export async function readInvoice(companyId: string, id: string): Promise<Invoic
 }
 export async function listInvoices(companyId: string, input: InvoiceListQuery): Promise<InvoiceListItemDto[]> {
   const filters = [eq(invoices.companyId, companyId)];
+  // Cancelled attempts are history, not a replacement for the effective row.
+  // An open draft is the current workspace; its issued predecessor remains effective.
+  filters.push(currentInvoiceRow());
   if (input.status) filters.push(eq(invoices.status, input.status));
   if (input.customerId) filters.push(eq(invoices.customerId, input.customerId));
   if (input.prefix) filters.push(eq(invoices.invoicePrefix, input.prefix));

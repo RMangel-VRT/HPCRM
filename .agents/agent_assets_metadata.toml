@@ -784,3 +784,31 @@ mtime_ms = 1795985397118
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/a737c2c1-759b-4723-82f6-eba318f52491/cff52fbd-e657-4ac7-b14e-10615f69fb7a"
 storage_version_token = "1795985841919178"
 content_type = "image/png"
+
+[[outputs]]
+id = "VDFc3HcLvuCJhBRj8odQJ"
+uri = "file://generated-artifacts/ic9/revision-editor-populated.png"
+type = "image"
+title = "Invoice revision editor"
+description = "Same-number revision with persisted quantity and discount changes; prior invoice stays effective."
+logical_id = "656caa7d-5d55-4321-989b-9b8558f09180"
+content_hash = "sha256:dd4a0c8a1995b9c4cecd948fd808363386e972262d2ed2b060e9cd40e2b1fcba"
+size = 192013
+mtime_ms = 1795988610958
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/656caa7d-5d55-4321-989b-9b8558f09180/8635018d-9c91-4ed9-a7e7-0e2f11cbd571"
+storage_version_token = "1795988727657156"
+content_type = "image/png"
+
+[[outputs]]
+id = "PCu18kYfM_RJwfIw-QPRs"
+uri = "file://generated-artifacts/ic9/revision-cancelled-history.png"
+type = "image"
+title = "Retained revision history"
+description = "Cancellation retains the revision and restores the original issued invoice."
+logical_id = "52d11375-3cc9-43f0-8f67-fc4ab201206f"
+content_hash = "sha256:b62fb539017034cd08e66b053988c74ce46a6b638cbc0ca38f2b92b707a7f243"
+size = 181031
+mtime_ms = 1795988650333
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/52d11375-3cc9-43f0-8f67-fc4ab201206f/7341b0d8-cb02-4113-843e-386a51d06fcc"
+storage_version_token = "1795988728117503"
+content_type = "image/png"

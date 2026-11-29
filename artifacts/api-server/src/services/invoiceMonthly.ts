@@ -8,7 +8,7 @@ import { loadContractRevenueRows, countInEffectSnowTm, type ContractBillingReven
 import { lockContractCompany } from "../lib/contractCenterPersistence";
 import { companyToday } from "../lib/companyDay";
 import { monthAt, monthIndex } from "../lib/contractCenterService";
-import { invoicePayload } from "./invoiceReads";
+import { invoicePayload, currentInvoiceRow } from "./invoiceReads";
 import { materializeMonthlyDraft } from "./invoices";
 import { InvoiceError } from "./invoiceErrors";
 
@@ -96,7 +96,7 @@ export async function previewMonthlyRun(companyId: string, rawMonth: string): Pr
   return db.transaction(async tx => {
     const projection = await sourceProjection(tx, companyId, month);
     const records = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
-      eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month), inArray(invoices.status, ["draft", "issued"])));
+      eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month), inArray(invoices.status, ["draft", "issued"]), currentInvoiceRow()));
     const details = [];
     for (const record of records) details.push(await invoicePayload(tx, companyId, record));
     const all = [...projection.groups.map(g => ({ prefix: g.prefix, amountCents: g.amountCents })),

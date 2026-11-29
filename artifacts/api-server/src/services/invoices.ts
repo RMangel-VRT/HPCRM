@@ -1,5 +1,5 @@
-import { and, eq, sql } from "drizzle-orm";
-import { invoices, invoiceLines, invoiceNumberSequences, invoiceEvents, customers, users, type Invoice } from "@workspace/db";
+import { and, eq, sql, inArray } from "drizzle-orm";
+import { invoices, invoiceLines, invoiceNumberSequences, invoiceEvents, invoiceSends, customers, users, type Invoice } from "@workspace/db";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
   reorderInvoiceLinesSchema, cancelInvoiceSchema, categoryAllowedOnPrefix, type CreateInvoiceInput, type PatchInvoiceInput,
   type CreateInvoiceLineInput, type PatchInvoiceLineInput, type InvoiceStatus, type InvoiceCategory, type MonthlyRunGroup } from "@workspace/db/invoice-contracts";
@@ -10,7 +10,8 @@ import { invoiceLineAmount, computeInvoiceTotals } from "./invoiceMath";
 import { discountColumns, versionDiscounts } from "@workspace/db/estimate-math";
 import { loadEstimateRateContext, resolveEstimateRate, isLaborRelevant } from "./estimateRates";
 import { invoicePayload } from "./invoiceReads";
-import { assertInvoiceNotClaimed } from "./invoicePushGuard";
+import { assertInvoiceNotClaimed, assertNoOpenRevision, assertInvoiceNotClaimedForRevision, invoiceOperationLock } from "./invoicePushGuard";
+import { lockVisitCompany } from "../lib/visitLocks";
 import { invoiceJobIds } from "./invoiceJobSources";
 export { pushReadiness } from "./invoiceMath";
 
@@ -103,6 +104,9 @@ export async function materializeMonthlyDraft(tx: AppTransaction, companyId: str
 export async function patchDraftInvoice(companyId: string, userId: string | null, id: string, raw: PatchInvoiceInput) {
   const input = patchInvoiceSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
+    if (invoice.supersedesInvoiceId && ((input.customerId !== undefined && input.customerId !== invoice.customerId)
+      || (input.txnDate !== undefined && input.txnDate !== invoice.txnDate)))
+      throw new InvoiceError(409, "REVISION_IDENTITY_LOCKED");
     if ((input.workLocationLabel !== undefined || input.workLocationDescription !== undefined)
       && (await invoiceJobIds(tx, companyId, id)).length) throw new InvoiceError(409, "LOCATION_FROM_JOB");
     if (input.customerId !== undefined && input.customerId !== invoice.customerId) {
@@ -187,7 +191,8 @@ export async function patchInvoiceLine(companyId: string, userId: string | null,
 export async function deleteInvoiceLine(companyId: string, userId: string | null, id: string, lineId: string) {
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     const line = await lineFor(tx, companyId, id, lineId);
-    if (line.sourceType === "ticket" || line.sourceType === "estimate_line") throw new InvoiceError(409, "SOURCE_LINE_REQUIRED");
+    if (line.sourceType === "ticket" || line.sourceType === "estimate_line"
+      || (invoice.supersedesInvoiceId && line.sourceType !== "manual")) throw new InvoiceError(409, "SOURCE_LINE_REQUIRED");
     await tx.delete(invoiceLines).where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId)));
     await event(tx, invoice, userId, "line_removed", { lineId });
   });
@@ -209,19 +214,72 @@ export async function reorderInvoiceLines(companyId: string, userId: string | nu
 /** THE ONLY existing-row status/live writer. Nothing else may write status or
  * live. Internal only (no HTTP endpoint); IC3/IC9 must call inside their transaction.
  * It acquires the invoice lock first, even when called outside mutateDraft. */
-export async function setInvoiceStatus(tx: AppTransaction, companyId: string, id: string, status: InvoiceStatus) {
+export async function setInvoiceStatus(tx: AppTransaction, companyId: string, id: string, status: InvoiceStatus, liveOverride?: boolean) {
   // Runtime validation protects future internal callers too.
   const allowed: InvoiceStatus[] = ["draft", "issued", "void", "cancelled", "superseded"];
   if (!allowed.includes(status)) throw new InvoiceError(400, "INVALID_STATUS");
   requireInvoice((await tx.select({ id: invoices.id }).from(invoices).where(invoiceWhere(companyId, id)).for("update"))[0]);
   await tx.update(invoices).set({ status, updatedAt: new Date() }).where(invoiceWhere(companyId, id));
-  await tx.update(invoiceLines).set({ live: status === "draft" || status === "issued", updatedAt: new Date() }).where(linesWhere(companyId, id));
+  if (liveOverride !== undefined && status !== "issued") throw new InvoiceError(400, "INVALID_STATUS");
+  await tx.update(invoiceLines).set({ live: liveOverride ?? (status === "draft" || status === "issued"), updatedAt: new Date() }).where(linesWhere(companyId, id));
 }
 export async function cancelDraftInvoice(companyId: string, userId: string | null, id: string, reason: string) {
   const input = cancelInvoiceSchema.parse({ reason });
-  return mutateDraft(companyId, id, async ({ tx, invoice }) => {
+  return db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
+    await invoiceOperationLock(tx, companyId);
+    return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     await setInvoiceStatus(tx, companyId, id, "cancelled");
     await tx.update(invoices).set({ cancelledAt: new Date(), cancelReason: input.reason }).where(invoiceWhere(companyId, id));
-    await event(tx, invoice, userId, "cancelled", { reason: input.reason });
+    if (invoice.supersedesInvoiceId) {
+      const old = requireInvoice((await tx.select().from(invoices).where(invoiceWhere(companyId, invoice.supersedesInvoiceId)).for("update"))[0]);
+      if (old.status !== "issued") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+      await setInvoiceStatus(tx, companyId, old.id, "issued", true);
+      await event(tx, old, userId, "revision_cancelled", { revisionId: id, reason: input.reason });
+    }
+    await event(tx, invoice, userId, invoice.supersedesInvoiceId ? "revision_cancelled" : "cancelled", { reason: input.reason });
+    }, tx);
+  });
+}
+
+/** A new revision never allocates a number or mutates the issued composition. */
+export async function reviseInvoice(companyId: string, userId: string, id: string) {
+  return db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
+    await invoiceOperationLock(tx, companyId);
+    const old = requireInvoice((await tx.select().from(invoices).where(invoiceWhere(companyId, id)).for("update"))[0]);
+    if (old.status !== "issued" || !old.qboInvoiceId) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    if (old.paymentState === "paid") throw new InvoiceError(409, "INVOICE_PAID");
+    if (!["unpaid", "partial"].includes(old.paymentState)) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    await assertNoOpenRevision(tx, companyId, id);
+    await assertInvoiceNotClaimedForRevision(tx, companyId, id);
+    const [sending] = await tx.select({ id: invoiceSends.id }).from(invoiceSends).where(and(
+      eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, id), inArray(invoiceSends.status, ["pending", "uncertain"]))).limit(1);
+    if (sending) throw new InvoiceError(409, "INVOICE_EMAIL_IN_PROGRESS");
+    const [max] = await tx.select({ revision: sql<number>`max(${invoices.revision})` }).from(invoices).where(and(
+      eq(invoices.companyId, companyId), eq(invoices.invoicePrefix, old.invoicePrefix), eq(invoices.invoiceSeq, old.invoiceSeq)));
+    const { id: _id, createdAt: _created, updatedAt: _updated, ...copy } = old;
+    const location = old.workLocationSnapshot as { name?: string; address?: string } | null;
+    const [draft] = await tx.insert(invoices).values({ ...copy, revision: max.revision + 1, status: "draft",
+      supersedesInvoiceId: old.id, createdById: userId, issuedAt: null, issuedById: null,
+      workLocationLabel: location?.name ?? old.workLocationLabel,
+      workLocationDescription: location?.address ?? old.workLocationDescription,
+      pdfObjectKey: null, deliveryState: "not_sent", cancelledAt: null, cancelReason: null }).returning();
+    await setInvoiceStatus(tx, companyId, old.id, "issued", false);
+    const originals = await tx.select().from(invoiceLines).where(linesWhere(companyId, old.id));
+    const lineIds: Record<string, string> = {};
+    for (const line of originals) {
+      const { id: oldId, createdAt: _c, updatedAt: _u, ...fields } = line;
+      const [added] = await tx.insert(invoiceLines).values({ ...fields, invoiceId: draft.id, live: true }).returning();
+      lineIds[oldId] = added.id;
+    }
+    // Preserve source-owner snapshots/acknowledgements used by IC7/IC8 readers.
+    const provenance = await tx.select().from(invoiceEvents).where(and(eq(invoiceEvents.companyId, companyId),
+      eq(invoiceEvents.invoiceId, old.id), inArray(invoiceEvents.kind, ["monthly_sources_added", "job_source_created", "estimate_total_acknowledged"])));
+    for (const e of provenance) await event(tx, draft, e.actorId, e.kind, e.detail);
+    const detail = { predecessorId: old.id, revisionId: draft.id, lineIds, partialPayment: old.paymentState === "partial" };
+    await event(tx, old, userId, "revision_started", detail);
+    await event(tx, draft, userId, "revision_started", detail);
+    return mutateDraft(companyId, draft.id, async () => {}, tx);
   });
 }

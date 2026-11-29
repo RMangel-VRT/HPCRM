@@ -19,7 +19,7 @@ import { emailInvoice, previewInvoiceEmail } from "../services/invoiceEmail";
 import { previewEstimateRates } from "../services/estimateRates";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
-  deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice } from "../services/invoices";
+  deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice, reviseInvoice } from "../services/invoices";
 import { monthlyRunInput, componentCategoryInput } from "@workspace/db/invoice-contracts";
 import { createDraftFromJob, waitingInvoiceJobs } from "../services/invoiceFeeders";
 import { sourceInvoicePanel } from "../services/invoiceJobSources";
@@ -32,7 +32,8 @@ const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) =>
       res.status(503).json({ error: "DOCUMENT_RENDERER_UNAVAILABLE" }); return;
     }
     if (error instanceof z.ZodError) { res.status(400).json({ error: "INVALID_REQUEST" }); return; }
-    if (error instanceof InvoiceError) { res.status(error.status).json({ error: error.error }); return; }
+    if (error instanceof InvoiceError) { res.status(error.status).json({ error: error.error,
+      ...(error.error === "INVOICE_PAID" ? { message: "Paid invoices can't be revised. Ask the bookkeeper about a credit." } : {}) }); return; }
     if (error instanceof RangeError) { res.status(422).json({ error: "AMOUNT_OUT_OF_RANGE" }); return; }
     const code = postgresCode(error);
     if (code === "23505") { res.status(409).json({ error: "CONFLICT" }); return; }
@@ -123,6 +124,12 @@ export function registerInvoiceRoutes(app: Express) {
     z.object({}).strict().parse(req.body);
     res.json(await updateQboInvoice(u.activeCompanyId, u.id, path.parse(req.params).id));
   }));
+  router.post("/:id/revise", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (!["admin", "office"].includes(u.activeRole)) { res.status(403).json({ error: "OFFICE_REQUIRED" }); return; }
+    z.object({}).strict().parse(req.body);
+    res.status(201).json(await reviseInvoice(u.activeCompanyId, u.id, path.parse(req.params).id));
+  }));
   router.post("/:id/acknowledge-drift", handle(async (req, res) => {
     const u = req.user as UserWithContext;
     if (u.activeRole !== "admin") { res.status(403).json({ error: "ADMIN_REQUIRED" }); return; }
@@ -152,6 +159,10 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.post("/:id/push", handle(async (req, res) => {
     const u = req.user as UserWithContext;
+    const invoice = await readInvoice(u.activeCompanyId, path.parse(req.params).id);
+    if (invoice.supersedesInvoiceId && !["admin", "office"].includes(u.activeRole)) {
+      res.status(403).json({ error: "OFFICE_REQUIRED" }); return;
+    }
     res.json(await pushInvoice(u.activeCompanyId, u.id, path.parse(req.params).id, pushInvoiceSchema.parse(req.body)));
   }));
   router.post("/:id/void", handle(async (req, res) => {

@@ -1,5 +1,41 @@
 # Invoice Center IC1: data foundation and draft API
 
+## IC9 extension — issued invoice revisions
+
+- `POST /api/invoices/:id/revise`, `{}`, admin/office only: returns a new draft
+  on the same number and QuickBooks ID. Paid invoices return 409 `INVOICE_PAID`
+  with “Paid invoices can't be revised. Ask the bookkeeper about a credit.”
+  Unpaid/partial invoices are eligible; the editor warns on partial payments.
+- Only one draft is allowed per number. The old invoice stays issued while its
+  source claims are held by the revision. Both rows record `revision_started`.
+  Cancelled attempts consume a revision ordinal, never another sequence number.
+- Draft editing/cancellation uses the existing routes. Customer/date cannot
+  change on a revision. Cancelling retains the row, restores issued claims and
+  records `revision_cancelled` on both rows. Source lines cannot be removed to
+  release their issued obligation while the revision is open.
+- `POST /:id/push` dispatches revisions to the merged sparse-update owner, never
+  create. Revision pushes require admin/office. Stable update attempt identity:
+  `inv:{id}:r{revision}:update`; provider IDs longer than 50 characters are
+  deterministically hashed with retry identity, without changing that database
+  key. One refresh/retry on 5010. Uncertain writes freeze
+  editing/cancellation until recovery. Success atomically supersedes the old row,
+  issues the new row, freezes snapshots and reconciles source/payment mirrors.
+  Recovery loads the existing frozen attempt before paid-state eligibility, so
+  payment polling cannot strand an update already accepted remotely.
+- Void, drift re-push and sends of the predecessor return `REVISION_IN_PROGRESS`
+  until the draft is issued or cancelled. A prior pending/uncertain send or
+  remote operation blocks starting a revision.
+- Detail includes `revisions`, `revisionChanges` (line counts and pre-tax before/
+  after cents) and `revisionSends` (successful sends throughout the number's
+  family). Historical revisions remain directly readable; stored PDFs of
+  superseded rows use the existing authorized `/:id/pdf/issued` endpoint.
+- Lists return the current non-cancelled revision per number, falling back to the
+  effective issued predecessor after cancellation. Historical cancelled drafts
+  remain in detail history, not as duplicate list rows.
+- Revised sends use `invoice_revised` only when the immediate predecessor has a
+  successful send, with its latest sent date in Colorado time. Otherwise normal
+  source-specific wording is used. QuickBooks DocNumber never includes Rev.
+
 ## IC8 extension — job and accepted-estimate drafts
 
 These routes use the existing billing-access, company expectation, no-store and

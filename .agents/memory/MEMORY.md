@@ -87,3 +87,4 @@
 - [PostgreSQL CHECK NULL safety](postgres-check-null-safety.md) — NULL-valued check expressions pass; pairing checks need explicit NOT NULL guards and a real-DB test.
 - [Integration fixture workers](integration-fixture-workers.md) — stop development API workers during fake-token database tests; workers can change fixture connection status mid-run.
 - [Snow handler direction](snow-handler-direction.md) — sequential Snow pack; contract-owned coverage, independent seasonal teams, storm snapshots and a read-only rollout gate.
+- [Parallel task schema parity](parallel-task-schema-parity.md) — shared Development may contain another fork's unmerged schema; never drop unrelated objects to force parity.
