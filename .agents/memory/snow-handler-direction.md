@@ -1,0 +1,22 @@
+---
+name: Snow handler direction
+description: Approved snow planning scope, ownership and rollout boundaries.
+---
+
+The Snow handler pack is ordered SN1 → SN2 → SN3 → SN4 → SN5, with each slice starting from its predecessor's merged implementation. The shared rules are in `attached_assets/00-RULES-SN_1795987590766.md`; the approved clickable reference is `attached_assets/snow-mockup_1795987590768.html`.
+
+**Why:** The user approved five sequential tasks for one existing CRM product, not parallel implementations or an immediate build.
+
+**How to apply:** Read the full relevant slice and shared rules before implementing. Preserve the mockup's existing-component layout and wording without importing its sample data.
+
+Contract Center owns coverage and contract depths; wording remains authoritative. Seasonal snow teams are separate from standing crews. Rentals/subcontractor equipment are not company assets. Plan stop order becomes a storm snapshot; run-sheet results update eligible impacts through one named mirror writer.
+
+**Why:** The pack explicitly separates commercial facts, operational planning, storm history and company asset ownership to prevent competing sources.
+
+**How to apply:** Preserve the complete fact-owner table and additive-only migration rules. Include company scope on new join tables too. Do not recreate the retired manual snow switch or broaden invoicing scope.
+
+This pack excludes mobile UI, publishing, production writes and real-customer backfills. The planning release gate is a SELECT-only counts comparison of contract coverage against the retired switch; the owner decides how to resolve gaps.
+
+**Why:** Incomplete contract coverage could omit properties from snow service, and task approval is not authorization to repair production data or release.
+
+**How to apply:** Report counts without customer data. Preserve Generate Tickets, Lock and Delete except the explicitly specified run-sheet completion eligibility rule.
