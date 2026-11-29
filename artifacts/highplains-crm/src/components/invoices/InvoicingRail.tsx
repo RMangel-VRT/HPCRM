@@ -5,6 +5,7 @@ import { SectionRail, SectionRailLayout, type RailSection } from "@/components/n
 import { apiRequest } from "@/lib/queryClient";
 import { pendingInvoicesKey } from "@/lib/billing";
 import { companyHeaders } from "@/lib/hardscapeCatalog";
+import { useWaitingInvoiceJobs } from "@/lib/invoiceSources";
 import {
   INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH, useInvoiceList,
 } from "@/lib/invoices";
@@ -31,8 +32,10 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
 export function InvoicingRail({ activeKey, companyId, userId }: { activeKey: InvoicingRailKey; companyId: string; userId: string }): JSX.Element {
   const { t } = useTranslation();
   const list = useInvoiceList(companyId, userId);
-  // Shares BillingView's cache entry, so the badge matches the waiting list beneath.
-  const waiting = useQuery<unknown[]>({
+  // Legacy holders and new missing drafts are separate; sourced jobs with an
+  // existing draft must not be counted a second time.
+  const jobs = useWaitingInvoiceJobs(companyId, userId);
+  const waiting = useQuery<Array<{ kind?: string }>>({
     queryKey: pendingInvoicesKey(companyId, userId, "all", "waiting"),
     queryFn: async ({ signal }) => (await apiRequest("GET", "/api/pending-invoices?scope=all&view=waiting", undefined, { headers: companyHeaders(companyId), signal })).json(),
     enabled: !!companyId,
@@ -43,7 +46,8 @@ export function InvoicingRail({ activeKey, companyId, userId }: { activeKey: Inv
       title={t("invoiceCenter.title")}
       ariaLabel={t("invoiceCenter.rail.label")}
       activeKey={activeKey}
-      sections={invoicingRailSections(t, { drafts, billing: Array.isArray(waiting.data) ? waiting.data.length : 0 })}
+      sections={invoicingRailSections(t, { drafts, billing:
+        (Array.isArray(waiting.data) ? waiting.data.filter(r => r.kind !== "stranded").length : 0) + (jobs.data?.length ?? 0) })}
     />
   );
 }

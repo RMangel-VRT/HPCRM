@@ -138,6 +138,20 @@ function makeItem(over: Partial<Item> = {}): Item {
 }
 
 describe("POST /api/campaigns/:campaignId/items/:itemId/generate-ticket", () => {
+  it.each([false, true])("routes flag-on campaign work to a draft, failed=%s, without Invoice tickets", async failed => {
+    const world = makeWorld({ items: [makeItem()] });
+    const { app, deps } = buildApp(world, "admin");
+    const createDraft = failed ? vi.fn().mockRejectedValue(new Error("fixture failure")) : vi.fn().mockResolvedValue({ id: "draft" });
+    deps.invoiceCenter = { enabled: async () => true, createDraft };
+    const res = await request(app).post("/api/campaigns/camp-1/items/i1/generate-ticket").send({});
+    expect(res.status).toBe(200);
+    expect(res.body.success).toBe(true);
+    expect(createDraft).toHaveBeenCalledWith("co-1", "tk-1", "user-1");
+    expect(deps.storage.createTicket).toHaveBeenCalledTimes(1);
+    expect(deps.ensureInvoiceTicketType).not.toHaveBeenCalled();
+    expect(deps.storage.createTicketLink).not.toHaveBeenCalled();
+    expect(world.items[0].ticketId).toBe("tk-1");
+  });
   it("creates a Task ticket with required fields and updates the campaign item", async () => {
     const world = makeWorld({ items: [makeItem()] });
     const { app, deps } = buildApp(world, "admin");

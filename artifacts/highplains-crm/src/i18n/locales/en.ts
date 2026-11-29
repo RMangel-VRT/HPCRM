@@ -1233,6 +1233,21 @@ const en = {
     stepBackWarning: 'Invoice ticket "{{title}}" has already been completed. Stepping back past Ready to invoice will permanently delete this invoice ticket and all its data.',
   },
   invoiceCenter: {
+    ic8: {
+      sourceLineKept: "Source line: edit it, or cancel the draft to release the job.",
+      groupedSections: "grouped by estimate section, as on the PDF", additionalWork: "Additional work", pickSection: "Add the line to section",
+      fromJob: "From the job", fromJobHint: "The job owns the work location; change it on the ticket.",
+      sourceJob: "Source job", completed: "Completed", notCompleted: "Not completed", closesOnPush: "The job closes when this invoice is pushed.",
+      quotedPrice: "Quoted price", quotedPriceOptional: "Quoted price (optional)", quotedBy: "Quoted by {{name}} · {{date}}", quotedOn: "Quoted {{date}}",
+      noQuote: "No quoted price.", quoteChanged: "Quoted price changed to {{amount}}", quoteCleared: "Quoted price was removed", apply: "Apply",
+      pricingNotes: "Pricing notes", noNotes: "No description or comments on the job.", notesNotCopied: "Dollar figures are highlighted. Nothing is copied automatically.",
+      mismatchTitle: "This draft doesn't match the accepted estimate", acceptedTotal: "Accepted total", acceptedTotalOf: "Accepted {{number}} v{{version}}",
+      draftTotal: "This draft", acknowledge: "Acknowledge with a note", acknowledgeNote: "Why is the difference OK?", noteRequired: "A note is required.",
+      acknowledgeConfirm: "Acknowledge", waitingTitle: "Jobs waiting for a draft", waitingForDraft: "Waiting for a draft", createDraft: "Create draft",
+      invoicing: "Invoicing", noInvoicesYet: "No invoices yet.", panelError: "Invoices couldn't be loaded.", pricedBy: "Priced by",
+      quoteHint: "When set, this job's draft invoice starts from it.", quoteInvalid: "Enter a dollar amount like 450 or 450.00.",
+      quoteSaved: "Quoted price saved", quoteSaveFailed: "Quoted price wasn't saved", invoicedTotal: "Invoiced", difference: "Difference", matches: "Matches",
+    },
     monthly: {
       termsPending: "Payment terms supplied by QuickBooks on push",
       title: "Monthly contract billing", sub: "Builds the month's contract invoices from the payment schedules in the Contract Center. One MA invoice per customer for grounds and chemical, a separate SN invoice for snow.",
@@ -1285,7 +1300,7 @@ const en = {
       paid: "Paid invoices appear here once QuickBooks reports payment.",
     },
     status: { ready: "Ready to push", paid: "Paid", inQuickBooks: "In QuickBooks", draft: "Draft", issued: "Issued", void: "Void", superseded: "Replaced", cancelled: "Cancelled" },
-    problemShort: { CATEGORY_NOT_LINKED: "Item not linked", QBO_NOT_CONNECTED: "QuickBooks not connected", QBO_WRITE_OFF: "QuickBooks writing off", CUSTOMER_NOT_SYNCED: "Customer not synced", NO_LINES: "No lines", UNPRICED_LINE: "Needs prices", CUSTOMER_NOT_LINKED: "Customer not linked", ZERO_TOTAL: "Total is $0" },
+    problemShort: { ESTIMATE_TOTAL_MISMATCH: "Estimate total differs", CATEGORY_NOT_LINKED: "Item not linked", QBO_NOT_CONNECTED: "QuickBooks not connected", QBO_WRITE_OFF: "QuickBooks writing off", CUSTOMER_NOT_SYNCED: "Customer not synced", NO_LINES: "No lines", UNPRICED_LINE: "Needs prices", CUSTOMER_NOT_LINKED: "Customer not linked", ZERO_TOTAL: "Total is $0" },
     typeShort: { PR: "project", MA: "contract maintenance", SN: "snow" },
     typeOption: { PR: "Project (PR)", MA: "Maintenance (MA)", SN: "Snow (SN)" },
     typeLabel: { PR: "Project invoice", MA: "Contract maintenance", SN: "Snow" },
@@ -1438,6 +1453,7 @@ const en = {
       cappedTotal: "Capped at the remaining total.",
     },
     ready: {
+      ESTIMATE_TOTAL_MISMATCH: "Draft total differs from the accepted estimate",
       title: "Before you push",
       NO_LINES: "Add at least one line",
       UNPRICED_LINE_one: "{{count}} line needs a price", UNPRICED_LINE_other: "{{count}} lines need a price",

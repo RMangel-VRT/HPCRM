@@ -16,6 +16,12 @@ export interface InvoiceCompletionOutcome {
   parentAdvanced: boolean;
   siblingHeld: boolean;
 }
+/** Shared legacy/Invoice Center status destination, including custom ladders. */
+export function invoiceJobCompletionTarget<T extends { id: string; displayOrder: number; isFinal: string }>(statuses: readonly T[], currentStatusId: string) {
+  const sorted = [...statuses].sort((a, b) => a.displayOrder - b.displayOrder);
+  const index = sorted.findIndex(s => s.id === currentStatusId);
+  return sorted.find((s, i) => i > index && s.isFinal === "true");
+}
 
 /** Called only when an Invoice is moving into a final status. */
 export async function propagateInvoiceCompletion(
@@ -53,7 +59,7 @@ export async function propagateInvoiceCompletion(
   const siblingHeld = siblings.some(ticket => ticket.id !== existingTicket.id && !finalStatusIds.has(ticket.currentStatusId));
   const sortedParentStatuses = [...parentStatuses].sort((a, b) => a.displayOrder - b.displayOrder);
   const currentStatusIndex = sortedParentStatuses.findIndex(status => status.id === parentTicket.currentStatusId);
-  const nextFinalStatus = siblingHeld ? undefined : sortedParentStatuses.find((status, index) => index > currentStatusIndex && status.isFinal === "true");
+  const nextFinalStatus = siblingHeld ? undefined : invoiceJobCompletionTarget(parentStatuses, parentTicket.currentStatusId);
   if (nextFinalStatus) await assertSchedulingGate(tx, parentTicket, parentTicketType, parentStatuses, nextFinalStatus.id);
   // Keep the existing comment behavior even when the parent must wait.
   if (invoiceDataParts.length > 0) {

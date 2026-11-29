@@ -24,3 +24,14 @@ credential-free, sync-disabled fixture mailbox and an injected sender capability
 send capability mid-test. Keeping them ineligible for real sync also prevents
 accidental provider traffic; stopping a local workflow alone is not a substitute
 for safe fixture design.
+
+Persistent browser fixtures must use a complete valid seeded ticket workflow,
+not the reduced workflow used by a narrowly scoped service test.
+
+**Why:** API startup validates seeded workflows across every company in the
+shared development database. An incomplete disposable Task workflow can prevent
+the whole API from starting, even though the intended invoice test never uses
+the missing scheduling steps.
+
+**How to apply:** Create the full canonical workflow before restarting the API,
+and remove reduced service-test fixtures before beginning browser verification.

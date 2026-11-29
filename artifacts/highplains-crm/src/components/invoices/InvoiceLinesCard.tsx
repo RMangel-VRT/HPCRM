@@ -23,18 +23,26 @@ export const DEFAULT_MANUAL_CATEGORY: Record<InvoicePrefix, InvoiceCategory> = {
 type Focus = "description" | "quantity" | null;
 export interface LinesActions {
   addLabor: (rateKey: string) => Promise<void>;
-  addLine: () => Promise<void>;
+  /** sectionLabel is sent only for sectioned (accepted-estimate) invoices. */
+  addLine: (sectionLabel?: string) => Promise<void>;
   patchLine: (lineId: string, patch: PatchInvoiceLineInput) => Promise<boolean>;
   deleteLine: (lineId: string) => Promise<void>;
   reorder: (lineIds: string[]) => Promise<void>;
 }
 
-/** Groups in first-appearance order, matching the PDF grouping by category. */
+/** Ticket and estimate source lines carry the draft's claim on its job; they can be edited but never deleted. */
+export const isSourceLine = (l: Pick<InvoiceLineDto, "sourceType">) => l.sourceType === "ticket" || l.sourceType === "estimate_line";
+
+/** Lines with any section label group by section (estimate invoices); all others group by category, matching the PDF. */
+export const isSectioned = (lines: InvoiceLineDto[]) => lines.some((l) => !!l.sectionLabel);
+const groupKey = (l: InvoiceLineDto, sectioned: boolean) => sectioned ? `section:${l.sectionLabel ?? ""}` : l.category;
 export function groupLines(lines: InvoiceLineDto[]) {
-  const groups: { category: InvoiceCategory; lines: InvoiceLineDto[] }[] = [];
+  const sectioned = isSectioned(lines);
+  const groups: { key: string; category: InvoiceCategory; section: string | null; lines: InvoiceLineDto[] }[] = [];
   for (const l of [...lines].sort((a, b) => a.displayOrder - b.displayOrder)) {
-    const g = groups.find((x) => x.category === l.category);
-    if (g) g.lines.push(l); else groups.push({ category: l.category, lines: [l] });
+    const key = groupKey(l, sectioned);
+    const g = groups.find((x) => x.key === key);
+    if (g) g.lines.push(l); else groups.push({ key, category: l.category, section: sectioned ? (l.sectionLabel ?? "") : null, lines: [l] });
   }
   return groups;
 }
@@ -44,7 +52,8 @@ export function moveWithinGroup(lines: InvoiceLineDto[], lineId: string, dir: -1
   const ordered = groupLines(lines).flatMap((g) => g.lines);
   const idx = ordered.findIndex((l) => l.id === lineId);
   const target = idx + dir;
-  if (idx < 0 || target < 0 || target >= ordered.length || ordered[target].category !== ordered[idx].category) return null;
+  const sectioned = isSectioned(lines);
+  if (idx < 0 || target < 0 || target >= ordered.length || groupKey(ordered[target], sectioned) !== groupKey(ordered[idx], sectioned)) return null;
   const ids = ordered.map((l) => l.id);
   [ids[idx], ids[target]] = [ids[target], ids[idx]];
   return ids;
@@ -60,15 +69,19 @@ export function InvoiceLinesCard({ invoice, editable, companyId, userId, actions
   const [deleting, setDeleting] = useState<InvoiceLineDto | null>(null);
   const allowed = INVOICE_CATEGORIES_BY_PREFIX[invoice.invoicePrefix];
   const canAddLabor = allowed.includes("landscape_labor") || allowed.includes("irrigation_labor");
+  const sectioned = isSectioned(invoice.lines);
+  const sections = useMemo(() => groups.map((g) => g.section).filter((x): x is string => !!x), [groups]);
 
   return (
     <section className="min-w-0 max-w-full overflow-hidden rounded-md border bg-card" data-testid="card-invoice-lines">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
-        <h2 className="text-sm font-semibold">{t("invoiceCenter.lines.title")} <span className="font-normal text-muted-foreground">· {t("invoiceCenter.lines.grouped")}</span></h2>
+        <h2 className="text-sm font-semibold">{t("invoiceCenter.lines.title")} <span className="font-normal text-muted-foreground" data-testid="text-lines-grouping">· {t(sectioned ? "invoiceCenter.ic8.groupedSections" : "invoiceCenter.lines.grouped")}</span></h2>
         {editable && (
           <div className="flex gap-2">
             {canAddLabor && <AddLaborMenu invoice={invoice} companyId={companyId} userId={userId} onPick={actions.addLabor} />}
-            <Button size="sm" variant="outline" onClick={() => void actions.addLine()} data-testid="button-add-line"><Plus className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.lines.addLine")}</Button>
+            {sectioned ? <AddSectionLineMenu sections={sections} onPick={(s) => void actions.addLine(s)} /> : (
+              <Button size="sm" variant="outline" onClick={() => void actions.addLine()} data-testid="button-add-line"><Plus className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.lines.addLine")}</Button>
+            )}
           </div>
         )}
       </div>
@@ -92,10 +105,11 @@ export function InvoiceLinesCard({ invoice, editable, companyId, userId, actions
             {groups.map((g) => {
               const groupTotal = g.lines.reduce((s, l) => s + (l.amountCents ?? 0), 0);
               return (
-                <tbody key={g.category} data-testid={`group-${g.category}`}>
+                <tbody key={g.key} data-testid={g.section != null ? `group-section-${g.section}` : `group-${g.category}`}>
                   <tr className="border-t bg-muted/40">
-                    <td colSpan={4} className="px-3 py-1.5 text-xs font-semibold uppercase tracking-wide text-[hsl(var(--rail-heading))]">{t(`invoiceCenter.category.${g.category}`)}</td>
-                    <td className="px-2 py-1.5 text-right text-xs font-semibold tabular-nums" data-testid={`text-group-total-${g.category}`}>{formatCents(groupTotal, lang)}</td>
+                    <td colSpan={4} className={cn("px-3 py-1.5 text-xs font-semibold text-[hsl(var(--rail-heading))]", g.section == null && "uppercase tracking-wide")}>
+                      {g.section != null ? (g.section || t("invoiceCenter.ic8.additionalWork")) : t(`invoiceCenter.category.${g.category}`)}</td>
+                    <td className="px-2 py-1.5 text-right text-xs font-semibold tabular-nums" data-testid={g.section != null ? `text-section-total-${g.section}` : `text-group-total-${g.category}`}>{formatCents(groupTotal, lang)}</td>
                     {editable && <td />}
                   </tr>
                   {g.lines.map((l, i) => (
@@ -124,6 +138,27 @@ export function InvoiceLinesCard({ invoice, editable, companyId, userId, actions
         </AlertDialogContent>
       </AlertDialog>
     </section>
+  );
+}
+
+/** Sectioned invoices: a new line joins an existing estimate section or "Additional work". */
+function AddSectionLineMenu({ sections, onPick }: { sections: string[]; onPick: (section: string) => void }) {
+  const { t } = useTranslation();
+  const extra = t("invoiceCenter.ic8.additionalWork");
+  const options = sections.includes(extra) ? sections : [...sections, extra];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button size="sm" variant="outline" data-testid="button-add-line"><Plus className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.lines.addLine")}</Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64" onCloseAutoFocus={(e) => e.preventDefault()} data-testid="menu-add-line-section">
+        <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t("invoiceCenter.ic8.pickSection")}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {options.map((s) => (
+          <DropdownMenuItem key={s} onSelect={() => onPick(s)} data-testid={`item-add-line-section-${s}`}>{s}</DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -265,7 +300,9 @@ function LineRow({ line, prefix, editable, lang, actions, canUp, canDown, focusF
           <div className="flex justify-end gap-0.5">
             <IconBtn label={t("invoiceCenter.lines.moveUp")} disabled={!canUp} onClick={() => onMove(-1)} testId={`button-line-up-${line.id}`}><ArrowUp className="h-3.5 w-3.5" /></IconBtn>
             <IconBtn label={t("invoiceCenter.lines.moveDown")} disabled={!canDown} onClick={() => onMove(1)} testId={`button-line-down-${line.id}`}><ArrowDown className="h-3.5 w-3.5" /></IconBtn>
-            <IconBtn label={t("invoiceCenter.lines.delete")} onClick={onDelete} danger testId={`button-line-delete-${line.id}`}><Trash2 className="h-3.5 w-3.5" /></IconBtn>
+            {isSourceLine(line)
+              ? <span className="inline-block w-[22px]" title={t("invoiceCenter.ic8.sourceLineKept")} aria-label={t("invoiceCenter.ic8.sourceLineKept")} data-testid={`text-line-source-kept-${line.id}`} />
+              : <IconBtn label={t("invoiceCenter.lines.delete")} onClick={onDelete} danger testId={`button-line-delete-${line.id}`}><Trash2 className="h-3.5 w-3.5" /></IconBtn>}
           </div>
         </td>
       )}

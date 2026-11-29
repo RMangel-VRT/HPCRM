@@ -1234,6 +1234,21 @@ const es = {
     stepBackWarning: 'El ticket de factura "{{title}}" ya se completó. Retroceder más allá de Ready to invoice eliminará permanentemente este ticket de factura y todos sus datos.',
   },
   invoiceCenter: {
+    ic8: {
+      sourceLineKept: "Línea de origen: edítela, o cancele el borrador para liberar el trabajo.",
+      groupedSections: "agrupadas por sección del presupuesto, como en el PDF", additionalWork: "Trabajo adicional", pickSection: "Agregar la línea a la sección",
+      fromJob: "Del trabajo", fromJobHint: "El trabajo define la ubicación; cámbiela en el ticket.",
+      sourceJob: "Trabajo de origen", completed: "Terminado", notCompleted: "Sin terminar", closesOnPush: "El trabajo se cierra cuando esta factura se envía a QuickBooks.",
+      quotedPrice: "Precio cotizado", quotedPriceOptional: "Precio cotizado (opcional)", quotedBy: "Cotizado por {{name}} · {{date}}", quotedOn: "Cotizado {{date}}",
+      noQuote: "Sin precio cotizado.", quoteChanged: "El precio cotizado cambió a {{amount}}", quoteCleared: "Se quitó el precio cotizado", apply: "Aplicar",
+      pricingNotes: "Notas de precio", noNotes: "El trabajo no tiene descripción ni comentarios.", notesNotCopied: "Las cantidades en dólares se resaltan. No se copia nada automáticamente.",
+      mismatchTitle: "Este borrador no coincide con el presupuesto aceptado", acceptedTotal: "Total aceptado", acceptedTotalOf: "{{number}} v{{version}} aceptado",
+      draftTotal: "Este borrador", acknowledge: "Confirmar con una nota", acknowledgeNote: "¿Por qué está bien la diferencia?", noteRequired: "La nota es obligatoria.",
+      acknowledgeConfirm: "Confirmar", waitingTitle: "Trabajos esperando un borrador", waitingForDraft: "Esperando un borrador", createDraft: "Crear borrador",
+      invoicing: "Facturación", noInvoicesYet: "Aún no hay facturas.", panelError: "No se pudieron cargar las facturas.", pricedBy: "Precio según",
+      quoteHint: "Si se define, el borrador de este trabajo parte de este precio.", quoteInvalid: "Ingrese una cantidad como 450 o 450.00.",
+      quoteSaved: "Precio cotizado guardado", quoteSaveFailed: "No se guardó el precio cotizado", invoicedTotal: "Facturado", difference: "Diferencia", matches: "Coincide",
+    },
     monthly: {
       termsPending: "QuickBooks proporciona las condiciones de pago al enviar",
       title: "Facturación mensual de contratos", sub: "Crea las facturas de contrato del mes a partir de los calendarios de pago del Centro de Contratos. Una factura MA por cliente para mantenimiento y químicos, y una SN aparte para nieve.",
@@ -1286,7 +1301,7 @@ const es = {
       paid: "Las facturas pagadas aparecen aquí cuando QuickBooks reporta el pago.",
     },
     status: { ready: "Lista para enviar", paid: "Pagada", inQuickBooks: "En QuickBooks", draft: "Borrador", issued: "Emitida", void: "Anulada", superseded: "Reemplazada", cancelled: "Cancelada" },
-    problemShort: { CATEGORY_NOT_LINKED: "Artículo sin vincular", QBO_NOT_CONNECTED: "QuickBooks no conectado", QBO_WRITE_OFF: "Escritura en QuickBooks apagada", CUSTOMER_NOT_SYNCED: "Cliente sin sincronizar", NO_LINES: "Sin líneas", UNPRICED_LINE: "Faltan precios", CUSTOMER_NOT_LINKED: "Cliente sin vincular", ZERO_TOTAL: "Total en $0" },
+    problemShort: { ESTIMATE_TOTAL_MISMATCH: "Total distinto al presupuesto", CATEGORY_NOT_LINKED: "Artículo sin vincular", QBO_NOT_CONNECTED: "QuickBooks no conectado", QBO_WRITE_OFF: "Escritura en QuickBooks apagada", CUSTOMER_NOT_SYNCED: "Cliente sin sincronizar", NO_LINES: "Sin líneas", UNPRICED_LINE: "Faltan precios", CUSTOMER_NOT_LINKED: "Cliente sin vincular", ZERO_TOTAL: "Total en $0" },
     typeShort: { PR: "proyecto", MA: "mantenimiento por contrato", SN: "nieve" },
     typeOption: { PR: "Proyecto (PR)", MA: "Mantenimiento (MA)", SN: "Nieve (SN)" },
     typeLabel: { PR: "Factura de proyecto", MA: "Mantenimiento por contrato", SN: "Nieve" },
@@ -1439,6 +1454,7 @@ const es = {
       cappedTotal: "Limitado al total restante.",
     },
     ready: {
+      ESTIMATE_TOTAL_MISMATCH: "El total del borrador difiere del presupuesto aceptado",
       title: "Antes de enviar",
       NO_LINES: "Agregue al menos una línea",
       UNPRICED_LINE_one: "{{count}} línea necesita precio", UNPRICED_LINE_other: "{{count}} líneas necesitan precio",

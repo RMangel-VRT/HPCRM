@@ -6,6 +6,7 @@ import { requireInvoice } from "./invoiceErrors";
 import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
 import { versionDiscounts } from "@workspace/db/estimate-math";
 import { invoiceQboContext, extendInvoiceReadiness } from "./invoiceReadiness";
+import { invoiceJobContext, estimateTotalProblem } from "./invoiceJobSources";
 
 type Reader = AppTransaction | typeof db;
 /** One consistent JSON boundary for direct service callers and HTTP responses. */
@@ -18,6 +19,14 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id)))
     .orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.createdAt), asc(invoiceLines.id));
   const context = await invoiceQboContext(tx, companyId, invoice.customerId);
+  const hasJobSource = lines.some(l => l.sourceType === "ticket" || l.sourceType === "estimate_line");
+  const jobContext: Partial<Pick<InvoiceDetailDto, "sourceJob" | "acceptedEstimate" | "workLocationLabel" | "workLocationDescription">> =
+    hasJobSource ? await invoiceJobContext(tx, companyId, invoice.id) : {};
+  const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
+    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context);
+  const mismatch = lines.some(l => l.sourceType === "estimate_line")
+    ? await estimateTotalProblem(tx, companyId, invoice.id, invoice.preTaxTotalCents) : null;
+  if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
   const [lastPush] = await tx.select().from(invoiceQboPushes).where(and(eq(invoiceQboPushes.companyId, companyId),
     eq(invoiceQboPushes.invoiceId, invoice.id), eq(invoiceQboPushes.revision, invoice.revision)))
     .orderBy(desc(invoiceQboPushes.updatedAt)).limit(1);
@@ -42,14 +51,18 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
       recipientCount: parseInvoiceRecipients(cached?.email).length, termsLabel: invoice.termsLabel };
   }
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
+    ...jobContext,
+    ...(invoice.status !== "draft" && jobContext.sourceJob && invoice.workLocationSnapshot ? {
+      workLocationLabel: (invoice.workLocationSnapshot as { name?: string }).name || null,
+      workLocationDescription: (invoice.workLocationSnapshot as { address?: string }).address || null,
+    } : {}),
     ...(monthlyContext ? { monthlyContext } : {}),
     lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
     customerName: customer.name, lines, lineCount: lines.length,
     propertyAddress: propertyAddress(customer),
     unpricedCount: lines.filter(l => l.amountCents === null).length,
     lastPushError: lastPush?.errorCode ? { code: lastPush.errorCode, message: lastPush.errorMessage ?? "QuickBooks operation failed" } : null,
-    pushReadiness: extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
-      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context),
+    pushReadiness: readiness,
   });
 }
 export async function readInvoice(companyId: string, id: string): Promise<InvoiceDetailDto> {
@@ -71,6 +84,18 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
       ilike(sql`${invoices.invoicePrefix} || '-' || ${invoices.invoiceSeq}::text`, search))!);
   }
   const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId,
+    sourceTotalProblem: sql<{ expectedCents: number; actualCents: number } | null>`(
+      SELECT jsonb_build_object('expectedCents', (e.detail->'acceptedEstimate'->>'totalCents')::integer,
+        'actualCents', invoices.pre_tax_total_cents)
+      FROM invoice_events e WHERE e.company_id = invoices.company_id AND e.invoice_id = invoices.id
+      AND e.kind = 'job_source_created' AND e.detail->'acceptedEstimate'->>'totalCents' IS NOT NULL
+      AND (e.detail->'acceptedEstimate'->>'totalCents')::integer <> invoices.pre_tax_total_cents
+      AND NOT EXISTS (SELECT 1 FROM invoice_events a WHERE a.company_id = invoices.company_id AND a.invoice_id = invoices.id
+        AND a.kind = 'estimate_total_acknowledged'
+        AND a.detail->>'expectedCents' = e.detail->'acceptedEstimate'->>'totalCents'
+        AND (a.detail->>'actualCents')::integer = invoices.pre_tax_total_cents
+        AND length(trim(a.detail->>'note')) > 0)
+      ORDER BY e.created_at LIMIT 1)`,
     lastSent: sql<{ sentAt: string; to: string[] } | null>`(SELECT jsonb_build_object('sentAt', s.sent_at, 'to', s.to_addresses)
       FROM invoice_sends s WHERE s.company_id = invoices.company_id AND s.invoice_id = invoices.id
       AND s.revision = invoices.revision AND s.status = 'sent' ORDER BY s.sent_at DESC LIMIT 1)`,
@@ -83,15 +108,17 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   for (const line of lines) {
     const group = byInvoice.get(line.invoiceId) ?? []; group.push(line); byInvoice.set(line.invoiceId, group);
   }
-  return rows.map(({ invoice, customerName, qboCustomerId, lastSent }) => {
+  return rows.map(({ invoice, customerName, qboCustomerId, lastSent, sourceTotalProblem }) => {
     const members = byInvoice.get(invoice.id) ?? [];
+    const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,
+      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId });
+    if (sourceTotalProblem) { readiness.problems.unshift({ code: "ESTIMATE_TOTAL_MISMATCH", ...sourceTotalProblem }); readiness.ready = false; }
     return json<InvoiceListItemDto>({
     ...invoice, customerName, lineCount: members.length, unpricedCount: members.filter(l => l.amountCents === null).length,
     lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
     // The list retains its two-query draft summary. Authoritative push gates are
     // evaluated on the detail and again inside the serialized push claim.
-    pushReadiness: pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,
-      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId }),
+    pushReadiness: readiness,
     number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
   });
   });

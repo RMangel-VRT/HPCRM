@@ -69,15 +69,27 @@ export function InvoiceDetailsCard({ invoice, editable, companyId, userId, onPat
           )}
           <p className="mt-0.5 text-xs text-muted-foreground">{t("invoiceCenter.details.billToHint")}</p>
         </div>
-        <div className="space-y-1.5 sm:col-span-2">
-          <label htmlFor="inv-wl-label" className={label}>{t("invoiceCenter.details.workLocation")}</label>
-          <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-            <Input id="inv-wl-label" {...bind("workLocationLabel")} maxLength={500} placeholder={invoice.propertyAddress || t("invoiceCenter.details.workLocationLabel")}
-              aria-label={t("invoiceCenter.details.workLocationLabel")} data-testid="input-work-location-label" />
-            <Input {...bind("workLocationDescription")} placeholder={invoice.propertyAddress ? t("invoiceCenter.details.workLocationFallback", { address: invoice.propertyAddress }) : t("invoiceCenter.details.workLocationDetails")}
-              aria-label={t("invoiceCenter.details.workLocationDetails")} data-testid="input-work-location-description" />
+        {invoice.sourceJob ? (
+          <div className="space-y-1 sm:col-span-2" data-testid="work-location-from-job">
+            <span className={label}>{t("invoiceCenter.details.workLocation")}</span>
+            <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="font-medium" data-testid="text-work-location-label">{invoice.workLocationLabel || invoice.propertyAddress || "—"}</span>
+              {invoice.workLocationDescription && <span className="text-muted-foreground" data-testid="text-work-location-description">{invoice.workLocationDescription}</span>}
+              <span className="rounded-sm bg-muted px-1.5 py-px text-[11px] text-muted-foreground" data-testid="chip-location-from-job">{t("invoiceCenter.ic8.fromJob")}</span>
+            </div>
+            <p className="text-xs text-muted-foreground">{t("invoiceCenter.ic8.fromJobHint")}</p>
           </div>
-        </div>
+        ) : (
+        <div className="space-y-1.5 sm:col-span-2">
+            <label htmlFor="inv-wl-label" className={label}>{t("invoiceCenter.details.workLocation")}</label>
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <Input id="inv-wl-label" {...bind("workLocationLabel")} maxLength={500} placeholder={invoice.propertyAddress || t("invoiceCenter.details.workLocationLabel")}
+                aria-label={t("invoiceCenter.details.workLocationLabel")} data-testid="input-work-location-label" />
+              <Input {...bind("workLocationDescription")} placeholder={invoice.propertyAddress ? t("invoiceCenter.details.workLocationFallback", { address: invoice.propertyAddress }) : t("invoiceCenter.details.workLocationDetails")}
+                aria-label={t("invoiceCenter.details.workLocationDetails")} data-testid="input-work-location-description" />
+            </div>
+          </div>
+        )}
         <div>
           <label htmlFor="inv-date" className={label}>{t("invoiceCenter.details.invoiceDate")}</label>
           <Input id="inv-date" type="date" {...bind("txnDate")} data-testid="input-invoice-date" />

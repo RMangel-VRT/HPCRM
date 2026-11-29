@@ -78,7 +78,11 @@ import { assertNotParentCustomer } from "../utils/parentGuard";
 import { registerExtraBillablePhotoRoutes } from "./extraBillablePhotos";
 import { registerMobileTicketPhotosNotesRoutes } from "./mobileTicketPhotosNotes";
 import { formatReentryInterval } from '../i18n/emailFallbacks';
-import { maybeAutoCreateInvoiceOnRfb } from '../lib/rfbInvoiceAutoCreate';
+import { maybeAutoCreateInvoiceOnRfb, isInvoiceEligibleType } from '../lib/rfbInvoiceAutoCreate';
+import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
+import { createDraftFromJob } from "../services/invoiceFeeders";
+import { acceptedJobEstimate, jobInvoiceLinks } from "../services/invoiceJobSources";
+import { logger as invoiceJobLogger } from "../lib/logger";
 import { pickProvided } from '../lib/patchBody';
 import { billingInputProblem, protectedBillingWrite } from "../services/customerBillingInput";
 import { customerQboReads } from "./qboCustomerReads";
@@ -5466,6 +5470,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!ticketType) {
       return res.status(400).send("Invalid ticket type");
     }
+    if (isSeededTicketType(ticketType, "invoice") && await isInvoiceCenterEnabled(user.activeCompanyId))
+      return res.status(409).json({ error: "USE_INVOICE_CENTER", message: "Create invoice drafts in Invoice Center." });
 
     const statuses = await storage.getTicketTypeStatuses(ticketType.id);
     if (statuses.length === 0) {
@@ -5500,6 +5506,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
     result.data.scheduleBy = isSeededTicketType(ticketType, "task") || isSeededTicketType(ticketType, "project")
       ? result.data.scheduleBy ?? computeScheduleBy(result.data.priority, new Date())
       : null;
+    if (result.data.quotedPriceCents !== undefined) {
+      if (!await isInvoiceCenterEnabled(user.activeCompanyId) || !canSeeBilling(user) || result.data.billingBehavior !== "invoice_required"
+        || !(isSeededTicketType(ticketType, "task") || isInvoiceEligibleType(ticketType)))
+        return res.status(403).json({ error: "QUOTED_PRICE_NOT_ALLOWED" });
+      Object.assign(result.data, { quotedById: user.id, quotedAt: new Date() });
+    }
     const ticket = await storage.createTicket(result.data);
     
     // Set ACL on uploaded photos to allow company members to read them
@@ -5694,6 +5706,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!ticketType) {
       return res.status(400).send("Invalid ticket type");
     }
+    if (isSeededTicketType(ticketType, "invoice") && await isInvoiceCenterEnabled(user.activeCompanyId))
+      return res.status(409).json({ error: "USE_INVOICE_CENTER", message: "Create invoice drafts in Invoice Center." });
 
     const statuses = await storage.getTicketTypeStatuses(ticketType.id);
     if (statuses.length === 0) {
@@ -6160,7 +6174,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
         const isInvoiceTicketType = isSeededTicketType(currentTicketTypeForFallback, "invoice");
         const isProjectTypeForInvoice = isSeededTicketType(currentTicketTypeForFallback, "project");
         const isEstimateRequestTypeForInvoice = isSeededTicketType(currentTicketTypeForFallback, "estimate_request");
-        if (isSeededStatus(newStatus, "invoicing") && (isProjectTypeForInvoice || isEstimateRequestTypeForInvoice) && !isInvoiceTicketType) {
+        if (isSeededStatus(newStatus, "invoicing") && (isProjectTypeForInvoice || isEstimateRequestTypeForInvoice)
+          && await isInvoiceCenterEnabled(user.activeCompanyId)) {
+          res.once("finish", () => {
+            if (res.statusCode >= 400) return;
+            void createDraftFromJob(user.activeCompanyId, existingTicket.id, user.id).catch(() => {
+              invoiceJobLogger.error({ code: "JOB_DRAFT_FAILED" }, "Job saved; invoice draft needs recovery");
+            });
+          });
+        }
+        if (isSeededStatus(newStatus, "invoicing") && (isProjectTypeForInvoice || isEstimateRequestTypeForInvoice) && !isInvoiceTicketType
+          && !await isInvoiceCenterEnabled(user.activeCompanyId)) {
           const existingLinksForFallback = await storage.getTicketLinks(existingTicket.id);
           const hasExistingInvoiceFallback = existingLinksForFallback.some(l => l.linkType === "invoice_for" && l.sourceTicketId === existingTicket.id);
           
@@ -6232,6 +6256,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
         actingUserId: user.id,
         storage,
         ensureInvoiceTicketType,
+        invoiceCenter: {
+          enabled: () => isInvoiceCenterEnabled(user.activeCompanyId),
+          createDraft: async () => {
+            // The status transaction must commit first. A failed draft cannot
+            // poison that transaction; To invoice supplies explicit recovery.
+            res.once("finish", () => {
+              if (res.statusCode >= 400) return;
+              void createDraftFromJob(user.activeCompanyId, existingTicket.id, user.id).catch(() => {
+                invoiceJobLogger.error({ code: "JOB_DRAFT_FAILED" }, "Job saved; invoice draft needs recovery");
+              });
+            });
+          },
+        },
       });
     }
 
@@ -6261,6 +6298,23 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).send(result.error.message);
     }
     const updates = pickProvided(result.data, req.body);
+    if (!isSeededTicketType(ptType, "invoice") && Object.hasOwn(updates, "invoiceNumber")
+      && await isInvoiceCenterEnabled(user.activeCompanyId) && (await jobInvoiceLinks(db, user.activeCompanyId, existingTicket.id)).length) {
+      return res.status(409).json({ error: "INVOICE_NUMBER_IS_MIRROR" });
+    }
+    if (Object.hasOwn(updates, "quotedPriceCents")) {
+      if (!await isInvoiceCenterEnabled(user.activeCompanyId) || !canSeeBilling(user)
+        || (updates.billingBehavior ?? existingTicket.billingBehavior) !== "invoice_required"
+        || !(isSeededTicketType(ptType, "task") || isInvoiceEligibleType(ptType))) {
+        return res.status(403).json({ error: "QUOTED_PRICE_NOT_ALLOWED" });
+      }
+      if (await acceptedJobEstimate(db, user.activeCompanyId, existingTicket.id)) {
+        return res.status(409).json({ error: "PRICED_BY_ACCEPTED_ESTIMATE" });
+      }
+      if (updates.quotedPriceCents !== existingTicket.quotedPriceCents) {
+        Object.assign(updates, { quotedById: user.id, quotedAt: new Date() });
+      }
+    }
 
     // Check if assignment is changing for notification purposes
     const assignmentChanged = req.body.assignedToId !== undefined && 
@@ -6380,6 +6434,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const currentStatus = (await storage.getTicketTypeStatuses(ticket.ticketTypeId)).find(s => s.id === ticket.currentStatusId);
     if (!canManuallyInvoice(ticket, ticketType, currentStatus)) {
       return res.status(400).send("Invoice creation requires an Estimate Request, Project, or billable job at Ready to invoice");
+    }
+    if (await isInvoiceCenterEnabled(user.activeCompanyId)) {
+      return res.json(await createDraftFromJob(user.activeCompanyId, ticket.id, user.id));
     }
 
     const existingLinks = await storage.getTicketLinks(ticket.id);
@@ -6544,6 +6601,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const parentProject = await storage.getTicketById(parentTicketId, user.activeCompanyId);
       if (!parentProject) {
         return res.status(404).send("Parent project not found");
+      }
+      if (await isInvoiceCenterEnabled(user.activeCompanyId)) {
+        return res.json(await createDraftFromJob(user.activeCompanyId, parentProject.id, user.id));
       }
 
       // Check if an invoice ticket already exists for this parent (prevent duplicates)
@@ -7077,6 +7137,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (user.accessRole !== "admin") return res.status(403).send("Admin only");
     
     const dryRun = req.body.dryRun !== false; // default to dry-run
+    if (await isInvoiceCenterEnabled(user.activeCompanyId)) {
+      return res.status(409).json({ error: "USE_INVOICE_CENTER", message: "Use To invoice to create missing drafts." });
+    }
     
     const allTickets = await storage.getTickets(user.activeCompanyId, {});
     const ticketTypesAll = await storage.getTicketTypes(user.activeCompanyId);
@@ -8777,6 +8840,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
     if (!canEditSnow(user.activeRole)) return res.status(403).send("Insufficient permissions");
+    if (await isInvoiceCenterEnabled(user.activeCompanyId))
+      return res.status(409).json({ error: "USE_INVOICE_CENTER", message: "Create snow invoice drafts in Invoice Center." });
     
     const event = await storage.getSnowEventById(req.params.eventId, user.activeCompanyId);
     if (!event) return res.status(404).send("Snow event not found");
@@ -12838,6 +12903,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // ===== Extra Billable Campaign — Billing Queue & Ticket Generation (Slice 4) =====
   registerExtraBillableBillingRoutes(app, {
+    invoiceCenter: { enabled: isInvoiceCenterEnabled, createDraft: createDraftFromJob },
     storage: storage as unknown as Parameters<typeof registerExtraBillableBillingRoutes>[1]["storage"],
     ensureTaskTicketType,
     ensureInvoiceTicketType,

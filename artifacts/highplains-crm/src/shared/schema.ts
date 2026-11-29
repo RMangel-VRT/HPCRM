@@ -1389,6 +1389,10 @@ export const tickets = pgTable("tickets", {
   completedAt: timestamp("completed_at"),
   // Invoice/External reference fields
   invoiceNumber: text("invoice_number"), // QuickBooks invoice number
+  // IC8 optional Quoted price; the server records who and when on save.
+  quotedPriceCents: integer("quoted_price_cents"),
+  quotedById: varchar("quoted_by_id").references(() => users.id, { onDelete: "set null" }),
+  quotedAt: timestamp("quoted_at"),
   estimateNumber: text("estimate_number"), // QuickBooks estimate number
   workCompletedDate: timestamp("work_completed_date"), // Date work was completed (for billing reference)
   invoiceCategory: text("invoice_category").$type<"general_maintenance" | "snow">(), // Category for invoice tickets to determine which rates to display

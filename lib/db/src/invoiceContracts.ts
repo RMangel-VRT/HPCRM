@@ -42,6 +42,7 @@ export const patchInvoiceSchema = z.object({
   workLocationLabel: nullableText.optional(), workLocationDescription: nullableText.optional(),
 }).strict().refine(nonempty, "Empty PATCH");
 export const createInvoiceLineSchema = z.object({
+  sectionLabel: z.string().trim().min(1).max(500).nullable().optional(),
   category: z.enum(INVOICE_CATEGORIES).optional(), description: z.string().trim().max(500).optional(), unit: name.optional(),
   rateKey: invoiceIdSchema.optional(),
   quantity: estimateQuantitySchema.nullable().optional(), rateCents: cents.nullable().optional(),
@@ -51,6 +52,7 @@ export const createInvoiceLineSchema = z.object({
     ctx.addIssue({ code: "custom", message: "Manual lines require category, description and unit" });
 });
 export const patchInvoiceLineSchema = z.object({
+  sectionLabel: z.string().trim().min(1).max(500).nullable().optional(),
   category: z.enum(INVOICE_CATEGORIES).optional(), description: z.string().trim().max(500).optional(), unit: name.optional(),
   quantity: estimateQuantitySchema.nullable().optional(), rateCents: cents.nullable().optional(),
 }).strict().refine(nonempty, "Empty PATCH");
@@ -90,6 +92,7 @@ export interface InvoiceDto {
   cancelledAt: string | null; cancelReason: string | null; createdAt: string; updatedAt: string;
 }
 export interface InvoiceLineDto {
+  sectionLabel?: string | null;
   id: string; companyId: string; invoiceId: string; displayOrder: number; category: InvoiceCategory;
   description: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null;
   sourceType: typeof INVOICE_SOURCE_TYPES[number]; sourceId: string | null; sourceLabel: string | null;
@@ -98,6 +101,7 @@ export interface InvoiceLineDto {
   live: boolean; addedById: string | null; createdAt: string; updatedAt: string;
 }
 export type InvoiceReadinessProblem =
+  | { code: "ESTIMATE_TOTAL_MISMATCH"; expectedCents: number; actualCents: number }
   | { code: "NO_LINES" | "CUSTOMER_NOT_LINKED" | "ZERO_TOTAL" | "QBO_NOT_CONNECTED" | "QBO_WRITE_OFF" | "CUSTOMER_NOT_SYNCED" }
   | { code: "CATEGORY_NOT_LINKED"; categories: InvoiceCategory[] }
   | { code: "UNPRICED_LINE"; lineIds: string[] };
@@ -106,11 +110,31 @@ export type InvoiceReadinessWarning = { code: "RATE_DIFFERS_FROM_CONTRACT"; line
 export interface InvoicePushReadiness { ready: boolean; problems: InvoiceReadinessProblem[]; warnings: InvoiceReadinessWarning[] }
 export interface InvoiceListItemDto extends InvoiceDto { number: string; customerName: string; lineCount: number; unpricedCount: number; pushReadiness: InvoicePushReadiness }
 export interface InvoiceDetailDto extends InvoiceListItemDto {
+  sourceJob?: InvoiceSourceJobDto;
+  acceptedEstimate?: { id: string; number: string; version: number; totalCents: number };
   lines: InvoiceLineDto[]; propertyAddress: string; lastPushError?: { code: string; message: string } | null;
   monthlyContext?: {
     contractName: string; contracts: Array<{ seasonLabel: string; form: string; billingType: string }>;
     recipientCount: number; termsLabel: string | null;
   };
+}
+export interface InvoiceSourceJobDto {
+  id: string; title: string; typeName: string; statusName: string;
+  completedAt: string | null; workCompletedDate: string | null;
+  quotedPriceCents: number | null; quotedBy: string | null; quotedAt: string | null;
+  quoteChanged: boolean;
+  notes: Array<{ id: string; body: string; author: string | null; createdAt: string }>;
+}
+export interface InvoiceSourceLinkDto {
+  id: string; number: string; status: InvoiceStatus; preTaxTotalCents: number;
+}
+export interface InvoiceSourcePanelDto {
+  invoices: InvoiceSourceLinkDto[];
+  acceptedTotalCents: number | null; differenceCents: number | null;
+  acceptedEstimate: { id: string; number: string } | null;
+}
+export interface WaitingInvoiceJobDto {
+  id: string; title: string; customerName: string; typeName: string;
 }
 export interface InvoiceEventDto {
   id: string; companyId: string; invoiceId: string; revision: number; kind: string;

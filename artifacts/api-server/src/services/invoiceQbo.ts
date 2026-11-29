@@ -15,6 +15,7 @@ import { ensureIssuedInvoicePdf } from "./invoiceIssuedPdf";
 import { randomUUID } from "node:crypto";
 import { paymentMirrors } from "./invoicePaymentState";
 import { acknowledgeInvoiceDriftSchema } from "@workspace/db/invoice-contracts";
+import { lockVisitCompany } from "../lib/visitLocks";
 
 const where = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
 const attemptWhere = (key: string) => eq(invoiceQboPushes.idempotencyKey, key);
@@ -23,6 +24,7 @@ type Snapshot = { body: ReturnType<typeof buildInvoiceQboBody>; billTo: unknown;
 type Attempt = typeof invoiceQboPushes.$inferSelect;
 async function serialized<T>(companyId: string, id: string, work: (tx: AppTransaction, invoice: Invoice) => Promise<T>) {
   return db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
     // Order is company then invoice everywhere in this service. Draft edits take
     // only the invoice lock; OAuth refresh is deliberately NOT transaction-bound.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`qbo-invoices:${companyId}`},0))`);
@@ -112,8 +114,8 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
     const conn = await connection(tx, companyId);
     const body = buildInvoiceQboBody(detail, context.customer.qboCustomerId!, context.items, coloradoDate(new Date()));
     const snapshot: Snapshot = { body, billTo: await invoiceBillTo(tx, companyId, context.customer),
-      workLocation: { name: invoice.workLocationLabel?.trim() || "",
-        address: invoice.workLocationDescription?.trim() || (!invoice.workLocationLabel?.trim() ? propertyAddress(context.customer) : "") } };
+      workLocation: { name: detail.workLocationLabel?.trim() || "",
+        address: detail.workLocationDescription?.trim() || (!detail.workLocationLabel?.trim() ? propertyAddress(context.customer) : "") } };
     const values = { companyId, invoiceId: id, revision: invoice.revision, operation: "create", idempotencyKey: key,
       status: "pending", errorCode: null, errorMessage: null, requestSnapshot: snapshot, qboRealmId: conn.realmId, qboEnvironment: conn.environment, updatedAt: new Date() };
     const [attempt] = await tx.insert(invoiceQboPushes).values(values).onConflictDoUpdate({
@@ -147,7 +149,7 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
       await tx.update(invoices).set({ ...mirrors, qboState, txnDate: snapshot.body.TxnDate, issuedAt: new Date(), issuedById: actorId,
         qboLastSyncedAt: new Date(), billToSnapshot: snapshot.billTo, workLocationSnapshot: snapshot.workLocation }).where(where(companyId, id));
       await setInvoiceStatus(tx, companyId, id, "issued");
-      await invoiceSourceSync(tx, invoice, "issue");
+      await invoiceSourceSync(tx, invoice, "issue", actorId);
       await tx.update(invoiceQboPushes).set({ status: "succeeded", errorCode: null, errorMessage: null, updatedAt: new Date() }).where(attemptWhere(current.idempotencyKey));
       await tx.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: invoice.revision, actorId, kind: "pushed",
         detail: { crmPreTaxCents: invoice.preTaxTotalCents, qboPreTaxCents: mirrors.totalCents - mirrors.taxCents, taxCents: mirrors.taxCents, totalCents: mirrors.totalCents, qboState } });
@@ -319,7 +321,7 @@ export async function voidInvoice(companyId: string, actorId: string | null, id:
         }
       }
       await setInvoiceStatus(tx, companyId, id, "void");
-      await invoiceSourceSync(tx, invoice, "void");
+      await invoiceSourceSync(tx, invoice, "void", actorId);
       await tx.update(invoiceQboPushes).set({ status: "succeeded", errorCode: null, errorMessage: null, updatedAt: new Date() }).where(attemptWhere(claim.idempotencyKey));
       await tx.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: invoice.revision, actorId, kind: "voided",
         detail: { reason: (claim.requestSnapshot as { reason: string }).reason } });

@@ -7,6 +7,10 @@ type ParamsCampaign = { campaignId: string };
 type ParamsCampaignItem = { campaignId: string; itemId: string };
 
 export interface BillingDeps {
+  invoiceCenter?: {
+    enabled: (companyId: string) => Promise<boolean>;
+    createDraft: (companyId: string, ticketId: string, actorId: string) => Promise<unknown>;
+  };
   storage: {
     getCampaignById: (id: string, companyId: string) => Promise<any>;
     getCampaignItems: (campaignId: string, companyId: string) => Promise<any[]>;
@@ -132,7 +136,13 @@ async function generateExtraBillableTicketForItem(
   });
 
   let invoiceTicketId: string | undefined;
+  let attemptingDraft = false;
   try {
+    if (deps.invoiceCenter && await deps.invoiceCenter.enabled(user.activeCompanyId)) {
+      attemptingDraft = true;
+      await deps.invoiceCenter.createDraft(user.activeCompanyId, ticket.id, user.id);
+      return { ticketId: ticket.id, photoCopyFailures: failures };
+    }
     const invoiceTypeInfo = await deps.ensureInvoiceTicketType(user.activeCompanyId);
     if (invoiceTypeInfo) {
       const companyUsers = await deps.storage.getCompanyUsersByCompanyId(user.activeCompanyId);
@@ -161,7 +171,8 @@ async function generateExtraBillableTicketForItem(
       );
     }
   } catch (err) {
-    (deps.logger ?? defaultLogger()).error(
+    if (attemptingDraft) (deps.logger ?? defaultLogger()).error("JOB_DRAFT_FAILED: job saved; use To invoice to create its draft.");
+    else (deps.logger ?? defaultLogger()).error(
       `Failed to auto-create invoice ticket for Task ticket ${ticket.id}:`,
       err,
     );

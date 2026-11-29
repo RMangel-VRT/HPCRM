@@ -10,6 +10,7 @@
 
 import type { TicketTypeKey } from "@workspace/db";
 import { isSeededTicketType } from "../shared/ticketCapabilities";
+import { logger } from "./logger";
 
 export interface RfbTicket {
   id: string;
@@ -105,6 +106,7 @@ export interface MaybeAutoCreateInvoiceParams {
   actingUserId: string;
   storage: RfbStorageDeps;
   ensureInvoiceTicketType: (companyId: string) => Promise<RfbInvoiceTypeInfo | null>;
+  invoiceCenter?: { enabled: () => Promise<boolean>; createDraft: () => Promise<unknown> };
 }
 
 /**
@@ -146,6 +148,10 @@ export async function maybeAutoCreateInvoiceOnRfb(
   }
 
   try {
+    if (params.invoiceCenter && await params.invoiceCenter.enabled()) {
+      await params.invoiceCenter.createDraft();
+      return null;
+    }
     const invoiceTypeInfo = await ensureInvoiceTicketType(ticket.companyId);
     if (!invoiceTypeInfo) return null;
 
@@ -189,7 +195,7 @@ export async function maybeAutoCreateInvoiceOnRfb(
     );
     return invoiceTicket;
   } catch (err) {
-    console.error("Failed to auto-create invoice ticket (direction-independent RFB):", err);
+    logger.error({ code: "INVOICE_AUTO_CREATE_FAILED" }, "Invoice creation failed; billing recovery is available");
     return null;
   }
 }

@@ -10,6 +10,8 @@ const source = readFileSync(new URL("./routes.ts", import.meta.url), "utf8");
 const start = source.indexOf('  app.post("/api/tickets/:id/create-invoice",');
 const end = source.indexOf('  app.post("/api/tickets/create-invoice-from-project",', start);
 const mount = new Function("deps", `
+  const transactionalTicketPatch = (handler) => handler;
+  const isInvoiceCenterEnabled = async () => false;
   const { app, storage, canSeeBilling, canManuallyInvoice, findSeededTicketType, ensureInvoiceTicketType } = deps;
   ${transformSync(source.slice(start, end), { loader: "ts", target: "es2022" }).code}
 `);

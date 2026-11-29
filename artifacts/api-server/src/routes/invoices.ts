@@ -21,6 +21,9 @@ import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
   deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice } from "../services/invoices";
 import { monthlyRunInput, componentCategoryInput } from "@workspace/db/invoice-contracts";
+import { createDraftFromJob, waitingInvoiceJobs } from "../services/invoiceFeeders";
+import { sourceInvoicePanel } from "../services/invoiceJobSources";
+import { applyInvoiceQuote, acknowledgeEstimateTotal } from "../services/invoiceJobActions";
 import { previewMonthlyRun, createMonthlyRun, saveComponentCategories, monthlyRunReminder } from "../services/invoiceMonthly";
 
 const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) => {
@@ -54,6 +57,27 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/runs/monthly/reminder", handle(async (req, res) => {
     res.json(await monthlyRunReminder((req.user as UserWithContext).activeCompanyId));
+  }));
+  router.get("/jobs/waiting", handle(async (req, res) => {
+    res.json(await waitingInvoiceJobs((req.user as UserWithContext).activeCompanyId));
+  }));
+  router.post("/jobs/:ticketId/draft", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    z.object({}).strict().parse(req.body);
+    res.json(await createDraftFromJob(u.activeCompanyId, invoiceIdSchema.parse(req.params.ticketId), u.id));
+  }));
+  router.get("/sources/:kind/:sourceId", handle(async (req, res) => {
+    res.json(await sourceInvoicePanel((req.user as UserWithContext).activeCompanyId,
+      z.enum(["ticket", "estimate"]).parse(req.params.kind), invoiceIdSchema.parse(req.params.sourceId)));
+  }));
+  router.post("/:id/apply-quote", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    z.object({}).strict().parse(req.body);
+    res.json(await applyInvoiceQuote(u.activeCompanyId, u.id, path.parse(req.params).id));
+  }));
+  router.post("/:id/acknowledge-estimate-total", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    res.json(await acknowledgeEstimateTotal(u.activeCompanyId, u.id, path.parse(req.params).id, req.body));
   }));
   router.get("/runs/monthly", handle(async (req, res) => {
     res.json(await previewMonthlyRun((req.user as UserWithContext).activeCompanyId, monthlyRunInput.parse(req.query).month));

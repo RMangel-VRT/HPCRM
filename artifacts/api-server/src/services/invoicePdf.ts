@@ -27,6 +27,7 @@ export interface InvoiceDocumentModel {
   discounts?: { kind: "labor" | "total"; label: string; displayValue: string | null; cents: number }[];
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
   groups: { label: string; lines: { description: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null }[] }[];
+  sectioned?: boolean;
 }
 function snapshot(value: unknown): { name: string; address: string } | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -43,8 +44,9 @@ export function buildInvoiceDocumentModel(detail: InvoiceDetailDto, display: Inv
   const bill = !draft ? snapshot(detail.billToSnapshot) : null;
   const work = !draft ? snapshot(detail.workLocationSnapshot) : null;
   const groups: InvoiceDocumentModel["groups"] = [];
+  const sectioned = detail.lines.some(l => !!l.sectionLabel);
   for (const line of detail.lines) {
-    const label = categoryLabel(line.category);
+    const label = sectioned ? line.sectionLabel || "Additional work" : categoryLabel(line.category);
     let group = groups.find(g => g.label === label);
     if (!group) { group = { label, lines: [] }; groups.push(group); }
     group.lines.push({ description: line.description, quantity: line.quantity, unit: line.unit, rateCents: line.rateCents, amountCents: line.amountCents });
@@ -65,6 +67,7 @@ export function buildInvoiceDocumentModel(detail: InvoiceDetailDto, display: Inv
       return cents > 0 ? [{ kind, label: label || (kind === "labor" ? "Labor discount" : "Discount"),
         displayValue: setting === "percent" && value != null ? `${basisPointsToPercentString(value)}%` : null, cents }] : [];
     }),
+    ...(sectioned ? { sectioned: true } : {}),
     taxCents: draft ? null : detail.taxCents,
     totalCents: draft ? null : detail.totalCents, balanceCents: draft ? null : detail.balanceCents, groups,
   };

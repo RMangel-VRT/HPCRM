@@ -11,6 +11,17 @@ vi.mock("@tanstack/react-query", async importOriginal => ({
 import BillingView from "./BillingView";
 
 describe("rendered Billing header", () => {
+  it("keeps legacy Invoice actions but excludes source jobs inside Invoice Center", () => {
+    fixtures.rows = [{ id: "legacy", title: "Existing Invoice ticket", kind: "invoice" },
+      { id: "job", title: "Already drafted job", kind: "stranded" }];
+    const html = renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}>
+      <Router ssrPath="/dashboard/invoicing"><BillingView legacyInvoicesOnly role="office" companyId="company" userId="viewer" users={new Map()} /></Router>
+    </QueryClientProvider>);
+    expect(html).toContain("1 charge waiting");
+    expect(html).toContain("Existing Invoice ticket");
+    expect(html).not.toContain("Already drafted job");
+    expect(html).toContain("button-mark-invoiced-legacy");
+  });
   it("uses source display metadata, leaving the raw source identity intact", () => {
     fixtures.rows = [{ id: "charge", title: "Charge", sourceTicket: {
       id: "estimate", title: "Work", typeKey: "estimate_request", typeName: "Renamed estimate",

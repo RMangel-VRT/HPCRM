@@ -11,6 +11,7 @@ import { discountColumns, versionDiscounts } from "@workspace/db/estimate-math";
 import { loadEstimateRateContext, resolveEstimateRate, isLaborRelevant } from "./estimateRates";
 import { invoicePayload } from "./invoiceReads";
 import { assertInvoiceNotClaimed } from "./invoicePushGuard";
+import { invoiceJobIds } from "./invoiceJobSources";
 export { pushReadiness } from "./invoiceMath";
 
 const invoiceWhere = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
@@ -43,7 +44,7 @@ export async function createDraftInvoice(companyId: string, userId: string | nul
 }
 type Context = { tx: AppTransaction; invoice: Invoice };
 /** Every existing draft mutation locks the company-qualified invoice FIRST. */
-async function mutateDraft(companyId: string, id: string, work: (ctx: Context) => Promise<void>, transaction?: AppTransaction) {
+export async function mutateDraft(companyId: string, id: string, work: (ctx: Context) => Promise<void>, transaction?: AppTransaction) {
   const mutate = async (tx: AppTransaction) => {
     const invoice = requireInvoice((await tx.select().from(invoices).where(invoiceWhere(companyId, id)).for("update"))[0]);
     if (invoice.status !== "draft") throw new InvoiceError(409, "INVOICE_NOT_DRAFT");
@@ -102,6 +103,8 @@ export async function materializeMonthlyDraft(tx: AppTransaction, companyId: str
 export async function patchDraftInvoice(companyId: string, userId: string | null, id: string, raw: PatchInvoiceInput) {
   const input = patchInvoiceSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
+    if ((input.workLocationLabel !== undefined || input.workLocationDescription !== undefined)
+      && (await invoiceJobIds(tx, companyId, id)).length) throw new InvoiceError(409, "LOCATION_FROM_JOB");
     if (input.customerId !== undefined && input.customerId !== invoice.customerId) {
       if ((await tx.select({ id: invoiceLines.id }).from(invoiceLines).where(linesWhere(companyId, id)).limit(1)).length)
         throw new InvoiceError(409, "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE");
@@ -122,7 +125,7 @@ function checkCategory(invoice: Invoice, category: InvoiceCategory) {
 async function lineFor(tx: AppTransaction, companyId: string, id: string, lineId: string) {
   const line = requireInvoice((await tx.select().from(invoiceLines)
     .where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId))))[0]);
-  if (line.sourceType !== "manual" && line.sourceType !== "term_billing_month") throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
+  if (!["manual", "term_billing_month", "ticket", "estimate_line"].includes(line.sourceType)) throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
   return line;
 }
 export async function createInvoiceLine(companyId: string, userId: string | null, id: string, raw: CreateInvoiceLineInput) {
@@ -147,7 +150,12 @@ export async function createInvoiceLine(companyId: string, userId: string | null
     const [actor] = userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, userId)) : [];
     const [last] = await tx.select({ order: sql<number>`coalesce(max(${invoiceLines.displayOrder}), -1)` }).from(invoiceLines).where(linesWhere(companyId, id));
     const quantity = input.quantity == null ? null : normalizeQuantity(input.quantity);
+    const sectioned = await tx.select({ label: invoiceLines.sectionLabel }).from(invoiceLines).where(linesWhere(companyId, id));
+    const labels = sectioned.flatMap(l => l.label ? [l.label] : []);
+    const sectionLabel = labels.length ? input.sectionLabel ?? "Additional work" : null;
+    if (labels.length && sectionLabel !== "Additional work" && !labels.includes(sectionLabel!)) throw new InvoiceError(400, "INVALID_SECTION");
     const [line] = await tx.insert(invoiceLines).values({ category, description, unit, ...provenance, companyId, invoiceId: id,
+      sectionLabel,
       quantity, rateCents, amountCents: invoiceLineAmount(quantity, rateCents), displayOrder: last.order + 1,
       sourceType: "manual", sourceId: null, sourceLabel: `Added by ${actor?.name.trim().split(/\s+/)[0] || "Unknown"}`, addedById: userId,
     }).returning();
@@ -161,14 +169,25 @@ export async function patchInvoiceLine(companyId: string, userId: string | null,
     checkCategory(invoice, input.category ?? line.category);
     const quantity = input.quantity === undefined ? line.quantity : input.quantity === null ? null : normalizeQuantity(input.quantity);
     const rateCents = input.rateCents === undefined ? line.rateCents : input.rateCents;
-    await tx.update(invoiceLines).set({ ...input, quantity, rateCents, amountCents: invoiceLineAmount(quantity, rateCents), updatedAt: new Date() })
+    if (input.sectionLabel !== undefined) {
+      const rows = await tx.select({ label: invoiceLines.sectionLabel }).from(invoiceLines).where(linesWhere(companyId, id));
+      const labels = rows.flatMap(l => l.label ? [l.label] : []);
+      if (labels.length && (!input.sectionLabel || input.sectionLabel !== "Additional work" && !labels.includes(input.sectionLabel)))
+        throw new InvoiceError(400, "INVALID_SECTION");
+      if (!labels.length && input.sectionLabel) throw new InvoiceError(400, "INVALID_SECTION");
+    }
+    // Cosmetic edits must never recalculate accepted extended cents.
+    const pricingChanged = quantity !== line.quantity || rateCents !== line.rateCents;
+    await tx.update(invoiceLines).set({ ...input, quantity, rateCents,
+      amountCents: pricingChanged ? invoiceLineAmount(quantity, rateCents) : line.amountCents, updatedAt: new Date() })
       .where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId)));
     await event(tx, invoice, userId, "line_updated", { lineId, fields: Object.keys(input) });
   });
 }
 export async function deleteInvoiceLine(companyId: string, userId: string | null, id: string, lineId: string) {
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
-    await lineFor(tx, companyId, id, lineId);
+    const line = await lineFor(tx, companyId, id, lineId);
+    if (line.sourceType === "ticket" || line.sourceType === "estimate_line") throw new InvoiceError(409, "SOURCE_LINE_REQUIRED");
     await tx.delete(invoiceLines).where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId)));
     await event(tx, invoice, userId, "line_removed", { lineId });
   });

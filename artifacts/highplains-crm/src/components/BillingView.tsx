@@ -30,6 +30,7 @@ interface Props {
   scope?: PendingScope;
   showAssignee?: boolean;
   onOpenTicket?: (id: string) => void;
+  legacyInvoicesOnly?: boolean;
 }
 
 interface InvoiceCompletion {
@@ -60,7 +61,7 @@ export default function BillingView(props: Props) {
 }
 
 function BillingViewInner({
-  role, activeTags, userId, companyId, users, scope = "all", showAssignee = false, onOpenTicket,
+  role, activeTags, userId, companyId, users, scope = "all", showAssignee = false, onOpenTicket, legacyInvoicesOnly = false,
 }: Props) {
   const { t } = useTranslation();
   const [, navigate] = useLocation();
@@ -92,8 +93,9 @@ function BillingViewInner({
   });
   const active = view === "recent" ? recentQuery : waitingQuery;
   const { isLoading, isError, refetch, isFetching } = active;
-  const data = active.data;
-  const waitingCount = Array.isArray(waitingQuery.data) ? waitingQuery.data.length : 0;
+  const visible = (rows: PendingInvoice[] | undefined) => legacyInvoicesOnly ? rows?.filter(r => r.kind !== "stranded") : rows;
+  const data = visible(active.data);
+  const waitingCount = visible(waitingQuery.data)?.length ?? 0;
   const { data: typesData } = useQuery<any[]>({
     queryKey: ["/api/ticket-types", companyId],
     queryFn: async () => (await apiRequest("GET", "/api/ticket-types")).json(),

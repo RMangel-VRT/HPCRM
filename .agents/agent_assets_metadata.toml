@@ -728,3 +728,59 @@ mtime_ms = 1795726804773
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/cebb41ea-1af8-4743-b546-3fe46bcf3a9a/e2085567-d86c-45b5-add8-2a77a79c3930"
 storage_version_token = "1795727182419843"
 content_type = "image/png"
+
+[[outputs]]
+id = "nZiGYn9NsAEXWtcva7E6E"
+uri = "file://generated-artifacts/ic8/invoice-draft-sectioned.png"
+type = "image"
+title = "Accepted estimate draft"
+description = "Disposable browser check: frozen sections and $2,250 pre-tax after the accepted labor discount."
+logical_id = "19043d8f-10f7-4c04-b840-62ef282a1340"
+content_hash = "sha256:ce7271b68a4a6605dbc23d63f0b0a8873627e5809e7835c0788975adead0acef"
+size = 195501
+mtime_ms = 1795984970710
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/19043d8f-10f7-4c04-b840-62ef282a1340/24f5ae39-d116-42d4-8bb8-c7db5e7498c8"
+storage_version_token = "1795985840359118"
+content_type = "image/png"
+
+[[outputs]]
+id = "ZRPjmRO095KHYTebWu6vx"
+uri = "file://generated-artifacts/ic8/invoice-juniper-quoted-editor.png"
+type = "image"
+title = "Quoted juniper job"
+description = "Ticket-owned quoted price, job location and source notes. Explicit Apply was verified separately."
+logical_id = "759cbb51-f74e-4d71-96c1-10ac903a4521"
+content_hash = "sha256:eeae41deaff10ad21fa45d6c5bfedbb59b4abec317b42cc489f5b54b0e288343"
+size = 189468
+mtime_ms = 1795985248422
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/759cbb51-f74e-4d71-96c1-10ac903a4521/9255adac-0128-46bb-9034-7c62c7ac72cc"
+storage_version_token = "1795985840998121"
+content_type = "image/png"
+
+[[outputs]]
+id = "N6U-oyhB-iaouEvz90wjg"
+uri = "file://generated-artifacts/ic8/invoice-ash-unpriced-editor.png"
+type = "image"
+title = "Unquoted ash job"
+description = "Unpriced source work with highlighted pricing notes; notes were not converted into charges."
+logical_id = "56ebf9a5-e73e-44fc-b640-373a26deb836"
+content_hash = "sha256:91967193e8d9a4c397ef5be6f656e4f5defcccae14d1fb64d399cd6e6e1a37e3"
+size = 190121
+mtime_ms = 1795985315290
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/56ebf9a5-e73e-44fc-b640-373a26deb836/4cdaf60e-a490-4bb7-9813-e071d17b2809"
+storage_version_token = "1795985841482023"
+content_type = "image/png"
+
+[[outputs]]
+id = "nsx4F5AxfE0oZe-wd0WVs"
+uri = "file://generated-artifacts/ic8/invoicing-to-invoice.png"
+type = "image"
+title = "To invoice browser evidence"
+description = "Drafts and recovery list, captured before the final rail-count and discounted-list amount corrections. Those corrections passed rendered regressions."
+logical_id = "a737c2c1-759b-4723-82f6-eba318f52491"
+content_hash = "sha256:30e981b39bc948709fb2b50c64987d0cf565dd9301db1a9afa7231ffa7c9cbb1"
+size = 197841
+mtime_ms = 1795985397118
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/a737c2c1-759b-4723-82f6-eba318f52491/cff52fbd-e657-4ac7-b14e-10615f69fb7a"
+storage_version_token = "1795985841919178"
+content_type = "image/png"

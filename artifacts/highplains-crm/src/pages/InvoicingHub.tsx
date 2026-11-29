@@ -1,7 +1,8 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Redirect } from "wouter";
-import { Plus, Search } from "lucide-react";
+import { Link, Redirect, useLocation } from "wouter";
+import { FilePlus2, Plus, Search } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import BillingPage from "@/pages/BillingPage";
 import QboCustomerReview from "@/pages/QboCustomerReview";
@@ -14,7 +15,11 @@ import { NewInvoiceDialog } from "@/components/invoices/NewInvoiceDialog";
 import { MonthlyRunReminder } from "@/pages/MonthlyContractBilling";
 import { PaymentCheck } from "@/components/invoices/InvoicePayments";
 import { cn } from "@/lib/utils";
-import { INVOICING_BASE, invoiceErrorMessage, useInvoiceCenterFeature, useInvoiceList, type InvoiceListItemDto } from "@/lib/invoices";
+import {
+  INVOICES_API, INVOICING_BASE, invoiceEditorPath, invoiceErrorMessage, invoiceSend, isFeatureDisabledError, storeInvoiceDetail, useCompanyGuard,
+  useInvoiceCenterFeature, useInvoiceList, type InvoiceDetailDto, type InvoiceListItemDto,
+} from "@/lib/invoices";
+import { invalidateInvoiceSources, useWaitingInvoiceJobs } from "@/lib/invoiceSources";
 import type { InvoicePrefix } from "@shared/schema";
 
 type HubView = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review";
@@ -67,6 +72,57 @@ function ListBody({ query, rows, empty, emptyTestId, compact, qbo, send }: {
   return <InvoiceTable rows={rows} compact={compact} qbo={qbo} send={send} />;
 }
 
+/** Jobs at Ready to invoice with no draft and no Invoice ticket: an automatic draft failed or predates the switch. */
+function WaitingJobsSection({ companyId, userId }: { companyId: string; userId: string }) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [, navigate] = useLocation();
+  const sameCompany = useCompanyGuard(companyId);
+  const q = useWaitingInvoiceJobs(companyId, userId);
+  const [creating, setCreating] = useState<string | null>(null);
+  const rows = q.data ?? [];
+  async function create(ticketId: string) {
+    const captured = companyId;
+    setCreating(ticketId);
+    try {
+      const detail = await invoiceSend<InvoiceDetailDto>("POST", `${INVOICES_API}/jobs/${encodeURIComponent(ticketId)}/draft`, captured, {});
+      if (!sameCompany(captured)) return;
+      storeInvoiceDetail(captured, userId, detail);
+      invalidateInvoiceSources(captured, userId);
+      navigate(invoiceEditorPath(detail.id));
+    } catch (err) {
+      if (!sameCompany(captured)) return;
+      if (!isFeatureDisabledError(err)) toast({ title: invoiceErrorMessage(err, t), variant: "destructive" });
+      invalidateInvoiceSources(captured, userId);
+    } finally { if (sameCompany(captured)) setCreating(null); }
+  }
+  if (q.isSuccess && rows.length === 0) return null;
+  return (
+    <Section title={<>{t("invoiceCenter.ic8.waitingTitle")} <span className="font-normal text-muted-foreground">· {rows.length}</span></>} testId="section-waiting-for-draft">
+      {q.isLoading ? <InvoiceTableSkeleton /> : q.isError ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 px-4 py-6 text-sm" data-testid="waiting-jobs-error">
+          <span className="text-destructive">{invoiceErrorMessage(q.error, t)}</span>
+          <Button size="sm" variant="outline" onClick={() => void q.refetch()} data-testid="button-waiting-jobs-retry">{t("invoiceCenter.retry")}</Button>
+        </div>
+      ) : (
+        <ul className="divide-y text-sm">
+          {rows.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2" data-testid={`row-waiting-job-${r.id}`}>
+              <div className="min-w-0 flex-1">
+                <Link href={`/dashboard/tickets/${encodeURIComponent(r.id)}`} className="font-medium hover:underline" data-testid={`link-waiting-job-${r.id}`}>{r.title}</Link>
+                <div className="text-xs text-muted-foreground">{r.customerName} · {r.typeName}</div>
+              </div>
+              <span className="rounded-sm bg-[hsl(var(--est-warn-bg))] px-1.5 py-px text-[11px] font-medium text-[hsl(var(--est-warn))]" data-testid={`status-waiting-job-${r.id}`}>{t("invoiceCenter.ic8.waitingForDraft")}</span>
+              <Button size="sm" variant="outline" disabled={creating !== null} onClick={() => void create(r.id)} data-testid={`button-create-draft-${r.id}`}>
+                <FilePlus2 className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.ic8.createDraft")}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
 const newestFirst = (a: InvoiceListItemDto, b: InvoiceListItemDto) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
 
 function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quickbooks_review">; companyId: string; userId: string }) {
@@ -94,7 +150,8 @@ function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quick
       <Section title={<>{t("invoiceCenter.draftsToFinish")} <span className="font-normal text-muted-foreground">· {drafts.length}</span></>} testId="section-drafts-to-finish">
         <ListBody query={list} rows={drafts} empty={t("invoiceCenter.empty.draftsToFinish")} emptyTestId="empty-drafts-to-finish" compact />
       </Section>
-      <BillingView key={`${companyId}:${userId}`} scope="all" showAssignee role={user.activeRole} activeTags={user.activeTags}
+      <WaitingJobsSection companyId={companyId} userId={userId} />
+      <BillingView key={`${companyId}:${userId}`} scope="all" showAssignee legacyInvoicesOnly role={user.activeRole} activeTags={user.activeTags}
         userId={user.id} companyId={user.activeCompanyId} users={new Map()} />
       {dialog}
     </div>

@@ -84,6 +84,39 @@ function makeParams(
 }
 
 // ── Unit tests: isInvoiceEligibleType ─────────────────────────────────────────
+describe("Invoice Center trigger routing", () => {
+  it("creates a draft and no Invoice ticket with the flag on", async () => {
+    const createDraft = vi.fn().mockResolvedValue({ id: "draft" });
+    const params = makeParams({ pendingBillingBehavior: "invoice_required", invoiceCenter: { enabled: async () => true, createDraft } });
+    await maybeAutoCreateInvoiceOnRfb(params);
+    expect(createDraft).toHaveBeenCalledOnce();
+    expect(params.storage.createTicket).not.toHaveBeenCalled();
+    expect(params.ensureInvoiceTicketType).not.toHaveBeenCalled();
+  });
+  it("retains the original legacy path with the flag off", async () => {
+    const createDraft = vi.fn();
+    const params = makeParams({ pendingBillingBehavior: "invoice_required", invoiceCenter: { enabled: async () => false, createDraft } });
+    await maybeAutoCreateInvoiceOnRfb(params);
+    expect(createDraft).not.toHaveBeenCalled();
+    expect(params.storage.createTicket).toHaveBeenCalledOnce();
+  });
+  it("does not fall back to Invoice tickets when draft creation fails", async () => {
+    const params = makeParams({ pendingBillingBehavior: "invoice_required", invoiceCenter: { enabled: async () => true, createDraft: async () => { throw new Error("failure"); } } });
+    expect(await maybeAutoCreateInvoiceOnRfb(params)).toBeNull();
+    expect(params.storage.createTicket).not.toHaveBeenCalled();
+  });
+  it("keeps stable status checks and existing legacy links ahead of the new feeder", async () => {
+    const createDraft = vi.fn();
+    const params = makeParams({ newStatusKey: "work_completed", invoiceCenter: { enabled: async () => true, createDraft } });
+    await maybeAutoCreateInvoiceOnRfb(params);
+    expect(createDraft).not.toHaveBeenCalled();
+    const linked = makeParams({ pendingBillingBehavior: "invoice_required", invoiceCenter: { enabled: async () => true, createDraft } }, {
+      getTicketLinks: vi.fn().mockResolvedValue([{ linkType: "invoice_for", sourceTicketId: makeTicket().id, targetTicketId: "old" }]),
+    });
+    await maybeAutoCreateInvoiceOnRfb(linked);
+    expect(createDraft).not.toHaveBeenCalled();
+  });
+});
 
 describe("isInvoiceEligibleType", () => {
   it("returns true for Project", () => {

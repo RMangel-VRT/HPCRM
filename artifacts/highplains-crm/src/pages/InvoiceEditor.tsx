@@ -15,6 +15,7 @@ import { DEFAULT_MANUAL_CATEGORY, InvoiceLinesCard, type LinesActions } from "@/
 import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
 import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
+import { EstimateMismatchBanner, SourceJobCard } from "@/components/invoices/InvoiceSourceJob";
 import { SendInvoiceDialog } from "@/components/invoices/SendInvoiceDialog";
 import { InvoiceDriftBanner } from "@/components/invoices/InvoicePayments";
 import { useInvoicePayments } from "@/lib/invoicePayments";
@@ -131,9 +132,9 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
       const added = d?.lines.find((l) => !before.has(l.id));
       if (added) setFocus({ lineId: added.id, field: "quantity" });
     },
-    addLine: async () => {
+    addLine: async (sectionLabel) => {
       const before = new Set(invoice.lines.map((l) => l.id));
-      const d = await runRef.current("POST", `${base}/lines`, { category: DEFAULT_MANUAL_CATEGORY[invoice.invoicePrefix], description: "", unit: "each", quantity: "1" });
+      const d = await runRef.current("POST", `${base}/lines`, { category: DEFAULT_MANUAL_CATEGORY[invoice.invoicePrefix], description: "", unit: "each", quantity: "1", ...(sectionLabel ? { sectionLabel } : {}) });
       const added = d?.lines.find((l) => !before.has(l.id));
       if (added) setFocus({ lineId: added.id, field: "description" });
     },
@@ -206,6 +207,8 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
         {invoice.status !== "draft" && invoice.status !== "cancelled" && (
           <p className="text-xs text-muted-foreground" data-testid="text-read-only">{t("invoiceCenter.readOnly")}</p>
         )}
+        <EstimateMismatchBanner invoice={invoice} editable={editable} busy={busy > 0}
+          onAcknowledge={async (note) => !!(await runRef.current("POST", `${base}/acknowledge-estimate-total`, { note }, { refetchOnError: true }))} />
         <PushErrorBanner invoice={invoice} />
         {issuedLike && <IssuedTiles invoice={invoice} />}
         <InvoiceDriftBanner invoice={invoice} busy={busy > 0}
@@ -225,6 +228,8 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false }: { id: 
         </div>
         <aside className="space-y-4">
           {editable && <ReadinessCard invoice={invoice} />}
+          <SourceJobCard invoice={invoice} editable={editable} busy={busy > 0}
+            onApplyQuote={async () => !!(await runRef.current("POST", `${base}/apply-quote`, {}, { refetchOnError: true }))} />
           <ActivityCard invoice={invoice} companyId={companyId} userId={userId} />
           {editable && (
             <section className="rounded-md border bg-card px-4 py-3 text-sm">

@@ -1,5 +1,51 @@
 # Invoice Center IC1: data foundation and draft API
 
+## IC8 extension — job and accepted-estimate drafts
+
+These routes use the existing billing-access, company expectation, no-store and
+`invoiceCenter` gates:
+
+- `GET /api/invoices/jobs/waiting` lists eligible Ready-to-invoice jobs without a
+  live draft/issued invoice or legacy Invoice ticket. The historical eligible
+  Project/Estimate Request Invoicing fallback is also recoverable.
+- `POST /api/invoices/jobs/:ticketId/draft` accepts `{}` and returns the existing
+  live source invoice or a newly created standalone PR draft. Company scheduling
+  and ticket locks serialize retries. Existing legacy Invoice tickets are never
+  converted.
+- `GET /api/invoices/sources/:kind/:sourceId`, where kind is `ticket` or `estimate`,
+  returns real invoice links and pre-tax totals, accepted total and difference.
+  Estimate links are restricted to that estimate's source lines.
+- `POST /api/invoices/:id/apply-quote` accepts `{}`. It explicitly applies the
+  current ticket-owned quote to its source line, recording an event. A ticket
+  quote save alone never rewrites an invoice.
+- `POST /api/invoices/:id/acknowledge-estimate-total` accepts `{note:string}`.
+  A nonblank attributed note acknowledges only the exact currently displayed
+  expected/actual pair. Later changes producing another pair block again.
+
+Invoice details may include `sourceJob` (identity, dates/status, quote attribution,
+description/comments and quote-change indication) and `acceptedEstimate`.
+`ESTIMATE_TOTAL_MISMATCH` is a blocking readiness problem in both details and
+lists and contains `expectedCents` and `actualCents`.
+
+Accepted lines carry original extensions rather than recalculating them.
+Section labels/order, quantities, units, rates and provenance are frozen copies.
+Frozen discounts become amount discounts; a percent is appended to its label.
+The governing total is `frozen_total_cents ?? frozen_subtotal_cents`. Extra
+reviewer lines remain manual. Source lines cannot be deleted to defeat the
+single-live-source claim; cancel the draft to release it.
+
+Ticket PATCH accepts an optional nonnegative integer `quotedPriceCents` or null
+only with billing access on eligible invoice-required jobs without accepted
+estimate pricing. The server supplies quote author and time. Sourced work
+location remains job-owned/read-only until the existing issue claim freezes it.
+The normal status response commits before draft creation is attempted; a feeder
+failure leaves status intact and the job visible in missing-draft recovery.
+
+`invoiceSourceSync` owns the affected invoice-number, job completion/release and
+campaign invoiced/paid mirrors. It resolves both ticket and estimate-line
+sources, waits for every live invoice, and uses the shared completion destination
+and scheduling gate. Existing legacy Invoice-ticket completion stays separate.
+
 ## IC5 extension — issued invoice Gmail delivery
 
 All invoice routes retain billing access, the captured `X-Company-Id` expectation,

@@ -74,6 +74,7 @@ const invoiceRef = () => varchar("invoice_id").notNull();
 export const invoiceLines = pgTable("invoice_lines", {
   id: id(), companyId: company(), invoiceId: invoiceRef(), displayOrder: integer("display_order").notNull().default(0),
   category: text("category").notNull().$type<InvoiceCategory>(), description: text("description").notNull(),
+  sectionLabel: text("section_label"),
   quantity: numeric("quantity", { precision: 12, scale: 2 }), unit: text("unit").notNull(), rateCents: integer("rate_cents"),
   // Captured billed value; calculateExtendedCents is the sole calculated writer.
   amountCents: integer("amount_cents"),

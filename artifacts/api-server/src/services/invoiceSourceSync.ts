@@ -1,16 +1,51 @@
-import { and, eq, inArray } from "drizzle-orm";
-import { invoiceLines, tickets, type Invoice } from "@workspace/db";
+import { and, eq } from "drizzle-orm";
+import { tickets, ticketTypes, ticketTypeStatuses, ticketStatusHistory, ticketNotifications, campaignItems, type Invoice } from "@workspace/db";
 import { formatInvoiceNumber } from "@workspace/db/invoice-contracts";
 import type { AppTransaction } from "../db";
+import { invoiceJobIds, jobInvoiceLinks } from "./invoiceJobSources";
+import { lockVisitTickets } from "../lib/visitLocks";
+import { assertSchedulingGate } from "../lib/schedulingTransition";
+import { invoiceJobCompletionTarget } from "../lib/invoiceCompletion";
+import { inArray } from "drizzle-orm";
 
-/** Sole Invoice Center ticket-number mirror writer. No feeders are created here. */
-export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, action: "issue" | "void") {
-  const lines = await tx.select({ id: invoiceLines.sourceId }).from(invoiceLines).where(and(
-    eq(invoiceLines.companyId, invoice.companyId), eq(invoiceLines.invoiceId, invoice.id), eq(invoiceLines.sourceType, "ticket")));
-  const ids = lines.flatMap(l => l.id ? [l.id] : []);
-  if (!ids.length) return;
-  const number = formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq);
-  await tx.update(tickets).set({ invoiceNumber: action === "issue" ? number : null }).where(and(
-    eq(tickets.companyId, invoice.companyId), inArray(tickets.id, ids),
-    ...(action === "void" ? [eq(tickets.invoiceNumber, number)] : [])));
+/** Sole Invoice Center job lifecycle, ticket-number and campaign billing mirror
+ * writer. Caller owns the scheduling company gate before locking the invoice. */
+export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, action: "issue" | "void" | "payment", actorId: string | null = null) {
+  const companyId = invoice.companyId;
+  const ids = await invoiceJobIds(tx, companyId, invoice.id);
+  const jobs = await lockVisitTickets(tx, companyId, ids);
+  for (const job of jobs) {
+    const all = await jobInvoiceLinks(tx, companyId, job.id);
+    // Read the new state in this transaction, not the pre-issue argument.
+    const live = all.filter(i => i.status === "draft" || i.status === "issued");
+    const issued = live.filter(i => i.status === "issued");
+    const numberOwner = [...issued].sort((a, b) => b.invoiceSeq - a.invoiceSeq || a.id.localeCompare(b.id))[0];
+    const [type] = await tx.select().from(ticketTypes).where(and(eq(ticketTypes.companyId, companyId), eq(ticketTypes.id, job.ticketTypeId)));
+    const statuses = await tx.select().from(ticketTypeStatuses).where(eq(ticketTypeStatuses.ticketTypeId, job.ticketTypeId));
+    const current = statuses.find(s => s.id === job.currentStatusId);
+    const ready = statuses.find(s => s.statusKey === "ready_for_billing")
+      ?? statuses.find(s => ["Ready for Billing", "Ready to invoice"].includes(s.name));
+    const target = action === "void" ? ready
+      : action === "issue" && live.length && live.every(i => i.status === "issued")
+        ? invoiceJobCompletionTarget(statuses, job.currentStatusId) : undefined;
+    const lifecycle = target && (action === "void" || current?.statusKey === "ready_for_billing" || current?.statusKey === "invoicing"
+      || current?.name === "Ready for Billing" || current?.name === "Ready to invoice");
+    if (lifecycle) await assertSchedulingGate(tx, job, type, statuses, target.id);
+    await tx.update(tickets).set({
+      invoiceNumber: numberOwner ? formatInvoiceNumber(numberOwner.invoicePrefix, numberOwner.invoiceSeq) : null,
+      ...(lifecycle ? { currentStatusId: target.id, completedAt: action === "void" ? null : new Date() } : {}),
+    }).where(and(eq(tickets.companyId, companyId), eq(tickets.id, job.id)));
+    if (lifecycle && target.id !== job.currentStatusId && (actorId || invoice.issuedById || job.createdById)) {
+      await tx.insert(ticketStatusHistory).values({ ticketId: job.id, fromStatusId: job.currentStatusId, toStatusId: target.id,
+        changedById: (actorId || invoice.issuedById || job.createdById)!, notes: action === "void"
+          ? "Returned to Ready to invoice: invoice voided" : "Auto-advanced: every live invoice issued" });
+      if (action === "issue") await tx.update(ticketNotifications).set({ isRead: true }).where(and(
+        eq(ticketNotifications.ticketId, job.id), eq(ticketNotifications.isRead, false),
+        inArray(ticketNotifications.type, ["overdue", "due_today", "due_tomorrow"])));
+    }
+    const billingStatus = live.length && live.every(i => i.status === "issued" && i.paymentState === "paid") ? "paid"
+      : live.length && live.every(i => i.status === "issued" && i.paymentState !== "voided_in_qbo") ? "invoiced" : "ticket_created";
+    await tx.update(campaignItems).set({ billingStatus, updatedAt: new Date() })
+      .where(and(eq(campaignItems.companyId, companyId), eq(campaignItems.ticketId, job.id)));
+  }
 }

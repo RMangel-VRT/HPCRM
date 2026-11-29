@@ -35,7 +35,9 @@ export function readinessItems(invoice: InvoiceDetailDto, t: (k: string, o?: Rec
   ];
   // QuickBooks blockers only appear when present, so a clean draft keeps the short checklist.
   for (const p of r.problems) {
-    if (p.code === "CATEGORY_NOT_LINKED") {
+    if (p.code === "ESTIMATE_TOTAL_MISMATCH") {
+      items.push({ key: p.code, ok: false, text: t("invoiceCenter.ready.ESTIMATE_TOTAL_MISMATCH") });
+    } else if (p.code === "CATEGORY_NOT_LINKED") {
       for (const c of p.categories) {
         items.push({ key: `CATEGORY_NOT_LINKED-${c}`, ok: false, text:
           <Link href={QBO_ITEMS_SETTINGS_PATH} className="underline decoration-dotted underline-offset-2 hover:decoration-solid" data-testid={`link-readiness-category-${c}`}>

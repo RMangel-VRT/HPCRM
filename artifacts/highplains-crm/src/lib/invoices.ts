@@ -152,6 +152,7 @@ export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix
   const { status, code } = parseInvoiceError(error);
   if (code === "INVOICE_NOT_DRAFT") return t("invoiceCenter.errors.notDraft");
   if (code === "PREFIX_CATEGORY_MISMATCH") return t("invoiceCenter.errors.prefixMismatch", { type: prefix ? t(`invoiceCenter.typeShort.${prefix}`) : "" });
+  if (code === "SOURCE_LINE_REQUIRED") return t("invoiceCenter.ic8.sourceLineKept");
   if (code === "RATE_NOT_FOUND") return t("invoiceCenter.errors.rateNotFound");
   if (code === "INVOICE_CENTER_DISABLED") return t("invoiceCenter.errors.disabled");
   if (code === "CUSTOMER_NOT_FOUND") return t("invoiceCenter.errors.customerNotFound");

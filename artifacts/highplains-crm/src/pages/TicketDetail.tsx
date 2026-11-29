@@ -83,6 +83,10 @@ import { RfpContracts } from "@/components/contracts/RfpContracts";
 import { RfpLostDialog } from "@/components/tickets/RfpLostDialog";
 import { RfpOnboardingChecklist } from "@/components/tickets/RfpOnboardingChecklist";
 import { TicketEstimatePanel } from "@/components/estimates/TicketEstimatePanel";
+import { EditQuotedPriceField, TicketInvoicingCard } from "@/components/invoices/TicketInvoicing";
+import { centsToInput, dollarsToCents, useInvoiceCenterFeature } from "@/lib/invoices";
+import { invalidateInvoiceSources } from "@/lib/invoiceSources";
+import { canViewBilling } from "@/lib/billing";
 import { WORK_TYPE_CATALOG } from "@shared/workTypeCatalog";
 import { format, formatDistanceToNow } from "date-fns";
 import { MapContainer, TileLayer, Marker } from "react-leaflet";
@@ -126,6 +130,7 @@ type TicketEditUpdate = {
   locationDescription?: string | null;
   locationLat?: number | null;
   locationLng?: number | null;
+  quotedPriceCents?: number | null;
 };
 
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -141,7 +146,7 @@ L.Icon.Default.mergeOptions({
 interface LinkedTicketInfo {
   link: TicketLink;
   ticket: Ticket | null;
-  ticketType: { id: string; name: string; color: string | null; typeKey?: string | null } | null;
+  ticketType: { id: string; name: string; color: string | null; typeKey?: string | null; requiresInvoicing?: "true" | "false" } | null;
   currentStatus: {
     id: string; name: string; color: string | null;
     statusKey?: string | null;
@@ -159,7 +164,7 @@ interface TicketDetails {
   hasOpenScheduleStop?: boolean;
   editAvailability?: TicketEditAvailability;
   archivedStatuses?: { id: string; name: string }[];
-  ticketType: { id: string; name: string; color: string | null; typeKey?: string | null };
+  ticketType: { id: string; name: string; color: string | null; typeKey?: string | null; requiresInvoicing?: "true" | "false" };
   statuses: {
     id: string;
     name: string;
@@ -229,6 +234,7 @@ export default function TicketDetail() {
   const ticketId = params?.id;
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
+  const invoiceCenter = useInvoiceCenterFeature(currentUser?.activeCompanyId, currentUser?.id, !!currentUser && canViewBilling(currentUser));
   
   const [showStatusDialog, setShowStatusDialog] = useState(false);
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
@@ -316,6 +322,7 @@ export default function TicketDetail() {
     locationDescription: string;
     locationLat: number | null;
     locationLng: number | null;
+    quotedPrice: string;
   }>({
     customerId: null,
     assignedToId: null,
@@ -333,6 +340,7 @@ export default function TicketDetail() {
     locationDescription: "",
     locationLat: null,
     locationLng: null,
+    quotedPrice: "",
   });
   const editOriginal = useRef<typeof editForm | null>(null);
 
@@ -694,6 +702,7 @@ export default function TicketDetail() {
     },
     onSuccess: () => {
       invalidateTicketScheduling(editQueryClient, ticketId, details?.ticket.customerId);
+      if (currentUser?.activeCompanyId && currentUser.id) invalidateInvoiceSources(currentUser.activeCompanyId, currentUser.id);
       queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "proposals"] });
       setShowStatusDialog(false);
       setPendingStatusId(null);
@@ -1210,6 +1219,7 @@ export default function TicketDetail() {
       locationDescription: ticket.locationDescription ?? "",
       locationLat: ticket.locationLat ?? null,
       locationLng: ticket.locationLng ?? null,
+      quotedPrice: centsToInput(ticket.quotedPriceCents ?? null),
     };
     editOriginal.current = original;
     setEditForm(original);
@@ -1248,6 +1258,11 @@ export default function TicketDetail() {
     }
     for (const key of ["locationLat", "locationLng"] as const) {
       if (editForm[key] !== original[key]) updates[key] = editForm[key];
+    }
+    if (editForm.quotedPrice.trim() !== original.quotedPrice) {
+      const cents = dollarsToCents(editForm.quotedPrice);
+      if (cents === undefined) { setEditError(t("invoiceCenter.ic8.quoteInvalid")); return; }
+      updates.quotedPriceCents = cents;
     }
     const routeChanged = editForm.routeOrder.trim() !== original.routeOrder;
     const dueChanged = day(editForm.dueDate) !== day(original.dueDate);
@@ -1935,6 +1950,7 @@ export default function TicketDetail() {
             ticketId={ticket.id}
             serviceType={ticket.serviceType ?? null}
             extraRows={
+              !!currentUser && canViewBilling(currentUser) && !invoiceCenter.enabled &&
               (isSeededTicketType(ticketType, "estimate_request") || isSeededTicketType(ticketType, "project")) &&
               !linkedTickets?.find(lt => lt.link.linkType === "invoice_for" && lt.relationship === "source") && (
                 <button
@@ -2037,6 +2053,12 @@ export default function TicketDetail() {
 
           {ticketType?.typeKey === "rfp_request" && <RfpContracts ticketId={ticket.id} statuses={statuses} statusId={ticket.currentStatusId} />}
           <TicketEstimatePanel ticket={ticket} ticketType={ticketType} statuses={statuses} />
+          <TicketInvoicingCard ticket={ticket} editable={!!isAdminOrOffice}
+            waitingForDraft={(isSeededStatus(currentStatus, "ready_for_billing") || currentStatus?.statusKey === "invoicing"
+              || (!currentStatus?.statusKey && currentStatus?.name === "Invoicing"))
+              && !linkedTickets.some(l => l.link.linkType === "invoice_for" && l.relationship === "source")}
+            quoteEligible={isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
+              (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")))} />
 
           {showProposals && (() => {
             if (proposalsLoading) return <div className="h-9 animate-pulse rounded-md bg-muted" />;
@@ -3686,6 +3708,10 @@ export default function TicketDetail() {
                   />
                 )}
               </div>
+            {ticketId && <EditQuotedPriceField ticketId={ticketId} billingBehavior={details?.ticket.billingBehavior}
+              eligible={isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
+                (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")))}
+              value={editForm.quotedPrice} onChange={(quotedPrice) => setEditForm(prev => ({ ...prev, quotedPrice }))} />}
             <div className="space-y-2">
               <Label>{t('ticketDetail.workCompletedDate')}</Label>
               <DatePickerField

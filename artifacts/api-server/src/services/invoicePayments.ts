@@ -7,6 +7,8 @@ import { qboRequest } from "./qboClient";
 import { InvoiceError } from "./invoiceErrors";
 import { isInvoiceCenterEnabled } from "./invoiceFeature";
 import { paymentMirrors } from "./invoicePaymentState";
+import { invoiceSourceSync } from "./invoiceSourceSync";
+import { lockVisitCompany } from "../lib/visitLocks";
 
 export const PAYMENT_PULL_INTERVAL = 6 * 60 * 60_000;
 export const PAYMENT_PULL_STALE = 15 * 60_000;
@@ -23,6 +25,7 @@ export function pullPayments(companyId: string, staleOnly = false): Promise<{ sk
   const run = (async () => {
     if (!await isInvoiceCenterEnabled(companyId)) return { skipped: true };
     return db.transaction(async tx => {
+      await lockVisitCompany(tx, companyId);
       await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`qbo-invoices:${companyId}`},0))`);
       const [conn] = await tx.select().from(qboConnections).where(eq(qboConnections.companyId, companyId));
       if (conn?.status !== "connected") return { skipped: true };
@@ -88,6 +91,7 @@ export function pullPayments(companyId: string, staleOnly = false): Promise<{ sk
             // Unchanged polls must not keep paid invoices in the reversal window forever.
             ...(changed || newDrift ? { updatedAt: startedAt } : {}),
           }).where(predicate);
+          await invoiceSourceSync(tx, invoice, "payment");
         }
       }
       // Do not commit observations from a replaced/disconnected realm.

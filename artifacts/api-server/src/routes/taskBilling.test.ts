@@ -18,6 +18,7 @@ import { VisitError } from "../lib/visitLocks";
 import { db } from "../db";
 import { applyTicketStatus } from "../lib/ticketStatusChange";
 import { ContractCenterError } from "../lib/contractCenterService";
+import { getBillingBehaviorForWorkType } from "../shared/workTypeCatalog";
 
 const mockedStorage = vi.hoisted(() => ({}));
 vi.mock("../storage", () => ({ storage: mockedStorage }));
@@ -32,6 +33,13 @@ const start = source.indexOf('  app.post("/api/tickets",');
 const end = source.indexOf("  // Manual invoice ticket creation", start);
 if (start < 0 || end < 0) throw new Error("Ticket mutation registration block not found");
 const mount = new Function("deps", `
+  const guardTicketCustomerChange = deps.guardTicketCustomerChange;
+  const isInvoiceCenterEnabled = deps.isInvoiceCenterEnabled || (async () => false);
+  const acceptedJobEstimate = deps.acceptedJobEstimate || (async () => null);
+  const createDraftFromJob = deps.createDraftFromJob;
+  const invoiceJobLogger = { error: () => {} };
+  const { getBillingBehaviorForWorkType } = deps;
+  const isInvoiceEligibleType = (type) => ["project", "estimate_request"].includes(type?.typeKey) || type?.requiresInvoicing === "true";
   const { app, storage, ensureTaskTicketType, ensureInvoiceTicketType,
      insertTicketSchema, pickProvided, computeScheduleBy, maintainScheduleBy, notifyTicketAssignment, maybeAutoCreateInvoiceOnRfb,
     isSeededTicketType, isSeededStatus, findSeededStatus, canSeeBilling, isBillingInvoiceAction, propagateInvoiceCompletion, wasDueDateExtendedToFuture,
@@ -65,6 +73,10 @@ let compatOpen: boolean;
 const invoicePropagation = vi.fn();
 const storage: Record<string, ReturnType<typeof vi.fn>> = mockedStorage;
 const parentGuard = vi.fn();
+let invoiceCenterOn = false;
+const draftFeeder = vi.fn();
+const acceptedEstimate = vi.fn();
+const customerChangeGuard = vi.fn();
 
 function billable() {
   Object.assign(ticket, { workType: "extra_work", billingBehavior: "invoice_required" });
@@ -79,6 +91,10 @@ function assertNoWrites() {
 const createBody = { title: "Work", assignedToId: "actor", customerId: "customer", ticketTypeId: "other" };
 
 beforeEach(() => {
+  invoiceCenterOn = false;
+  draftFeeder.mockReset().mockResolvedValue({ id: "invoice-draft" });
+  acceptedEstimate.mockReset().mockResolvedValue(null);
+  customerChangeGuard.mockReset().mockResolvedValue(null);
   compatOpen = false;
   vi.clearAllMocks();
   role = "admin";
@@ -122,6 +138,11 @@ beforeEach(() => {
     next();
   });
   mount({
+    getBillingBehaviorForWorkType,
+    isInvoiceCenterEnabled: async () => invoiceCenterOn,
+    createDraftFromJob: draftFeeder,
+    acceptedJobEstimate: acceptedEstimate,
+    guardTicketCustomerChange: customerChangeGuard,
      app, storage, ensureTaskTicketType, insertTicketSchema, pickProvided, computeScheduleBy, maintainScheduleBy, notifyTicketAssignment, maybeAutoCreateInvoiceOnRfb,
     // Keep this existing mocked-storage suite focused on billing/status logic.
     // The actual shared transition is used; visits.integration.test.ts covers
@@ -146,6 +167,44 @@ beforeEach(() => {
     ...capabilities, assertNotParentCustomer: parentGuard, sendPushToUser: vi.fn(),
     ensureInvoiceTicketType: vi.fn().mockResolvedValue({ typeId: "invoice", pendingStatusId: "pending" }),
     APPROVED_BILLING_STATUS_KEYS: ["ready_to_schedule", "scheduled", "work_completed", "ready_for_billing", "invoicing"],
+  });
+});
+
+describe("IC8 ticket-owned quote and post-commit feeder", () => {
+  it.each(["/api/tickets", "/api/tickets/batch"])("blocks new legacy Invoice tickets only while enabled at %s", async path => {
+    invoiceCenterOn = true;
+    storage.getTicketTypeById.mockResolvedValue({ id: "invoice", name: "Renamed Charges", typeKey: "invoice" });
+    const result = await request(app).post(path).send({ ...createBody, ticketTypeId: "invoice", customerIds: ["customer"] });
+    expect(result.status).toBe(409); expect(result.body.error).toBe("USE_INVOICE_CENTER");
+    expect(storage.createTicket).not.toHaveBeenCalled();
+  });
+  it("attributes quote saves, including an explicit clear, without calling the feeder", async () => {
+    invoiceCenterOn = true; billable();
+    let result = await request(app).patch("/api/tickets/job").send({ quotedPriceCents: 12345, quotedById: "spoof", quotedAt: "2000-01-01" });
+    expect(result.status).toBe(200);
+    expect(storage.updateTicket).toHaveBeenLastCalledWith("job", "company", expect.objectContaining({ quotedPriceCents: 12345, quotedById: "actor", quotedAt: expect.any(Date) }));
+    result = await request(app).patch("/api/tickets/job").send({ quotedPriceCents: null });
+    expect(result.status).toBe(200);
+    expect(ticket.quotedPriceCents).toBeNull(); expect(ticket.quotedById).toBe("actor");
+    expect(draftFeeder).not.toHaveBeenCalled();
+  });
+  it("rejects quotes when disabled, not billable, negative or accepted-estimate priced", async () => {
+    billable();
+    expect((await request(app).patch("/api/tickets/job").send({ quotedPriceCents: 1 })).status).toBe(403);
+    invoiceCenterOn = true;
+    expect((await request(app).patch("/api/tickets/job").send({ quotedPriceCents: -1 })).status).toBe(400);
+    acceptedEstimate.mockResolvedValue({ estimate: { estimateNumber: "EST-1" } });
+    expect((await request(app).patch("/api/tickets/job").send({ quotedPriceCents: 1 })).status).toBe(409);
+    acceptedEstimate.mockResolvedValue(null); ticket.billingBehavior = "no_invoice";
+    expect((await request(app).patch("/api/tickets/job").send({ quotedPriceCents: 1 })).status).toBe(403);
+  });
+  it("saves the status even if post-commit draft creation fails, without an Invoice ticket", async () => {
+    invoiceCenterOn = true; billable();
+    draftFeeder.mockRejectedValue(new Error("Disposable draft failure"));
+    const result = await request(app).patch("/api/tickets/job").send({ currentStatusId: "ready_for_billing" });
+    expect(result.status).toBe(200); expect(ticket.currentStatusId).toBe("ready_for_billing");
+    await vi.waitFor(() => expect(draftFeeder).toHaveBeenCalledWith("company", "job", "actor"));
+    expect(storage.createTicket).not.toHaveBeenCalled();
   });
 });
 
@@ -533,6 +592,7 @@ describe("Task PATCH billing", () => {
     assertNoWrites();
   });
   it("parent-customer guard precedes billing validation", async () => {
+    customerChangeGuard.mockRejectedValue(new VisitError(422, "PARENT_CUSTOMER"));
     parentGuard.mockImplementation(async (_customer, _company, res) => {
       res.status(422).json({ error: "PARENT_CUSTOMER" });
       return true;

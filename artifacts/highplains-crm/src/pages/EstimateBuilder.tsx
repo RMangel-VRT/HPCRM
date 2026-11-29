@@ -1,3 +1,4 @@
+import { EstimateInvoicingPanel } from "@/components/invoices/TicketInvoicing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EXHIBITS_KEY } from "../../../../lib/db/src/plantExhibitContracts";
 import { estimateCatalogReference, estimateHasMultipleVersions, type EstimateCatalogReference, type EstimateOrderInput } from "../../../../lib/db/src/estimateContracts";
@@ -757,6 +758,7 @@ function BuilderContent({ id }: { id: string }) {
             : "estimateBuilder.email.errors.ESTIMATE_EMAIL_IN_PROGRESS")}
         </p>}
         <TicketAdvanceNotice key={`${companyId}|${user?.id}|${user?.activeRole}|${id}`} estimate={data} />
+        <EstimateInvoicingPanel key={`invoicing-${companyId}|${user?.id}|${data.id}`} estimateId={data.id} />
         {v.status === "draft" && acceptedSummary && acceptedSummary.id !== v.id && !data.voidedAt && (
           <div className="mt-3 flex items-start gap-2 rounded-md border border-emerald-700/30 bg-emerald-700/5 p-3 text-sm text-emerald-900 dark:text-emerald-200" data-testid="banner-contract">
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />{t("estimateBuilder.life.banner.contract", { n: acceptedSummary.versionNumber })}

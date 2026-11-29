@@ -1553,6 +1553,9 @@ export const tickets = pgTable("tickets", {
   completedAt: timestamp("completed_at"),
   // Invoice/External reference fields
   invoiceNumber: text("invoice_number"), // QuickBooks invoice number
+  quotedPriceCents: integer("quoted_price_cents"),
+  quotedById: varchar("quoted_by_id"),
+  quotedAt: timestamp("quoted_at"),
   estimateNumber: text("estimate_number"), // QuickBooks estimate number
   workCompletedDate: timestamp("work_completed_date"), // Date work was completed (for billing reference)
   invoiceCategory: text("invoice_category").$type<"general_maintenance" | "snow">(), // Category for invoice tickets to determine which rates to display
@@ -1589,6 +1592,8 @@ export const tickets = pgTable("tickets", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
   index("tickets_contract_id_idx").on(table.contractId),
+  check("tickets_quoted_price_check", sql`${table.quotedPriceCents} IS NULL OR ${table.quotedPriceCents} >= 0`),
+  foreignKey({ name: "tickets_quoted_by_id_fkey", columns: [table.quotedById], foreignColumns: [users.id] }).onDelete("set null"),
   index("tickets_company_schedule_by_idx").on(table.companyId, table.scheduleBy),
   index("tickets_company_crew_due_date_idx").on(table.companyId, table.crewId, table.dueDate),
   foreignKey({ name: "tickets_accepted_by_id_fkey", columns: [table.acceptedById], foreignColumns: [users.id] }).onDelete("set null"),
@@ -1611,6 +1616,8 @@ export const tickets = pgTable("tickets", {
 
 export const insertTicketSchema = createInsertSchema(tickets).omit({
   id: true,
+  quotedById: true,
+  quotedAt: true,
   createdAt: true,
   updatedAt: true,
 }).extend({
@@ -1635,6 +1642,7 @@ export const insertTicketSchema = createInsertSchema(tickets).omit({
   followUpNote: z.string().nullable().optional(),
   completedAt: z.coerce.date().nullable().optional(), // Coerce ISO string to Date
   invoiceNumber: z.string().nullable().optional(), // QuickBooks invoice number
+  quotedPriceCents: z.number().int().min(0).max(2147483647).nullable().optional(),
   estimateNumber: z.string().nullable().optional(), // QuickBooks estimate number
   workCompletedDate: z.coerce.date().nullable().optional(), // Date work was completed (for billing reference)
   invoiceCategory: z.enum(["general_maintenance", "snow"]).nullable().optional(), // Category for invoice tickets

@@ -59,7 +59,7 @@ export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
               <th className="px-3 py-2 font-medium">{t("invoiceCenter.payments.dueDate")}</th></>
               : <>{!compact && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.source")}</th>}
               <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.lines")}</th></>}
-            <th className="px-3 py-2 text-right font-medium">{t(qbo ? "invoiceCenter.payments.total" : "invoiceCenter.col.subtotal")}</th>
+            <th className="px-3 py-2 text-right font-medium">{t(qbo ? "invoiceCenter.payments.total" : "invoiceCenter.totals.preTax")}</th>
             {qbo && <th className="px-3 py-2 text-right font-medium">{t("invoiceCenter.col.balance")}</th>}
             {qbo && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.email")}</th>}
             {qbo && <th className="px-3 py-2 font-medium">{t("invoiceCenter.col.qbo")}</th>}
@@ -84,7 +84,7 @@ export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
                 {r.lineCount}
                 {r.unpricedCount > 0 && <span className="text-[hsl(var(--est-warn))]"> · {t("invoiceCenter.unpricedCount", { count: r.unpricedCount })}</span>}
               </td></>}
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qbo ? r.totalCents == null ? "—" : formatCents(r.totalCents, lang) : formatCents(r.subtotalCents, lang)}</td>
+              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{qbo ? r.totalCents == null ? "—" : formatCents(r.totalCents, lang) : formatCents(r.preTaxTotalCents ?? r.subtotalCents, lang)}</td>
               {qbo && <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums" data-testid={`text-invoice-balance-${r.id}`}>{r.balanceCents == null ? "—" : formatCents(r.balanceCents, lang)}</td>}
               {qbo && (
                 <td className="whitespace-nowrap px-3 py-2">
