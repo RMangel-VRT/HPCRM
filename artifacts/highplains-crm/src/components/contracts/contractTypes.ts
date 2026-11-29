@@ -94,6 +94,7 @@ export interface ContractDetail extends ProjectionFields {
   renewalSourceId?: string | null;
   canRecordNonRenewal?: boolean;
   canUndoNonRenewal?: boolean;
+  canCorrectPastSeasons?: boolean;
   notRenewing?: boolean;
   otherOpenLines?: number;
   companyDay?: string;

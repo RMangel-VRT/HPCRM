@@ -12,9 +12,9 @@ import {
   ContractCenterError, createContractSchema, termFieldsSchema, scopeSchema, ratesSchema, paymentsSchema,
   renewSchema, validateDates, validateSnow, expandPayments, recoverPayments, paymentSummary,
   buildScope, snapshotRates, assertEditable, assertMove, selectRenewalSource, displayStatus,
-  renewalSet, rateChanges,
   nonRenewalSchema, isNotRenewing,
   preparePayments, validateExplicitWindow, monthIndex,
+  renewalSet, rateChanges, correctionReason, assertCorrectable, assertCorrectionDates,
 } from "../lib/contractCenterService";
 import {
   fullDetail, getTerm, getAgreement, lockAgreement, lockTerm, writeTerm, addHistory,
@@ -49,6 +49,18 @@ const documentsSchema = z.object({
 function context(req: Request, user: UserWithContext) {
   return { companyId: user.activeCompanyId, userId: user.id, id: String(req.params.termId ?? req.params.agreementId) };
 }
+function correctionContext(req: Request, user: UserWithContext) {
+  const header = req.get("X-Contract-Correction-Reason");
+  if (header !== undefined && user.accessRole !== "admin")
+    throw new ContractCenterError(403, "Only an admin can correct a past season.");
+  // Ordinary requests keep the existing company guard. Corrections also require
+  // the initiating company rather than allowing a missing header.
+  if (header !== undefined && req.get("X-Company-Id") !== user.activeCompanyId)
+    throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+  return correctionReason(header);
+}
+const correctionNote = (reason: string | undefined, note: string) =>
+  reason === undefined ? note : `Corrected past season (${reason}): ${note}`;
 function reportAsOf(req: Request, user: UserWithContext) {
   if (req.get("X-Company-Id") && req.get("X-Company-Id") !== user.activeCompanyId)
     throw new ContractCenterError(409, "Active company changed. Reload and try again.");
@@ -119,7 +131,8 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       throw new ContractCenterError(409, "Active company changed. Reload and try again.");
     const permitted = ["admin", "office"].includes(user.accessRole);
     const detail = await fullDetail(db, user.activeCompanyId, String(req.params.agreementId), permitted);
-    res.json({ ...detail, canRecordNonRenewal: permitted && detail.canRecordNonRenewal, canUndoNonRenewal: permitted });
+    res.json({ ...detail, canRecordNonRenewal: permitted && detail.canRecordNonRenewal, canUndoNonRenewal: permitted,
+      canCorrectPastSeasons: user.accessRole === "admin" });
   }));
   app.get("/api/contract-center/contracts/:agreementId/merge-candidates", handle(async (req, res, user) => {
     if (!["admin", "office"].includes(user.accessRole)) throw new ContractCenterError(403, "Admin or office access required");
@@ -192,14 +205,18 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
     if (!user.isSuperAdminBool && !["admin", "office"].includes(user.accessRole) &&
       !await isInvoiceCenterEnabled(user.activeCompanyId))
       throw new ContractCenterError(403, "Invoice Center is disabled");
+    const reason = correctionContext(req, user);
     const parsed = termFieldsSchema.partial().parse(req.body);
     const updates = pickProvided(parsed, req.body);
     if (!Object.keys(updates).length) throw new ContractCenterError(400, "Nothing to update");
     const { companyId, userId, id } = context(req, user);
     const result = await db.transaction(async tx => {
-      const { term, agreement } = await lockTerm(tx, companyId, id); assertEditable(term);
+      const { term, agreement } = await lockTerm(tx, companyId, id);
+      if (reason === undefined) assertEditable(term); else assertCorrectable(term, user, reason);
       const next = { ...term, ...updates };
       validateDates(next.startDate, next.endDate); validateSnow(term.line, next);
+      if (reason !== undefined && (next.startDate !== term.startDate || next.endDate !== term.endDate))
+        assertCorrectionDates(term, next, await agreementSeasons(tx, companyId, agreement.id));
       const stored = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, id));
       const payments = recoverPayments(stored);
       paymentSummary(payments, term.line, next.snowPricing);
@@ -210,7 +227,8 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       const summary = paymentSummary(term.paymentSchedule === "explicit" ? recoverPayments(annualRows) : payments, term.line, next.snowPricing);
       const row = await writeTerm(tx, companyId, userId, term, { ...updates,
         annualPriceCents: term.paymentSchedule === "explicit" && summary.annualPriceCents === null && stored.some(r => !r.isFee) && !(term.line === "snow" && next.snowPricing === "time_and_materials") ? 0 : summary.annualPriceCents,
-        billingType: summary.billingType }, Object.keys(updates).join(", "));
+        billingType: summary.billingType }, correctionNote(reason, Object.keys(updates).join(", ")),
+        reason === undefined ? "edit" : "outcome");
       if (datesChanged && term.paymentSchedule !== "explicit")
         await replaceRows(tx, companyId, id, termBillingMonths, expandPayments(payments, next.startDate, next.endDate));
       return row;
@@ -219,18 +237,20 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
   }));
   for (const part of ["scope", "rates", "payments"] as const) {
     app.put(`/api/contract-center/terms/:termId/${part}`, handle(async (req, res, user) => {
+      const reason = correctionContext(req, user);
       // Accept the named field or the array itself for full replacements.
       const input = Array.isArray(req.body) ? req.body : req.body?.[part];
       const { companyId, userId, id } = context(req, user);
       const result = await db.transaction(async tx => {
-        const { term, agreement } = await lockTerm(tx, companyId, id); assertEditable(term);
+        const { term, agreement } = await lockTerm(tx, companyId, id);
+        if (reason === undefined) assertEditable(term); else assertCorrectable(term, user, reason);
         if (part === "scope") await replaceRows(tx, companyId, id, termScopeLines, buildScope(scopeSchema.parse(input), term.line));
         if (part === "rates") {
           const before = await tx.select().from(termRates).where(termWhere(termRates, companyId, id));
           const rates = snapshotRates(await activeCard(tx, companyId), ratesSchema.parse(input), term.line, before);
           const changes = rateChanges(before, rates).filter(c => c.reason !== "carried");
           await replaceRows(tx, companyId, id, termRates, rates);
-          return writeTerm(tx, companyId, userId, term, {}, `Rates updated: ${JSON.stringify(changes)}`, "outcome");
+          return writeTerm(tx, companyId, userId, term, {}, correctionNote(reason, `Rates updated: ${JSON.stringify(changes)}`), "outcome");
         }
         let summary = {};
         if (part === "payments") {
@@ -239,7 +259,8 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
           await replaceRows(tx, companyId, id, termBillingMonths, rows);
           if (preStart) await addHistory(tx, companyId, userId, term, `Authorized pre-start payments for start month ${term.startDate.slice(0, 7)}: ${rows.filter(r => r.month < term.startDate.slice(0, 7) + "-01").map(r => `${r.component} ${r.month}`).join(", ")}`);
         }
-        return writeTerm(tx, companyId, userId, term, summary, part);
+        return writeTerm(tx, companyId, userId, term, summary, correctionNote(reason, part),
+          reason === undefined ? "edit" : "outcome");
       });
       res.json(result);
     }));

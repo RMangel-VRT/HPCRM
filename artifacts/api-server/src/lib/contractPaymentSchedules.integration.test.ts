@@ -36,7 +36,8 @@ describe.skipIf(!enabled)("isolated development fee and exact-schedule verificat
         { component: "Mobilization", fee: true, months: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, amountCents: 3995 })) },
       ];
       const create = (payments: unknown, term = { startDate: "2026-01-01", endDate: "2026-12-31", seasonLabel: "2026" }, extra = {}) =>
-        api.post(`${base}/contracts`).send({ customerId: f.customerId, line: "landscape", form: "theirs", term, payments, scope: [], rates: [], ...extra });
+        api.post(`${base}/contracts`).send({ customerId: f.customerId, separateReason: "Independent disposable payment schedule example",
+          line: "landscape", form: "theirs", term, payments, scope: [], rates: [], ...extra });
       for (const [name, annual] of [["Jewell Ridge", 2224800], ["Westfield", 2472000]] as const) {
         const response = await create(pattern(annual));
         expect(response.status, JSON.stringify(response.body)).toBe(201);

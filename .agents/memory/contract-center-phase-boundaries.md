@@ -106,6 +106,19 @@ another season is current or already signed.
 **How to apply:** Keep field editability independent from display-current
 selection and year-one-only lifecycle moves. Imported coverage is never inferred.
 
+Admins may deliberately correct ended signed/active/renewed seasons with a
+trimmed 5–500-character reason kept in History. This is the owner's November 25,
+2026 narrow exception to past-season read-only rules, not ordinary editability.
+
+**Why:** Imported dates and payment obligations can be wrong; attributable
+corrections must be possible without granting office users historical editing
+or widening status, renewal, non-renewal or document permissions.
+
+**How to apply:** Keep corrections season- and company-scoped, require explicit
+correction intent on each of the four editing writes, and reject closed seasons
+and ordinarily editable seasons. A date extension that makes a season current
+restores normal editing; do not carry correction intent into its later edits.
+
 Retiring legacy agreement-level line/form requires removing their schema declarations and applying the column drops in the same change. Until that cleanup lands, the nullable agreement copies remain part of the declared shape; seasonal values remain authoritative.
 
 **Why:** The owner clarified that the season backfill only relaxed the original columns to nullable. Dropping them outside the migration/declaration change caused shared development drift and blocked unrelated work; it was not fork staleness.

@@ -298,6 +298,41 @@ export function assertEditable(term: { status: string; endDate: string }, today 
   if (!isTermEditable(term, today)) throw new ContractCenterError(409,
     ["lost", "cancelled"].includes(term.status) ? "Closed season, read only" : "Past season, read only");
 }
+/** Undefined means no header; an empty or malformed header is never an ordinary edit. */
+export function correctionReason(header: string | undefined): string | undefined {
+  if (header === undefined) return undefined;
+  let reason: string;
+  try { reason = decodeURIComponent(header).trim(); }
+  catch { throw new ContractCenterError(400, "Invalid correction reason encoding"); }
+  if (reason.length < 5 || reason.length > 500)
+    throw new ContractCenterError(400, "Correction reason must be 5–500 characters");
+  return reason;
+}
+export function assertCorrectable(term: { status: string; endDate: string },
+  user: { accessRole: string }, reason: string, today = companyToday()) {
+  if (user.accessRole !== "admin")
+    throw new ContractCenterError(403, "Only an admin can correct a past season.");
+  if (reason.trim().length < 5 || reason.trim().length > 500)
+    throw new ContractCenterError(400, "Correction reason must be 5–500 characters");
+  if (["lost", "cancelled"].includes(term.status))
+    throw new ContractCenterError(409, "Closed season, read only");
+  if (isTermEditable(term, today))
+    throw new ContractCenterError(409, "This season can be edited normally");
+  if (!["signed", "active", "renewed"].includes(term.status) || term.endDate >= today)
+    throw new ContractCenterError(409, "Past season correction is not available");
+}
+export function assertCorrectionDates(
+  term: { id: string; seasonLabel: string; startDate: string; endDate: string; nonRenewalReason?: string | null },
+  next: { seasonLabel: string; startDate: string; endDate: string },
+  seasons: { id: string; seasonLabel: string; status: string; startDate: string; endDate: string }[],
+) {
+  if (term.startDate === next.startDate && term.endDate === next.endDate) return;
+  if (term.nonRenewalReason)
+    throw new ContractCenterError(409, `Undo Not renewing on ${term.seasonLabel} before changing its dates.`);
+  const overlap = seasons.find(t => t.id !== term.id && !["lost", "cancelled"].includes(t.status)
+    && next.startDate <= t.endDate && next.endDate >= t.startDate);
+  if (overlap) throw new ContractCenterError(409, `${next.seasonLabel} would overlap ${overlap.seasonLabel}.`);
+}
 export function increasedPayments(payments: Payments, pct: number, roundTo: "dollar" | "twelve"): Payments {
   return validatePayments(payments).map(p => {
     if (p.fee) return p;

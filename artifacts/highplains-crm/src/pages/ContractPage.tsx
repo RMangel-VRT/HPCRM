@@ -8,6 +8,7 @@ import { useCustomerActivation, type ActivationResponse } from "@/components/cus
 import { SeasonDocuments } from "@/components/contracts/SeasonDocuments";
 import { NotRenewingDialog } from "@/components/contracts/NotRenewingDialog";
 import { MergeSeparateDialog } from "@/components/contracts/MergeSeparateDialog";
+import { PastSeasonCorrectionDialog, correctionHeaders, type SeasonCorrection } from "@/components/contracts/PastSeasonCorrection";
 import { NonRenewalChip } from "@/components/contracts/NonRenewalChip";
 import { isNotRenewing, NON_RENEWAL_LABELS } from "@shared/contractCatalog";
 import { Button } from "@/components/ui/button";
@@ -58,7 +59,7 @@ const PANEL_FIELD_KEYS: Record<"billing" | "details", (keyof FieldDraft)[]> = {
   billing: ["snowPricing", "flatInput"],
   details: [...FIELD_INPUTS.map(i => i.key), "snowTriggers"],
 };
-type Pending = { kind: "term"; id: string } | { kind: "leave"; href: string } | { kind: "panel"; to: EditPanel } | { kind: "renew" } | { kind: "cancel" } | null;
+type Pending = { kind: "term"; id: string } | { kind: "leave"; href: string } | { kind: "panel"; to: EditPanel } | { kind: "renew" } | { kind: "cancel" } | { kind: "done" } | null;
 
 const priceText = (d: ContractDetail, t: DetailTerm) =>
   termLine(t, d.line) === "snow" ? (t.snowPricing === "flat_rate" ? `Flat snow ${money(t.snowFlatPriceCents)}` : "T&M")
@@ -78,7 +79,13 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const defaultId = detail.currentTermId ?? detail.terms[detail.terms.length - 1]?.id;
   const [selectedId, setSelectedId] = useState(() => resolveTermHash(initialHash, termIds) ?? defaultId);
   const term = detail.terms.find(t => t.id === selectedId) ?? detail.terms[detail.terms.length - 1];
-  const editable = !!term && term.editable === true;
+  const ordinaryEditable = !!term && term.editable === true;
+  const [correction, setCorrection] = useState<SeasonCorrection | null>(null);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
+  const correcting = !!correction && correction.termId === term?.id && correction.companyId === user?.activeCompanyId;
+  const editable = ordinaryEditable || correcting;
+  const canCorrect = !!detail.canCorrectPastSeasons && !!term && ["signed", "active", "renewed"].includes(term.status)
+    && term.endDate < (detail.companyDay ?? coloradoToday());
   const [editingPanel, setEditingPanel] = useState<EditPanel | null>(null);
   const [fields, setFields] = useState<FieldDraft | null>(null);
   const [scope, setScope] = useState<ScopeRow[] | null>(null);
@@ -133,6 +140,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
 
   const termKey = term?.id;
   useEffect(() => {
+    setCorrection(null); setCorrectionOpen(false);
     setEditingPanel(null); setFields(null); setScope(null); setRates(null); setPayments(null); setErrors({});
     setSignPrompt(false); setConfirmMove(null); setMenuOpen(false);
   }, [termKey]);
@@ -204,16 +212,17 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
     if (p?.kind === "panel") setEditingPanel(p.to);
     if (p?.kind === "renew") setRenewOpen(true);
   }
-  function discard() { const p = bar; resetEdits(); proceed(p); }
+  function discard() { const p = bar; resetEdits(); if (p?.kind !== "panel") setCorrection(null); proceed(p); }
   async function saveThenProceed() {
     const p = bar;
     if (await save()) { resetEdits(); proceed(p); }
   }
   const keepEditing = () => { setPending(null); unsavedGuard.clearPending(); };
 
-  const refresh = async () => { await qc.invalidateQueries({ queryKey: [LIST_KEY] }); await qc.invalidateQueries({ queryKey: ["/api/contract-center/attention"] }); };
+  const refresh = async () => { await qc.invalidateQueries({ queryKey: [LIST_KEY] }); await qc.invalidateQueries({ queryKey: ["/api/contract-center/attention"] });
+    await qc.invalidateQueries({ predicate: query => String(query.queryKey[0]).includes("revenue") }); };
   const api = async (method: string, url: string, body?: unknown) => (await apiRequest(method, url, body,
-    { headers: { "X-Company-Id": user!.activeCompanyId } })).json();
+    { headers: { "X-Company-Id": user!.activeCompanyId, ...correctionHeaders(correction, user!.activeCompanyId, term?.id, method, url) } })).json();
 
   /** Saves the open panel only. Resolves true when everything it owned was saved. */
   async function save(): Promise<boolean> {
@@ -222,7 +231,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
     if (panel === "scope" && seasonLine !== "snow" && !calendar.entries) {
       setErrors({ validation: translate(calendar.isError ? "sc22.calendarError" : "sc22.calendarLoading") }); return false;
     }
-    if (!dirty) { resetEdits(); return true; }
+    if (!dirty) { resetEdits(); setCorrection(null); return true; }
     const billing = panel === "billing";
     const effFlat = seasonLine !== "landscape" && (fields?.snowPricing ?? term.snowPricing) === "flat_rate";
     const problems = [
@@ -259,7 +268,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
       toast({ title: "Some changes were not saved", description: Object.entries(failures).map(([k, v]) => `${k}: ${v}`).join("; "), variant: "destructive" });
       return false;
     }
-    setEditingPanel(null); toast({ title: `${PANEL_LABEL[panel]} saved` });
+    setEditingPanel(null); setCorrection(null); toast({ title: `${PANEL_LABEL[panel]} saved` });
     return true;
   }
 
@@ -288,7 +297,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const set = term.renewalSet;
   const signedSetOwner = !laterYear && (set?.length ?? 0) > 1 && detail.terms.some(t =>
     t.renewalSet?.firstTermId === term.id && ["signed", "active"].includes(t.status));
-  const moves = (editable || signedSetOwner) && !laterYear ? term.allowedMoves ?? [] : [];
+  const moves = (ordinaryEditable || signedSetOwner) && !laterYear ? term.allowedMoves ?? [] : [];
   const coveredSigned = term.coveredBy?.find(d => d.kind === "signed");
   const source = detail.terms.find(t => t.id === detail.renewalSourceId);
   const marked = detail.notRenewing || isNotRenewing(source);
@@ -342,7 +351,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const editProps = (p: EditPanel) => ({ editable, editing: editingPanel === p, onEdit: () => openPanel(p), editDisabled: saving });
   const editBar = (p: EditPanel, canSave: boolean) => editingPanel === p && (
     <PanelEditBar id={p} saving={saving} canSave={canSave} problems={panelErrors(p)} onSave={() => void save()}
-      onCancel={() => (dirty ? setPending({ kind: "cancel" }) : resetEdits())} />
+      onCancel={() => { if (dirty) setPending({ kind: "cancel" }); else { resetEdits(); setCorrection(null); } }} />
   );
   const scopeCount = scopeBase.filter(r => r.included).length;
 
@@ -457,12 +466,24 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         {tiles}
       </div>
 
-      {!editable && <p className="text-sm text-muted-foreground rounded-md bg-muted/50 p-2" data-testid={["lost", "cancelled"].includes(term.status) ? "note-closed-season" : "note-past-season"}>{translate(["lost", "cancelled"].includes(term.status) ? "contractDocuments.closedSeason" : "contractDocuments.pastSeason")}</p>}
+      {!editable && <div className="text-sm text-muted-foreground rounded-md bg-muted/50 p-2 flex flex-wrap items-center gap-2" data-testid={["lost", "cancelled"].includes(term.status) ? "note-closed-season" : "note-past-season"}>
+        <span>{translate(["lost", "cancelled"].includes(term.status) ? "contractDocuments.closedSeason" : "contractDocuments.pastSeason")}</span>
+        {canCorrect && <Button size="sm" variant="outline" data-testid="button-correct-season" onClick={() => setCorrectionOpen(true)}>{translate("pastSeasonCorrection.button")}</Button>}
+      </div>}
+      {correcting && <div className="rounded-md border p-3 text-sm flex flex-wrap items-center gap-2" style={amberBox} data-testid="strip-correcting">
+        <span>{translate("pastSeasonCorrection.strip", { label: term.seasonLabel, reason: correction.reason })}</span>
+        <Button size="sm" variant="outline" disabled={saving} data-testid="button-correction-done" onClick={() => {
+          if (dirty) setPending({ kind: "done" }); else { resetEdits(); setCorrection(null); }
+        }}>{translate("pastSeasonCorrection.done")}</Button>
+      </div>}
+      {correctionOpen && <PastSeasonCorrectionDialog key={term.id} open onClose={() => setCorrectionOpen(false)} onStart={reason => {
+        setCorrection({ termId: term.id, companyId: user!.activeCompanyId, reason }); setCorrectionOpen(false);
+      }} />}
       {editingPanel && ["signed", "active", "renewed"].includes(term.status) && <p className="text-sm rounded-md border p-2" style={amberBox} data-testid="note-signed-edit">Changes to a signed contract are recorded in History.</p>}
       {term.needsReview && (
         <div className="rounded-md border p-3 space-y-2" style={amberBox} data-testid="banner-needs-review">
           <div className="flex items-center gap-2"><ReviewChip /><span className="text-sm font-medium">This season needs review</span>
-            {editable && <Button size="sm" className="ml-auto" onClick={markReviewed} data-testid="button-mark-reviewed">Mark reviewed</Button>}</div>
+            {ordinaryEditable && <Button size="sm" className="ml-auto" onClick={markReviewed} data-testid="button-mark-reviewed">Mark reviewed</Button>}</div>
           {reviewItems.length > 0 && <ul className="list-disc pl-5 text-sm">{reviewItems.map((r, i) => <li key={i}>{r}</li>)}</ul>}
           {errors.review && <p className="text-sm text-destructive">{errors.review}</p>}
         </div>
@@ -522,7 +543,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
             {coveredSigned && <p className="text-sm rounded-md border bg-muted/40 p-2" data-testid="note-covered-signed">
               {translate("contractDocuments.coveredSigned", { season: coveredSigned.fromSeasonLabel })}
             </p>}
-            {(editable || signedSetOwner) && (
+            {(ordinaryEditable || signedSetOwner) && (
               <div className="flex flex-wrap gap-2">
                 {(["signed", "their_form", "other"] as const).map(kind => (
                   <ContractUploadButton key={kind} label={kind === "signed" ? "Signed copy" : kind === "their_form" ? "Their form" : "Other"} testId={`upload-${kind}`}

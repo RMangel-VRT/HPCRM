@@ -1207,6 +1207,17 @@ const es = {
       results: "Opciones", select: "Seleccionar {{name}}", needCustomer: "Este estimado no tiene cliente.",
     },
   },
+  pastSeasonCorrection: {
+    button: "Corregir esta temporada",
+    title: "Corregir una temporada pasada",
+    description: "Usa esto solo para corregir una temporada ingresada incorrectamente. El cambio y tu motivo se guardan en el Historial.",
+    reason: "Motivo",
+    limit: "Ingresa un motivo de 5 a 500 caracteres.",
+    start: "Empezar a corregir",
+    cancel: "Cancelar",
+    done: "Listo",
+    strip: "Corrigiendo {{label}} — motivo: {{reason}}",
+  },
   contractDocuments: {
     view: "Ver", download: "Descargar", preview: "Vista previa del documento",
     openNewTab: "Abrir en una pestaña nueva", noPreview: "No hay vista previa disponible para este tipo de archivo.",

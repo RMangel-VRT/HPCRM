@@ -3,7 +3,7 @@ import type { AgreementTerm, RateCardItem, TermRate } from "@workspace/db";
 import {
   expandPayments, recoverPayments, paymentSummary, validateDates, validatePayments,
   validateSnow, buildScope, snapshotRates, increasedPayments, renewalDates, renewalRates,
-  assertMove, allowedMoves, displayStatus, renewalDue, selectCurrent, selectRenewalSource,
+  assertMove, allowedMoves, displayStatus, renewalDue, selectCurrent, selectRenewalSource, assertCorrectable, correctionReason,
 } from "./contractCenterService";
 import { RATE_CARD_DEFAULTS } from "../shared/contractCatalog";
 
@@ -15,6 +15,28 @@ const start = "2026-10-01", end = "2027-09-30";
 const card = RATE_CARD_DEFAULTS.map(({ key, ...r }, sortOrder) => ({ ...r, rateKey: key,
   priceText: r.priceText ?? null, minimum: r.minimum ?? null, active: true, sortOrder })) as RateCardItem[];
 const term = (overrides = {}) => ({ id: "old", status: "signed", startDate: start, endDate: end, renewedFromTermId: null, ...overrides }) as AgreementTerm;
+
+describe("deliberate past-season authorization", () => {
+  it("distinguishes missing, malformed, trimmed and doubly encoded headers", () => {
+    expect(correctionReason(undefined)).toBeUndefined();
+    expect(correctionReason(encodeURIComponent("  revisión / PDF  "))).toBe("revisión / PDF");
+    expect(correctionReason("%2520reason")).toBe("%20reason");
+    for (const value of ["", "%", "%E0%A4", "%20%20", "1234", "a".repeat(501)])
+      expect(() => correctionReason(value)).toThrow();
+    for (const value of ["a".repeat(5), "a".repeat(500)]) expect(correctionReason(value)).toBe(value);
+  });
+  it("requires the next Colorado calendar day, not the next UTC day", () => {
+    vi.useFakeTimers();
+    try {
+      const past = { status: "renewed", endDate: "2026-12-31" };
+      vi.setSystemTime(new Date("2027-01-01T06:59:59Z"));
+      expect(() => assertCorrectable(past, { accessRole: "admin" }, "Valid reason")).toThrow("This season can be edited normally");
+      vi.setSystemTime(new Date("2027-01-01T07:00:00Z"));
+      expect(() => assertCorrectable(past, { accessRole: "admin" }, "Valid reason")).not.toThrow();
+      expect(() => assertCorrectable(past, { accessRole: "office" }, "Valid reason")).toThrow("Only an admin");
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 describe("payment placement and annual totals", () => {
   it("places MSI grounds and seven fertilization payments independently", () => {

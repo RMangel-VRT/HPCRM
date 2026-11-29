@@ -1206,6 +1206,17 @@ const en = {
       results: "Choices", select: "Select {{name}}", needCustomer: "No customer on this estimate.",
     },
   },
+  pastSeasonCorrection: {
+    button: "Correct this season",
+    title: "Correct a past season",
+    description: "Use this only to fix a season that was entered wrong. The change and your reason are saved in History.",
+    reason: "Reason",
+    limit: "Enter a reason of 5–500 characters.",
+    start: "Start correcting",
+    cancel: "Cancel",
+    done: "Done",
+    strip: "Correcting {{label}} — reason: {{reason}}",
+  },
   contractDocuments: {
     view: "View", download: "Download", preview: "Document preview",
     openNewTab: "Open in new tab", noPreview: "No inline preview is available for this file type.",

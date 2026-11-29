@@ -198,6 +198,31 @@ describe("CC-ATTN serialized attention accounting", () => {
   });
 });
 describe("Contract Center lifecycle routes", () => {
+  it.each(["", "scope", "payments", "rates"])("rolls back a correction when its %s history write fails", async part => {
+    vi.spyOn(companyDay, "companyToday").mockReturnValue("2026-11-25");
+    const { termId } = await create(request(app("admin")));
+    rows("agreement_terms").find(t => t.id === termId).status = "signed";
+    const before = structuredClone(tables);
+    failTable = "term_status_history";
+    const call = part ? request(app("admin")).put(`${base}/terms/${termId}/${part}`) : request(app("admin")).patch(`${base}/terms/${termId}`);
+    await call.set("X-Company-Id", "company").set("X-Contract-Correction-Reason", "Signed%20document")
+      .send(part ? [] : { notes: "Should roll back" }).expect(500);
+    expect(tables).toEqual(before);
+  });
+  it("keeps correction decoding, outcome notes and absent-header behavior distinct", async () => {
+    vi.spyOn(companyDay, "companyToday").mockReturnValue("2026-11-25");
+    const { agreementId, termId } = await create(request(app("admin")));
+    rows("agreement_terms").find(t => t.id === termId).status = "signed";
+    const url = `${base}/terms/${termId}`;
+    await request(app("admin")).patch(url).send({ notes: "No header" }).expect(409, { message: "Past season, read only" });
+    await request(app()).patch(url).set("X-Contract-Correction-Reason", "valid").set("X-Company-Id", "company").send({ notes: "Office" }).expect(403);
+    for (const reason of ["", "%", "tiny", "x".repeat(501)])
+      await request(app("admin")).patch(url).set("X-Contract-Correction-Reason", reason).set("X-Company-Id", "company").send({ notes: "Invalid" }).expect(400);
+    await request(app("admin")).patch(url).set("X-Contract-Correction-Reason", encodeURIComponent("  PDF / revisión  ")).set("X-Company-Id", "company").send({ notes: "Fixed" }).expect(200);
+    expect(rows("term_status_history").at(-1)).toMatchObject({ changedBy: "actor", note: "Corrected past season (PDF / revisión): notes" });
+    expect((await request(app("admin")).get(`${base}/contracts/${agreementId}`).expect(200)).body.canCorrectPastSeasons).toBe(true);
+    expect((await request(app()).get(`${base}/contracts/${agreementId}`).expect(200)).body.canCorrectPastSeasons).toBe(false);
+  });
   describe("Active Customers PDF", () => {
     beforeEach(() => vi.spyOn(companyDay, "companyToday").mockReturnValue("2026-11-03"));
     const url = `${base}/active-customers.pdf`;
