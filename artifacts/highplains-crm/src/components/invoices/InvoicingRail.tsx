@@ -6,10 +6,10 @@ import { apiRequest } from "@/lib/queryClient";
 import { pendingInvoicesKey } from "@/lib/billing";
 import { companyHeaders } from "@/lib/hardscapeCatalog";
 import {
-  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH, useInvoiceList,
+  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH, useInvoiceList,
 } from "@/lib/invoices";
 
-export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review";
+export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review" | "monthly_run";
 
 export function invoicingRailSections(t: (k: string) => string, counts: { drafts: number; billing: number }): RailSection[] {
   return [
@@ -18,6 +18,9 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
       { key: "drafts", label: t("invoiceCenter.rail.drafts"), href: INVOICING_DRAFTS_PATH, badge: counts.drafts || undefined },
       { key: "in_quickbooks", label: t("invoiceCenter.rail.inQuickBooks"), href: INVOICING_IN_QBO_PATH },
       { key: "paid", label: t("invoiceCenter.rail.paid"), href: INVOICING_PAID_PATH },
+    ] },
+    { label: t("invoiceCenter.rail.runs"), items: [
+      { key: "monthly_run", label: t("invoiceCenter.rail.monthlyRun"), href: INVOICING_MONTHLY_RUN_PATH },
     ] },
     { label: t("invoiceCenter.rail.setup"), items: [
       { key: "quickbooks_review", label: t("invoiceCenter.rail.qboReview"), href: INVOICING_QBO_REVIEW_PATH },

@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { invoices, invoiceLines, invoiceNumberSequences, invoiceEvents, customers, users, type Invoice } from "@workspace/db";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
   reorderInvoiceLinesSchema, cancelInvoiceSchema, categoryAllowedOnPrefix, type CreateInvoiceInput, type PatchInvoiceInput,
-  type CreateInvoiceLineInput, type PatchInvoiceLineInput, type InvoiceStatus, type InvoiceCategory } from "@workspace/db/invoice-contracts";
+  type CreateInvoiceLineInput, type PatchInvoiceLineInput, type InvoiceStatus, type InvoiceCategory, type MonthlyRunGroup } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { normalizeQuantity } from "./estimateMath";
@@ -43,8 +43,8 @@ export async function createDraftInvoice(companyId: string, userId: string | nul
 }
 type Context = { tx: AppTransaction; invoice: Invoice };
 /** Every existing draft mutation locks the company-qualified invoice FIRST. */
-async function mutateDraft(companyId: string, id: string, work: (ctx: Context) => Promise<void>) {
-  return db.transaction(async tx => {
+async function mutateDraft(companyId: string, id: string, work: (ctx: Context) => Promise<void>, transaction?: AppTransaction) {
+  const mutate = async (tx: AppTransaction) => {
     const invoice = requireInvoice((await tx.select().from(invoices).where(invoiceWhere(companyId, id)).for("update"))[0]);
     if (invoice.status !== "draft") throw new InvoiceError(409, "INVOICE_NOT_DRAFT");
     await assertInvoiceNotClaimed(tx, companyId, id);
@@ -54,7 +54,50 @@ async function mutateDraft(companyId: string, id: string, work: (ctx: Context) =
     const { subtotalCents, laborDiscountCents, totalDiscountCents, preTaxTotalCents } = computeInvoiceTotals(lines, versionDiscounts(current));
     const [updated] = await tx.update(invoices).set({ subtotalCents, laborDiscountCents, totalDiscountCents, preTaxTotalCents, updatedAt: new Date() }).where(invoiceWhere(companyId, id)).returning();
     return invoicePayload(tx, companyId, updated);
-  });
+  };
+  return transaction ? mutate(transaction) : db.transaction(mutate);
+}
+
+/** Internal source insertion shares draft recomputation/lifecycle owners.
+ * Caller holds the Contract Center company gate and customer/month run lock. */
+export async function materializeMonthlyDraft(tx: AppTransaction, companyId: string, userId: string | null,
+  month: string, period: string, group: MonthlyRunGroup) {
+  await customerLock(tx, companyId, group.customerId);
+  let [invoice] = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
+    eq(invoices.customerId, group.customerId), eq(invoices.invoicePrefix, group.prefix),
+    eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month),
+    sql`${invoices.status} IN ('draft','issued')`)).for("update");
+  if (invoice && invoice.status !== "draft") throw new InvoiceError(409, "MONTHLY_ALREADY_ISSUED");
+  const existing = !!invoice;
+  if (!invoice) {
+    const [counter] = await tx.insert(invoiceNumberSequences).values({ companyId, prefix: group.prefix, nextValue: 1001 })
+      .onConflictDoUpdate({ target: [invoiceNumberSequences.companyId, invoiceNumberSequences.prefix],
+        set: { nextValue: sql`${invoiceNumberSequences.nextValue} + 1` } }).returning();
+    [invoice] = await tx.insert(invoices).values({ companyId, customerId: group.customerId, invoicePrefix: group.prefix,
+      invoiceSeq: counter.nextValue, kind: "monthly", periodMonth: month, txnDate: month,
+      title: `${period} ${group.prefix === "SN" ? "snow contract" : "contract billing"}`,
+      poNumber: group.poNumber, memo: group.memo, sourceSummary: `Contract · ${period}`, createdById: userId }).returning();
+    await event(tx, invoice, userId, "created", { source: "monthly", month });
+  }
+  await mutateDraft(companyId, invoice.id, async ({ tx, invoice }) => {
+    const [last] = await tx.select({ order: sql<number>`coalesce(max(${invoiceLines.displayOrder}), -1)` })
+      .from(invoiceLines).where(linesWhere(companyId, invoice.id));
+    await tx.insert(invoiceLines).values(group.lines.map((line, i) => ({
+      companyId, invoiceId: invoice.id, displayOrder: last.order + i + 1, category: line.category,
+      description: `${line.component} — ${period}`, quantity: "1", unit: "month", rateCents: line.amountCents,
+      amountCents: invoiceLineAmount("1", line.amountCents), sourceType: "term_billing_month" as const,
+      sourceId: line.paymentId, sourceLabel: line.seasonLabel, termId: line.termId, addedById: userId,
+    })));
+    if (existing && (group.poNumber || group.memo)) {
+      const additions = group.memo ?? `PO: ${group.poNumber}`;
+      if (!invoice.memo?.includes(additions)) await tx.update(invoices)
+        .set({ memo: [invoice.memo, additions].filter(Boolean).join("\n") }).where(invoiceWhere(companyId, invoice.id));
+    }
+    await event(tx, invoice, userId, "monthly_sources_added", { month, sourceIds: group.lines.map(l => l.paymentId),
+      contractNames: [...new Set(group.lines.map(l => `${l.seasonLabel} · ${l.form}`))],
+      contracts: [...new Map(group.lines.map(l => [l.termId, { termId: l.termId, seasonLabel: l.seasonLabel, form: l.form, billingType: l.billingType }])).values()] });
+  }, tx);
+  return { id: invoice.id, created: !existing };
 }
 export async function patchDraftInvoice(companyId: string, userId: string | null, id: string, raw: PatchInvoiceInput) {
   const input = patchInvoiceSchema.parse(raw);
@@ -79,7 +122,7 @@ function checkCategory(invoice: Invoice, category: InvoiceCategory) {
 async function lineFor(tx: AppTransaction, companyId: string, id: string, lineId: string) {
   const line = requireInvoice((await tx.select().from(invoiceLines)
     .where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId))))[0]);
-  if (line.sourceType !== "manual") throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
+  if (line.sourceType !== "manual" && line.sourceType !== "term_billing_month") throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
   return line;
 }
 export async function createInvoiceLine(companyId: string, userId: string | null, id: string, raw: CreateInvoiceLineInput) {

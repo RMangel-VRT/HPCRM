@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   emailInvoice: vi.fn(), previewInvoiceEmail: vi.fn(),
   updateQboInvoice: vi.fn(), acknowledgeInvoiceDrift: vi.fn(),
   paymentPullStatus: vi.fn(), pullPayments: vi.fn(), requestPaymentRefresh: vi.fn(),
+  previewMonthlyRun: vi.fn(), createMonthlyRun: vi.fn(), saveComponentCategories: vi.fn(), monthlyRunReminder: vi.fn(),
 }));
 vi.mock("../services/invoices", () => mocks);
 vi.mock("../services/invoiceReads", () => mocks);
@@ -21,12 +22,17 @@ vi.mock("../services/invoiceQbo", () => mocks);
 vi.mock("../services/invoiceIssuedPdf", () => mocks);
 vi.mock("../services/invoiceEmail", () => mocks);
 vi.mock("../services/invoicePayments", () => mocks);
+vi.mock("../services/invoiceMonthly", () => mocks);
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerInvoiceRoutes } from "./invoices";
 import { InvoiceError } from "../services/invoiceErrors";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 
 const endpoints = [
+  ["get", "/api/invoices/runs/monthly?month=2032-12-01", {}, "previewMonthlyRun", 200],
+  ["post", "/api/invoices/runs/monthly", { month: "2032-12-01" }, "createMonthlyRun", 200],
+  ["put", "/api/invoices/runs/monthly/categories", { components: ["Branch"], category: "grounds_contract" }, "saveComponentCategories", 200],
+  ["get", "/api/invoices/runs/monthly/reminder", {}, "monthlyRunReminder", 200],
   ["post", "/api/invoices/payments/refresh", { force: true }, "pullPayments", 200],
   ["get", "/api/invoices/payments/status", {}, "paymentPullStatus", 200],
   ["post", "/api/invoices/i/repush", {}, "updateQboInvoice", 200],

@@ -13,6 +13,7 @@ import {
   defaultQboType, isCacheStale, parseConflict, scopeOf, sendJson,
   type DuplicateConflict, type IncomeAccount, type ItemCacheResponse, type PullResult, type QboItemType, type Umbrella, type UmbrellasResponse,
 } from "@/lib/estimateSettings";
+import { isContractItemKey } from "@/lib/invoices";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
 import { EstimatesRail } from "@/components/nav/estimatesRail";
 import { Button } from "@/components/ui/button";
@@ -157,7 +158,7 @@ function CreateDialog({ umbrella, ctx, onClose }: { umbrella: Umbrella; ctx: Ctx
   const { toast } = useToast();
   const qc = useQueryClient();
   const [name, setName] = useState(umbrella.label);
-  const [type, setType] = useState<QboItemType>(defaultQboType(umbrella.key));
+  const [type, setType] = useState<QboItemType>(isContractItemKey(umbrella.key) ? "Service" : defaultQboType(umbrella.key));
   const [incomeAccountId, setIncomeAccountId] = useState<string | undefined>(undefined);
   const [errors, setErrors] = useState<{ name?: string; account?: string; form?: string }>({});
   const [conflict, setConflict] = useState<DuplicateConflict | null>(null);
@@ -315,7 +316,9 @@ function QuickBooksSetupContent() {
 
   const umbrellas = [...(data?.items ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
   const writeEnabled = !!data?.qboWriteEnabled;
-  const linkedCount = umbrellas.filter((u) => u.bindingStatus === "active").length;
+  const estimateUmbrellas = umbrellas.filter((u) => !isContractItemKey(u.key));
+  const contractUmbrellas = umbrellas.filter((u) => isContractItemKey(u.key));
+  const linkedCount = estimateUmbrellas.filter((u) => u.bindingStatus === "active").length;
   const lang = i18n.language;
   const open = (mode: "link" | "create", umbrella: Umbrella) => setDialog({ mode, umbrella, n: Date.now() });
 
@@ -334,37 +337,7 @@ function QuickBooksSetupContent() {
     );
   };
 
-  return (
-    <TooltipProvider delayDuration={150}>
-      <SectionRailLayout rail={<EstimatesRail activeKey="quickbooks" />}>
-        <div className="mx-auto max-w-5xl" data-testid="page-quickbooks-setup">
-          <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[hsl(var(--rail-active-icon))]">{t("estimates.settings")}</p>
-              <h1 className="mt-1 text-2xl font-bold tracking-tight" data-testid="text-page-title">{t("qboSetup.title")}</h1>
-              <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("qboSetup.subtitle")}</p>
-            </div>
-            {data && <p className="text-sm font-semibold tabular-nums" data-testid="text-progress">{t("qboSetup.progress", { done: linkedCount })}</p>}
-          </header>
-
-          {data && !writeEnabled && (
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[hsl(var(--est-warn))]/40 bg-[hsl(var(--est-warn))]/5 px-4 py-3 text-sm" data-testid="banner-write-disabled">
-              <span>{isAdmin ? t("qboSetup.writeDisabledAdmin") : t("qboSetup.writeDisabledOffice")}</span>
-              {isAdmin && <Link href={QBO_WRITE_SETTINGS_PATH} className="font-semibold text-primary hover:underline" data-testid="link-qbo-settings">{t("qboSetup.openSettings")}</Link>}
-            </div>
-          )}
-
-          <section className="mt-5 overflow-hidden rounded-md border bg-card" data-testid="card-umbrellas">
-            {isError ? (
-              <div role="alert" className="flex flex-col items-start gap-3 bg-destructive/5 p-5" data-testid="umbrellas-error">
-                <p className="text-sm">{t("qboSetup.loadError")}</p>
-                <Button variant="outline" onClick={() => refetch()} data-testid="button-retry">{t("qboSetup.retry")}</Button>
-              </div>
-            ) : isLoading ? (
-              <div role="status" aria-label={t("qboSetup.loading")} className="space-y-2 p-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
-            ) : (
-              <ul>
-                {umbrellas.map((u) => {
+  const renderRow = (u: Umbrella) => {
                   const linked = u.bindingStatus !== "unlinked" && !!u.qboItemId;
                   const warn = u.bindingStatus === "missing" || u.bindingStatus === "inactive";
                   return (
@@ -408,10 +381,50 @@ function QuickBooksSetupContent() {
                       </div>
                     </li>
                   );
-                })}
+  };
+
+  return (
+    <TooltipProvider delayDuration={150}>
+      <SectionRailLayout rail={<EstimatesRail activeKey="quickbooks" />}>
+        <div className="mx-auto max-w-5xl" data-testid="page-quickbooks-setup">
+          <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[hsl(var(--rail-active-icon))]">{t("estimates.settings")}</p>
+              <h1 className="mt-1 text-2xl font-bold tracking-tight" data-testid="text-page-title">{t("qboSetup.title")}</h1>
+              <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("qboSetup.subtitle")}</p>
+            </div>
+            {data && <p className="text-sm font-semibold tabular-nums" data-testid="text-progress">{t("qboSetup.progress", { done: linkedCount })}</p>}
+          </header>
+
+          {data && !writeEnabled && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[hsl(var(--est-warn))]/40 bg-[hsl(var(--est-warn))]/5 px-4 py-3 text-sm" data-testid="banner-write-disabled">
+              <span>{isAdmin ? t("qboSetup.writeDisabledAdmin") : t("qboSetup.writeDisabledOffice")}</span>
+              {isAdmin && <Link href={QBO_WRITE_SETTINGS_PATH} className="font-semibold text-primary hover:underline" data-testid="link-qbo-settings">{t("qboSetup.openSettings")}</Link>}
+            </div>
+          )}
+
+          <section className="mt-5 overflow-hidden rounded-md border bg-card" data-testid="card-umbrellas">
+            {isError ? (
+              <div role="alert" className="flex flex-col items-start gap-3 bg-destructive/5 p-5" data-testid="umbrellas-error">
+                <p className="text-sm">{t("qboSetup.loadError")}</p>
+                <Button variant="outline" onClick={() => refetch()} data-testid="button-retry">{t("qboSetup.retry")}</Button>
+              </div>
+            ) : isLoading ? (
+              <div role="status" aria-label={t("qboSetup.loading")} className="space-y-2 p-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
+            ) : (
+              <ul>
+                {estimateUmbrellas.map(renderRow)}
               </ul>
             )}
           </section>
+
+          {contractUmbrellas.length > 0 && !isError && !isLoading && (
+            <section className="mt-6" data-testid="group-contract-billing">
+              <h2 className="text-sm font-semibold">{t("qboSetup.contractGroup")}</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">{t("qboSetup.contractGroupBody")}</p>
+              <ul className="mt-2 overflow-hidden rounded-md border bg-card">{contractUmbrellas.map(renderRow)}</ul>
+            </section>
+          )}
 
           <section className="mt-6 rounded-md border border-dashed bg-muted/30 p-5 opacity-70" aria-disabled="true" data-testid="panel-cleanup-teaser">
             <div className="flex flex-wrap items-start justify-between gap-3">

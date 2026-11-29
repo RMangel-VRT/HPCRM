@@ -1,15 +1,16 @@
 import { Router, type RequestHandler } from "express";
 import { z } from "zod/v4";
-import { UMBRELLA_KEYS } from "@workspace/db";
+import { QBO_ITEM_KEYS, CONTRACT_ITEM_KEYS } from "@workspace/db";
 import type { UserWithContext } from "../auth";
 import { estimateAccess } from "../lib/estimateAccess";
 import { storage } from "../storage";
 import { isQboWriteEnabled } from "../services/qboClient";
 import { cachedItems, createItem, incomeAccounts, linkItem, listUmbrellas, pullItems, QboItemError, unlinkItem } from "../services/qboItems";
 import { logger } from "../lib/logger";
+import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 
 const router = Router();
-const keySchema = z.object({ key: z.enum(UMBRELLA_KEYS) }).strict();
+const keySchema = z.object({ key: z.enum(QBO_ITEM_KEYS) }).strict();
 const linkSchema = keySchema.extend({ qboItemId: z.string().trim().min(1).max(200) });
 const createSchema = keySchema.extend({
   name: z.string().trim().min(1).max(100), incomeAccountId: z.string().trim().min(1).max(200),
@@ -31,11 +32,18 @@ const connected: RequestHandler = async (req, res, next) => {
     next();
   } catch (err) { next(err); }
 };
+const contractFeature: RequestHandler = async (req, res, next) => {
+  if ((CONTRACT_ITEM_KEYS as readonly string[]).includes(req.body?.key) &&
+    !await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId)) {
+    res.status(404).json({ message: "Invoice Center is disabled" }); return;
+  }
+  next();
+};
 // Only these exact new paths use this gate; existing OAuth/admin routes are unchanged.
 router.get("/umbrellas", estimateAccess, handle(async (req, res) => {
   const companyId = (req.user as UserWithContext).activeCompanyId;
-  const [items, qboWriteEnabled] = await Promise.all([listUmbrellas(companyId), isQboWriteEnabled(companyId)]);
-  res.json({ items, qboWriteEnabled });
+  const [items, qboWriteEnabled, contractEnabled] = await Promise.all([listUmbrellas(companyId), isQboWriteEnabled(companyId), isInvoiceCenterEnabled(companyId)]);
+  res.json({ items: contractEnabled ? items : items.filter(i => !(CONTRACT_ITEM_KEYS as readonly string[]).includes(i.key)), qboWriteEnabled });
 }));
 router.post("/items/pull", estimateAccess, connected, handle(async (req, res) => { res.json(await pullItems((req.user as UserWithContext).activeCompanyId)); }));
 router.get("/items/cache", estimateAccess, handle(async (req, res) => {
@@ -44,19 +52,19 @@ router.get("/items/cache", estimateAccess, handle(async (req, res) => {
   res.json(await cachedItems((req.user as UserWithContext).activeCompanyId, parsed.data.search, parsed.data.type));
 }));
 router.get("/items/income-accounts", estimateAccess, connected, handle(async (req, res) => { res.json(await incomeAccounts((req.user as UserWithContext).activeCompanyId)); }));
-router.post("/umbrellas/link", estimateAccess, handle(async (req, res) => {
+router.post("/umbrellas/link", estimateAccess, contractFeature, handle(async (req, res) => {
   const parsed = linkSchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: "Valid key and qboItemId are required" }); return; }
   await linkItem((req.user as UserWithContext).activeCompanyId, parsed.data.key, parsed.data.qboItemId);
   res.json({ ok: true });
 }));
-router.post("/umbrellas/unlink", estimateAccess, handle(async (req, res) => {
+router.post("/umbrellas/unlink", estimateAccess, contractFeature, handle(async (req, res) => {
   const parsed = keySchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: "Valid key is required" }); return; }
   await unlinkItem((req.user as UserWithContext).activeCompanyId, parsed.data.key);
   res.json({ ok: true });
 }));
-router.post("/umbrellas/create-in-qbo", estimateAccess, connected, handle(async (req, res) => {
+router.post("/umbrellas/create-in-qbo", estimateAccess, contractFeature, connected, handle(async (req, res) => {
   const companyId = (req.user as UserWithContext).activeCompanyId;
   if (!await isQboWriteEnabled(companyId)) {
     res.status(403).json({ message: "QuickBooks write access is disabled. Enable it in Settings → Features.", writeDisabled: true }); return;

@@ -20,3 +20,10 @@ and mistake an archived tool configuration for a second active configuration.
 Rebuild shared declarations from the actual final source before leaf checks if a
 temporary source swap may have occurred. Never present mixed-source counts as a
 clean baseline.
+
+Include cross-artifact imports, not just the package being checked, and build
+the archive's referenced library declarations before checking its leaf package.
+
+**Why:** An API test can import frontend helpers. Omitting that sibling removes
+its existing diagnostics and adds missing-module errors; omitting declaration
+builds adds missing-output errors. Neither result is a valid baseline delta.

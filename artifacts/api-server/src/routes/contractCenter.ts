@@ -13,6 +13,7 @@ import { RATE_CARD_DEFAULTS } from "../shared/contractCatalog";
 import { planLegacyCopy } from "../lib/contractCenterCopy";
 import { registerContractCenterLifecycle } from "./contractCenterLifecycle";
 import { registerContractAudit } from "./contractAudit";
+import { canSeeBilling } from "../lib/billing";
 
 function authorize(req: Request, res: Response, allowOffice: boolean): UserWithContext | null {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
@@ -20,7 +21,11 @@ function authorize(req: Request, res: Response, allowOffice: boolean): UserWithC
     return null;
   }
   const user = req.user as UserWithContext;
-  if (!user.isSuperAdminBool && user.accessRole !== "admin" && !(allowOffice && user.accessRole === "office")) {
+  // Billing may clear only this owner-owned review flag, not generally edit contracts.
+  const billingReview = allowOffice && canSeeBilling(user) && req.method === "PATCH" &&
+    /^\/api\/contract-center\/terms\/[^/]+$/.test(req.path) &&
+    req.body?.needsReview === false && Object.keys(req.body).length === 1;
+  if (!user.isSuperAdminBool && user.accessRole !== "admin" && !(allowOffice && user.accessRole === "office") && !billingReview) {
     res.status(403).json({ message: "Forbidden" });
     return null;
   }

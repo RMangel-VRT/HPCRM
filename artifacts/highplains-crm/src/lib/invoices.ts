@@ -15,6 +15,23 @@ export const INVOICING_PAID_PATH = `${INVOICING_BASE}/paid`;
 export const INVOICING_QBO_REVIEW_PATH = `${INVOICING_BASE}/quickbooks-review`;
 export const QBO_ITEMS_SETTINGS_PATH = "/dashboard/estimates/settings/quickbooks";
 export const QBO_CUSTOMERS_PATH = "/dashboard/settings/qbo-customers";
+export const MONTHLY_RUN_API = `${INVOICES_API}/runs/monthly`;
+export const INVOICING_MONTHLY_RUN_PATH = `${INVOICING_BASE}/runs/monthly`;
+/** Contract billing item keys for the QuickBooks setup card; estimates keep their six UMBRELLA_KEYS. */
+import { CONTRACT_ITEM_KEYS, type ContractItemKey } from "@shared/estimateSetup";
+export { CONTRACT_ITEM_KEYS, type ContractItemKey };
+export const isContractItemKey = (k: string): k is ContractItemKey => (CONTRACT_ITEM_KEYS as readonly string[]).includes(k);
+/** First day of next month in Colorado time, as YYYY-MM-01. */
+export function nextMonthStart(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/Denver", year: "numeric", month: "numeric" }).formatToParts(now);
+  const y = Number(parts.find((p) => p.type === "year")?.value); const m = Number(parts.find((p) => p.type === "month")?.value);
+  const ny = m === 12 ? y + 1 : y; const nm = m === 12 ? 1 : m + 1;
+  return `${ny}-${String(nm).padStart(2, "0")}-01`;
+}
+export const monthlyRunKeys = {
+  run: (companyId: string, userId: string, month: string) => [INVOICES_API, companyId, userId, "monthly-run", month] as const,
+  reminder: (companyId: string, userId: string) => [INVOICES_API, companyId, userId, "monthly-reminder"] as const,
+};
 export const invoiceEditorPath = (id: string) => `${INVOICING_BASE}/invoices/${encodeURIComponent(id)}`;
 export const isInvoicingPage = (location: string) => location === INVOICING_BASE || location.startsWith(`${INVOICING_BASE}/`);
 
@@ -52,7 +69,7 @@ export async function invoiceGet<T>(url: string, companyId: string, signal?: Abo
     return await (res.json() as Promise<T>);
   } catch (error) { noteInvoiceError(error, companyId); throw error; }
 }
-export async function invoiceSend<T>(method: "POST" | "PATCH" | "DELETE", url: string, companyId: string, body?: unknown): Promise<T> {
+export async function invoiceSend<T>(method: "POST" | "PATCH" | "PUT" | "DELETE", url: string, companyId: string, body?: unknown): Promise<T> {
   try {
     const res = await apiRequest(method, url, body, { headers: companyHeaders(companyId) });
     return await (res.json() as Promise<T>);

@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   cachedItems: vi.fn(), createItem: vi.fn(), incomeAccounts: vi.fn(), linkItem: vi.fn(), listUmbrellas: vi.fn(),
   pullItems: vi.fn(), unlinkItem: vi.fn(), connection: vi.fn(), writeEnabled: vi.fn(),
+  invoiceEnabled: vi.fn(),
 }));
 vi.mock("../storage", () => ({ storage: { getQboConnection: mocks.connection } }));
 vi.mock("../services/qboClient", () => ({ isQboWriteEnabled: mocks.writeEnabled }));
+vi.mock("../services/invoiceFeature", () => ({ isInvoiceCenterEnabled: mocks.invoiceEnabled }));
 vi.mock("../services/qboItems", async original => {
   const actual = await original<typeof import("../services/qboItems")>();
   return { ...actual, ...mocks };
@@ -23,8 +25,20 @@ function appFor(role: string | null = "admin", company: string | null = "a") {
 }
 const paths = [["get", "/umbrellas"], ["post", "/items/pull"], ["get", "/items/cache"], ["get", "/items/income-accounts"],
   ["post", "/umbrellas/link"], ["post", "/umbrellas/unlink"], ["post", "/umbrellas/create-in-qbo"]] as const;
+it("hides and rejects contract item setup while Invoice Center is off", async () => {
+  mocks.listUmbrellas.mockResolvedValue([{ key: "plants" }, { key: "grounds_contract" }]);
+  expect((await request(appFor()).get("/api/qbo/umbrellas")).body.items).toEqual([{ key: "plants" }]);
+  expect((await request(appFor()).post("/api/qbo/umbrellas/link").send({ key: "grounds_contract", qboItemId: "id" })).status).toBe(404);
+  mocks.invoiceEnabled.mockResolvedValue(true);
+  expect((await request(appFor()).get("/api/qbo/umbrellas")).body.items).toHaveLength(2);
+  for (const key of ["grounds_contract", "chemical_contract", "snow_contract", "snow_services"]) {
+    expect((await request(appFor()).post("/api/qbo/umbrellas/link").send({ key, qboItemId: "id" })).status).toBe(200);
+    expect(mocks.linkItem).toHaveBeenLastCalledWith("a", key, "id");
+  }
+});
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.invoiceEnabled.mockResolvedValue(false);
   mocks.connection.mockResolvedValue({ status: "connected" }); mocks.writeEnabled.mockResolvedValue(false);
   mocks.listUmbrellas.mockResolvedValue([]); mocks.cachedItems.mockResolvedValue({ items: [], lastPulledAt: null });
   mocks.incomeAccounts.mockResolvedValue([]); mocks.pullItems.mockResolvedValue({ pulled: 0 }); mocks.createItem.mockResolvedValue({ qboId: "new" });

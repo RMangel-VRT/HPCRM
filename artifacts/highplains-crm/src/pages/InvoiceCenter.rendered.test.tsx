@@ -256,6 +256,17 @@ function mountEditor() {
 void openEditor;
 
 describe("Draft editor", () => {
+  it("IC7: monthly contract-month lines edit and delete like manual lines on a draft", async () => {
+    const l = line("m1", { category: "grounds_contract", description: "Contract — December 2026", quantity: "1.00", unit: "month", rateCents: 125000,
+      amountCents: 125000, sourceType: "term_billing_month", sourceId: "bm1", sourceLabel: "2026" });
+    editorRoutes({}, inv({ invoicePrefix: "MA", number: "MA-1047", kind: "monthly", lines: [l] }));
+    mountEditor();
+    const desc = await screen.findByTestId("input-line-description-m1");
+    expect(desc.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByTestId("select-line-category-m1").hasAttribute("disabled")).toBe(false);
+    expect(screen.getByTestId("button-line-delete-m1")).toBeTruthy();
+    expect(screen.getByTestId("chip-line-source-m1").textContent).toBe("2026");
+  });
   it("renders header, saves the title and details on blur, and activity in plain words", async () => {
     editorRoutes({ "PATCH /api/invoices/i1": (b: Record<string, unknown>) => inv({ ...b }) });
     mountEditor();

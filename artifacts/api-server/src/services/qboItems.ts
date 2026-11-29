@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { qboItemCache, qboUmbrellaItems, UMBRELLA_DEFAULTS, type QboItemCache } from "@workspace/db";
+import { qboItemCache, qboUmbrellaItems, UMBRELLA_DEFAULTS, CONTRACT_ITEM_DEFAULTS, type QboItemCache } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { qboRequest } from "./qboClient";
 
@@ -37,7 +37,7 @@ async function serialized<T>(companyId: string, work: (tx: AppTransaction) => Pr
   });
 }
 export async function provisionUmbrellas(companyId: string, tx: AppTransaction | typeof db = db) {
-  await tx.insert(qboUmbrellaItems).values(UMBRELLA_DEFAULTS.map((row, sortOrder) => ({ ...row, companyId, sortOrder })))
+  await tx.insert(qboUmbrellaItems).values([...UMBRELLA_DEFAULTS, ...CONTRACT_ITEM_DEFAULTS].map((row, sortOrder) => ({ ...row, companyId, sortOrder })))
     .onConflictDoNothing({ target: [qboUmbrellaItems.companyId, qboUmbrellaItems.key] });
 }
 async function upsert(tx: AppTransaction, companyId: string, row: CachedItem, fetchedAt: Date) {
@@ -144,7 +144,7 @@ export async function incomeAccounts(companyId: string) {
   }
 }
 export function defaultItemType(key: string) {
-  return ["landscape_labor", "irrigation_labor", "fees_surcharges"].includes(key) ? "Service" as const : "NonInventory" as const;
+  return ["landscape_labor", "irrigation_labor", "fees_surcharges", ...CONTRACT_ITEM_DEFAULTS.map(r => r.key)].includes(key) ? "Service" as const : "NonInventory" as const;
 }
 export async function createItem(companyId: string, input: { key: string; name: string; type?: "Service" | "NonInventory"; incomeAccountId: string }) {
   let remoteCreated = false;

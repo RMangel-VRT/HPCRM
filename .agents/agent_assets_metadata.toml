@@ -686,3 +686,45 @@ mtime_ms = 1795647362116
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/13c23401-4889-4acd-9120-92cfecab3b31/57dc1173-3865-4989-9179-d75ff279b578"
 storage_version_token = "1795647475050504"
 content_type = "image/png"
+
+[[outputs]]
+id = "PAbvUjBhyvOdyFWHbfxqo"
+uri = "file://generated-artifacts/ic7/01-monthly-run-before-drafts.png"
+type = "image"
+title = "Monthly billing — before drafts"
+description = "Disposable local company: next-month tiles and two branch-category exceptions."
+logical_id = "42f09e2b-177f-4ab2-9718-de9f1217e30f"
+content_hash = "sha256:8046912519b8a810cc1f3859331ca6e29c848f455fd147ffe1f28c266a95ea4f"
+size = 204996
+mtime_ms = 1795726738032
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/42f09e2b-177f-4ab2-9718-de9f1217e30f/f11be815-af8a-4ed1-97fc-76d7eef0d279"
+storage_version_token = "1795727181279997"
+content_type = "image/png"
+
+[[outputs]]
+id = "8OX_KnxUD4p5mnH4beZG3"
+uri = "file://generated-artifacts/ic7/02-monthly-run-after-create-drafts.png"
+type = "image"
+title = "Monthly billing — three drafts created"
+description = "Two MA drafts and one SN draft; the parent retains its branch lines."
+logical_id = "f1896b88-420c-41b7-8344-0c9a22bf03bf"
+content_hash = "sha256:fc98c8bec76979e3e9631667bac3913ca97eb9eebcc76af8120990d0977538b3"
+size = 203850
+mtime_ms = 1795726770441
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/f1896b88-420c-41b7-8344-0c9a22bf03bf/d2cfa02e-941a-4774-a6d0-4c2ffe1f12e8"
+storage_version_token = "1795727181873601"
+content_type = "image/png"
+
+[[outputs]]
+id = "CaRfrwPAizICvawxdiz_h"
+uri = "file://generated-artifacts/ic7/03-monthly-run-push-failed.png"
+type = "image"
+title = "Monthly billing — blocked push and Retry"
+description = "Local safety check, not a successful sandbox push: missing item setup blocks all external writes."
+logical_id = "cebb41ea-1af8-4743-b546-3fe46bcf3a9a"
+content_hash = "sha256:dc577dc92552cbc92b921a214b0c08cdb27483eed73a8d641d1ba6b662afe27c"
+size = 201139
+mtime_ms = 1795726804773
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/cebb41ea-1af8-4743-b546-3fe46bcf3a9a/e2085567-d86c-45b5-add8-2a77a79c3930"
+storage_version_token = "1795727182419843"
+content_type = "image/png"

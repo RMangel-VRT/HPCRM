@@ -5,6 +5,10 @@ export { ESTIMATE_UNITS, normalizeEstimateUnit, formatEstimateUnit } from "../..
 
 export const UMBRELLA_KEYS = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges"] as const;
 export type UmbrellaKey = (typeof UMBRELLA_KEYS)[number];
+/** QuickBooks items for contract billing; never offered in estimate pickers (those stay on the six UMBRELLA_KEYS). */
+export const CONTRACT_ITEM_KEYS = ["grounds_contract", "chemical_contract", "snow_contract", "snow_services"] as const;
+export type ContractItemKey = (typeof CONTRACT_ITEM_KEYS)[number];
+export type QboItemKey = UmbrellaKey | ContractItemKey;
 export const UMBRELLA_DEFAULTS = [
   { key: "plants", label: "Plants", description: "Trees, shrubs, perennials and other plant material." },
   { key: "landscape_materials", label: "Landscape Materials", description: "Mulch, soil, rock, pavers and other landscape materials." },
@@ -56,7 +60,7 @@ export interface EstimateQuickItem {
   createdAt?: string; updatedAt?: string;
 }
 export interface QboUmbrellaItem {
-  id: string; key: UmbrellaKey; label: string; description: string | null; qboItemId: string | null; qboItemName: string | null;
+  id: string; key: QboItemKey; label: string; description: string | null; qboItemId: string | null; qboItemName: string | null;
   qboItemType: QboItemType | string | null; qboSyncedAt: string | null; sortOrder: number;
 }
 export interface QboItemCacheRow { qboId: string; name: string; type: string; incomeAccountName: string | null; active: boolean; fetchedAt: string }

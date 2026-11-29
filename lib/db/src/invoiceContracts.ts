@@ -4,6 +4,7 @@ import { estimateQuantitySchema, estimateDiscountInputSchema, type EstimateDisco
 import { isCalendarDate } from "./schema/calendarDate";
 export { isCalendarDate } from "./schema/calendarDate";
 export * from "./invoiceEmailContracts";
+export * from "./invoiceMonthlyContracts";
 
 export const INVOICE_PREFIXES = ["MA", "SN", "PR"] as const;
 export const INVOICE_KINDS = ["standalone", "monthly"] as const;
@@ -104,7 +105,13 @@ export type InvoiceReadinessWarning = { code: "RATE_DIFFERS_FROM_CONTRACT"; line
   | { code: "LABOR_DISCOUNT_NO_LABOR_LINES" | "DISCOUNT_CAPPED" | "NO_BILLING_EMAIL" };
 export interface InvoicePushReadiness { ready: boolean; problems: InvoiceReadinessProblem[]; warnings: InvoiceReadinessWarning[] }
 export interface InvoiceListItemDto extends InvoiceDto { number: string; customerName: string; lineCount: number; unpricedCount: number; pushReadiness: InvoicePushReadiness }
-export interface InvoiceDetailDto extends InvoiceListItemDto { lines: InvoiceLineDto[]; propertyAddress: string; lastPushError?: { code: string; message: string } | null }
+export interface InvoiceDetailDto extends InvoiceListItemDto {
+  lines: InvoiceLineDto[]; propertyAddress: string; lastPushError?: { code: string; message: string } | null;
+  monthlyContext?: {
+    contractName: string; contracts: Array<{ seasonLabel: string; form: string; billingType: string }>;
+    recipientCount: number; termsLabel: string | null;
+  };
+}
 export interface InvoiceEventDto {
   id: string; companyId: string; invoiceId: string; revision: number; kind: string;
   detail: unknown; actorId: string | null; createdAt: string;

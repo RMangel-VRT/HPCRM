@@ -44,8 +44,24 @@ async function compose(tx: AppTransaction, invoice: Invoice, input: { subject?: 
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id),
       eq(invoiceLines.sourceType, "ticket"))).orderBy(desc(tickets.completedAt));
   const completedAt = completed.length && completed.every(t => t.at) ? completed[0].at : null;
+  // Read invoice-owned snapshots, never mutable Contract Center values.
+  const monthlyLines = invoice.kind === "monthly" ? await tx.select({ sourceLabel: invoiceLines.sourceLabel })
+    .from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id),
+      eq(invoiceLines.sourceType, "term_billing_month"))).orderBy(invoiceLines.displayOrder) : [];
+  const monthlyEvents = monthlyLines.length ? await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents)
+    .where(and(eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoice.id),
+      eq(invoiceEvents.kind, "monthly_sources_added"))).orderBy(invoiceEvents.createdAt, invoiceEvents.id) : [];
+  const names = monthlyEvents.flatMap(e => {
+    const detail = e.detail as { contractNames?: unknown } | null;
+    return Array.isArray(detail?.contractNames) ? detail.contractNames.filter((n): n is string => typeof n === "string") : [];
+  });
+  const contractName = monthlyLines.length ? [...new Set(names.length ? names : monthlyLines.map(l => l.sourceLabel).filter(Boolean))].join("; ") : undefined;
+  const paymentOf = invoice.kind === "monthly" && invoice.periodMonth
+    ? `your ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${invoice.periodMonth}T12:00:00Z`))} payment`
+    : undefined;
   const rendered = await buildInvoiceEmail({ invoice: { ...invoice, number, customerName: customer.name },
     company: await loadEmailCompany(companyId, tx), attachment, connection: tx, ...input,
+    contractName, paymentOf,
     completedDate: completedAt ? companyDateString(completedAt) : null });
   return { attachment, pdf, rendered, customer };
 }

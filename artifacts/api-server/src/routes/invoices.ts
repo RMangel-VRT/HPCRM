@@ -20,6 +20,8 @@ import { previewEstimateRates } from "../services/estimateRates";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
   deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice } from "../services/invoices";
+import { monthlyRunInput, componentCategoryInput } from "@workspace/db/invoice-contracts";
+import { previewMonthlyRun, createMonthlyRun, saveComponentCategories, monthlyRunReminder } from "../services/invoiceMonthly";
 
 const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) => {
   try { await fn(req, res, next); } catch (error) {
@@ -49,6 +51,19 @@ export function registerInvoiceRoutes(app: Express) {
       res.status(404).json({ error: "INVOICE_CENTER_DISABLED" }); return;
     }
     next();
+  }));
+  router.get("/runs/monthly/reminder", handle(async (req, res) => {
+    res.json(await monthlyRunReminder((req.user as UserWithContext).activeCompanyId));
+  }));
+  router.get("/runs/monthly", handle(async (req, res) => {
+    res.json(await previewMonthlyRun((req.user as UserWithContext).activeCompanyId, monthlyRunInput.parse(req.query).month));
+  }));
+  router.post("/runs/monthly", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    res.json(await createMonthlyRun(u.activeCompanyId, u.id, monthlyRunInput.parse(req.body)));
+  }));
+  router.put("/runs/monthly/categories", handle(async (req, res) => {
+    res.json(await saveComponentCategories((req.user as UserWithContext).activeCompanyId, componentCategoryInput.parse(req.body)));
   }));
   router.get("/", handle(async (req, res) => {
     const companyId = (req.user as UserWithContext).activeCompanyId;

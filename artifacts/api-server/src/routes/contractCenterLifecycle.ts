@@ -37,6 +37,7 @@ import { renderDocumentPdf } from "../services/documents/render";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { loadMergeCandidates, mergeSeparateAgreement } from "../lib/contractMerge";
 import { latestMatchingSeason, matchesNewContract, nextSeasonConflict } from "../../../../lib/db/src/contractNextSeason";
+import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 
 type Authorize = (req: Request, res: Response) => UserWithContext | null;
 type UploadSession = Session & { contractCenterUploads?: Record<string, { companyId: string; termId: string }> };
@@ -188,6 +189,9 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
     res.status(201).json(detail);
   }));
   app.patch("/api/contract-center/terms/:termId", handle(async (req, res, user) => {
+    if (!user.isSuperAdminBool && !["admin", "office"].includes(user.accessRole) &&
+      !await isInvoiceCenterEnabled(user.activeCompanyId))
+      throw new ContractCenterError(403, "Invoice Center is disabled");
     const parsed = termFieldsSchema.partial().parse(req.body);
     const updates = pickProvided(parsed, req.body);
     if (!Object.keys(updates).length) throw new ContractCenterError(400, "Nothing to update");

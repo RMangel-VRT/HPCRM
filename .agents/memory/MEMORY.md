@@ -6,6 +6,7 @@
 - [Task name conflicts](task-name-conflict-policy.md) — Task backfill must not claim custom exact-name Task rows after the conversion deliberately skips them.
 - [Task billing terminology](task-billing-terminology.md) — client Billable labels deliberately differ from the server's legacy billing label; campaign categories keep their own terminology.
 - [Invoice Center direction](invoice-center-direction.md) — current rules override historical plans; source-owned PR/MA/SN, frozen contract rates and staged legacy-billing rollout.
+- [Billing source identity](billing-source-identity.md) — invoice claims must survive ordinary owner schedule saves; replacement row IDs must never create duplicate charges.
 - [Workspace declaration baselines](workspace-declaration-baselines.md) — refresh emitted library types before attributing missing schema fields to leaf-package changes.
 - [Isolated baseline checks](isolated-baseline-checks.md) — use a separate HEAD archive, never repo-wide stash while collaborators work; exclude new files and retain full logs.
 - [Cross-artifact query types](cross-artifact-query-types.md) — separate TanStack Query installs can make QueryClient types incompatible even when their public APIs match.

@@ -8,13 +8,21 @@ export { billingMonth } from "./companyDay";
 
 /** Payment dates own the schedule, including explicitly permitted pre-start payments. */
 export async function loadContractRevenueRows(reader: Reader, companyId: string, fromMonth: string, toMonth: string,
-  renewalBasis?: { includeLostFrom?: string }) {
+  renewalBasis?: { includeLostFrom?: string }, includeSent = false) {
   const window = and(gte(termBillingMonths.month, fromMonth), lte(termBillingMonths.month, toMonth));
   // Annual fallback is season-relative, not relative to the displayed years.
   // The bridge also needs the final payment month of a recorded non-renewal.
   const seasonStartMonth = sql`date_trunc('month', ${agreementTerms.startDate})::date`;
   const rows = await reader.select({
     agreementId: agreements.id,
+    paymentId: termBillingMonths.id,
+    po: agreementTerms.po,
+    needsReview: agreementTerms.needsReview,
+    reviewNote: agreementTerms.reviewNote,
+    snowPricing: agreementTerms.snowPricing,
+    status: agreementTerms.status,
+    billingType: agreementTerms.billingType,
+    qboCustomerId: customers.qboCustomerId,
     customerId: customers.id,
     customerName: customers.name,
     termId: agreementTerms.id,
@@ -38,7 +46,7 @@ export async function loadContractRevenueRows(reader: Reader, companyId: string,
       eq(agreementTerms.companyId, companyId),
       eq(agreements.companyId, companyId),
       eq(customers.companyId, companyId),
-      inArray(agreementTerms.status, IN_EFFECT_TERM_STATUSES),
+      inArray(agreementTerms.status, includeSent ? [...IN_EFFECT_TERM_STATUSES, "sent"] : IN_EFFECT_TERM_STATUSES),
       renewalBasis ? or(window,
         sql`${agreementTerms.annualPriceCents} is null and not ${termBillingMonths.isFee}
           and ${termBillingMonths.month} >= ${seasonStartMonth}
@@ -55,7 +63,10 @@ export async function loadContractRevenueRows(reader: Reader, companyId: string,
   }));
 }
 
-export type ContractRevenueRow = Awaited<ReturnType<typeof loadContractRevenueRows>>[number];
+export type ContractBillingRevenueRow = Awaited<ReturnType<typeof loadContractRevenueRows>>[number];
+/** Revenue consumers retain their original field contract. */
+export type ContractRevenueRow = Omit<ContractBillingRevenueRow,
+  "paymentId" | "po" | "needsReview" | "reviewNote" | "snowPricing" | "status" | "billingType" | "qboCustomerId">;
 type SeasonStart = Pick<ContractRevenueRow, "agreementId" | "termId" | "startDate" | "seasonLabel">;
 export type RevenueLine = "all" | "contract" | "snow" | "fee";
 

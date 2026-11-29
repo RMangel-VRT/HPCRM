@@ -3,7 +3,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import {
   agreements, agreementTerms, customers, propertyManagementCompanies, termScopeLines,
   termRates, termBillingMonths, termDocuments, termStatusHistory, rateCardItems,
-  users, type AgreementTerm, type TermStatus,
+  users, invoiceLines, invoices, type AgreementTerm, type TermStatus,
 } from "@workspace/db";
 import { db } from "../db";
 import { ContractCenterError, displayStatus, selectCurrent, selectRenewalSource, allowedMoves, renewalSet, recoverPayments, isTermEditable, seasonPaymentSummary } from "./contractCenterService";
@@ -270,8 +270,47 @@ export const termWhere = (table: { termId: AnyPgColumn; companyId: AnyPgColumn }
   and(eq(table.termId, termId), eq(table.companyId, companyId));
 export async function replaceRows(tx: Transaction, companyId: string, termId: string,
   table: typeof termScopeLines | typeof termRates | typeof termBillingMonths, rows: object[]) {
+  if (table === termBillingMonths) {
+    await replaceBillingRows(tx, companyId, termId, rows as BillingScheduleRow[]);
+    return;
+  }
   await tx.delete(table).where(termWhere(table, companyId, termId));
   if (rows.length) await tx.insert(table).values(rows.map(row => ({ ...row, companyId, termId })) as never);
+}
+
+type BillingScheduleRow = Pick<typeof termBillingMonths.$inferInsert, "component" | "month" | "amountCents" | "isFee">;
+/** A payment's identity is its term/component/calendar month, not its save operation.
+ * Preserve IDs used by invoice claims and never silently change a billed payment.
+ * Scope/rate replacement retains its existing semantics. */
+async function replaceBillingRows(tx: Transaction, companyId: string, termId: string, rows: BillingScheduleRow[]) {
+  await lockContractCompany(tx, companyId);
+  const current = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, termId)).for("update");
+  const key = (r: BillingScheduleRow) => JSON.stringify([r.component ?? "Contract", r.month]);
+  const incoming = new Map(rows.map(r => [key(r), r]));
+  if (incoming.size !== rows.length) throw new ContractCenterError(400, "Duplicate payment component and month");
+  const claimed = current.length ? await tx.select({ sourceId: invoiceLines.sourceId }).from(invoiceLines)
+    .innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)))
+    .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.sourceType, "term_billing_month"),
+      eq(invoiceLines.live, true), inArray(invoiceLines.sourceId, current.map(r => r.id)),
+      inArray(invoices.status, ["draft", "issued"]))) : [];
+  const claimedIds = new Set(claimed.map(r => r.sourceId));
+  for (const old of current) {
+    const next = incoming.get(key(old));
+    if (claimedIds.has(old.id) && (!next || next.amountCents !== old.amountCents || (next.isFee ?? false) !== old.isFee))
+      throw new ContractCenterError(409, "Billed payments cannot be changed or removed. Cancel the draft or void its QuickBooks invoice first.");
+  }
+  const removed = current.filter(r => !incoming.has(key(r)));
+  if (removed.length) await tx.delete(termBillingMonths).where(and(termWhere(termBillingMonths, companyId, termId),
+    inArray(termBillingMonths.id, removed.map(r => r.id))));
+  const previous = new Map(current.map(r => [key(r), r]));
+  for (const next of rows) {
+    const old = previous.get(key(next));
+    const values = { component: next.component ?? "Contract", month: next.month, amountCents: next.amountCents, isFee: next.isFee ?? false };
+    if (!old) await tx.insert(termBillingMonths).values({ ...values, companyId, termId });
+    else if (old.amountCents !== values.amountCents || old.isFee !== values.isFee)
+      await tx.update(termBillingMonths).set({ ...values, updatedAt: new Date() }).where(and(
+        termWhere(termBillingMonths, companyId, termId), eq(termBillingMonths.id, old.id)));
+  }
 }
 
 /** All lifecycle term writes use this function, including attributable history. */

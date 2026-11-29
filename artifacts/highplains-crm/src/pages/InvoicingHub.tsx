@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { InvoicingLayout, type InvoicingRailKey } from "@/components/invoices/InvoicingRail";
 import { InvoiceEmpty, InvoiceTable, InvoiceTableSkeleton } from "@/components/invoices/InvoiceTable";
 import { NewInvoiceDialog } from "@/components/invoices/NewInvoiceDialog";
+import { MonthlyRunReminder } from "@/pages/MonthlyContractBilling";
 import { PaymentCheck } from "@/components/invoices/InvoicePayments";
 import { cn } from "@/lib/utils";
 import { INVOICING_BASE, invoiceErrorMessage, useInvoiceCenterFeature, useInvoiceList, type InvoiceListItemDto } from "@/lib/invoices";
@@ -89,6 +90,7 @@ function HubContent({ view, companyId, userId }: { view: Exclude<HubView, "quick
   if (view === "to_invoice") return (
     <div className="space-y-5" data-testid="page-invoicing-to-invoice">
       <PageHead title={t("invoiceCenter.rail.toInvoice")} sub={t("invoiceCenter.toInvoiceSub")} onNew={() => setNewOpen(true)} />
+      <MonthlyRunReminder companyId={companyId} userId={userId} />
       <Section title={<>{t("invoiceCenter.draftsToFinish")} <span className="font-normal text-muted-foreground">· {drafts.length}</span></>} testId="section-drafts-to-finish">
         <ListBody query={list} rows={drafts} empty={t("invoiceCenter.empty.draftsToFinish")} emptyTestId="empty-drafts-to-finish" compact />
       </Section>

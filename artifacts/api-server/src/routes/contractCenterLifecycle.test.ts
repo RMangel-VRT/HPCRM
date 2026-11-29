@@ -32,7 +32,9 @@ function predicate(expression: any, table: any) {
   const columns = getTableColumns(table);
   const fields = new Map(Object.entries(columns).map(([key, value]: any) => [value.name, key]));
   const conditions = [...query.sql.matchAll(/"[^"]+"\."([^"]+)" = \$(\d+)/g)];
-  return (row: any) => conditions.every(m => row[fields.get(m[1])!] === query.params[Number(m[2]) - 1]);
+  const included = [...query.sql.matchAll(/"[^"]+"\."([^"]+)" in \(([^)]+)\)/gi)];
+  return (row: any) => conditions.every(m => row[fields.get(m[1])!] === query.params[Number(m[2]) - 1])
+    && included.every(m => [...m[2].matchAll(/\$(\d+)/g)].some(p => row[fields.get(m[1])!] === query.params[Number(p[1]) - 1]));
 }
 function query(table: any, mode = "select", selection?: any) {
   const name = getTableName(table), state = { expression: undefined as any, values: undefined as any };
@@ -60,6 +62,9 @@ function query(table: any, mode = "select", selection?: any) {
     values: (values: any) => { state.values = values; return builder; },
     set: (values: any) => { state.values = values; return builder; },
     for: vi.fn(() => builder), orderBy: () => builder, returning: () => builder,
+    // These lifecycle fixtures have no invoice claims. Their real joined
+    // protection is exercised in invoiceMonthly.schedule.integration.test.ts.
+    innerJoin: () => builder,
     then: (resolve: any, reject: any) => run().then(resolve, reject),
   };
   return builder;

@@ -6,6 +6,14 @@ import { ESTIMATE_UNITS } from "../estimateUnits";
 export { ESTIMATE_UNITS, normalizeEstimateUnit, formatEstimateUnit } from "../estimateUnits";
 
 export const UMBRELLA_KEYS = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges"] as const;
+export const CONTRACT_ITEM_KEYS = ["grounds_contract", "chemical_contract", "snow_contract", "snow_services"] as const;
+export const QBO_ITEM_KEYS = [...UMBRELLA_KEYS, ...CONTRACT_ITEM_KEYS] as const;
+export const CONTRACT_ITEM_DEFAULTS = [
+  { key: "grounds_contract", label: "Contract - Grounds Maintenance", description: "Monthly grounds contract billing." },
+  { key: "chemical_contract", label: "Contract - Chemical", description: "Monthly chemical contract billing." },
+  { key: "snow_contract", label: "Contract - Snow", description: "Monthly snow contract billing." },
+  { key: "snow_services", label: "Snow - Per Event", description: "Per-event snow services; reserved for future billing." },
+] as const;
 export const UMBRELLA_DEFAULTS = [
   { key: "plants", label: "Plants", description: "Trees, shrubs, perennials and other plant material." },
   { key: "landscape_materials", label: "Landscape Materials", description: "Mulch, soil, rock, pavers and other landscape materials." },
@@ -72,14 +80,14 @@ export const estimateServiceCategories = pgTable("estimate_service_categories", 
 export const qboUmbrellaItems = pgTable("qbo_umbrella_items", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull(),
-  key: text("key").notNull().$type<typeof UMBRELLA_KEYS[number]>(),
+  key: text("key").notNull().$type<typeof QBO_ITEM_KEYS[number]>(),
   label: text("label").notNull(), description: text("description"),
   qboItemId: varchar("qbo_item_id"), qboItemName: text("qbo_item_name"), qboItemType: text("qbo_item_type"),
   qboSyncedAt: timestamp("qbo_synced_at"), sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("qbo_umbrella_items_company_key_idx").on(t.companyId, t.key),
-  check("qbo_umbrella_items_key_check", sql`${t.key} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges')`),
+  check("qbo_umbrella_items_key_v2_check", sql`${t.key} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services')`),
   check("qbo_umbrella_items_qbo_item_type_check", sql`${t.qboItemType} IN ('Service','NonInventory')`),
   foreignKey({ name: "qbo_umbrella_items_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
 ]);
@@ -117,3 +125,16 @@ export const estimateQuickItems = pgTable("estimate_quick_items", {
 export type EstimateQuickItem = typeof estimateQuickItems.$inferSelect;
 export type QboUmbrellaItem = typeof qboUmbrellaItems.$inferSelect;
 export type QboItemCache = typeof qboItemCache.$inferSelect;
+
+/** Classification owner only; Contract Center retains payment timing and amounts. */
+export const invoiceComponentCategories = pgTable("invoice_component_categories", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  component: text("component").notNull(),
+  category: text("category").notNull().$type<"grounds_contract" | "chemical_contract" | "snow_contract">(),
+}, (t) => [
+  uniqueIndex("invoice_component_categories_company_name_idx").on(t.companyId, t.component),
+  check("invoice_component_categories_name_check", sql`${t.component} = trim(${t.component}) AND length(${t.component}) BETWEEN 1 AND 150`),
+  check("invoice_component_categories_category_check", sql`${t.category} IN ('grounds_contract','chemical_contract','snow_contract')`),
+  foreignKey({ name: "invoice_component_categories_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+]);
