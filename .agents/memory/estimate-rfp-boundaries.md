@@ -1,7 +1,17 @@
 ---
 name: Estimate and RFP lifecycle boundaries
-description: Project versus contract opportunities, with October 27 navigation superseding the October 26 placement.
+description: Project versus contract opportunities and the current RFP action-center direction.
 ---
+
+## RFP action-center direction — November 29, 2026
+
+The P-series rules in `attached_assets/RFP-00-RULES_1_1795982878704.md` supersede the older visible Bids-board presentation. User-facing labels say RFPs while existing bids keys/routes remain stable. The page follows the Estimates What needs you action-list frame, with no board toggle or section rail, and reuses a single step-ladder model for list expansion and ticket headers.
+
+Response due belongs only to the existing RFP `proposal_due_date` answer, never the scheduled-work `tickets.dueDate`. Contract-linked outcomes remain Contract Center-owned, RFPs never become Projects and these slices do not change Estimate Request behavior.
+
+**Why:** The owner supplied the November 29 P1–P3 briefs and approved creating them in sequence, explicitly choosing an action center while preserving existing domain ownership and stable route identity.
+
+**How to apply:** Read the current shared rules and relevant P-series brief before further RFP UI work. Preserve the separate deadline owner and do not revive the old six-column board merely because historical documents call it Bids.
 
 The lifecycle reference is `attached_assets/Pasted--High-Plains-CRM-Bids-and-opportunities-UPDATE-Oct-26-2_1793056886284.txt`; its navigation/board placement is superseded by the October 27 brief below. The companion Contract Center reference is `attached_assets/Pasted--High-Plains-CRM-Contract-Center-Status-Oct-19-2026-All_1793056878941.txt`; its title/status combines dated history with newer October 26 decisions, so do not infer current implementation or publication from it.
 
