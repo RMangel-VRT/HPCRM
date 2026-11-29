@@ -165,6 +165,8 @@ import { registerDocumentSettingsRoutes } from "./documentSettings";
 import { registerRequiredSqlObjectsRoutes } from "./requiredSqlObjects";
 import { registerServiceCalendarRoutes } from "./serviceCalendar";
 import { registerCampaignGenerationRoutes } from "./campaignGeneration";
+import { registerSnowRoutes } from "./snow";
+import { validateEquipmentSnowRole } from "../lib/snowEquipmentValidation";
 import { registerCampaignRoundLists } from "./campaignRoundLists";
 import { canAccessGeneratedRound, roundField, roundAssigned, roundTeamIds } from "../lib/campaignRoundAccess";
 import { moveRoundItems } from "../lib/campaignRoundLists";
@@ -2122,6 +2124,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerRequiredSqlObjectsRoutes(app);
   registerServiceCalendarRoutes(app);
   registerCampaignGenerationRoutes(app);
+  registerSnowRoutes(app);
   registerCampaignIdentityGuards(app);
   registerCampaignRoundLists(app);
   registerContractCenterRoutes(app);
@@ -8202,7 +8205,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Create equipment (Admin, Shop Manager, Office)
-  app.post("/api/equipment", async (req, res) => {
+  app.post("/api/equipment", validateEquipmentSnowRole, async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.status(401).send("Not authenticated");
     }
@@ -8235,7 +8238,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Update equipment (Admin, Shop Manager, Office - but Office cannot set status to retired)
-  app.patch("/api/equipment/:id", async (req, res) => {
+  app.patch("/api/equipment/:id", validateEquipmentSnowRole, async (req, res) => {
     if (!req.isAuthenticated()) {
       return res.status(401).send("Not authenticated");
     }
@@ -8271,7 +8274,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     }
 
-    const equipmentItem = await storage.updateEquipment(req.params.id, user.activeCompanyId, req.body);
+    const equipmentItem = await storage.updateEquipment(String(req.params.id), user.activeCompanyId, req.body);
     if (!equipmentItem) {
       return res.status(404).send("Equipment not found");
     }

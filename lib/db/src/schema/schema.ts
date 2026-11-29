@@ -2099,10 +2099,18 @@ export type EquipmentType = "truck" | "mower" | "trailer" | "skid_steer" | "atv_
 // Equipment status for lifecycle tracking
 export type EquipmentStatus = "active" | "in_repair" | "out_of_service" | "retired";
 
+export const SNOW_ROLES = ["plow_truck", "shovel_truck", "skid_loader", "atv", "snowblower", "spreader"] as const;
+export type SnowRole = typeof SNOW_ROLES[number];
+export const snowRoleSchema = z.preprocess(
+  value => value === "" || value === null ? undefined : value,
+  z.enum(SNOW_ROLES).optional(),
+).transform(value => value ?? null);
+
 // Equipment table - core equipment assets
 export const equipment = pgTable("equipment", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull(),
+  snowRole: text("snow_role").$type<SnowRole>(),
   equipmentType: text("equipment_type").notNull().$type<EquipmentType>(),
   name: text("name").notNull(), // e.g., "Truck 12", "Wright Stand-On #3"
   status: text("status").notNull().$type<EquipmentStatus>().default("active"),
@@ -2140,6 +2148,7 @@ export const equipment = pgTable("equipment", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
+  check("equipment_snow_role_check", sql`${table.snowRole} IS NULL OR ${table.snowRole} IN ('plow_truck','shovel_truck','skid_loader','atv','snowblower','spreader')`),
   foreignKey({ name: "equipment_assigned_to_id_fkey", columns: [table.assignedToId], foreignColumns: [users.id] }).onDelete("set null"),
   foreignKey({ name: "equipment_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
 ]);
@@ -2149,6 +2158,7 @@ export const insertEquipmentSchema = createInsertSchema(equipment).omit({
   createdAt: true,
   updatedAt: true,
 }).extend({
+  snowRole: snowRoleSchema.optional(),
   equipmentType: z.enum(["truck", "mower", "trailer", "skid_steer", "atv_utv", "specialty", "other_vehicle"]),
   status: z.enum(["active", "in_repair", "out_of_service", "retired"]).default("active"),
   year: z.number().int().min(1900).max(2100).optional().nullable(),
@@ -2860,6 +2870,7 @@ export const seasons = pgTable("seasons", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
+  unique("seasons_company_id_id_key").on(table.companyId, table.id),
   foreignKey({ name: "seasons_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
 ]);
 
@@ -2876,6 +2887,35 @@ export const insertSeasonSchema = createInsertSchema(seasons).omit({
 
 export type InsertSeason = z.infer<typeof insertSeasonSchema>;
 export type Season = typeof seasons.$inferSelect;
+
+export const snowSeasonEquipment = pgTable("snow_season_equipment", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  seasonId: varchar("season_id").notNull(),
+  name: text("name").notNull(),
+  makeModel: text("make_model"),
+  snowRole: text("snow_role").notNull().$type<SnowRole>(),
+  ownership: text("ownership").notNull().$type<"rental" | "subcontractor">(),
+  rentalVendor: text("rental_vendor"),
+  rentalRate: text("rental_rate"),
+  rentalFrom: date("rental_from"),
+  rentalTo: date("rental_to"),
+  // SN2 adds the subcontractor owner and its company-scoped FK.
+  subcontractorId: varchar("subcontractor_id"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  index("snow_season_equipment_company_season_idx").on(table.companyId, table.seasonId),
+  check("snow_season_equipment_name_check", sql`length(trim(${table.name})) > 0`),
+  check("snow_season_equipment_role_check", sql`${table.snowRole} IN ('plow_truck','shovel_truck','skid_loader','atv','snowblower','spreader')`),
+  check("snow_season_equipment_ownership_check", sql`${table.ownership} IN ('rental','subcontractor')`),
+  check("snow_season_equipment_dates_check", sql`${table.rentalFrom} IS NULL OR ${table.rentalTo} IS NULL OR ${table.rentalFrom} <= ${table.rentalTo}`),
+  foreignKey({ name: "snow_season_equipment_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_season_equipment_company_season_fkey", columns: [table.companyId, table.seasonId], foreignColumns: [seasons.companyId, seasons.id] }).onDelete("cascade"),
+]);
+export type SnowSeasonEquipment = typeof snowSeasonEquipment.$inferSelect;
+export type InsertSnowSeasonEquipment = typeof snowSeasonEquipment.$inferInsert;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Chemical Products Catalog

@@ -29,10 +29,13 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
 import { useTranslation } from "react-i18next";
+import { SNOW_ROLES } from "@shared/schema";
+import { companyHeaders, invalidateEquipmentProjections } from "@/lib/snow";
 import type { User } from "@shared/schema";
 
 const equipmentFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
+  snowRole: z.union([z.enum(SNOW_ROLES), z.literal("")]).optional(),
   equipmentType: z.enum(["truck", "mower", "trailer", "skid_steer", "atv_utv", "specialty", "other_vehicle"]),
   status: z.enum(["active", "in_repair", "out_of_service", "retired"]),
   assignedToId: z.string().nullable().optional(),
@@ -99,6 +102,7 @@ export default function NewEquipment() {
     resolver: zodResolver(equipmentFormSchema),
     defaultValues: {
       name: "",
+      snowRole: "",
       equipmentType: "truck",
       status: "active",
       assignedToId: null,
@@ -127,6 +131,7 @@ export default function NewEquipment() {
       const payload = {
         ...data,
         assignedToId: data.assignedToId === "none" ? null : data.assignedToId || null,
+        snowRole: data.snowRole || null,
         year: data.year ?? null,
         customSpecs: data.customSpecs || null,
         currentMileage: data.currentMileage ?? null,
@@ -138,11 +143,11 @@ export default function NewEquipment() {
         registrationExpiration: data.registrationExpiration || null,
         insuranceExpiration: data.insuranceExpiration || null,
       };
-      const res = await apiRequest("POST", "/api/equipment", payload);
+      const res = await apiRequest("POST", "/api/equipment", payload, companyHeaders(user?.activeCompanyId));
       return res.json() as Promise<{ id: string }>;
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment"] });
+      invalidateEquipmentProjections(queryClient);
       toast({ title: t("equipment.created") });
       navigate(`/dashboard/equipment/${result.id}`);
     },
@@ -234,6 +239,30 @@ export default function NewEquipment() {
                           ))}
                         </SelectContent>
                       </Select>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="snowRole"
+                  render={({ field }) => (
+                    <FormItem className="md:col-span-2">
+                      <FormLabel>{t("equipment.snowRole")}</FormLabel>
+                      <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)}>
+                        <FormControl>
+                          <SelectTrigger data-testid="select-snow-role">
+                            <SelectValue />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="none">{t("equipment.notUsedForSnow")}</SelectItem>
+                          {SNOW_ROLES.map((r) => (
+                            <SelectItem key={r} value={r}>{t(`snow.roles.${r}`)}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">{t("equipment.snowRoleHelp")}</p>
                       <FormMessage />
                     </FormItem>
                   )}

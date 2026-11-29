@@ -33,6 +33,8 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/hooks/use-auth";
 import { useTranslation } from "react-i18next";
+import { SNOW_ROLES } from "@shared/schema";
+import { companyHeaders, invalidateEquipmentProjections } from "@/lib/snow";
 import type { Equipment, User, EquipmentFile, EquipmentTicket } from "@shared/schema";
 import {
   AlertDialog,
@@ -65,6 +67,7 @@ type NewTicketFormData = z.infer<typeof newTicketFormSchema>;
 
 const equipmentFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
+  snowRole: z.union([z.enum(SNOW_ROLES), z.literal("")]).optional(),
   equipmentType: z.enum(["truck", "mower", "trailer", "skid_steer", "atv_utv", "specialty", "other_vehicle"]),
   status: z.enum(["active", "in_repair", "out_of_service", "retired"]),
   assignedToId: z.string().nullable().optional(),
@@ -243,6 +246,7 @@ export default function EquipmentDetail() {
     resolver: zodResolver(equipmentFormSchema),
     defaultValues: {
       name: "",
+      snowRole: "",
       equipmentType: "truck",
       status: "active",
       assignedToId: null,
@@ -275,6 +279,7 @@ export default function EquipmentDetail() {
       const payload = {
         ...data,
         assignedToId: data.assignedToId === "none" ? null : data.assignedToId || null,
+        snowRole: data.snowRole || null,
         registrationExpiration: data.registrationExpiration || null,
         insuranceExpiration: data.insuranceExpiration || null,
         purchaseDate: data.purchaseDate || null,
@@ -287,11 +292,11 @@ export default function EquipmentDetail() {
         axleCount: data.axleCount || null,
         customSpecs: data.customSpecs || null,
       };
-      return apiRequest("PATCH", `/api/equipment/${id}`, payload);
+      return apiRequest("PATCH", `/api/equipment/${id}`, payload, companyHeaders(user?.activeCompanyId));
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/equipment", id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment"] });
+      invalidateEquipmentProjections(queryClient);
       setIsEditing(false);
       toast({ title: t("equipment.updated") });
     },
@@ -498,6 +503,7 @@ export default function EquipmentDetail() {
     if (!equipment) return;
     form.reset({
       name: equipment.name,
+      snowRole: equipment.snowRole ?? "",
       equipmentType: equipment.equipmentType as EquipmentFormData["equipmentType"],
       status: equipment.status as EquipmentFormData["status"],
       assignedToId: equipment.assignedToId || "none",
@@ -672,6 +678,30 @@ export default function EquipmentDetail() {
                                 ))}
                               </SelectContent>
                             </Select>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="snowRole"
+                        render={({ field }) => (
+                          <FormItem className="md:col-span-2">
+                            <FormLabel>{t("equipment.snowRole")}</FormLabel>
+                            <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)}>
+                              <FormControl>
+                                <SelectTrigger data-testid="select-snow-role">
+                                  <SelectValue />
+                                </SelectTrigger>
+                              </FormControl>
+                              <SelectContent>
+                                <SelectItem value="none">{t("equipment.notUsedForSnow")}</SelectItem>
+                                {SNOW_ROLES.map((r) => (
+                                  <SelectItem key={r} value={r}>{t(`snow.roles.${r}`)}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                            <p className="text-xs text-muted-foreground">{t("equipment.snowRoleHelp")}</p>
                             <FormMessage />
                           </FormItem>
                         )}

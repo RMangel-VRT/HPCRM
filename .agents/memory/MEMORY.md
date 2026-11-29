@@ -17,6 +17,7 @@
 - [Crew table rollout](crew-table-rollout.md) — standing identity is canonical; preserve intentional campaign None choices across restarts.
 - [Round access projections](round-access-projections.md) — crew-derived access stays start-gated and team-scoped on calendar, count and detail reads; explicit assignees retain broader access.
 - [Validation durability](validation-durability.md) — workspace restarts can lose temporary logs; persist long-running checks in ignored project output.
+- [Validation command quoting](validation-command-quoting.md) — complex inline commands may fail configuration serialization; prefer simple launchers and restore strict checks after temporary exceptions.
 - [Scoped dependency peer resolution](scoped-dependency-peers.md) — temporarily enabling automatic peer resolution can change unrelated workspace dependencies; preserve their baseline.
 - [Visit transaction order](visit-transaction-order.md) — company scheduling gate precedes sorted ticket locks; finer-grained gates need coordinated phantom/deadlock protection.
 - [Master scheduling direction](master-scheduling-direction.md) — read the agreed October 19 master design for visits-based scheduling, demand source and build order.

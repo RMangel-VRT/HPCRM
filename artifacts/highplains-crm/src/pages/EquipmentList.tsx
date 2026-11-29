@@ -104,6 +104,7 @@ export default function EquipmentList() {
   const [searchTerm, setSearchTerm] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [snowFilter, setSnowFilter] = useState<"all" | "snow" | "none">("all");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [equipmentToDelete, setEquipmentToDelete] = useState<EquipmentWithTicketCount | null>(null);
   const [newTicketOpen, setNewTicketOpen] = useState(false);
@@ -235,7 +236,10 @@ export default function EquipmentList() {
     const matchesType = typeFilter === "all" || item.equipmentType === typeFilter;
     const matchesStatus = statusFilter === "all" || item.status === statusFilter;
 
-    return matchesSearch && matchesType && matchesStatus;
+    const snowRole = (item as { snowRole?: string | null }).snowRole;
+    const matchesSnow = snowFilter === "all" || (snowFilter === "snow" ? !!snowRole : !snowRole);
+
+    return matchesSearch && matchesType && matchesStatus && matchesSnow;
   });
 
   const stats = {
@@ -342,6 +346,16 @@ export default function EquipmentList() {
                 ))}
               </SelectContent>
             </Select>
+            <Select value={snowFilter} onValueChange={(v) => setSnowFilter(v as "all" | "snow" | "none")}>
+              <SelectTrigger className="w-[180px]" data-testid="select-snow-filter">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">{t("equipment.snowFilter.all")}</SelectItem>
+                <SelectItem value="snow">{t("equipment.snowFilter.snow")}</SelectItem>
+                <SelectItem value="none">{t("equipment.snowFilter.none")}</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </CardHeader>
         <CardContent>
@@ -370,6 +384,8 @@ export default function EquipmentList() {
                   <TableHead>{t("equipment.makeModel")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
                   <TableHead>{t("equipment.openTickets")}</TableHead>
+                  <TableHead>{t("equipment.snowRole")}</TableHead>
+                  <TableHead>{t("equipment.snowTeam")}</TableHead>
                   <TableHead className="text-right">{t("common.actions")}</TableHead>
                 </TableRow>
               </TableHeader>
@@ -425,6 +441,12 @@ export default function EquipmentList() {
                         <span className="text-muted-foreground">-</span>
                       )}
                     </TableCell>
+                    <TableCell data-testid={`text-snow-role-${item.id}`}>
+                      {(item as { snowRole?: string | null }).snowRole
+                        ? t(`snow.roles.${(item as { snowRole?: string | null }).snowRole}`)
+                        : <span className="text-muted-foreground">-</span>}
+                    </TableCell>
+                    <TableCell />
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-1">
                         <Button asChild variant="ghost" size="sm" data-testid={`button-view-${item.id}`}>

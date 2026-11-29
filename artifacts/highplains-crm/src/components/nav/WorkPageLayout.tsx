@@ -4,6 +4,8 @@ import { useAuth } from "@/hooks/use-auth";
 import { SectionRail, SectionRailLayout } from "./SectionRail";
 import { workPage, workViewsFor } from "./workNav";
 import { EstimatesRail, plantRailKey } from "./estimatesRail";
+import { SnowRail } from "@/components/snow/SnowRail";
+import { snowRailKey } from "@/lib/snow";
 
 /** Route-family shell; details are deliberately excluded by workPage. */
 export function WorkPageLayout({ path, children }: { path: string; children: ReactNode }) {
@@ -13,6 +15,8 @@ export function WorkPageLayout({ path, children }: { path: string; children: Rea
   if (plantKey && ["admin", "office"].includes(user?.accessRole ?? "")) {
     return <SectionRailLayout rail={<EstimatesRail activeKey={plantKey} />}>{children}</SectionRailLayout>;
   }
+  const snowKey = snowRailKey(path);
+  if (snowKey) return <SectionRailLayout rail={<SnowRail activeKey={snowKey} />}>{children}</SectionRailLayout>;
   const page = workPage(path);
   if (!page) return <>{children}</>;
   const items = workViewsFor(page.family, user?.activeRole).map(item => ({

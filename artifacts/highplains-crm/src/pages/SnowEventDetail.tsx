@@ -3,6 +3,8 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useState, useEffect } from "react";
 import { useRoute, Link, useLocation } from "wouter";
+import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
+import { useSnowSeasonParam, withSeason } from "@/lib/snow";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -77,6 +79,7 @@ export default function SnowEventDetail() {
   const { t } = useTranslation();
   const [, params] = useRoute("/dashboard/snow/:id");
   const [, navigate] = useLocation();
+  const seasonParam = useSnowSeasonParam();
   const { toast } = useToast();
   const eventId = params?.id;
 
@@ -143,7 +146,7 @@ export default function SnowEventDetail() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
-      navigate("/dashboard/snow");
+      navigate(withSeason("/dashboard/snow", seasonParam));
       toast({ title: t("snow.eventDeleted") });
     },
     onError: (err: Error) => {
@@ -271,7 +274,7 @@ export default function SnowEventDetail() {
     return (
       <div className="text-center py-12 text-muted-foreground">
         <p>{t("snow.noEventsFound")}</p>
-        <Link href="/dashboard/snow">
+        <Link href={withSeason("/dashboard/snow", seasonParam)}>
           <Button variant="outline" className="mt-4">{t("snow.backToEvents")}</Button>
         </Link>
       </div>
@@ -281,7 +284,7 @@ export default function SnowEventDetail() {
   return (
     <div className="space-y-6" data-testid="snow-event-detail-page">
       <div className="flex items-center gap-2">
-        <Link href="/dashboard/snow">
+        <Link href={withSeason("/dashboard/snow", seasonParam)}>
           <Button variant="ghost" size="icon" data-testid="button-back">
             <ArrowLeft className="h-4 w-4" />
           </Button>
@@ -298,6 +301,7 @@ export default function SnowEventDetail() {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <SnowSeasonPicker />
           {!isLocked && (
             <>
               <Button variant="outline" size="sm" onClick={openEditDialog} data-testid="button-edit-event">

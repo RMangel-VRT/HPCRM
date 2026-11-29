@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
+import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
+import { useSnowSeasonParam, withSeason } from "@/lib/snow";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +24,7 @@ import type { SnowEvent } from "@shared/schema";
 
 export default function NewSnowEvent() {
   const { t } = useTranslation();
+  const seasonParam = useSnowSeasonParam();
   const [, navigate] = useLocation();
   const { toast } = useToast();
 
@@ -44,7 +47,7 @@ export default function NewSnowEvent() {
     onSuccess: (event) => {
       queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
       toast({ title: t("snow.stormCreated") });
-      navigate(`/dashboard/snow/${event.id}`);
+      navigate(withSeason(`/dashboard/snow/${event.id}`, seasonParam));
     },
     onError: (err: Error) => {
       toast({ title: "Error", description: err.message, variant: "destructive" });
@@ -71,13 +74,14 @@ export default function NewSnowEvent() {
   return (
     <div className="space-y-6 max-w-2xl" data-testid="new-snow-event-page">
       <div className="flex items-center gap-2">
-        <Link href="/dashboard/snow">
+        <Link href={withSeason("/dashboard/snow", seasonParam)}>
           <Button variant="ghost" size="icon" data-testid="button-back">
             <ArrowLeft className="h-4 w-4" />
           </Button>
         </Link>
         <Snowflake className="h-5 w-5 text-primary" />
         <h1 className="text-2xl font-bold tracking-tight">{t("snow.newStormEvent")}</h1>
+        <div className="ml-auto"><SnowSeasonPicker /></div>
       </div>
 
       <Card>
@@ -170,7 +174,7 @@ export default function NewSnowEvent() {
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Link href="/dashboard/snow">
+              <Link href={withSeason("/dashboard/snow", seasonParam)}>
                 <Button type="button" variant="outline">{t("snow.cancelBtn")}</Button>
               </Link>
               <Button type="submit" disabled={createMutation.isPending} data-testid="button-create-event">

@@ -25,6 +25,7 @@ import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 import { workPage } from "@/components/nav/workNav";
 import { isInvoicingPage, useInvoiceCenterFeature } from "@/lib/invoices";
 import { WorkPageLayout } from "@/components/nav/WorkPageLayout";
+import { snowRailKey } from "@/lib/snow";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import AppBreadcrumb from "@/components/AppBreadcrumb";
 import NotificationsDropdown from "@/components/NotificationsDropdown";
@@ -79,6 +80,10 @@ const ContractsOverview = lazy(() => import("@/pages/ContractsOverview"));
 const SnowEventsList = lazy(() => import("@/pages/SnowEventsList"));
 const SnowEventDetail = lazy(() => import("@/pages/SnowEventDetail"));
 const NewSnowEvent = lazy(() => import("@/pages/NewSnowEvent"));
+const SnowEquipment = lazy(() => import("@/pages/SnowEquipment"));
+const SnowPlanPage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowPlanPage })));
+const SnowTeamsPage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowTeamsPage })));
+const SnowPeoplePage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowPeoplePage })));
 const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
 const ProposalMaker = lazy(() => import("@/pages/ProposalMaker"));
 const ProposalDraft = lazy(() => import("@/pages/ProposalDraft"));
@@ -180,7 +185,7 @@ function Router() {
   const [location] = useLocation();
   // Invoicing only drops the main padding once the Invoice Center rail actually renders (flag on).
   const invoiceFeature = useInvoiceCenterFeature(user?.activeCompanyId, user?.id, !!user && isInvoicingPage(location));
-  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/bids" || location === "/dashboard/revenue" || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
+  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
   const isVisualScopeDraft = /^\/dashboard\/tools\/visual-scope\/[^/]+/.test(location);
   const isCustomerDetail =
     /^\/dashboard\/customers\/[^/]+(\/|$)/.test(location) &&
@@ -374,6 +379,10 @@ function Router() {
         <Route path="/dashboard/tools/plant-palette" component={PlantPaletteRedirect} />
         <ProtectedRoute path="/dashboard/tools" component={ToolsPage} allowedRoles={["admin", "office", ...allFieldRoles, "crew_supervisor", "mapping"]} />
         <ProtectedRoute path="/dashboard/snow/new" component={NewSnowEvent} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/snow/plan" component={SnowPlanPage} allowedRoles={["admin", "office", "field_manager"]} />
+        <ProtectedRoute path="/dashboard/snow/teams" component={SnowTeamsPage} allowedRoles={["admin", "office", "field_manager"]} />
+        <ProtectedRoute path="/dashboard/snow/people" component={SnowPeoplePage} allowedRoles={["admin", "office", "field_manager"]} />
+        <ProtectedRoute path="/dashboard/snow/equipment" component={SnowEquipment} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute
           path="/dashboard/snow/:id"
           component={SnowEventDetail}

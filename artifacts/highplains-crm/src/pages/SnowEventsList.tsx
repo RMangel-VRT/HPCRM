@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { useState, useMemo } from "react";
 import { Link } from "wouter";
+import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
+import { useSnowSeasonParam, withSeason } from "@/lib/snow";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -49,6 +51,7 @@ function getStatusVariant(status: string): "default" | "secondary" | "destructiv
 
 export default function SnowEventsList() {
   const { t } = useTranslation();
+  const seasonParam = useSnowSeasonParam();
   const [searchQuery, setSearchQuery] = useState("");
   const [rangeFilter, setRangeFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -136,12 +139,15 @@ export default function SnowEventsList() {
           <Snowflake className="h-6 w-6 text-primary" />
           <h1 className="text-2xl font-bold tracking-tight" data-testid="text-page-title">{t("snow.stormEvents")}</h1>
         </div>
-        <Link href="/dashboard/snow/new">
-          <Button data-testid="button-new-storm">
-            <Plus className="w-4 h-4 mr-2" />
-            {t("snow.newStormEvent")}
-          </Button>
-        </Link>
+        <div className="flex items-center gap-2 flex-wrap">
+          <SnowSeasonPicker />
+          <Link href={withSeason("/dashboard/snow/new", seasonParam)}>
+            <Button data-testid="button-new-storm">
+              <Plus className="w-4 h-4 mr-2" />
+              {t("snow.newStormEvent")}
+            </Button>
+          </Link>
+        </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-4">
@@ -286,7 +292,7 @@ export default function SnowEventsList() {
                         </Badge>
                       </TableCell>
                       <TableCell>
-                        <Link href={`/dashboard/snow/${event.id}`}>
+                        <Link href={withSeason(`/dashboard/snow/${event.id}`, seasonParam)}>
                           <Button variant="ghost" size="icon" data-testid={`button-view-event-${event.id}`}>
                             <ExternalLink className="h-4 w-4" />
                           </Button>
