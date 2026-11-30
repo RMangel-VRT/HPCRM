@@ -3,6 +3,7 @@ import { invoices, qboConnections, qboCustomerCache } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { qboRequest } from "./qboClient";
+import { logQboDiagnostic, qboNoReplySummary, qboUnexpectedReply, readQboReply } from "./qboDiagnostics";
 import { dollarsCents } from "./invoiceQboBody";
 import { isCalendarDate } from "@workspace/db/invoice-contracts";
 
@@ -50,9 +51,16 @@ export async function readExternalInvoices(companyId: string, customerQboId: str
   for (let offset = 0; offset < ids.length; offset += 100) {
     for (let start = 1; ; start += 1000) {
       const query = `SELECT * FROM Invoice WHERE CustomerRef IN (${ids.slice(offset, offset + 100).map(id => `'${id}'`).join(",")}) AND TxnDate >= '${bounds.start}' AND TxnDate < '${bounds.end}' STARTPOSITION ${start} MAXRESULTS 1000`;
-      const response = await request(companyId, "GET", `/query?query=${encodeURIComponent(query)}`, undefined, conn);
+      const context = { companyId, operation: "statement_read", qboCustomerId: customerQboId, month };
+      let response: Response;
+      try { response = await request(companyId, "GET", `/query?query=${encodeURIComponent(query)}`, undefined, conn); }
+      catch (error) { logQboDiagnostic(context, qboNoReplySummary(error, "statement_read")); throw error; }
+      // Diagnostics are log-only; codes and thrown types stay exactly as before.
+      const reply = await readQboReply(response, "statement_read");
+      if (reply.diagnostic) logQboDiagnostic(context, reply.diagnostic);
       if (!response.ok) throw new InvoiceError(502, "STATEMENT_QBO_READ_FAILED");
-      const body = await response.json() as { Fault?: unknown; QueryResponse?: { Invoice?: Record<string, unknown>[] } };
+      if (reply.parseError) throw reply.parseError;
+      const body = reply.body as { Fault?: unknown; QueryResponse?: { Invoice?: Record<string, unknown>[] } };
       if (body.Fault || !body.QueryResponse || (body.QueryResponse.Invoice !== undefined && !Array.isArray(body.QueryResponse.Invoice)))
         throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
       const rows = body.QueryResponse.Invoice ?? [];
@@ -71,11 +79,20 @@ export async function readExternalInvoices(companyId: string, customerQboId: str
 export async function fetchExternalPdf(companyId: string, invoice: { id: string; number: string },
   connection: { realmId: string; environment: string }, request = qboRequest) {
   if (!/^[A-Za-z0-9_-]+$/.test(invoice.id)) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+  const context = { companyId, operation: "statement_pdf", qboInvoiceId: invoice.id, invoiceNumber: invoice.number };
   try {
-    const response = await request(companyId, "GET", `/invoice/${invoice.id}/pdf`, undefined, connection, { accept: "application/pdf" });
-    if (!response.ok) throw new Error("PDF response failed");
+    let response: Response;
+    try { response = await request(companyId, "GET", `/invoice/${invoice.id}/pdf`, undefined, connection, { accept: "application/pdf" }); }
+    catch (error) { logQboDiagnostic(context, qboNoReplySummary(error, "statement_pdf")); throw error; }
+    if (!response.ok) {
+      logQboDiagnostic(context, (await readQboReply(response, "statement_pdf")).diagnostic!);
+      throw new Error("PDF response failed");
+    }
     const buffer = Buffer.from(await response.arrayBuffer());
-    if (!buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new Error("Invalid PDF bytes");
+    if (!buffer.subarray(0, 5).equals(Buffer.from("%PDF-"))) {
+      logQboDiagnostic(context, qboUnexpectedReply({ status: response.status, tid: response.headers.get("intuit_tid") }, "statement_pdf", "a PDF"));
+      throw new Error("Invalid PDF bytes");
+    }
     return buffer;
   } catch {
     throw new StatementPdfError(invoice.number);

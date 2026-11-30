@@ -14,6 +14,7 @@ import { fetchExternalPdf, StatementPdfError } from "./statementSources";
 import { registerStatementRoutes } from "../routes/statements";
 import { closeDocumentBrowser } from "./documents/browser";
 import * as receipts from "./gmailReceipt";
+import { logger } from "../lib/logger";
 
 vi.mock("./qboClient", () => ({ qboRequest: vi.fn() }));
 const companyId = `ic11-${randomUUID()}`, other = `ic11-other-${randomUUID()}`, actor = randomUUID(), mailboxId = randomUUID();
@@ -143,8 +144,13 @@ describe("statement month build and live sources", () => {
     await db.update(customers).set({ sendMonthlyStatement: true }).where(eq(customers.id, customerId));
   });
   it("fails explicitly on a QuickBooks query failure without building a partial statement", async () => {
-    vi.mocked(qboRequest).mockResolvedValue(new Response("fail", { status: 503 }));
-    await expect(buildStatement(companyId, { customerId, month })).rejects.toMatchObject({ error: "STATEMENT_QBO_READ_FAILED" });
+    vi.mocked(qboRequest).mockResolvedValue(new Response("fail", { status: 503, headers: { intuit_tid: "tid-stmt" } }));
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    try {
+      await expect(buildStatement(companyId, { customerId, month })).rejects.toMatchObject({ error: "STATEMENT_QBO_READ_FAILED" });
+      expect(warn).toHaveBeenCalledWith(expect.objectContaining({ companyId, operation: "statement_read", step: "statement_read", status: 503,
+        tid: "tid-stmt", summary: "QuickBooks statement_read failed (503, tid tid-stmt): reply was not valid JSON" }), "QuickBooks request failed");
+    } finally { warn.mockRestore(); }
     expect(await db.select().from(statements).where(eq(statements.companyId, companyId))).toEqual([]);
   });
   it("checks unissued monthly contract invoices instead of declaring them all in QuickBooks", async () => {
@@ -237,9 +243,26 @@ describe("statement reserved Gmail delivery", () => {
   it("uses binary Accept only for the external PDF and names invalid PDF responses", async () => {
     await expect(fetchExternalPdf(companyId, { id: "ir1", number: "IR-1" }, { realmId: "fixture-only", environment: "sandbox" })).resolves.toEqual(Buffer.from("%PDF- external bytes"));
     expect(vi.mocked(qboRequest).mock.calls.at(-1)?.[5]).toEqual({ accept: "application/pdf" });
-    vi.mocked(qboRequest).mockResolvedValue(new Response("{}"));
-    await expect(fetchExternalPdf(companyId, { id: "ir1", number: "IR-1" }, { realmId: "fixture-only", environment: "sandbox" }))
-      .rejects.toMatchObject({ invoiceNumber: "IR-1" });
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    const summaries = () => warn.mock.calls.filter(c => c[1] === "QuickBooks request failed").map(c => (c[0] as any).summary);
+    try {
+      vi.mocked(qboRequest).mockResolvedValue(new Response("{}"));
+      await expect(fetchExternalPdf(companyId, { id: "ir1", number: "IR-1" }, { realmId: "fixture-only", environment: "sandbox" }))
+        .rejects.toMatchObject({ invoiceNumber: "IR-1" });
+      vi.mocked(qboRequest).mockResolvedValue(new Response(JSON.stringify({ Fault: { Error: [{ code: "610", Message: "Object Not Found" }] } }),
+        { status: 400, headers: { intuit_tid: "tid-pdf" } }));
+      await expect(fetchExternalPdf(companyId, { id: "ir1", number: "IR-1" }, { realmId: "fixture-only", environment: "sandbox" }))
+        .rejects.toBeInstanceOf(StatementPdfError);
+      vi.mocked(qboRequest).mockRejectedValue(new Error("QuickBooks request timed out after 30 seconds"));
+      await expect(fetchExternalPdf(companyId, { id: "ir1", number: "IR-1" }, { realmId: "fixture-only", environment: "sandbox" }))
+        .rejects.toMatchObject({ error: "STATEMENT_EXTERNAL_PDF_FAILED", invoiceNumber: "IR-1" });
+      expect(summaries()).toEqual([
+        "QuickBooks statement_pdf failed (200, tid not provided): reply did not contain a PDF",
+        "QuickBooks statement_pdf failed (400, tid tid-pdf): 610 Object Not Found",
+        "QuickBooks statement_pdf failed (timeout, tid not provided): no reply received before the deadline",
+      ]);
+      expect(warn.mock.calls[0][0]).toMatchObject({ companyId, operation: "statement_pdf", qboInvoiceId: "ir1", invoiceNumber: "IR-1" });
+    } finally { warn.mockRestore(); }
   });
   it("requires the approved sender in preview and before reserving delivery", async () => {
     const a = await buildStatement(companyId, { customerId, month });

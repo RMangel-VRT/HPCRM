@@ -11,6 +11,7 @@ import { pullPayments, paymentPullStatus, startInvoicePaymentSync, PAYMENT_PULL_
 import { paymentMirrors } from "./invoicePaymentState";
 import { acknowledgeInvoiceDrift, updateQboInvoice, voidInvoice } from "./invoiceQbo";
 import { listInvoices } from "./invoiceReads";
+import { logger } from "../lib/logger";
 
 const companyId = `ic6-${randomUUID()}`, actorId = randomUUID();
 let customerId: string, seq = 1000;
@@ -188,6 +189,27 @@ describe("IC6 payment states, real DB and mocked QuickBooks", { timeout: 120000 
     expect((await get(row.id)).balanceCents).toBe(10000);
     expect((await paymentPullStatus(companyId)).lastCheckedAt).toBeNull();
     expect(await events(row.id, "payment_state_changed")).toHaveLength(0);
+  });
+  it("logs QuickBooks payment-check rejections, timeouts and invalid JSON while keeping codes and thrown types", async () => {
+    const row = await issued();
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined as never);
+    const logged = () => warn.mock.calls.filter(c => c[1] === "QuickBooks request failed").map(c => c[0] as any);
+    try {
+      fx.request.mockResolvedValueOnce(new Response(JSON.stringify({ Fault: { Error: [{ code: "3200", Message: "Stale token", Detail: "ApplicationAuthenticationFailed" }] } }),
+        { status: 500, headers: { intuit_tid: "tid-pay" } }));
+      await expect(pullPayments(companyId)).rejects.toMatchObject({ status: 502, error: "QBO_REQUEST_FAILED" });
+      expect(logged()[0]).toMatchObject({ companyId, operation: "payment_check", invoiceIds: [row.id], step: "payment_check", status: 500, tid: "tid-pay",
+        summary: "QuickBooks payment_check failed (500, tid tid-pay): 3200 Stale token — ApplicationAuthenticationFailed" });
+      fx.request.mockRejectedValueOnce(new Error("QuickBooks request timed out after 30 seconds"));
+      await expect(pullPayments(companyId)).rejects.toThrow("timed out");
+      expect(logged()[1]).toMatchObject({ step: "payment_check", kind: "timeout", status: null });
+      fx.request.mockResolvedValueOnce(new Response("<html>", { status: 200 }));
+      await expect(pullPayments(companyId)).rejects.toBeInstanceOf(SyntaxError);
+      expect(logged()[2].summary).toBe("QuickBooks payment_check failed (200, tid not provided): reply was not valid JSON");
+      expect(JSON.stringify(logged())).not.toMatch(/not-a-token|Bearer/);
+    } finally { warn.mockRestore(); }
+    expect((await get(row.id)).balanceCents).toBe(10000);
+    expect((await paymentPullStatus(companyId)).lastCheckedAt).toBeNull();
   });
   it("rolls back when a connection changes during acquisition and records no completed check", async () => {
     const row = await issued();

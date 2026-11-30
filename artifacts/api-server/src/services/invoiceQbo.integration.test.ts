@@ -19,6 +19,9 @@ import { readInvoice } from "./invoiceReads";
 import { pushInvoice, voidInvoice } from "./invoiceQbo";
 import { ensureIssuedInvoicePdf, issuedInvoicePdfs, readIssuedInvoicePdf } from "./invoiceIssuedPdf";
 import { ObjectNotFoundError, ObjectStorageService } from "../objectStorage";
+import { logger } from "../lib/logger";
+const MAY_HAVE = "QuickBooks may have received this invoice. Retry to look up the existing invoice; do not create another.";
+const warnings = () => vi.mocked(logger.warn).mock.calls.filter(c => c[1] === "QuickBooks request failed").map(c => c[0] as any);
 const companyId = `ic3-${randomUUID()}`;
 const actor = randomUUID();
 let customerId: string;
@@ -38,6 +41,7 @@ beforeAll(async () => {
     await db.insert(qboItemCache).values({ companyId, qboId: key, name: key, type: "Service", active: true, fetchedAt: new Date() });
     await db.insert(qboUmbrellaItems).values({ companyId, key, label: key, qboItemId: key, qboItemType: "Service", qboItemName: key, qboSyncedAt: new Date() });
   }
+  vi.spyOn(logger, "warn").mockImplementation(() => undefined);
   vi.spyOn(issuedInvoicePdfs, "read").mockImplementation(async key => objects.get(key) ?? null);
   vi.spyOn(issuedInvoicePdfs, "save").mockImplementation(async (key, bytes) => { objects.set(key, bytes); });
 });
@@ -48,6 +52,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   posts = 0; voids = 0; fault = null; timeout = false; stale = false; fx.failIssue = false;
+  vi.mocked(logger.warn).mockClear();
   fx.render.mockReset().mockResolvedValue(Buffer.from("%PDF issued fixture"));
   fx.request.mockReset().mockImplementation(async (_company: string, method: string, path: string, body: any) => {
     const url = new URL(`https://example.invalid${path}`);
@@ -67,7 +72,7 @@ beforeEach(() => {
       return respond({ Invoice: { Id: body.Id, SyncToken: "voided" } });
     }
     posts++;
-    if (fault) return respond({ Fault: { Error: [{ code: fault, Detail: "PRIVATE must never escape" }] } }, 400);
+    if (fault) return respond({ Fault: { Error: [{ code: fault, Detail: "Provider validation detail" }] } }, 400);
     const sum = body.Line.reduce((n: number, l: any) => n + Math.round(l.Amount * 100) * (l.DetailType === "DiscountLineDetail" ? -1 : 1), 0);
     const invoice = { ...body, Id: `remote-${randomUUID()}`, SyncToken: "0", TotalAmt: (sum + 75) / 100,
       Balance: (sum + 75) / 100, TxnTaxDetail: { TotalTax: 0.75 }, DueDate: "2026-12-25", SalesTermRef: { name: "Net 30" } };
@@ -103,7 +108,11 @@ describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreS
   it("adopts after a timeout without posting again; freezes uncertain drafts", async () => {
     const draft = await fresh(true); timeout = true;
     await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_OUTCOME_UNKNOWN" });
-    expect((await readInvoice(companyId, draft.id)).status).toBe("draft");
+    const uncertain = await readInvoice(companyId, draft.id);
+    expect(uncertain.status).toBe("draft");
+    // A thrown request without a reply is distinguishable from a timeout and from a QuickBooks rejection.
+    expect(uncertain.lastPushError).toEqual({ code: "QBO_OUTCOME_UNKNOWN",
+      message: `${MAY_HAVE} QuickBooks create failed (no reply, tid not provided): Synthetic lost response` });
     await expect(patchDraftInvoice(companyId, null, draft.id, { title: "Unsafe edit" })).rejects.toMatchObject({ error: "PUSH_RECOVERY_REQUIRED" });
     await expect(cancelDraftInvoice(companyId, null, draft.id, "Unsafe cancel")).rejects.toMatchObject({ error: "PUSH_RECOVERY_REQUIRED" });
     expect((await push(draft.id)).status).toBe("issued"); expect(posts).toBe(1);
@@ -156,9 +165,86 @@ describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreS
     const draft = await fresh(); fault = "6000";
     await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_REQUEST_FAILED" });
     const detail = await readInvoice(companyId, draft.id);
-    expect(detail.status).toBe("draft"); expect(JSON.stringify(detail.lastPushError)).not.toContain("PRIVATE");
+    expect(detail.status).toBe("draft");
+    expect(detail.lastPushError).toEqual({ code: "QBO_REQUEST_FAILED", message: "QuickBooks create failed (400, tid not provided): 6000 — Provider validation detail" });
     await patchInvoiceLine(companyId, null, draft.id, draft.lines[0].id, { description: "Corrected" });
     fault = null; expect((await push(draft.id)).status).toBe("issued");
+  });
+  it("records QuickBooks' full rejection reason for a create, logs it without request data, and keeps the code", async () => {
+    const draft = await fresh();
+    const original = fx.request.getMockImplementation()!;
+    fx.request.mockImplementation(async (...args: any[]) => {
+      if (args[1] !== "POST") return original(...args);
+      posts++;
+      return new Response(JSON.stringify({ Fault: { type: "ValidationFault", Error: [
+        { code: "6000", Message: "A business validation error has occurred", Detail: "Business Validation Error: <b>Item</b> is inactive", element: "Line.SalesItemLineDetail.ItemRef" },
+        { code: "2050", Message: "Invalid string", Detail: "Line 2\nbad\u0007" },
+      ] } }), { status: 400, headers: { intuit_tid: "1-abc-tid" } });
+    });
+    try {
+      await expect(push(draft.id)).rejects.toMatchObject({ status: 502, error: "QBO_REQUEST_FAILED" });
+    } finally { fx.request.mockImplementation(original); }
+    const detail = await readInvoice(companyId, draft.id);
+    expect(detail.status).toBe("draft");
+    expect(detail.lastPushError).toEqual({ code: "QBO_REQUEST_FAILED", message: "QuickBooks create failed (400, tid 1-abc-tid): "
+      + "6000 A business validation error has occurred — Business Validation Error: <b>Item</b> is inactive (field Line.SalesItemLineDetail.ItemRef); "
+      + "2050 Invalid string — Line 2 bad" });
+    const [log] = warnings();
+    expect(log).toMatchObject({ companyId, invoiceId: draft.id, operation: "create", step: "create", status: 400, tid: "1-abc-tid" });
+    expect(log.faults).toEqual([
+      { code: "6000", message: "A business validation error has occurred", detail: "Business Validation Error: <b>Item</b> is inactive", element: "Line.SalesItemLineDetail.ItemRef" },
+      { code: "2050", message: "Invalid string", detail: "Line 2 bad", element: null }]);
+    // Never request bodies or credentials.
+    expect(JSON.stringify(log)).not.toMatch(/Landscape work|not-a-token|Bearer|sandbox-customer/);
+    expect(posts).toBe(1);
+    await patchInvoiceLine(companyId, null, draft.id, draft.lines[0].id, { description: "Corrected" });
+    expect((await push(draft.id)).status).toBe("issued"); expect(posts).toBe(2);
+  });
+  it("records a rejected lookup and an unparseable reply before any create, without posting", async () => {
+    const draft = await fresh();
+    const original = fx.request.getMockImplementation()!;
+    fx.request.mockImplementationOnce(async () => new Response(JSON.stringify({
+      fault: { type: "AUTHENTICATION", error: [{ code: "100", message: "General Authentication Error", detail: "AuthenticationErrorGeneral" }] },
+    }), { status: 403, headers: { intuit_tid: "tid-lookup" } }));
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_REQUEST_FAILED" });
+    expect((await readInvoice(companyId, draft.id)).lastPushError).toEqual({ code: "QBO_REQUEST_FAILED",
+      message: "QuickBooks lookup failed (403, tid tid-lookup): 100 General Authentication Error — AuthenticationErrorGeneral" });
+    expect(warnings()[0]).toMatchObject({ invoiceId: draft.id, step: "lookup", status: 403, tid: "tid-lookup" });
+    fx.request.mockImplementationOnce(async () => new Response("<html>Bad gateway</html>", { status: 502 }));
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_INVALID_RESPONSE" });
+    expect((await readInvoice(companyId, draft.id)).lastPushError).toEqual({ code: "QBO_INVALID_RESPONSE",
+      message: "QuickBooks lookup failed (502, tid not provided): reply was not valid JSON" });
+    fx.request.mockImplementationOnce(async () => new Response(JSON.stringify({}), { status: 200, headers: { intuit_tid: "tid-empty" } }));
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_INVALID_RESPONSE" });
+    expect((await readInvoice(companyId, draft.id)).lastPushError?.message)
+      .toBe("QuickBooks lookup failed (200, tid tid-empty): reply did not contain the expected invoice data");
+    expect(posts).toBe(0);
+    fx.request.mockImplementation(original);
+    expect((await push(draft.id)).status).toBe("issued"); expect(posts).toBe(1);
+  });
+  it("keeps the may-have-received warning first after a timeout and a failed recovery lookup, never posting twice", async () => {
+    const draft = await fresh();
+    const original = fx.request.getMockImplementation()!;
+    fx.request.mockImplementation(async (...args: any[]) => {
+      if (args[1] !== "POST") return original(...args);
+      await original(...args); // QuickBooks received the create
+      throw new Error("QuickBooks request timed out after 30 seconds");
+    });
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_OUTCOME_UNKNOWN" });
+    expect((await readInvoice(companyId, draft.id)).lastPushError).toEqual({ code: "QBO_OUTCOME_UNKNOWN",
+      message: `${MAY_HAVE} QuickBooks create failed (timeout, tid not provided): no reply received before the deadline` });
+    expect(warnings()[0]).toMatchObject({ step: "create", kind: "timeout", status: null, tid: null });
+    const long = Array.from({ length: 8 }, (_, i) => ({ code: String(500 + i), Message: "Service unavailable", Detail: "x".repeat(400) }));
+    fx.request.mockImplementation(async () => new Response(JSON.stringify({ Fault: { Error: long } }), { status: 503, headers: { intuit_tid: "tid-retry" } }));
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_OUTCOME_UNKNOWN" });
+    const retried = (await readInvoice(companyId, draft.id)).lastPushError!;
+    expect(retried.code).toBe("QBO_OUTCOME_UNKNOWN");
+    expect(retried.message.startsWith(`${MAY_HAVE} QuickBooks lookup failed (503, tid tid-retry): 500 Service unavailable — x`)).toBe(true);
+    expect(retried.message.length).toBeLessThanOrEqual(1000);
+    expect(posts).toBe(1);
+    await expect(patchDraftInvoice(companyId, null, draft.id, { title: "Unsafe edit" })).rejects.toMatchObject({ error: "PUSH_RECOVERY_REQUIRED" });
+    fx.request.mockImplementation(original);
+    expect((await push(draft.id)).status).toBe("issued"); expect(posts).toBe(1);
   });
   it("issues mismatches with both figures without rewriting CRM commercial totals", async () => {
     const draft = await fresh(); timeout = true;

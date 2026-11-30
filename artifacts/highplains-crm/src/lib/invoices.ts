@@ -147,6 +147,19 @@ export function pushErrorText(err: { code: string; message: string }, t: (key: s
   return PUSH_ERROR_CODES.has(err.code) ? t(`invoiceCenter.errors.push.${err.code}`) : t("invoiceCenter.errors.push.QBO_ERROR");
 }
 
+/** Server sentences that predate QuickBooks diagnostics; they add nothing beyond the translated text. */
+const LEGACY_PUSH_MESSAGES = [
+  "QuickBooks may have received this invoice. Retry to look up the existing invoice; do not create another.",
+  "QuickBooks could not complete this operation. Check the invoice readiness and retry.",
+  "QuickBooks operation failed",
+];
+/** QuickBooks' own reason for a persisted push failure, or null when only a generic sentence was stored. */
+export function pushErrorDetail(err: { message?: string | null }): string | null {
+  let text = (err.message ?? "").trim();
+  for (const legacy of LEGACY_PUSH_MESSAGES) if (text.startsWith(legacy)) text = text.slice(legacy.length).trim();
+  return text || null;
+}
+
 type T = (key: string, opts?: Record<string, unknown>) => string;
 /** Safe send-email codes with their own wording (definitive ones release; uncertain/receipt ones block a duplicate). */
 export const SEND_ERROR_CODES = new Set([

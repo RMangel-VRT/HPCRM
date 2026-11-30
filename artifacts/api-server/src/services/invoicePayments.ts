@@ -4,6 +4,7 @@ import type { InvoicePaymentPullDto } from "@workspace/db/invoice-contracts";
 import { db } from "../db";
 import { logger } from "../lib/logger";
 import { qboRequest } from "./qboClient";
+import { logQboDiagnostic, qboNoReplySummary, readQboReply } from "./qboDiagnostics";
 import { InvoiceError } from "./invoiceErrors";
 import { isInvoiceCenterEnabled } from "./invoiceFeature";
 import { paymentMirrors } from "./invoicePaymentState";
@@ -49,9 +50,16 @@ export function pullPayments(companyId: string, staleOnly = false): Promise<{ sk
         if (ids.some(id => !/^[A-Za-z0-9_-]+$/.test(id))) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
         // QBO supports whole-entity selection only; keep the mirror projection local.
         const query = `SELECT * FROM Invoice WHERE Id IN (${ids.map(id => `'${id}'`).join(",")}) MAXRESULTS 200`;
-        const response = await qboRequest(companyId, "GET", `/query?query=${encodeURIComponent(query)}`, undefined, conn);
+        const context = { companyId, operation: "payment_check", invoiceIds: batch.map(i => i.id) };
+        let response: Response;
+        try { response = await qboRequest(companyId, "GET", `/query?query=${encodeURIComponent(query)}`, undefined, conn); }
+        catch (error) { logQboDiagnostic(context, qboNoReplySummary(error, "payment_check")); throw error; }
+        // Diagnostics are log-only; codes and thrown types stay exactly as before.
+        const reply = await readQboReply(response, "payment_check");
+        if (reply.diagnostic) logQboDiagnostic(context, reply.diagnostic);
         if (!response.ok) throw new InvoiceError(502, "QBO_REQUEST_FAILED");
-        const body = await response.json() as { Fault?: unknown; QueryResponse?: { Invoice?: Record<string, unknown>[] } };
+        if (reply.parseError) throw reply.parseError;
+        const body = reply.body as { Fault?: unknown; QueryResponse?: { Invoice?: Record<string, unknown>[] } };
         if (body.Fault || !body.QueryResponse || (body.QueryResponse.Invoice !== undefined && !Array.isArray(body.QueryResponse.Invoice)))
           throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
         const records = new Map<string, Record<string, unknown>>();

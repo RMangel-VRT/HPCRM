@@ -4,6 +4,8 @@ import type { QboConnection } from "@workspace/db";
 import { eq, and } from "drizzle-orm";
 import { encryptToken, decryptToken } from "./qboCrypto";
 import { logger } from "../lib/logger";
+export { qboFaultSummary, qboNoReplySummary, readQboReply, logQboDiagnostic } from "./qboDiagnostics";
+export type { QboDiagnostic, QboFault } from "./qboDiagnostics";
 
 // ── Intuit endpoint constants ──────────────────────────────────────────────────
 const QBO_AUTH_URL = "https://appcenter.intuit.com/connect/oauth2";

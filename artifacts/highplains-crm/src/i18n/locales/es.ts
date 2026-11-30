@@ -1416,7 +1416,7 @@ const es = {
       taxNote: "El impuesto y el total se leen de QuickBooks y se comparan con este borrador.",
       locked: "Después de enviarla, la factura queda de solo lectura aquí.",
       ack: "Leí estas advertencias y quiero enviarla de todos modos",
-      back: "Todavía no", pushing: "Enviando…", failedTitle: "El último envío falló. La factura sigue como borrador.",
+      back: "Todavía no", pushing: "Enviando…", failedTitle: "El último envío falló. La factura sigue como borrador.", qboReason: "QuickBooks respondió:",
     },
     send: {
       action: "Enviar al cliente", resendAction: "Reenviar", short: "Enviar", title: "Enviar {{number}}", titleResend: "Reenviar {{number}}",

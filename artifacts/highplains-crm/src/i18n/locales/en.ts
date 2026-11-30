@@ -1415,7 +1415,7 @@ const en = {
       taxNote: "Tax and total are read back from QuickBooks and checked against this draft.",
       locked: "After pushing, the invoice is read-only here.",
       ack: "I've read these warnings and want to push anyway",
-      back: "Not yet", pushing: "Pushing…", failedTitle: "Last push failed. The invoice is still a draft.",
+      back: "Not yet", pushing: "Pushing…", failedTitle: "Last push failed. The invoice is still a draft.", qboReason: "QuickBooks said:",
     },
     send: {
       action: "Send to customer", resendAction: "Re-send", short: "Send", title: "Send {{number}}", titleResend: "Re-send {{number}}",

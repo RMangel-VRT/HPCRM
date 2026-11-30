@@ -8,6 +8,8 @@ import { invoiceQboContext } from "./invoiceReadiness";
 import { buildInvoiceQboBody, dollarsCents } from "./invoiceQboBody";
 import { coloradoDate } from "./estimatePdf";
 import { qboRequest, isQboWriteEnabled } from "./qboClient";
+import { capQboText, logQboDiagnostic, qboFaultSummary, qboNoReplySummary, qboUnexpectedReply, readQboReply,
+  type QboDiagnostic } from "./qboDiagnostics";
 import { invoiceBillTo } from "./invoiceBillTo";
 import { setInvoiceStatus } from "./invoices";
 import { invoiceSourceSync } from "./invoiceSourceSync";
@@ -43,26 +45,51 @@ async function connection(tx: AppTransaction, companyId: string, attempt?: Attem
     throw new InvoiceError(409, "QBO_COMPANY_CHANGED");
   return conn;
 }
+const OUTCOME_UNKNOWN_MESSAGE = "QuickBooks may have received this invoice. Retry to look up the existing invoice; do not create another.";
+const GENERIC_FAILURE_MESSAGE = "QuickBooks could not complete this operation. Check the invoice readiness and retry.";
 class RemoteFailure extends InvoiceError {
   constructor(public code: string, public definitiveWriteRejection: boolean) { super(502, code); }
 }
-async function remote(companyId: string, method: string, path: string, body: unknown, expected: Attempt): Promise<Raw> {
-  const response = await qboRequest(companyId, method, path, body,
-    { realmId: expected.qboRealmId!, environment: expected.qboEnvironment! });
-  let result: Raw;
-  try { result = await response.json() as Raw; } catch { throw new RemoteFailure("QBO_INVALID_RESPONSE", false); }
+type Step = "lookup" | "create" | "update" | "void" | "read";
+/** Diagnostics travel beside the unchanged error object, so classification,
+ * status mapping and recovery never depend on QuickBooks wording. */
+const diagnostics = new WeakMap<object, QboDiagnostic>();
+const replies = new WeakMap<object, { status: number; tid: string | null; step: Step }>();
+function noted<E>(error: E, diagnostic: QboDiagnostic, companyId: string, expected: Attempt): E {
+  logQboDiagnostic({ companyId, invoiceId: expected.invoiceId, operation: expected.operation }, diagnostic);
+  if (error && typeof error === "object" && !diagnostics.has(error)) diagnostics.set(error, diagnostic);
+  return error;
+}
+/** QBO_INVALID_RESPONSE for a parsed, non-fault reply missing the expected data. */
+function invalidReply(companyId: string, expected: Attempt, result: unknown, fallback: Step) {
+  const error = new InvoiceError(502, "QBO_INVALID_RESPONSE");
+  const reply = result && typeof result === "object" ? replies.get(result) : undefined;
+  return reply ? noted(error, qboUnexpectedReply(reply, reply.step), companyId, expected)
+    : noted(error, qboUnexpectedReply({ status: 200, tid: null }, fallback), companyId, expected);
+}
+async function remote(companyId: string, method: string, path: string, body: unknown, expected: Attempt, step: Step): Promise<Raw> {
+  let response: Response;
+  try {
+    response = await qboRequest(companyId, method, path, body,
+      { realmId: expected.qboRealmId!, environment: expected.qboEnvironment! });
+  } catch (error) { throw noted(error, qboNoReplySummary(error, step), companyId, expected); }
+  const reply = await readQboReply(response, step);
+  if (reply.parseError) throw noted(new RemoteFailure("QBO_INVALID_RESPONSE", false), reply.diagnostic!, companyId, expected);
+  const result = reply.body as Raw;
   if (!response.ok || result.Fault) {
     const codes = result.Fault?.Error?.map((e: Raw) => String(e.code)) ?? [];
-    // Never expose raw remote detail/messages/customer data.
-    throw new RemoteFailure(codes.includes("5010") ? "QBO_STALE_OBJECT" : codes.includes("6140") ? "DOC_NUMBER_IN_USE" : "QBO_REQUEST_FAILED",
-      method === "POST" && response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429);
+    // Classification uses codes and status only; the bounded summary is diagnostic.
+    throw noted(new RemoteFailure(codes.includes("5010") ? "QBO_STALE_OBJECT" : codes.includes("6140") ? "DOC_NUMBER_IN_USE" : "QBO_REQUEST_FAILED",
+      method === "POST" && response.status >= 400 && response.status < 500 && response.status !== 408 && response.status !== 429),
+    reply.diagnostic ?? qboFaultSummary(response, result, step), companyId, expected);
   }
+  if (result && typeof result === "object") replies.set(result, { status: reply.status, tid: reply.tid, step });
   return result;
 }
 async function byNumber(companyId: string, number: string, expected: Attempt): Promise<Raw[]> {
-  const result = await remote(companyId, "GET", `/query?query=${encodeURIComponent(`SELECT * FROM Invoice WHERE DocNumber = '${number}' MAXRESULTS 1000`)}`, undefined, expected);
+  const result = await remote(companyId, "GET", `/query?query=${encodeURIComponent(`SELECT * FROM Invoice WHERE DocNumber = '${number}' MAXRESULTS 1000`)}`, undefined, expected, "lookup");
   if (!result.QueryResponse || (result.QueryResponse.Invoice !== undefined && !Array.isArray(result.QueryResponse.Invoice)))
-    throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+    throw invalidReply(companyId, expected, result, "lookup");
   return result.QueryResponse.Invoice ?? [];
 }
 function owned(remote: Raw, snapshot: Snapshot) {
@@ -86,10 +113,12 @@ async function failed(key: string, error: unknown, writeStarted: boolean, lookup
   // A failed recovery GET says nothing about the preceding POST. Once a claim
   // is lookup-only, no failure on that path can turn it into a fresh create.
   const code = lookupOnly || (writeStarted && !known) ? "QBO_OUTCOME_UNKNOWN" : safe;
-  await db.update(invoiceQboPushes).set({ status: "failed", errorCode: code,
-    errorMessage: code === "QBO_OUTCOME_UNKNOWN"
-      ? "QuickBooks may have received this invoice. Retry to look up the existing invoice; do not create another."
-      : "QuickBooks could not complete this operation. Check the invoice readiness and retry.", updatedAt: new Date() })
+  const diagnostic = error && typeof error === "object" ? diagnostics.get(error) : undefined;
+  const base = code === "QBO_OUTCOME_UNKNOWN" ? OUTCOME_UNKNOWN_MESSAGE : GENERIC_FAILURE_MESSAGE;
+  // Unknown outcomes keep the safety warning first; diagnostics never replace it.
+  const errorMessage = !diagnostic ? base
+    : capQboText(code === "QBO_OUTCOME_UNKNOWN" ? `${OUTCOME_UNKNOWN_MESSAGE} ${diagnostic.summary}` : diagnostic.summary);
+  await db.update(invoiceQboPushes).set({ status: "failed", errorCode: code, errorMessage, updatedAt: new Date() })
     .where(and(attemptWhere(key), sql`${invoiceQboPushes.status} <> 'succeeded'`));
   return new InvoiceError(error instanceof InvoiceError ? error.status : 502,
     error instanceof InvoiceError && ["DOC_NUMBER_IN_USE", "PUSH_RECOVERY_REQUIRED"].includes(error.error) ? error.error : code);
@@ -138,15 +167,15 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
       if (!snapshot?.body) throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
       const matches = await byNumber(companyId, snapshot.body.DocNumber, current);
       if (matches.some(r => !owned(r, snapshot)) || matches.length > 1) throw new InvoiceError(409, "DOC_NUMBER_IN_USE");
-      let raw = matches[0];
+      let raw = matches[0], created: Raw | undefined;
       if (!raw) {
         // No lookup result does NOT prove a timed-out create was never received.
         if (!claim.mayCreate) throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
         writeStarted = true;
-        const result = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(current.idempotencyKey)}`, snapshot.body, current);
-        raw = result.Invoice;
+        created = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(current.idempotencyKey)}`, snapshot.body, current, "create");
+        raw = created.Invoice;
       }
-      if (!raw || !owned(raw, snapshot)) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+      if (!raw || !owned(raw, snapshot)) throw invalidReply(companyId, current, created, "create");
       writeStarted = true;
       const mirrors = invoiceQboMirrors(raw, snapshot.body.DocNumber);
       const qboState = mirrors.totalCents - mirrors.taxCents === invoice.preTaxTotalCents ? "reconciled" : "mismatch";
@@ -225,9 +254,9 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
     const original = issued.requestSnapshot as Snapshot;
     if (!original?.body?.CustomerRef?.value) throw new InvoiceError(409, "QBO_ISSUANCE_NOT_VERIFIED");
     const built = buildInvoiceQboBody(detail, original.body.CustomerRef.value, context.items, invoice.txnDate!);
-    const result = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, issued);
+    const result = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, issued, "read");
     if (result.Invoice?.Id !== invoice.qboInvoiceId || typeof result.Invoice.SyncToken !== "string")
-      throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+      throw invalidReply(companyId, issued, result, "read");
     if (revision) {
       const state = paymentMirrors(result.Invoice).paymentState;
       if (state === "paid") throw new InvoiceError(409, "INVOICE_PAID");
@@ -265,18 +294,18 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       let snapshot = attempt.requestSnapshot as { body: Raw; retry: number; billTo?: unknown; workLocation?: unknown };
       if (!snapshot?.body?.sparse || snapshot.body.Id !== invoice.qboInvoiceId || "TxnDate" in snapshot.body)
         throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
-      let raw: Raw | undefined;
+      let raw: Raw | undefined, updated: Raw | undefined;
       for (;;) {
         try {
           writeStarted = true;
-          const result = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(updateRequestId(attempt.idempotencyKey, snapshot.retry))}`, snapshot.body, attempt);
-          raw = result.Invoice;
+          updated = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(updateRequestId(attempt.idempotencyKey, snapshot.retry))}`, snapshot.body, attempt, "update");
+          raw = updated.Invoice;
           break;
         } catch (error) {
           if (!(error instanceof RemoteFailure) || error.code !== "QBO_STALE_OBJECT" || snapshot.retry >= 1) throw error;
-          const fresh = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, attempt);
+          const fresh = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, attempt, "read");
           if (fresh.Invoice?.Id !== invoice.qboInvoiceId || typeof fresh.Invoice.SyncToken !== "string")
-            throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+            throw invalidReply(companyId, attempt, fresh, "read");
           if (revision) {
             const state = paymentMirrors(fresh.Invoice).paymentState;
             if (state === "paid") throw new InvoiceError(409, "INVOICE_PAID");
@@ -288,7 +317,7 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
           await db.update(invoiceQboPushes).set({ requestSnapshot: snapshot, updatedAt: new Date() }).where(attemptWhere(attempt.idempotencyKey));
         }
       }
-      if (!raw || raw.Id !== invoice.qboInvoiceId) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+      if (!raw || raw.Id !== invoice.qboInvoiceId) throw invalidReply(companyId, attempt, updated, "update");
       const mirrors = invoiceQboMirrors(raw, `${invoice.invoicePrefix}-${invoice.invoiceSeq}`);
       const payment = paymentMirrors(raw), now = new Date();
       await tx.update(invoices).set({ ...mirrors, ...payment, qboObservedSyncToken: mirrors.qboSyncToken,
@@ -362,16 +391,16 @@ export async function voidInvoice(companyId: string, actorId: string | null, id:
       await requireIssuance(tx, companyId, invoice);
       await connection(tx, companyId, claim);
       const fetchCurrent = async () => {
-        const result = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId!)}`, undefined, claim);
-        if (result.Invoice?.Id !== invoice.qboInvoiceId || typeof result.Invoice?.SyncToken !== "string") throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+        const result = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId!)}`, undefined, claim, "read");
+        if (result.Invoice?.Id !== invoice.qboInvoiceId || typeof result.Invoice?.SyncToken !== "string") throw invalidReply(companyId, claim, result, "read");
         return result.Invoice;
       };
       let current = await fetchCurrent();
       for (let retry = 0; ; retry++) {
         try {
           const result = await remote(companyId, "POST", `/invoice?operation=void&requestid=${encodeURIComponent(claim.idempotencyKey)}`,
-            { Id: invoice.qboInvoiceId, SyncToken: current.SyncToken }, claim);
-          if (result.Invoice?.Id !== invoice.qboInvoiceId) throw new InvoiceError(502, "QBO_INVALID_RESPONSE");
+            { Id: invoice.qboInvoiceId, SyncToken: current.SyncToken }, claim, "void");
+          if (result.Invoice?.Id !== invoice.qboInvoiceId) throw invalidReply(companyId, claim, result, "void");
           break;
         } catch (error) {
           if (!(error instanceof RemoteFailure) || error.code !== "QBO_STALE_OBJECT" || retry > 0) throw error;

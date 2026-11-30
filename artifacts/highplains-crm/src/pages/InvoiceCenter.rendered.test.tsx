@@ -30,6 +30,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { InvoicingHub } from "./InvoicingHub";
 import InvoiceEditorPage from "./InvoiceEditor";
 import { invoiceErrorMessage, dollarsToCents, normalizeQty } from "@/lib/invoices";
+import { PushErrorBanner } from "@/components/invoices/InvoiceQbo";
 import { mergeFeatureFlags, parseStoredFlags } from "./SettingsPage";
 import { invoiceOverdue } from "@/lib/invoicePayments";
 
@@ -489,7 +490,7 @@ describe("IC3 QuickBooks push, issued view and void", () => {
 
   it("push failure shows a safe message, keeps the draft and refetches readiness", async () => {
     let gets = 0;
-    editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code: "DOC_NUMBER_IN_USE", message: "x" } } : {}); },
+    editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code: "DOC_NUMBER_IN_USE", message: "QuickBooks could not complete this operation. Check the invoice readiness and retry." } } : {}); },
       "POST /api/invoices/i1/push": new Error('409: {"error":"DOC_NUMBER_IN_USE"}') });
     mountEditor();
     fireEvent.click(await screen.findByTestId("button-push-qbo"));
@@ -504,15 +505,42 @@ describe("IC3 QuickBooks push, issued view and void", () => {
   it.each([
     ["QBO_OUTCOME_UNKNOWN", "another invoice won't be created"],
     ["PUSH_RECOVERY_REQUIRED", "before making other changes"],
-  ])("recovery error %s shows safe translated text, never the raw message", async (code, text) => {
+  ])("recovery error %s keeps translated text and never shows the HTTP error body", async (code, text) => {
     let gets = 0;
-    editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code, message: "raw secret detail" } } : {}); },
-      "POST /api/invoices/i1/push": new Error(`409: {"error":"${code}","message":"raw secret detail"}`) });
+    editorRoutes({ "GET /api/invoices/i1": () => { gets++; return inv(gets > 1 ? { lastPushError: { code, message: "QuickBooks operation failed" } } : {}); },
+      "POST /api/invoices/i1/push": new Error(`409: {"error":"${code}","message":"raw response body"}`) });
     mountEditor();
     fireEvent.click(await screen.findByTestId("button-push-qbo"));
     fireEvent.click(within(screen.getByTestId("dialog-push-qbo")).getByTestId("button-push-confirm"));
     expect((await screen.findByTestId("text-push-error")).textContent).toContain(text);
-    expect(document.body.textContent).not.toContain("raw secret detail");
+    expect(document.body.textContent).not.toContain("raw response body");
+    expect(screen.queryByTestId("text-push-error-detail")).toBeNull();
+  });
+
+  it("shows QuickBooks' persisted reason as plain text under the existing heading", () => {
+    const message = "QuickBooks create failed (400, tid 1-abc): 6000 A business validation error has occurred — <img src=x onerror=alert(1)> <b>Item</b> is inactive";
+    render(<PushErrorBanner invoice={inv({ lastPushError: { code: "QBO_REQUEST_FAILED", message } }) as any} />);
+    const banner = screen.getByTestId("banner-push-error");
+    expect(banner.textContent).toContain("Last push failed. The invoice is still a draft.");
+    const detail = screen.getByTestId("text-push-error-detail");
+    expect(detail.textContent).toBe(`QuickBooks said: ${message}`);
+    expect(detail.querySelector("img, b")).toBeNull();
+  });
+
+  it("shows only the diagnostic after the may-have-received warning, and nothing extra for legacy sentences", () => {
+    const warning = "QuickBooks may have received this invoice. Retry to look up the existing invoice; do not create another.";
+    const { unmount } = render(<PushErrorBanner invoice={inv({ lastPushError: { code: "QBO_OUTCOME_UNKNOWN",
+      message: `${warning} QuickBooks create failed (timeout, tid not provided): no reply received before the deadline` } }) as any} />);
+    expect(screen.getByTestId("text-push-error").textContent).toContain("another invoice won't be created");
+    expect(screen.getByTestId("text-push-error-detail").textContent)
+      .toBe("QuickBooks said: QuickBooks create failed (timeout, tid not provided): no reply received before the deadline");
+    unmount();
+    for (const legacy of [warning, "QuickBooks could not complete this operation. Check the invoice readiness and retry.", "QuickBooks operation failed"]) {
+      const view = render(<PushErrorBanner invoice={inv({ lastPushError: { code: "QBO_REQUEST_FAILED", message: legacy } }) as any} />);
+      expect(screen.getByTestId("banner-push-error")).toBeTruthy();
+      expect(screen.queryByTestId("text-push-error-detail")).toBeNull();
+      view.unmount();
+    }
   });
 
   it("void/PDF errors never claim the invoice is still a draft", () => {

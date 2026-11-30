@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { cn } from "@/lib/utils";
-import { formatDenver, pushErrorText, type InvoiceDetailDto } from "@/lib/invoices";
+import { formatDenver, pushErrorDetail, pushErrorText, type InvoiceDetailDto } from "@/lib/invoices";
 
 type Tr = (k: string, o?: Record<string, unknown>) => string;
 
@@ -25,12 +25,19 @@ export function warningTexts(invoice: InvoiceDetailDto, t: Tr): { key: string; t
 export function PushErrorBanner({ invoice }: { invoice: InvoiceDetailDto }) {
   const { t } = useTranslation();
   if (invoice.status !== "draft" || !invoice.lastPushError) return null;
+  // Rendered as a text node only: QuickBooks wording is never interpreted as markup.
+  const detail = pushErrorDetail(invoice.lastPushError);
   return (
     <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 px-4 py-2.5 text-sm" data-testid="banner-push-error">
       <CircleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-      <div>
+      <div className="min-w-0">
         <p className="font-medium text-destructive">{t("invoiceCenter.pushDialog.failedTitle")}</p>
         <p className="text-xs text-foreground/80" data-testid="text-push-error">{pushErrorText(invoice.lastPushError, t)}</p>
+        {detail && (
+          <p className="mt-1 break-words text-xs text-muted-foreground" data-testid="text-push-error-detail">
+            <span className="font-medium">{t("invoiceCenter.pushDialog.qboReason")}</span> {detail}
+          </p>
+        )}
       </div>
     </div>
   );
