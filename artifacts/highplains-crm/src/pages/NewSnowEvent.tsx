@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useLocation, Link } from "wouter";
 import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
 import { useSnowSeasonParam, withSeason } from "@/lib/snow";
@@ -17,8 +17,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ArrowLeft, Snowflake } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/hooks/use-auth";
+import { MethodChip, teamColor } from "@/components/snow/teamBits";
+import { apiErrorText, snowJson } from "@/lib/snow";
+import { PREVIEW_QUERY, STORM_TIMINGS, invalidateStorm, parseInches, previewKey, teamTriggeredMethods, type RunSheetsEnvelope, type StormTiming } from "@/lib/snowRun";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { queryClient } from "@/lib/queryClient";
 import { SNOW_RANGES } from "@shared/schema";
 import type { SnowEvent } from "@shared/schema";
 
@@ -38,24 +43,48 @@ export default function NewSnowEvent() {
   const [reportedTotalInches, setReportedTotalInches] = useState("");
   const [measurementNotes, setMeasurementNotes] = useState("");
   const [eventNotes, setEventNotes] = useState("");
+  const [timing, setTiming] = useState<StormTiming>("overnight");
+  const { user } = useAuth();
+  const companyId = user?.activeCompanyId ?? null;
+  const inches = parseInches(reportedTotalInches);
+  const inchesInvalid = Number.isNaN(inches);
+
+  // Debounced preview input; the server builder is the only owner of sheet logic.
+  const [previewJson, setPreviewJson] = useState<string | null>(null);
+  useEffect(() => {
+    const h = setTimeout(() => {
+      if (inches == null || Number.isNaN(inches) || !startDateTime) { setPreviewJson(null); return; }
+      setPreviewJson(JSON.stringify({ eventStartDateTime: new Date(startDateTime).toISOString(), timing, reportedTotalInches: inches }));
+    }, 350);
+    return () => clearTimeout(h);
+  }, [inches, timing, startDateTime]);
+  const preview = useQuery<RunSheetsEnvelope>({
+    queryKey: previewKey(companyId, previewJson ?? ""),
+    queryFn: () => snowJson<RunSheetsEnvelope>("GET", `/api/snow-events?preview=${encodeURIComponent(previewJson!)}`, companyId),
+    enabled: !!previewJson && !!companyId,
+    ...PREVIEW_QUERY,
+  });
 
   const createMutation = useMutation({
     mutationFn: async (data: Record<string, unknown>) => {
-      const res = await apiRequest("POST", "/api/snow-events", data);
-      return res.json() as Promise<SnowEvent>;
+      return snowJson<SnowEvent>("POST", "/api/snow-events", companyId, data);
     },
     onSuccess: (event) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       toast({ title: t("snow.stormCreated") });
       navigate(withSeason(`/dashboard/snow/${event.id}`, seasonParam));
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
     },
   });
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (inchesInvalid) {
+      toast({ title: t("snow.missingFields"), description: t("snow.run.inchesInvalid"), variant: "destructive" });
+      return;
+    }
     if (!snowRange || !startDateTime) {
       toast({ title: t("snow.missingFields"), description: t("snow.missingFieldsMsg"), variant: "destructive" });
       return;
@@ -65,7 +94,8 @@ export default function NewSnowEvent() {
       eventStartDateTime: new Date(startDateTime).toISOString(),
       eventEndDateTime: endDateTime ? new Date(endDateTime).toISOString() : undefined,
       snowRange,
-      reportedTotalInches: reportedTotalInches || undefined,
+      reportedTotalInches: inches ?? undefined,
+      timing,
       measurementNotes: measurementNotes || undefined,
       eventNotes: eventNotes || undefined,
     });
@@ -149,8 +179,22 @@ export default function NewSnowEvent() {
                 value={reportedTotalInches}
                 onChange={(e) => setReportedTotalInches(e.target.value)}
                 placeholder="e.g. 3.5"
+                inputMode="decimal"
+                aria-invalid={inchesInvalid}
                 data-testid="input-total-inches"
               />
+              <p className="text-xs mt-1 text-muted-foreground">{t("snow.run.inchesHelp")}</p>
+              {inchesInvalid && <p className="text-xs mt-1 text-destructive" data-testid="text-inches-invalid">{t("snow.run.inchesInvalid")}</p>}
+            </div>
+
+            <div>
+              <Label htmlFor="timing">{t("snow.run.timing")}</Label>
+              <Select value={timing} onValueChange={v => setTiming(v as StormTiming)}>
+                <SelectTrigger id="timing" data-testid="select-timing"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {STORM_TIMINGS.map(k => <SelectItem key={k} value={k}>{t(`snow.run.timings.${k}`)}</SelectItem>)}
+                </SelectContent>
+              </Select>
             </div>
 
             <div>
@@ -161,6 +205,45 @@ export default function NewSnowEvent() {
                 onChange={(e) => setMeasurementNotes(e.target.value)}
                 data-testid="input-measurement-notes"
               />
+            </div>
+
+            <div>
+              <div className="text-sm font-medium mb-1.5">{t("snow.run.previewTitle")}</div>
+              <div className="rounded-xl border bg-background" data-testid="preview-run-sheets">
+                {!previewJson ? (
+                  <p className="px-4 py-3 text-sm text-muted-foreground">{t("snow.run.previewEmpty")}</p>
+                ) : preview.isLoading ? (
+                  <div className="p-3 space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-6" />)}</div>
+                ) : preview.isError ? (
+                  <div className="px-4 py-3 text-sm text-destructive flex items-center gap-2">
+                    {t("snow.run.previewFailed")}
+                    <Button type="button" variant="outline" size="sm" onClick={() => preview.refetch()}>{t("snow.shell.retry")}</Button>
+                  </div>
+                ) : !preview.data?.event.seasonId && !preview.data?.teams.length ? (
+                  <p className="px-4 py-3 text-sm text-muted-foreground">{t("snow.run.previewNoSeason")}</p>
+                ) : !preview.data?.teams.length ? (
+                  <p className="px-4 py-3 text-sm text-muted-foreground">{t("snow.run.previewNoTeams")}</p>
+                ) : (
+                  <table className="w-full text-sm">
+                    <tbody>
+                      {preview.data.teams.map(tm => {
+                        const n = tm.stops.length;
+                        return (
+                          <tr key={tm.id} className="border-b" data-testid={`preview-team-${tm.id}`}>
+                            <td className="px-4 py-2 whitespace-nowrap"><span className="inline-block h-2 w-2 rounded-full mr-1.5" style={{ background: teamColor(tm.color) }} />{tm.name}</td>
+                            <td className="px-4 py-2"><div className="flex flex-wrap gap-1">{teamTriggeredMethods(tm).map(m => <MethodChip key={m} method={m} />)}</div></td>
+                            <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap">{n ? t("snow.run.stops", { count: n }) : <span className="text-muted-foreground">{t("snow.run.staysHome")}</span>}</td>
+                          </tr>
+                        );
+                      })}
+                      <tr>
+                        <td className="px-4 py-2 font-semibold" colSpan={2}>{t("snow.run.total")}</td>
+                        <td className="px-4 py-2 text-right font-semibold tabular-nums">{preview.data.teams.reduce((a, tm) => a + tm.stops.length, 0)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                )}
+              </div>
             </div>
 
             <div>
@@ -177,8 +260,8 @@ export default function NewSnowEvent() {
               <Link href={withSeason("/dashboard/snow", seasonParam)}>
                 <Button type="button" variant="outline">{t("snow.cancelBtn")}</Button>
               </Link>
-              <Button type="submit" disabled={createMutation.isPending} data-testid="button-create-event">
-                {createMutation.isPending ? "Creating..." : t("snow.createContinue")}
+              <Button type="submit" disabled={createMutation.isPending || inchesInvalid} data-testid="button-create-event">
+                {createMutation.isPending ? t("common.loading") : t("snow.createContinue")}
               </Button>
             </div>
           </form>

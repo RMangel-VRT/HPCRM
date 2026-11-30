@@ -2172,10 +2172,13 @@ export type EquipmentWithTicketCount = Equipment & {
 export const SNOW_RANGES = ["1-2\"", "2-4\"", "5-6\"", "6-8\"", "8-10\"", "10+\""] as const;
 export type SnowRange = typeof SNOW_RANGES[number];
 
-export const SNOW_SERVICE_TYPES = ["Plow", "ATV", "Hand Shovel", "Ice Melt", "Slicer / De-icer", "Haul Off / Storage"] as const;
+export const SNOW_SERVICE_TYPES = ["Plow", "ATV", "Hand Shovel", "Ice Melt", "Slicer / De-icer", "Haul Off / Storage", "Skid Loader", "Snowblower"] as const;
 export type SnowServiceType = typeof SNOW_SERVICE_TYPES[number];
 
 export const snowEvents = pgTable("snow_events", {
+  timing: text("timing").notNull().default("overnight"),
+  triggerInches: numeric("trigger_inches", { precision: 4, scale: 1, mode: "number" }),
+  seasonId: varchar("season_id"),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   eventName: text("event_name"),
@@ -2189,7 +2192,50 @@ export const snowEvents = pgTable("snow_events", {
   createdByUserId: varchar("created_by_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (t: any) => [
+  unique("snow_events_company_id_id_key").on(t.companyId, t.id),
+  check("snow_events_timing_check", sql`${t.timing} IN ('overnight','daytime','weekend')`),
+  check("snow_events_depth_check", sql`${t.triggerInches} >= 0`),
+  foreignKey({ name: "snow_events_company_season_fk", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }),
+]);
+
+export const snowRunStops = pgTable("snow_run_stops", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  snowEventId: varchar("snow_event_id").notNull(), teamId: varchar("team_id").notNull(), customerId: varchar("customer_id").notNull(),
+  methods: text("methods").array().notNull(), sortOrder: integer("sort_order").notNull(),
+  status: text("status").notNull().default("waiting"),
+  arrivedAt: timestamp("arrived_at", { withTimezone: true }), leftAt: timestamp("left_at", { withTimezone: true }),
+  enteredByOffice: boolean("entered_by_office").notNull().default(false), skipReason: text("skip_reason"),
+  movedFromTeamId: varchar("moved_from_team_id"), oneOff: boolean("one_off").notNull().default(false), oneOffReason: text("one_off_reason"),
+  iceMeltLbs: numeric("ice_melt_lbs"), unclearTrigger: boolean("unclear_trigger").notNull().default(false),
+  scopeNotes: jsonb("scope_notes").notNull().default(sql`'{}'::jsonb`), priorityTag: text("priority_tag"), siteNotes: text("site_notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t: any) => [
+  unique("snow_run_stops_event_team_customer_key").on(t.snowEventId, t.teamId, t.customerId),
+  uniqueIndex("snow_run_stops_one_on_site_idx").on(t.companyId, t.snowEventId, t.teamId).where(sql`${t.status} = 'on_site'`),
+  check("snow_run_stops_status_check", sql`${t.status} IN ('waiting','on_site','done','skipped')`),
+  check("snow_run_stops_methods_check", sql`cardinality(${t.methods}) > 0 AND ${t.methods} <@ ARRAY['hand','snowblower','atv','plow','skid','ice_melt']::text[]`),
+  check("snow_run_stops_order_check", sql`${t.sortOrder} >= 0`),
+  check("snow_run_stops_ice_check", sql`${t.iceMeltLbs} >= 0`),
+  check("snow_run_stops_times_check", sql`(${t.status} <> 'on_site' OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} IS NULL)) AND (${t.status} <> 'done' OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} IS NOT NULL)) AND (${t.leftAt} IS NULL OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} >= ${t.arrivedAt}))`),
+  check("snow_run_stops_reasons_check", sql`(${t.status} <> 'skipped' OR (${t.skipReason} IS NOT NULL AND length(trim(${t.skipReason})) > 0)) AND (NOT ${t.oneOff} OR (${t.oneOffReason} IS NOT NULL AND length(trim(${t.oneOffReason})) > 0))`),
+  foreignKey({ name: "snow_run_stops_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_run_stops_event_fk", columns: [t.companyId, t.snowEventId], foreignColumns: [snowEvents.companyId, snowEvents.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_run_stops_team_fk", columns: [t.companyId, t.teamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }),
+  foreignKey({ name: "snow_run_stops_from_team_fk", columns: [t.companyId, t.movedFromTeamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }),
+  foreignKey({ name: "snow_run_stops_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }),
+]);
+export const snowEventLog = pgTable("snow_event_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  snowEventId: varchar("snow_event_id").notNull(), at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  userId: varchar("user_id").notNull(), text: text("text").notNull(),
+}, (t: any) => [
+  index("snow_event_log_event_at_idx").on(t.companyId, t.snowEventId, t.at),
+  foreignKey({ name: "snow_event_log_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_event_log_event_fk", columns: [t.companyId, t.snowEventId], foreignColumns: [snowEvents.companyId, snowEvents.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_event_log_user_fk", columns: [t.userId], foreignColumns: [users.id] }),
+]);
 
 export const insertSnowEventSchema = createInsertSchema(snowEvents).omit({
   id: true,
@@ -2197,6 +2243,7 @@ export const insertSnowEventSchema = createInsertSchema(snowEvents).omit({
   updatedAt: true,
 }).extend({
   snowRange: z.enum(SNOW_RANGES),
+  timing: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["overnight", "daytime", "weekend"]).optional()),
   status: z.enum(["draft", "ready", "locked"]).default("draft"),
 });
 
@@ -2224,6 +2271,7 @@ export type InsertSnowEventAttachment = z.infer<typeof insertSnowEventAttachment
 export type SnowEventAttachment = typeof snowEventAttachments.$inferSelect;
 
 export const snowEventPropertyImpacts = pgTable("snow_event_property_impacts", {
+  runSheetManaged: boolean("run_sheet_managed").notNull().default(false),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   snowEventId: varchar("snow_event_id").notNull().references(() => snowEvents.id, { onDelete: "cascade" }),

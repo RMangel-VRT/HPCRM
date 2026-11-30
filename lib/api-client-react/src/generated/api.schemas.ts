@@ -95,6 +95,285 @@ export interface RfpBoard {
   stages: RfpBoardStage[];
 }
 
+export type SnowStormInputSnowRange =
+  (typeof SnowStormInputSnowRange)[keyof typeof SnowStormInputSnowRange];
+
+export const SnowStormInputSnowRange = {
+  '1-2"': '1-2"',
+  '2-4"': '2-4"',
+  '5-6"': '5-6"',
+  '6-8"': '6-8"',
+  '8-10"': '8-10"',
+  '10+"': '10+"',
+} as const;
+
+export type SnowStormInputTiming =
+  (typeof SnowStormInputTiming)[keyof typeof SnowStormInputTiming];
+
+export const SnowStormInputTiming = {
+  overnight: "overnight",
+  daytime: "daytime",
+  weekend: "weekend",
+} as const;
+
+export interface SnowStormInput {
+  /**
+   * @maxLength 500
+   * @nullable
+   */
+  eventName?: string | null;
+  eventStartDateTime?: string;
+  /** @nullable */
+  eventEndDateTime?: string | null;
+  snowRange?: SnowStormInputSnowRange;
+  timing?: SnowStormInputTiming;
+  /**
+   * @minimum 0
+   * @maximum 999.9
+   * @nullable
+   */
+  reportedTotalInches?: number | null;
+  /**
+   * @minimum 0
+   * @maximum 999.9
+   * @nullable
+   */
+  trigger_inches?: number | null;
+  /**
+   * @minimum 0
+   * @maximum 999.9
+   * @nullable
+   */
+  triggerInches?: number | null;
+  /** @nullable */
+  measurementNotes?: string | null;
+  /** @nullable */
+  eventNotes?: string | null;
+}
+
+export type SnowStormTiming =
+  (typeof SnowStormTiming)[keyof typeof SnowStormTiming];
+
+export const SnowStormTiming = {
+  overnight: "overnight",
+  daytime: "daytime",
+  weekend: "weekend",
+} as const;
+
+export type SnowStormStatus =
+  (typeof SnowStormStatus)[keyof typeof SnowStormStatus];
+
+export const SnowStormStatus = {
+  draft: "draft",
+  ready: "ready",
+  locked: "locked",
+} as const;
+
+export interface SnowStorm {
+  id: string;
+  /** @nullable */
+  eventName?: string | null;
+  eventStartDateTime?: string;
+  timing: SnowStormTiming;
+  /** @nullable */
+  triggerInches?: number | null;
+  /** @nullable */
+  seasonId?: string | null;
+  status: SnowStormStatus;
+  propertyCount?: number;
+  ticketCount?: number;
+}
+
+export type SnowRunStopInputMethod =
+  (typeof SnowRunStopInputMethod)[keyof typeof SnowRunStopInputMethod];
+
+export const SnowRunStopInputMethod = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export interface SnowRunStopInput {
+  /** @minLength 1 */
+  customerId: string;
+  /** @minLength 1 */
+  teamId: string;
+  method?: SnowRunStopInputMethod;
+  addAnyway?: boolean;
+  /**
+   * @minLength 1
+   * @maxLength 2000
+   */
+  reason: string;
+}
+
+export type SnowRunStopActionAction =
+  (typeof SnowRunStopActionAction)[keyof typeof SnowRunStopActionAction];
+
+export const SnowRunStopActionAction = {
+  arrive: "arrive",
+  leave: "leave",
+  times: "times",
+  skip: "skip",
+  move: "move",
+  up: "up",
+  ice: "ice",
+} as const;
+
+/**
+ * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.
+ */
+export interface SnowRunStopAction {
+  action: SnowRunStopActionAction;
+  arrivedAt?: string;
+  leftAt?: string;
+  /** @minLength 1 */
+  reason?: string;
+  /** @minLength 1 */
+  toTeamId?: string;
+  /**
+   * @minimum 0
+   * @maximum 100000
+   */
+  lbs?: number;
+}
+
+export interface SnowRunActionResult {
+  ok: boolean;
+}
+
+export type SnowRunStopScopeNotes = { [key: string]: string | null };
+
+export type SnowRunStopStatus =
+  (typeof SnowRunStopStatus)[keyof typeof SnowRunStopStatus];
+
+export const SnowRunStopStatus = {
+  waiting: "waiting",
+  on_site: "on_site",
+  done: "done",
+  skipped: "skipped",
+} as const;
+
+export interface SnowRunStop {
+  id?: string;
+  customerId: string;
+  teamId?: string;
+  customerName?: string;
+  street?: string;
+  city?: string;
+  methods: string[];
+  scopeNotes?: SnowRunStopScopeNotes;
+  /** @nullable */
+  siteNotes?: string | null;
+  /** @nullable */
+  priorityTag?: string | null;
+  sortOrder?: number;
+  status?: SnowRunStopStatus;
+  /** @nullable */
+  arrivedAt?: string | null;
+  /** @nullable */
+  leftAt?: string | null;
+  enteredByOffice?: boolean;
+  /** @nullable */
+  skipReason?: string | null;
+  /** @nullable */
+  movedFromTeamId?: string | null;
+  oneOff?: boolean;
+  /** @nullable */
+  oneOffReason?: string | null;
+  /** @nullable */
+  iceMeltLbs?: string | null;
+  unclearTrigger?: boolean;
+}
+
+export interface SnowRunProgress {
+  total: number;
+  done: number;
+  onSite: number;
+}
+
+/**
+ * @nullable
+ */
+export type SnowRunTeamSubcontractor = {
+  hasAppLogin?: boolean;
+} | null;
+
+export type SnowTeamWarningCode =
+  (typeof SnowTeamWarningCode)[keyof typeof SnowTeamWarningCode];
+
+export const SnowTeamWarningCode = {
+  missing_plow_truck: "missing_plow_truck",
+  missing_skid_loader: "missing_skid_loader",
+  missing_atv: "missing_atv",
+  equipment_in_repair: "equipment_in_repair",
+  equipment_out_of_service: "equipment_out_of_service",
+  rental_ends_early: "rental_ends_early",
+  insurance_missing: "insurance_missing",
+  insurance_expired: "insurance_expired",
+  insurance_expiring: "insurance_expiring",
+} as const;
+
+export interface SnowTeamWarning {
+  code: SnowTeamWarningCode;
+  name?: string;
+}
+
+export interface SnowRunTeam {
+  id: string;
+  name: string;
+  /** @nullable */
+  color?: string | null;
+  kind?: string;
+  methods: string[];
+  availableMethods?: string[];
+  hasAppLogin: boolean;
+  /** @nullable */
+  subcontractor?: SnowRunTeamSubcontractor;
+  warnings: SnowTeamWarning[];
+  stops: SnowRunStop[];
+  belowTrigger: SnowRunStop[];
+  progress: SnowRunProgress;
+}
+
+export interface SnowRunSheets {
+  event: SnowStorm;
+  /** @nullable */
+  companyPhone: string | null;
+  teams: SnowRunTeam[];
+  propertyCount: number;
+  progress: SnowRunProgress;
+}
+
+export interface SnowStormLogEntry {
+  id: string;
+  at: string;
+  userId: string;
+  text: string;
+}
+
+/**
+ * @nullable
+ */
+export type SnowRunningStormReadiness = {
+  assignedNeeds?: number;
+  totalNeeds?: number;
+  missingTeam?: number;
+  triggers?: number;
+  map?: number;
+  equipment?: number;
+} | null;
+
+export interface SnowRunningStorm {
+  event: SnowStorm | null;
+  sheets: SnowRunSheets | null;
+  /** @nullable */
+  readiness: SnowRunningStormReadiness;
+}
+
 export interface InvoiceSupplementInput {
   /**
    * @minLength 1
@@ -547,26 +826,6 @@ export interface SnowTeamSubcontractor {
   coiFilePath?: string | null;
   /** @nullable */
   coiExpiresOn?: string | null;
-}
-
-export type SnowTeamWarningCode =
-  (typeof SnowTeamWarningCode)[keyof typeof SnowTeamWarningCode];
-
-export const SnowTeamWarningCode = {
-  missing_plow_truck: "missing_plow_truck",
-  missing_skid_loader: "missing_skid_loader",
-  missing_atv: "missing_atv",
-  equipment_in_repair: "equipment_in_repair",
-  equipment_out_of_service: "equipment_out_of_service",
-  rental_ends_early: "rental_ends_early",
-  insurance_missing: "insurance_missing",
-  insurance_expired: "insurance_expired",
-  insurance_expiring: "insurance_expiring",
-} as const;
-
-export interface SnowTeamWarning {
-  code: SnowTeamWarningCode;
-  name?: string;
 }
 
 export interface SeasonSnowTeam {
@@ -3069,6 +3328,13 @@ export interface OwnerResponseTicket {
   followUpNote?: string | null;
   [key: string]: unknown;
 }
+
+export type ListSnowStormsParams = {
+  /**
+   * JSON containing eventStartDateTime, reportedTotalInches and timing; uses the shared builder without writes.
+   */
+  preview?: string;
+};
 
 export type ListSnowPeopleParams = {
   season?: string;

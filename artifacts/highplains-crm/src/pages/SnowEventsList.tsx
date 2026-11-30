@@ -33,7 +33,12 @@ import {
   CloudSnow,
   ArrowUpDown,
   ExternalLink,
+  AlertTriangle,
 } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { snowJson } from "@/lib/snow";
+import { LIVE_QUERY, runningKey, stormListKey, type RunningResponse } from "@/lib/snowRun";
+import { inchesText } from "@/components/snow/runSheetBits";
 import type { SnowEventWithDetails } from "@shared/schema";
 import { SNOW_RANGES } from "@shared/schema";
 
@@ -58,9 +63,26 @@ export default function SnowEventsList() {
   const [sortField, setSortField] = useState<SortField>("date");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
 
+
+  const { user } = useAuth();
+  const companyId = user?.activeCompanyId ?? null;
   const { data: events, isLoading } = useQuery<SnowEventWithDetails[]>({
-    queryKey: ["/api/snow-events"],
+    queryKey: stormListKey(companyId),
+    queryFn: () => snowJson<SnowEventWithDetails[]>("GET", "/api/snow-events", companyId),
+    enabled: !!companyId,
+    ...LIVE_QUERY,
   });
+  const running = useQuery<RunningResponse>({
+    queryKey: runningKey(companyId),
+    queryFn: () => snowJson<RunningResponse>("GET", "/api/snow/running", companyId),
+    enabled: !!companyId,
+    ...LIVE_QUERY,
+  });
+  const liveEvent = running.data?.event ?? null;
+  const liveSheets = running.data?.sheets ?? null;
+  const liveRange = liveEvent ? events?.find(e => e.id === liveEvent.id)?.snowRange : undefined;
+  const rd = running.data?.readiness ?? null;
+  const unassignedNeeds = rd ? rd.totalNeeds - rd.assignedNeeds : 0;
 
   const handleSort = (field: SortField) => {
     if (sortField === field) {
@@ -188,6 +210,35 @@ export default function SnowEventsList() {
           </CardContent>
         </Card>
       </div>
+
+      {liveEvent && liveSheets && (
+        <Card data-testid="card-running">
+          <CardHeader className="flex flex-row items-center gap-3 flex-wrap space-y-0">
+            <Badge variant="destructive">{t("snow.run.running")}</Badge>
+            <div className="flex-1 min-w-0">
+              <div className="font-semibold">{liveEvent.eventName || t("snow.untitledStorm")}</div>
+              <div className="text-sm text-muted-foreground tabular-nums" data-testid="text-running-progress">
+                {liveRange ? `${liveRange} \u00b7 ` : ""}
+                {liveEvent.triggerInches != null ? `${t("snow.run.reportedInches", { inches: inchesText(liveEvent.triggerInches) })} \u00b7 ` : ""}
+                {t("snow.run.orderLine", { timing: t(`snow.run.timings.${liveEvent.timing}`) })} &middot; {t("snow.run.stopsDone", { done: liveSheets.progress.done, total: liveSheets.progress.total })}
+              </div>
+            </div>
+            <Link href={withSeason(`/dashboard/snow/${liveEvent.id}`, seasonParam)}>
+              <Button data-testid="button-open-storm">{t("snow.run.openStorm")}</Button>
+            </Link>
+          </CardHeader>
+        </Card>
+      )}
+
+      {rd && unassignedNeeds > 0 && (
+        <Card className="px-4 py-3 flex items-center gap-2.5 flex-wrap" data-testid="card-plan-not-ready">
+          <AlertTriangle className="h-4 w-4 text-[hsl(var(--est-warn))]" />
+          <span className="text-sm flex-1">{t("snow.run.planNotReady", { team: unassignedNeeds, trig: rd.triggers, map: rd.map })}</span>
+          <Link href={withSeason("/dashboard/snow/plan", seasonParam)}>
+            <Button variant="outline" size="sm" data-testid="button-open-plan">{t("snow.run.openPlan")}</Button>
+          </Link>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

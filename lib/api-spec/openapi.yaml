@@ -39,6 +39,127 @@ paths:
               schema: { $ref: "#/components/schemas/RfpBoard" }
         "401": { description: Not authenticated }
         "403": { description: Admin or office company access required }
+  /snow-events:
+    get:
+      operationId: listSnowStorms
+      parameters:
+        - in: query
+          name: preview
+          description: JSON containing eventStartDateTime, reportedTotalInches and timing; uses the shared builder without writes.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Existing storm list, or run-sheet envelope for a preview
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { type: array, items: { $ref: "#/components/schemas/SnowStorm" } }
+                  - { $ref: "#/components/schemas/SnowRunSheets" }
+    post:
+      operationId: createSnowStorm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowStormInput" }
+      responses:
+        "200":
+          description: Created storm with Colorado-date season
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowStorm" }
+  /snow-events/{id}:
+    parameters:
+      - &stormId
+        in: path
+        name: id
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateSnowStorm
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowStormInput" }
+      responses:
+        "200":
+          description: Updated storm; rising depth adds stops and methods without reordering
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowStorm" }
+  /snow-events/{id}/run-sheets:
+    parameters: [*stormId]
+    get:
+      operationId: getSnowRunSheets
+      responses:
+        "200":
+          description: Ordered team sheets, below-trigger properties and progress
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowRunSheets" }
+  /snow-events/{id}/run-stops:
+    parameters: [*stormId]
+    post:
+      operationId: addSnowRunStop
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowRunStopInput" }
+      responses:
+        "201":
+          description: Added one-off or below-trigger stop
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowRunStop" }
+  /snow-events/{id}/log:
+    parameters: [*stormId]
+    get:
+      operationId: getSnowStormLog
+      responses:
+        "200":
+          description: Append-only storm log, newest first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SnowStormLogEntry" } }
+  /snow/run-stops/{id}:
+    parameters: [*stormId]
+    patch:
+      operationId: updateSnowRunStop
+      description: Office may act on any sheet; team users only their own sheet. Manual times are office-only. Locked events return 400.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowRunStopAction" }
+      responses:
+        "200":
+          description: Action, log and mirror committed together
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowRunActionResult" }
+  /snow/my-run-sheet:
+    get:
+      operationId: getMySnowRunSheet
+      description: Session or mobile bearer auth; returns only the user's team in the latest unlocked event.
+      responses:
+        "200":
+          description: Scoped sheet or null if unassigned
+          content:
+            application/json:
+              schema:
+                oneOf: [{ $ref: "#/components/schemas/SnowRunSheets" }, { type: "null" }]
+  /snow/running:
+    get:
+      operationId: getRunningSnowStorm
+      responses:
+        "200":
+          description: Latest unlocked storm with stops and current plan readiness
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowRunningStorm" }
   /invoices/change-orders:
     get:
       operationId: listInvoiceChangeOrders
@@ -2589,7 +2710,144 @@ components:
         stages:
           type: array
           items: { $ref: "#/components/schemas/RfpBoardStage" }
-# refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)
+    SnowStormInput:
+      type: object
+      additionalProperties: false
+      properties:
+        eventName: { type: [string, "null"], maxLength: 500 }
+        eventStartDateTime: { type: string, format: date-time }
+        eventEndDateTime: { type: [string, "null"], format: date-time }
+        snowRange: { type: string, enum: ['1-2"', '2-4"', '5-6"', '6-8"', '8-10"', '10+"'] }
+        timing: { type: string, enum: [overnight, daytime, weekend] }
+        reportedTotalInches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
+        trigger_inches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
+        triggerInches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
+        measurementNotes: { type: [string, "null"] }
+        eventNotes: { type: [string, "null"] }
+    SnowStorm:
+      type: object
+      required: [id, timing, status]
+      properties:
+        id: { type: string }
+        eventName: { type: [string, "null"] }
+        eventStartDateTime: { type: string, format: date-time }
+        timing: { type: string, enum: [overnight, daytime, weekend] }
+        triggerInches: { type: [number, "null"] }
+        seasonId: { type: [string, "null"] }
+        status: { type: string, enum: [draft, ready, locked] }
+        propertyCount: { type: integer }
+        ticketCount: { type: integer }
+    SnowRunStopInput:
+      type: object
+      required: [customerId, teamId, reason]
+      additionalProperties: false
+      properties:
+        customerId: { type: string, minLength: 1 }
+        teamId: { type: string, minLength: 1 }
+        method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+        addAnyway: { type: boolean }
+        reason: { type: string, minLength: 1, maxLength: 2000 }
+    SnowRunStopAction:
+      type: object
+      required: [action]
+      description: Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.
+      properties:
+        action: { type: string, enum: [arrive, leave, times, skip, move, up, ice] }
+        arrivedAt: { type: string, format: date-time }
+        leftAt: { type: string, format: date-time }
+        reason: { type: string, minLength: 1 }
+        toTeamId: { type: string, minLength: 1 }
+        lbs: { type: number, minimum: 0, maximum: 100000 }
+    SnowRunActionResult:
+      type: object
+      required: [ok]
+      properties:
+        ok: { type: boolean }
+    SnowRunStop:
+      type: object
+      required: [customerId, methods]
+      properties:
+        id: { type: string }
+        customerId: { type: string }
+        teamId: { type: string }
+        customerName: { type: string }
+        street: { type: string }
+        city: { type: string }
+        methods: { type: array, items: { type: string } }
+        scopeNotes: { type: object, additionalProperties: { type: [string, "null"] } }
+        siteNotes: { type: [string, "null"] }
+        priorityTag: { type: [string, "null"] }
+        sortOrder: { type: integer }
+        status: { type: string, enum: [waiting, on_site, done, skipped] }
+        arrivedAt: { type: [string, "null"], format: date-time }
+        leftAt: { type: [string, "null"], format: date-time }
+        enteredByOffice: { type: boolean }
+        skipReason: { type: [string, "null"] }
+        movedFromTeamId: { type: [string, "null"] }
+        oneOff: { type: boolean }
+        oneOffReason: { type: [string, "null"] }
+        iceMeltLbs: { type: [string, "null"] }
+        unclearTrigger: { type: boolean }
+    SnowRunProgress:
+      type: object
+      required: [total, done, onSite]
+      properties:
+        total: { type: integer }
+        done: { type: integer }
+        onSite: { type: integer }
+    SnowRunTeam:
+      type: object
+      required: [id, name, methods, stops, belowTrigger, progress, hasAppLogin, warnings]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        color: { type: [string, "null"] }
+        kind: { type: string }
+        methods: { type: array, items: { type: string } }
+        availableMethods: { type: array, items: { type: string } }
+        hasAppLogin: { type: boolean }
+        subcontractor:
+          type: [object, "null"]
+          properties:
+            hasAppLogin: { type: boolean }
+        warnings: { type: array, items: { $ref: "#/components/schemas/SnowTeamWarning" } }
+        stops: { type: array, items: { $ref: "#/components/schemas/SnowRunStop" } }
+        belowTrigger: { type: array, items: { $ref: "#/components/schemas/SnowRunStop" } }
+        progress: { $ref: "#/components/schemas/SnowRunProgress" }
+    SnowRunSheets:
+      type: object
+      required: [event, companyPhone, teams, propertyCount, progress]
+      properties:
+        event: { $ref: "#/components/schemas/SnowStorm" }
+        companyPhone: { type: [string, "null"] }
+        teams: { type: array, items: { $ref: "#/components/schemas/SnowRunTeam" } }
+        propertyCount: { type: integer }
+        progress: { $ref: "#/components/schemas/SnowRunProgress" }
+    SnowStormLogEntry:
+      type: object
+      required: [id, at, userId, text]
+      properties:
+        id: { type: string }
+        at: { type: string, format: date-time }
+        userId: { type: string }
+        text: { type: string }
+    SnowRunningStorm:
+      type: object
+      required: [event, sheets, readiness]
+      properties:
+        event:
+          oneOf: [{ $ref: "#/components/schemas/SnowStorm" }, { type: "null" }]
+        sheets:
+          oneOf: [{ $ref: "#/components/schemas/SnowRunSheets" }, { type: "null" }]
+        readiness:
+          type: [object, "null"]
+          properties:
+            assignedNeeds: { type: integer }
+            totalNeeds: { type: integer }
+            missingTeam: { type: integer }
+            triggers: { type: integer }
+            map: { type: integer }
+            equipment: { type: integer }
     InvoiceSupplementInput:
       type: object
       additionalProperties: false

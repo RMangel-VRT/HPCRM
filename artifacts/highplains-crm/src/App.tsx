@@ -82,6 +82,7 @@ const ContractsOverview = lazy(() => import("@/pages/ContractsOverview"));
 const SnowEventsList = lazy(() => import("@/pages/SnowEventsList"));
 const SnowEventDetail = lazy(() => import("@/pages/SnowEventDetail"));
 const NewSnowEvent = lazy(() => import("@/pages/NewSnowEvent"));
+const SnowRunSheet = lazy(() => import("@/pages/SnowRunSheet"));
 const SnowEquipment = lazy(() => import("@/pages/SnowEquipment"));
 const SnowPlanPage = lazy(() => import("@/pages/SnowPlan"));
 const SnowTeamsPage = lazy(() => import("@/pages/SnowTeams"));
@@ -388,6 +389,7 @@ function Router() {
         <ProtectedRoute path="/dashboard/snow/teams" component={SnowTeamsPage} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute path="/dashboard/snow/people" component={SnowPeoplePage} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute path="/dashboard/snow/equipment" component={SnowEquipment} allowedRoles={["admin", "office", "field_manager"]} />
+        <ProtectedRoute path="/dashboard/snow/:eventId/teams/:teamId" component={SnowRunSheet} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute
           path="/dashboard/snow/:id"
           component={SnowEventDetail}

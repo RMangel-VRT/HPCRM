@@ -613,3 +613,11 @@
   box-shadow: inset 3px 0 0 var(--tt-rfp);
   padding-left: calc(1rem + 3px);
 }
+
+/* SN5: run-sheet print. Only the portalled sheet prints; the app shell is hidden. */
+@media print {
+  body:has(> [data-print-sheet]) > *:not([data-print-sheet]) { display: none !important; }
+  body:has(> [data-print-sheet]) { overflow: visible !important; height: auto !important; background: #fff !important; }
+  body:has(> [data-print-sheet])::before { display: none !important; }
+  body > [data-print-sheet] { display: block !important; }
+}

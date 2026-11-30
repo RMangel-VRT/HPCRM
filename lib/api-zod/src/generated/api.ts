@@ -98,6 +98,708 @@ export const GetRfpBoardResponse = zod.object({
   ),
 });
 
+export const ListSnowStormsQueryParams = zod.object({
+  preview: zod.coerce
+    .string()
+    .optional()
+    .describe(
+      "JSON containing eventStartDateTime, reportedTotalInches and timing; uses the shared builder without writes.",
+    ),
+});
+
+export const ListSnowStormsResponse = zod.union([
+  zod.array(
+    zod.object({
+      id: zod.string(),
+      eventName: zod.string().nullish(),
+      eventStartDateTime: zod.coerce.date().optional(),
+      timing: zod.enum(["overnight", "daytime", "weekend"]),
+      triggerInches: zod.number().nullish(),
+      seasonId: zod.string().nullish(),
+      status: zod.enum(["draft", "ready", "locked"]),
+      propertyCount: zod.number().optional(),
+      ticketCount: zod.number().optional(),
+    }),
+  ),
+  zod.object({
+    event: zod.object({
+      id: zod.string(),
+      eventName: zod.string().nullish(),
+      eventStartDateTime: zod.coerce.date().optional(),
+      timing: zod.enum(["overnight", "daytime", "weekend"]),
+      triggerInches: zod.number().nullish(),
+      seasonId: zod.string().nullish(),
+      status: zod.enum(["draft", "ready", "locked"]),
+      propertyCount: zod.number().optional(),
+      ticketCount: zod.number().optional(),
+    }),
+    companyPhone: zod.string().nullable(),
+    teams: zod.array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        color: zod.string().nullish(),
+        kind: zod.string().optional(),
+        methods: zod.array(zod.string()),
+        availableMethods: zod.array(zod.string()).optional(),
+        hasAppLogin: zod.boolean(),
+        subcontractor: zod
+          .object({
+            hasAppLogin: zod.boolean().optional(),
+          })
+          .nullish(),
+        warnings: zod.array(
+          zod.object({
+            code: zod.enum([
+              "missing_plow_truck",
+              "missing_skid_loader",
+              "missing_atv",
+              "equipment_in_repair",
+              "equipment_out_of_service",
+              "rental_ends_early",
+              "insurance_missing",
+              "insurance_expired",
+              "insurance_expiring",
+            ]),
+            name: zod.string().optional(),
+          }),
+        ),
+        stops: zod.array(
+          zod.object({
+            id: zod.string().optional(),
+            customerId: zod.string(),
+            teamId: zod.string().optional(),
+            customerName: zod.string().optional(),
+            street: zod.string().optional(),
+            city: zod.string().optional(),
+            methods: zod.array(zod.string()),
+            scopeNotes: zod
+              .record(zod.string(), zod.string().nullable())
+              .optional(),
+            siteNotes: zod.string().nullish(),
+            priorityTag: zod.string().nullish(),
+            sortOrder: zod.number().optional(),
+            status: zod
+              .enum(["waiting", "on_site", "done", "skipped"])
+              .optional(),
+            arrivedAt: zod.coerce.date().nullish(),
+            leftAt: zod.coerce.date().nullish(),
+            enteredByOffice: zod.boolean().optional(),
+            skipReason: zod.string().nullish(),
+            movedFromTeamId: zod.string().nullish(),
+            oneOff: zod.boolean().optional(),
+            oneOffReason: zod.string().nullish(),
+            iceMeltLbs: zod.string().nullish(),
+            unclearTrigger: zod.boolean().optional(),
+          }),
+        ),
+        belowTrigger: zod.array(
+          zod.object({
+            id: zod.string().optional(),
+            customerId: zod.string(),
+            teamId: zod.string().optional(),
+            customerName: zod.string().optional(),
+            street: zod.string().optional(),
+            city: zod.string().optional(),
+            methods: zod.array(zod.string()),
+            scopeNotes: zod
+              .record(zod.string(), zod.string().nullable())
+              .optional(),
+            siteNotes: zod.string().nullish(),
+            priorityTag: zod.string().nullish(),
+            sortOrder: zod.number().optional(),
+            status: zod
+              .enum(["waiting", "on_site", "done", "skipped"])
+              .optional(),
+            arrivedAt: zod.coerce.date().nullish(),
+            leftAt: zod.coerce.date().nullish(),
+            enteredByOffice: zod.boolean().optional(),
+            skipReason: zod.string().nullish(),
+            movedFromTeamId: zod.string().nullish(),
+            oneOff: zod.boolean().optional(),
+            oneOffReason: zod.string().nullish(),
+            iceMeltLbs: zod.string().nullish(),
+            unclearTrigger: zod.boolean().optional(),
+          }),
+        ),
+        progress: zod.object({
+          total: zod.number(),
+          done: zod.number(),
+          onSite: zod.number(),
+        }),
+      }),
+    ),
+    propertyCount: zod.number(),
+    progress: zod.object({
+      total: zod.number(),
+      done: zod.number(),
+      onSite: zod.number(),
+    }),
+  }),
+]);
+
+export const createSnowStormBodyEventNameMax = 500;
+
+export const createSnowStormBodyReportedTotalInchesMin = 0;
+export const createSnowStormBodyReportedTotalInchesMax = 999.9;
+export const createSnowStormBodyReportedTotalInchesMultipleOf = 0.1;
+
+export const createSnowStormBodyTriggerInchesMin = 0;
+export const createSnowStormBodyTriggerInchesMax = 999.9;
+export const createSnowStormBodyTriggerInchesMultipleOf = 0.1;
+
+export const createSnowStormBodyTriggerInchesMinOne = 0;
+export const createSnowStormBodyTriggerInchesMaxOne = 999.9;
+export const createSnowStormBodyTriggerInchesMultipleOfOne = 0.1;
+
+export const CreateSnowStormBody = zod.object({
+  eventName: zod.string().max(createSnowStormBodyEventNameMax).nullish(),
+  eventStartDateTime: zod.coerce.date().optional(),
+  eventEndDateTime: zod.coerce.date().nullish(),
+  snowRange: zod
+    .enum(['1-2"', '2-4"', '5-6"', '6-8"', '8-10"', '10+"'])
+    .optional(),
+  timing: zod.enum(["overnight", "daytime", "weekend"]).optional(),
+  reportedTotalInches: zod
+    .number()
+    .min(createSnowStormBodyReportedTotalInchesMin)
+    .max(createSnowStormBodyReportedTotalInchesMax)
+    .multipleOf(createSnowStormBodyReportedTotalInchesMultipleOf)
+    .nullish(),
+  trigger_inches: zod
+    .number()
+    .min(createSnowStormBodyTriggerInchesMin)
+    .max(createSnowStormBodyTriggerInchesMax)
+    .multipleOf(createSnowStormBodyTriggerInchesMultipleOf)
+    .nullish(),
+  triggerInches: zod
+    .number()
+    .min(createSnowStormBodyTriggerInchesMinOne)
+    .max(createSnowStormBodyTriggerInchesMaxOne)
+    .multipleOf(createSnowStormBodyTriggerInchesMultipleOfOne)
+    .nullish(),
+  measurementNotes: zod.string().nullish(),
+  eventNotes: zod.string().nullish(),
+});
+
+export const CreateSnowStormResponse = zod.object({
+  id: zod.string(),
+  eventName: zod.string().nullish(),
+  eventStartDateTime: zod.coerce.date().optional(),
+  timing: zod.enum(["overnight", "daytime", "weekend"]),
+  triggerInches: zod.number().nullish(),
+  seasonId: zod.string().nullish(),
+  status: zod.enum(["draft", "ready", "locked"]),
+  propertyCount: zod.number().optional(),
+  ticketCount: zod.number().optional(),
+});
+
+export const UpdateSnowStormParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const updateSnowStormBodyEventNameMax = 500;
+
+export const updateSnowStormBodyReportedTotalInchesMin = 0;
+export const updateSnowStormBodyReportedTotalInchesMax = 999.9;
+export const updateSnowStormBodyReportedTotalInchesMultipleOf = 0.1;
+
+export const updateSnowStormBodyTriggerInchesMin = 0;
+export const updateSnowStormBodyTriggerInchesMax = 999.9;
+export const updateSnowStormBodyTriggerInchesMultipleOf = 0.1;
+
+export const updateSnowStormBodyTriggerInchesMinOne = 0;
+export const updateSnowStormBodyTriggerInchesMaxOne = 999.9;
+export const updateSnowStormBodyTriggerInchesMultipleOfOne = 0.1;
+
+export const UpdateSnowStormBody = zod.object({
+  eventName: zod.string().max(updateSnowStormBodyEventNameMax).nullish(),
+  eventStartDateTime: zod.coerce.date().optional(),
+  eventEndDateTime: zod.coerce.date().nullish(),
+  snowRange: zod
+    .enum(['1-2"', '2-4"', '5-6"', '6-8"', '8-10"', '10+"'])
+    .optional(),
+  timing: zod.enum(["overnight", "daytime", "weekend"]).optional(),
+  reportedTotalInches: zod
+    .number()
+    .min(updateSnowStormBodyReportedTotalInchesMin)
+    .max(updateSnowStormBodyReportedTotalInchesMax)
+    .multipleOf(updateSnowStormBodyReportedTotalInchesMultipleOf)
+    .nullish(),
+  trigger_inches: zod
+    .number()
+    .min(updateSnowStormBodyTriggerInchesMin)
+    .max(updateSnowStormBodyTriggerInchesMax)
+    .multipleOf(updateSnowStormBodyTriggerInchesMultipleOf)
+    .nullish(),
+  triggerInches: zod
+    .number()
+    .min(updateSnowStormBodyTriggerInchesMinOne)
+    .max(updateSnowStormBodyTriggerInchesMaxOne)
+    .multipleOf(updateSnowStormBodyTriggerInchesMultipleOfOne)
+    .nullish(),
+  measurementNotes: zod.string().nullish(),
+  eventNotes: zod.string().nullish(),
+});
+
+export const UpdateSnowStormResponse = zod.object({
+  id: zod.string(),
+  eventName: zod.string().nullish(),
+  eventStartDateTime: zod.coerce.date().optional(),
+  timing: zod.enum(["overnight", "daytime", "weekend"]),
+  triggerInches: zod.number().nullish(),
+  seasonId: zod.string().nullish(),
+  status: zod.enum(["draft", "ready", "locked"]),
+  propertyCount: zod.number().optional(),
+  ticketCount: zod.number().optional(),
+});
+
+export const GetSnowRunSheetsParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetSnowRunSheetsResponse = zod.object({
+  event: zod.object({
+    id: zod.string(),
+    eventName: zod.string().nullish(),
+    eventStartDateTime: zod.coerce.date().optional(),
+    timing: zod.enum(["overnight", "daytime", "weekend"]),
+    triggerInches: zod.number().nullish(),
+    seasonId: zod.string().nullish(),
+    status: zod.enum(["draft", "ready", "locked"]),
+    propertyCount: zod.number().optional(),
+    ticketCount: zod.number().optional(),
+  }),
+  companyPhone: zod.string().nullable(),
+  teams: zod.array(
+    zod.object({
+      id: zod.string(),
+      name: zod.string(),
+      color: zod.string().nullish(),
+      kind: zod.string().optional(),
+      methods: zod.array(zod.string()),
+      availableMethods: zod.array(zod.string()).optional(),
+      hasAppLogin: zod.boolean(),
+      subcontractor: zod
+        .object({
+          hasAppLogin: zod.boolean().optional(),
+        })
+        .nullish(),
+      warnings: zod.array(
+        zod.object({
+          code: zod.enum([
+            "missing_plow_truck",
+            "missing_skid_loader",
+            "missing_atv",
+            "equipment_in_repair",
+            "equipment_out_of_service",
+            "rental_ends_early",
+            "insurance_missing",
+            "insurance_expired",
+            "insurance_expiring",
+          ]),
+          name: zod.string().optional(),
+        }),
+      ),
+      stops: zod.array(
+        zod.object({
+          id: zod.string().optional(),
+          customerId: zod.string(),
+          teamId: zod.string().optional(),
+          customerName: zod.string().optional(),
+          street: zod.string().optional(),
+          city: zod.string().optional(),
+          methods: zod.array(zod.string()),
+          scopeNotes: zod
+            .record(zod.string(), zod.string().nullable())
+            .optional(),
+          siteNotes: zod.string().nullish(),
+          priorityTag: zod.string().nullish(),
+          sortOrder: zod.number().optional(),
+          status: zod
+            .enum(["waiting", "on_site", "done", "skipped"])
+            .optional(),
+          arrivedAt: zod.coerce.date().nullish(),
+          leftAt: zod.coerce.date().nullish(),
+          enteredByOffice: zod.boolean().optional(),
+          skipReason: zod.string().nullish(),
+          movedFromTeamId: zod.string().nullish(),
+          oneOff: zod.boolean().optional(),
+          oneOffReason: zod.string().nullish(),
+          iceMeltLbs: zod.string().nullish(),
+          unclearTrigger: zod.boolean().optional(),
+        }),
+      ),
+      belowTrigger: zod.array(
+        zod.object({
+          id: zod.string().optional(),
+          customerId: zod.string(),
+          teamId: zod.string().optional(),
+          customerName: zod.string().optional(),
+          street: zod.string().optional(),
+          city: zod.string().optional(),
+          methods: zod.array(zod.string()),
+          scopeNotes: zod
+            .record(zod.string(), zod.string().nullable())
+            .optional(),
+          siteNotes: zod.string().nullish(),
+          priorityTag: zod.string().nullish(),
+          sortOrder: zod.number().optional(),
+          status: zod
+            .enum(["waiting", "on_site", "done", "skipped"])
+            .optional(),
+          arrivedAt: zod.coerce.date().nullish(),
+          leftAt: zod.coerce.date().nullish(),
+          enteredByOffice: zod.boolean().optional(),
+          skipReason: zod.string().nullish(),
+          movedFromTeamId: zod.string().nullish(),
+          oneOff: zod.boolean().optional(),
+          oneOffReason: zod.string().nullish(),
+          iceMeltLbs: zod.string().nullish(),
+          unclearTrigger: zod.boolean().optional(),
+        }),
+      ),
+      progress: zod.object({
+        total: zod.number(),
+        done: zod.number(),
+        onSite: zod.number(),
+      }),
+    }),
+  ),
+  propertyCount: zod.number(),
+  progress: zod.object({
+    total: zod.number(),
+    done: zod.number(),
+    onSite: zod.number(),
+  }),
+});
+
+export const AddSnowRunStopParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const addSnowRunStopBodyReasonMax = 2000;
+
+export const AddSnowRunStopBody = zod.object({
+  customerId: zod.string().min(1),
+  teamId: zod.string().min(1),
+  method: zod
+    .enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"])
+    .optional(),
+  addAnyway: zod.boolean().optional(),
+  reason: zod.string().min(1).max(addSnowRunStopBodyReasonMax),
+});
+
+export const GetSnowStormLogParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetSnowStormLogResponseItem = zod.object({
+  id: zod.string(),
+  at: zod.coerce.date(),
+  userId: zod.string(),
+  text: zod.string(),
+});
+export const GetSnowStormLogResponse = zod.array(GetSnowStormLogResponseItem);
+
+/**
+ * Office may act on any sheet; team users only their own sheet. Manual times are office-only. Locked events return 400.
+ */
+export const UpdateSnowRunStopParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const updateSnowRunStopBodyLbsMin = 0;
+export const updateSnowRunStopBodyLbsMax = 100000;
+
+export const UpdateSnowRunStopBody = zod
+  .object({
+    action: zod.enum(["arrive", "leave", "times", "skip", "move", "up", "ice"]),
+    arrivedAt: zod.coerce.date().optional(),
+    leftAt: zod.coerce.date().optional(),
+    reason: zod.string().min(1).optional(),
+    toTeamId: zod.string().min(1).optional(),
+    lbs: zod
+      .number()
+      .min(updateSnowRunStopBodyLbsMin)
+      .max(updateSnowRunStopBodyLbsMax)
+      .optional(),
+  })
+  .describe(
+    "Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.",
+  );
+
+export const UpdateSnowRunStopResponse = zod.object({
+  ok: zod.boolean(),
+});
+
+/**
+ * Session or mobile bearer auth; returns only the user's team in the latest unlocked event.
+ */
+export const GetMySnowRunSheetResponse = zod.union([
+  zod.object({
+    event: zod.object({
+      id: zod.string(),
+      eventName: zod.string().nullish(),
+      eventStartDateTime: zod.coerce.date().optional(),
+      timing: zod.enum(["overnight", "daytime", "weekend"]),
+      triggerInches: zod.number().nullish(),
+      seasonId: zod.string().nullish(),
+      status: zod.enum(["draft", "ready", "locked"]),
+      propertyCount: zod.number().optional(),
+      ticketCount: zod.number().optional(),
+    }),
+    companyPhone: zod.string().nullable(),
+    teams: zod.array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        color: zod.string().nullish(),
+        kind: zod.string().optional(),
+        methods: zod.array(zod.string()),
+        availableMethods: zod.array(zod.string()).optional(),
+        hasAppLogin: zod.boolean(),
+        subcontractor: zod
+          .object({
+            hasAppLogin: zod.boolean().optional(),
+          })
+          .nullish(),
+        warnings: zod.array(
+          zod.object({
+            code: zod.enum([
+              "missing_plow_truck",
+              "missing_skid_loader",
+              "missing_atv",
+              "equipment_in_repair",
+              "equipment_out_of_service",
+              "rental_ends_early",
+              "insurance_missing",
+              "insurance_expired",
+              "insurance_expiring",
+            ]),
+            name: zod.string().optional(),
+          }),
+        ),
+        stops: zod.array(
+          zod.object({
+            id: zod.string().optional(),
+            customerId: zod.string(),
+            teamId: zod.string().optional(),
+            customerName: zod.string().optional(),
+            street: zod.string().optional(),
+            city: zod.string().optional(),
+            methods: zod.array(zod.string()),
+            scopeNotes: zod
+              .record(zod.string(), zod.string().nullable())
+              .optional(),
+            siteNotes: zod.string().nullish(),
+            priorityTag: zod.string().nullish(),
+            sortOrder: zod.number().optional(),
+            status: zod
+              .enum(["waiting", "on_site", "done", "skipped"])
+              .optional(),
+            arrivedAt: zod.coerce.date().nullish(),
+            leftAt: zod.coerce.date().nullish(),
+            enteredByOffice: zod.boolean().optional(),
+            skipReason: zod.string().nullish(),
+            movedFromTeamId: zod.string().nullish(),
+            oneOff: zod.boolean().optional(),
+            oneOffReason: zod.string().nullish(),
+            iceMeltLbs: zod.string().nullish(),
+            unclearTrigger: zod.boolean().optional(),
+          }),
+        ),
+        belowTrigger: zod.array(
+          zod.object({
+            id: zod.string().optional(),
+            customerId: zod.string(),
+            teamId: zod.string().optional(),
+            customerName: zod.string().optional(),
+            street: zod.string().optional(),
+            city: zod.string().optional(),
+            methods: zod.array(zod.string()),
+            scopeNotes: zod
+              .record(zod.string(), zod.string().nullable())
+              .optional(),
+            siteNotes: zod.string().nullish(),
+            priorityTag: zod.string().nullish(),
+            sortOrder: zod.number().optional(),
+            status: zod
+              .enum(["waiting", "on_site", "done", "skipped"])
+              .optional(),
+            arrivedAt: zod.coerce.date().nullish(),
+            leftAt: zod.coerce.date().nullish(),
+            enteredByOffice: zod.boolean().optional(),
+            skipReason: zod.string().nullish(),
+            movedFromTeamId: zod.string().nullish(),
+            oneOff: zod.boolean().optional(),
+            oneOffReason: zod.string().nullish(),
+            iceMeltLbs: zod.string().nullish(),
+            unclearTrigger: zod.boolean().optional(),
+          }),
+        ),
+        progress: zod.object({
+          total: zod.number(),
+          done: zod.number(),
+          onSite: zod.number(),
+        }),
+      }),
+    ),
+    propertyCount: zod.number(),
+    progress: zod.object({
+      total: zod.number(),
+      done: zod.number(),
+      onSite: zod.number(),
+    }),
+  }),
+  zod.null(),
+]);
+
+export const GetRunningSnowStormResponse = zod.object({
+  event: zod.union([
+    zod.object({
+      id: zod.string(),
+      eventName: zod.string().nullish(),
+      eventStartDateTime: zod.coerce.date().optional(),
+      timing: zod.enum(["overnight", "daytime", "weekend"]),
+      triggerInches: zod.number().nullish(),
+      seasonId: zod.string().nullish(),
+      status: zod.enum(["draft", "ready", "locked"]),
+      propertyCount: zod.number().optional(),
+      ticketCount: zod.number().optional(),
+    }),
+    zod.null(),
+  ]),
+  sheets: zod.union([
+    zod.object({
+      event: zod.object({
+        id: zod.string(),
+        eventName: zod.string().nullish(),
+        eventStartDateTime: zod.coerce.date().optional(),
+        timing: zod.enum(["overnight", "daytime", "weekend"]),
+        triggerInches: zod.number().nullish(),
+        seasonId: zod.string().nullish(),
+        status: zod.enum(["draft", "ready", "locked"]),
+        propertyCount: zod.number().optional(),
+        ticketCount: zod.number().optional(),
+      }),
+      companyPhone: zod.string().nullable(),
+      teams: zod.array(
+        zod.object({
+          id: zod.string(),
+          name: zod.string(),
+          color: zod.string().nullish(),
+          kind: zod.string().optional(),
+          methods: zod.array(zod.string()),
+          availableMethods: zod.array(zod.string()).optional(),
+          hasAppLogin: zod.boolean(),
+          subcontractor: zod
+            .object({
+              hasAppLogin: zod.boolean().optional(),
+            })
+            .nullish(),
+          warnings: zod.array(
+            zod.object({
+              code: zod.enum([
+                "missing_plow_truck",
+                "missing_skid_loader",
+                "missing_atv",
+                "equipment_in_repair",
+                "equipment_out_of_service",
+                "rental_ends_early",
+                "insurance_missing",
+                "insurance_expired",
+                "insurance_expiring",
+              ]),
+              name: zod.string().optional(),
+            }),
+          ),
+          stops: zod.array(
+            zod.object({
+              id: zod.string().optional(),
+              customerId: zod.string(),
+              teamId: zod.string().optional(),
+              customerName: zod.string().optional(),
+              street: zod.string().optional(),
+              city: zod.string().optional(),
+              methods: zod.array(zod.string()),
+              scopeNotes: zod
+                .record(zod.string(), zod.string().nullable())
+                .optional(),
+              siteNotes: zod.string().nullish(),
+              priorityTag: zod.string().nullish(),
+              sortOrder: zod.number().optional(),
+              status: zod
+                .enum(["waiting", "on_site", "done", "skipped"])
+                .optional(),
+              arrivedAt: zod.coerce.date().nullish(),
+              leftAt: zod.coerce.date().nullish(),
+              enteredByOffice: zod.boolean().optional(),
+              skipReason: zod.string().nullish(),
+              movedFromTeamId: zod.string().nullish(),
+              oneOff: zod.boolean().optional(),
+              oneOffReason: zod.string().nullish(),
+              iceMeltLbs: zod.string().nullish(),
+              unclearTrigger: zod.boolean().optional(),
+            }),
+          ),
+          belowTrigger: zod.array(
+            zod.object({
+              id: zod.string().optional(),
+              customerId: zod.string(),
+              teamId: zod.string().optional(),
+              customerName: zod.string().optional(),
+              street: zod.string().optional(),
+              city: zod.string().optional(),
+              methods: zod.array(zod.string()),
+              scopeNotes: zod
+                .record(zod.string(), zod.string().nullable())
+                .optional(),
+              siteNotes: zod.string().nullish(),
+              priorityTag: zod.string().nullish(),
+              sortOrder: zod.number().optional(),
+              status: zod
+                .enum(["waiting", "on_site", "done", "skipped"])
+                .optional(),
+              arrivedAt: zod.coerce.date().nullish(),
+              leftAt: zod.coerce.date().nullish(),
+              enteredByOffice: zod.boolean().optional(),
+              skipReason: zod.string().nullish(),
+              movedFromTeamId: zod.string().nullish(),
+              oneOff: zod.boolean().optional(),
+              oneOffReason: zod.string().nullish(),
+              iceMeltLbs: zod.string().nullish(),
+              unclearTrigger: zod.boolean().optional(),
+            }),
+          ),
+          progress: zod.object({
+            total: zod.number(),
+            done: zod.number(),
+            onSite: zod.number(),
+          }),
+        }),
+      ),
+      propertyCount: zod.number(),
+      progress: zod.object({
+        total: zod.number(),
+        done: zod.number(),
+        onSite: zod.number(),
+      }),
+    }),
+    zod.null(),
+  ]),
+  readiness: zod
+    .object({
+      assignedNeeds: zod.number().optional(),
+      totalNeeds: zod.number().optional(),
+      missingTeam: zod.number().optional(),
+      triggers: zod.number().optional(),
+      map: zod.number().optional(),
+      equipment: zod.number().optional(),
+    })
+    .nullable(),
+});
+
 export const ListInvoiceChangeOrdersHeader = zod.object({
   "X-Company-Id": zod.string(),
 });

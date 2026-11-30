@@ -52,9 +52,13 @@ import {
   CloudSnow,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { queryClient } from "@/lib/queryClient";
 import type { SnowEvent, SnowEventPropertyImpactWithCustomer, Customer } from "@shared/schema";
 import { SNOW_RANGES, SNOW_SERVICE_TYPES } from "@shared/schema";
+import { useAuth } from "@/hooks/use-auth";
+import { apiErrorText, canEditSnow, snowJson } from "@/lib/snow";
+import { LIVE_QUERY, invalidateStorm, parseInches, runSheetsKey, stormEventKey, stormImpactsKey, type RunSheetsEnvelope } from "@/lib/snowRun";
+import { OneOffDialog, RunSheetsCard, StormLogCard } from "@/components/snow/runSheetBits";
 
 function getStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   switch (status) {
@@ -82,11 +86,16 @@ export default function SnowEventDetail() {
   const seasonParam = useSnowSeasonParam();
   const { toast } = useToast();
   const eventId = params?.id;
+  const { user } = useAuth();
+  const companyId = user?.activeCompanyId ?? null;
 
   const [showAddProperties, setShowAddProperties] = useState(false);
   const [showEditEvent, setShowEditEvent] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showLockConfirm, setShowLockConfirm] = useState(false);
+  const [showDepth, setShowDepth] = useState(false);
+  const [showOneOff, setShowOneOff] = useState(false);
+
   const [propertySearch, setPropertySearch] = useState("");
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
   const [bulkServiceTypes, setBulkServiceTypes] = useState<string[]>([]);
@@ -100,8 +109,10 @@ export default function SnowEventDetail() {
   const [editEventNotes, setEditEventNotes] = useState("");
 
   const { data: event, isLoading: eventLoading } = useQuery<SnowEvent>({
-    queryKey: ["/api/snow-events", eventId],
-    enabled: !!eventId,
+    queryKey: stormEventKey(companyId, eventId),
+    queryFn: () => snowJson<SnowEvent>("GET", `/api/snow-events/${eventId}`, companyId),
+    enabled: !!eventId && !!companyId,
+    ...LIVE_QUERY,
   });
 
   const loadedEventId = event?.id ?? null;
@@ -115,10 +126,21 @@ export default function SnowEventDetail() {
     };
   }, [loadedEventId, loadedEventName, t]);
 
-  const { data: impacts, isLoading: impactsLoading } = useQuery<SnowEventPropertyImpactWithCustomer[]>({
-    queryKey: ["/api/snow-events", eventId, "impacts"],
-    enabled: !!eventId,
+  const { data: impacts, isLoading: impactsLoading, isError: impactsError, refetch: refetchImpacts } = useQuery<SnowEventPropertyImpactWithCustomer[]>({
+    queryKey: stormImpactsKey(companyId, eventId),
+    queryFn: () => snowJson<SnowEventPropertyImpactWithCustomer[]>("GET", `/api/snow-events/${eventId}/impacts`, companyId),
+    enabled: !!eventId && !!companyId,
+    ...LIVE_QUERY,
   });
+
+  const sheetsQ = useQuery<RunSheetsEnvelope>({
+    queryKey: runSheetsKey(companyId, eventId),
+    queryFn: () => snowJson<RunSheetsEnvelope>("GET", `/api/snow-events/${eventId}/run-sheets`, companyId),
+    enabled: !!eventId && !!companyId,
+    ...LIVE_QUERY,
+  });
+  const sheets = sheetsQ.data;
+  const hasSheets = !!sheets && sheets.teams.some(tm => tm.stops.length > 0);
 
   const { data: allCustomersResp } = useQuery<{ customers: Customer[]; total: number }>({
     queryKey: ["/api/customers"],
@@ -127,56 +149,54 @@ export default function SnowEventDetail() {
 
   const updateEventMutation = useMutation({
     mutationFn: async (data: Record<string, unknown>) => {
-      const res = await apiRequest("PATCH", `/api/snow-events/${eventId}`, data);
-      return res.json();
+      return snowJson("PATCH", `/api/snow-events/${eventId}`, companyId, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       setShowEditEvent(false);
+      setShowDepth(false);
       toast({ title: t("snow.eventUpdated") });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
     },
   });
 
   const deleteEventMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("DELETE", `/api/snow-events/${eventId}`);
+      await snowJson("DELETE", `/api/snow-events/${eventId}`, companyId);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       navigate(withSeason("/dashboard/snow", seasonParam));
       toast({ title: t("snow.eventDeleted") });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
     },
   });
 
   const lockEventMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/snow-events/${eventId}/lock`);
-      return res.json();
+      return snowJson("POST", `/api/snow-events/${eventId}/lock`, companyId);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       setShowLockConfirm(false);
       toast({ title: t("snow.eventLocked") });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
     },
   });
 
   const addPropertiesMutation = useMutation({
     mutationFn: async (data: { customerIds: string[]; serviceTypes: string[] }) => {
-      const res = await apiRequest("POST", `/api/snow-events/${eventId}/impacts/bulk`, data);
-      return res.json();
+      return snowJson("POST", `/api/snow-events/${eventId}/impacts/bulk`, companyId, data);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       setShowAddProperties(false);
       setSelectedCustomerIds([]);
       setBulkServiceTypes([]);
@@ -184,38 +204,36 @@ export default function SnowEventDetail() {
       toast({ title: t("snow.propertiesAdded") });
     },
     onError: (err: Error) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
     },
   });
 
   const removeImpactMutation = useMutation({
     mutationFn: async (impactId: string) => {
-      await apiRequest("DELETE", `/api/snow-events/${eventId}/impacts/${impactId}`);
+      await snowJson("DELETE", `/api/snow-events/${eventId}/impacts/${impactId}`, companyId);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       toast({ title: t("snow.propertyRemoved") });
     },
   });
 
   const updateImpactMutation = useMutation({
     mutationFn: async ({ impactId, data }: { impactId: string; data: Record<string, unknown> }) => {
-      const res = await apiRequest("PATCH", `/api/snow-events/${eventId}/impacts/${impactId}`, data);
-      return res.json();
+      return snowJson("PATCH", `/api/snow-events/${eventId}/impacts/${impactId}`, companyId, data);
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
+      invalidateStorm(queryClient);
     },
   });
 
   const generateTicketsMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiRequest("POST", `/api/snow-events/${eventId}/generate-tickets`);
-      return res.json();
+      return snowJson("POST", `/api/snow-events/${eventId}/generate-tickets`, companyId);
     },
     onSuccess: (data: { created: number }) => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events"] });
+      invalidateStorm(queryClient);
       queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
       toast({ title: t("snow.ticketsGenerated", { count: data.created }) });
     },
@@ -230,19 +248,33 @@ export default function SnowEventDetail() {
     setEditRange(event.snowRange);
     setEditStartDate(event.eventStartDateTime ? new Date(event.eventStartDateTime).toISOString().slice(0, 16) : "");
     setEditEndDate(event.eventEndDateTime ? new Date(event.eventEndDateTime).toISOString().slice(0, 16) : "");
-    setEditTotalInches(event.reportedTotalInches || "");
+    setEditTotalInches(event.reportedTotalInches || (event.triggerInches != null ? String(event.triggerInches) : ""));
     setEditMeasurementNotes(event.measurementNotes || "");
     setEditEventNotes(event.eventNotes || "");
     setShowEditEvent(true);
   };
 
+  const editInches = parseInches(editTotalInches);
+  const editInchesInvalid = Number.isNaN(editInches);
+  const openDepthDialog = () => {
+    if (!event) return;
+    setEditRange(event.snowRange);
+    setEditTotalInches(event.reportedTotalInches || (event.triggerInches != null ? String(event.triggerInches) : ""));
+    setShowDepth(true);
+  };
+  const handleUpdateDepth = () => {
+    if (editInchesInvalid) return;
+    updateEventMutation.mutate({ snowRange: editRange, reportedTotalInches: editInches });
+  };
+
   const handleUpdateEvent = () => {
+    if (editInchesInvalid) return;
     updateEventMutation.mutate({
       eventName: editName || undefined,
       snowRange: editRange,
       eventStartDateTime: editStartDate ? new Date(editStartDate).toISOString() : undefined,
       eventEndDateTime: editEndDate ? new Date(editEndDate).toISOString() : undefined,
-      reportedTotalInches: editTotalInches || null,
+      reportedTotalInches: editInches,
       measurementNotes: editMeasurementNotes || null,
       eventNotes: editEventNotes || null,
     });
@@ -257,10 +289,15 @@ export default function SnowEventDetail() {
     ? availableCustomers.filter(c => c.name.toLowerCase().includes(propertySearch.toLowerCase()) || c.city.toLowerCase().includes(propertySearch.toLowerCase()))
     : availableCustomers;
 
-  const pendingCount = impacts?.filter(i => i.billingStatus === "not_created").length || 0;
+  // SN5: only properties whose stops are all done or skipped (hand-added impacts stay eligible).
+  const pendingCount = impacts?.filter(i => i.billingStatus === "not_created" && (i as { ticketEligible?: boolean }).ticketEligible !== false).length || 0;
   const isLocked = event?.status === "locked";
+  const canEdit = canEditSnow(user);
+  const canEditRuns = canEdit && !isLocked;
+  const timingKey = (event as { timing?: string } | undefined)?.timing ?? "overnight";
+  const depth = (event as { triggerInches?: number | null } | undefined)?.triggerInches ?? null;
 
-  if (eventLoading) {
+  if (eventLoading || (!companyId && !!eventId)) {
     return (
       <div className="space-y-6">
         <Skeleton className="h-8 w-48" />
@@ -302,7 +339,7 @@ export default function SnowEventDetail() {
         </div>
         <div className="flex items-center gap-2">
           <SnowSeasonPicker />
-          {!isLocked && (
+          {canEditRuns && (
             <>
               <Button variant="outline" size="sm" onClick={openEditDialog} data-testid="button-edit-event">
                 <Edit className="h-4 w-4 mr-1" /> {t("common.edit")}
@@ -330,6 +367,12 @@ export default function SnowEventDetail() {
                 to {new Date(event.eventEndDateTime).toLocaleDateString()}
               </div>
             )}
+            <div className="text-xs text-muted-foreground" data-testid="text-event-started">
+              {t("snow.run.startedLine", {
+                time: new Date(event.eventStartDateTime).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }),
+                timing: t(`snow.run.timings.${timingKey}`),
+              })}
+            </div>
           </CardContent>
         </Card>
         <Card>
@@ -340,7 +383,7 @@ export default function SnowEventDetail() {
             </div>
             {event.reportedTotalInches && (
               <div className="text-xs text-muted-foreground">
-                Reported: {event.reportedTotalInches}"
+                {t("snow.run.reportedLabel", { inches: event.reportedTotalInches })}
               </div>
             )}
           </CardContent>
@@ -349,8 +392,9 @@ export default function SnowEventDetail() {
           <CardContent className="pt-4">
             <div className="text-sm text-muted-foreground">{t("common.properties")}</div>
             <div className="text-lg font-semibold" data-testid="text-property-count">
-              {impacts?.length || 0}
+              {hasSheets ? sheets!.propertyCount : impacts?.length || 0}
             </div>
+            {hasSheets && <div className="text-xs text-muted-foreground">{t("snow.run.fromRunSheets")}</div>}
           </CardContent>
         </Card>
         <Card>
@@ -382,6 +426,14 @@ export default function SnowEventDetail() {
         </Card>
       )}
 
+      {eventId && (
+        <RunSheetsCard
+          eventId={eventId} sheets={sheets} isLoading={sheetsQ.isLoading || (!companyId && !sheetsQ.isError)} isError={sheetsQ.isError}
+          onRetry={() => sheetsQ.refetch()} inches={depth} season={seasonParam} canEdit={canEditRuns}
+          onUpdateInches={openDepthDialog} onAddOneOff={() => setShowOneOff(true)}
+        />
+      )}
+
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -390,7 +442,7 @@ export default function SnowEventDetail() {
               {t("snow.affectedProperties")}
             </CardTitle>
             <div className="flex items-center gap-2">
-              {!isLocked && pendingCount > 0 && (
+              {canEditRuns && pendingCount > 0 && (
                 <Button
                   onClick={() => generateTicketsMutation.mutate()}
                   disabled={generateTicketsMutation.isPending}
@@ -400,7 +452,7 @@ export default function SnowEventDetail() {
                   {generateTicketsMutation.isPending ? t("snow.generating") : t("snow.generateTickets", { count: pendingCount })}
                 </Button>
               )}
-              {!isLocked && (
+              {canEditRuns && (
                 <Button variant="outline" onClick={() => setShowAddProperties(true)} data-testid="button-add-properties">
                   <Plus className="h-4 w-4 mr-1" />
                   {t("snow.addPropertiesBtn")}
@@ -410,15 +462,23 @@ export default function SnowEventDetail() {
           </div>
         </CardHeader>
         <CardContent>
+          {hasSheets && (
+            <p className="text-xs text-muted-foreground -mt-2 mb-3">{t("snow.run.mirrorNote")}</p>
+          )}
           {impactsLoading ? (
             <div className="space-y-2">
               {[1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}
+            </div>
+          ) : impactsError ? (
+            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
+              {t("snow.run.impactsFailed")}
+              <Button variant="outline" size="sm" onClick={() => refetchImpacts()}>{t("snow.shell.retry")}</Button>
             </div>
           ) : !impacts || impacts.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               <CloudSnow className="h-10 w-10 mx-auto mb-2 opacity-50" />
               <p>{t("snow.noPropertiesAssigned")}</p>
-              {!isLocked && (
+              {canEditRuns && (
                 <Button variant="outline" className="mt-3" onClick={() => setShowAddProperties(true)}>
                   <Plus className="h-4 w-4 mr-1" /> {t("snow.addPropertiesBtn")}
                 </Button>
@@ -431,10 +491,11 @@ export default function SnowEventDetail() {
                   <TableRow>
                     <TableHead>{t("common.property")}</TableHead>
                     <TableHead>{t("serviceTypes.other")}</TableHead>
+                    <TableHead>{t("snow.run.laborHours")}</TableHead>
                     <TableHead>{t("snow.siteNotes")}</TableHead>
                     <TableHead>{t("snow.billingStatus")}</TableHead>
                     <TableHead>{t("snow.ticket")}</TableHead>
-                    {!isLocked && <TableHead></TableHead>}
+                    {canEditRuns && <TableHead></TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -456,6 +517,11 @@ export default function SnowEventDetail() {
                           )}
                         </div>
                       </TableCell>
+                      <TableCell className="text-sm tabular-nums" data-testid={`text-labor-${impact.id}`}>
+                        {impact.laborHours && Number(impact.laborHours) > 0
+                          ? t("snow.run.hoursShort", { hours: Number(impact.laborHours).toFixed(2) })
+                          : <span className="text-muted-foreground">—</span>}
+                      </TableCell>
                       <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
                         {impact.siteNotes || "—"}
                       </TableCell>
@@ -475,9 +541,9 @@ export default function SnowEventDetail() {
                           <span className="text-muted-foreground text-sm">—</span>
                         )}
                       </TableCell>
-                      {!isLocked && (
+                      {canEditRuns && (
                         <TableCell>
-                          <Button
+                          {!(impact as { runSheetManaged?: boolean }).runSheetManaged && <Button
                             variant="ghost"
                             size="icon"
                             onClick={() => removeImpactMutation.mutate(impact.id)}
@@ -485,7 +551,7 @@ export default function SnowEventDetail() {
                             data-testid={`button-remove-impact-${impact.id}`}
                           >
                             <X className="h-4 w-4" />
-                          </Button>
+                          </Button>}
                         </TableCell>
                       )}
                     </TableRow>
@@ -496,6 +562,48 @@ export default function SnowEventDetail() {
           )}
         </CardContent>
       </Card>
+
+      {eventId && <StormLogCard eventId={eventId} companyId={companyId} />}
+
+      {eventId && sheets && (
+        <OneOffDialog
+          open={showOneOff} onOpenChange={setShowOneOff} eventId={eventId} companyId={companyId} teams={sheets.teams}
+          onAdded={tid => navigate(withSeason(`/dashboard/snow/${eventId}/teams/${tid}`, seasonParam))}
+        />
+      )}
+
+      {/* Update reported inches */}
+      <Dialog open={showDepth} onOpenChange={setShowDepth}>
+        <DialogContent className="max-w-lg">
+          <form onSubmit={e => { e.preventDefault(); handleUpdateDepth(); }}>
+            <DialogHeader>
+              <DialogTitle>{t("snow.editEvent")}</DialogTitle>
+              <DialogDescription>{t("snow.run.depthDesc")}</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 mt-4">
+              <div>
+                <Label>{t("snow.accumulationRange")} *</Label>
+                <Select value={editRange} onValueChange={setEditRange}>
+                  <SelectTrigger data-testid="select-depth-range"><SelectValue /></SelectTrigger>
+                  <SelectContent>{SNOW_RANGES.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <div>
+                <Label>{t("snow.reportedTotalInches")}</Label>
+                <Input value={editTotalInches} onChange={(e) => setEditTotalInches(e.target.value)} inputMode="decimal" placeholder="e.g. 3.5" data-testid="input-depth-inches" />
+                <p className="text-xs mt-1 text-muted-foreground">{t("snow.run.inchesHelp")}</p>
+                {editInchesInvalid && <p className="text-xs mt-1 text-destructive">{t("snow.run.inchesInvalid")}</p>}
+              </div>
+            </div>
+            <DialogFooter className="pt-5">
+              <Button type="button" variant="outline" onClick={() => setShowDepth(false)}>{t("common.cancel")}</Button>
+              <Button type="submit" disabled={updateEventMutation.isPending || editInchesInvalid} data-testid="button-save-depth">
+                {updateEventMutation.isPending ? t("common.saving") : t("settings.saveChanges")}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Add Properties Dialog */}
       <Dialog open={showAddProperties} onOpenChange={setShowAddProperties}>
@@ -636,7 +744,9 @@ export default function SnowEventDetail() {
             </div>
             <div>
               <Label>{t("snow.reportedTotalInches")}</Label>
-              <Input value={editTotalInches} onChange={(e) => setEditTotalInches(e.target.value)} placeholder="e.g. 3.5" data-testid="input-edit-inches" />
+              <Input value={editTotalInches} onChange={(e) => setEditTotalInches(e.target.value)} inputMode="decimal" placeholder="e.g. 3.5" data-testid="input-edit-inches" />
+              <p className="text-xs mt-1 text-muted-foreground">{t("snow.run.inchesHelp")}</p>
+              {editInchesInvalid && <p className="text-xs mt-1 text-destructive">{t("snow.run.inchesInvalid")}</p>}
             </div>
             <div>
               <Label>{t("snow.measurementNotes")}</Label>
@@ -649,7 +759,7 @@ export default function SnowEventDetail() {
           </div>
           <DialogFooter className="pt-4">
             <Button variant="outline" onClick={() => setShowEditEvent(false)}>{t("common.cancel")}</Button>
-            <Button onClick={handleUpdateEvent} disabled={updateEventMutation.isPending} data-testid="button-save-edit">
+            <Button onClick={handleUpdateEvent} disabled={updateEventMutation.isPending || editInchesInvalid} data-testid="button-save-edit">
               {updateEventMutation.isPending ? t("common.saving") : t("settings.saveChanges")}
             </Button>
           </DialogFooter>

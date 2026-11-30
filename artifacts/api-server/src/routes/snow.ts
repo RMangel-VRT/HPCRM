@@ -10,6 +10,7 @@ import { registerSnowRosterRoutes, requireSnowSubcontractor, snowAction, subcont
 import { lockSnowCompany } from "../services/snowTeams";
 import type { CompanyDocumentObjects } from "../services/companyDocumentObjects";
 import { registerSnowPlanRoutes } from "./snowPlan";
+import { registerSnowRunRoutes } from "./snowRuns";
 
 const gate: RequestHandler = (req, res, next) => {
   if (!req.isAuthenticated?.()) { res.status(401).send("Not authenticated"); return; }
@@ -33,6 +34,7 @@ export function defaultSnowSeason(rows: Season[], today = companyToday()): Seaso
     .sort((a, b) => b.startDate!.localeCompare(a.startDate!) || a.id.localeCompare(b.id))[0] ?? null;
 }
 export function registerSnowRoutes(app: Express, dependencies: { insuranceObjects?: CompanyDocumentObjects } = {}): void {
+  registerSnowRunRoutes(app, gate);
   const router = Router();
   router.use(gate);
   registerSnowRosterRoutes(router);
