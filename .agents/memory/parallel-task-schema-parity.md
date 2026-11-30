@@ -41,3 +41,5 @@ registration safe to ship.
 attempt. If strict parity is still blocked by another branch's unmerged objects
 and no clean final-state exception mechanism is available, report the blocker
 and let the owning work merge rather than repeatedly registering local gates.
+
+**Owner-authorized exception (2026-11-30):** the declaration-parity check temporarily skips only the undeclared SN4 tables snow_plan_needs, snow_site_settings and snow_team_stops. It fails on its own if any of them gains a declaration. Remove the exception when SN4 merges; no other drift is allowed.
