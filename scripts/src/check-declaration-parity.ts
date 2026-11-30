@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { REQUIRED_EXTENSIONS } from "@workspace/db/required-extensions";
-import { diffLogicalCatalog, readLogicalCatalog, type CatalogEntry } from "./logical-database-catalog";
+import { diffLogicalCatalog, readLogicalCatalog } from "./logical-database-catalog";
 import { preserveRepeatedUniqueConstraints } from "./replay-declaration-sql";
 
 const devHost = /^ep-square-brook-[a-z0-9-]+\.(?:c-\d+\.)?us-east-2\.aws\.neon\.tech$/;
@@ -96,29 +96,10 @@ async function disposableCandidate(expectedMajor: number) {
   }
 }
 
-/**
- * Owner-authorized, temporary exception (2026-11-30): the in-progress SN4 snow task created these
- * three tables in the shared Development database before its declarations merged. Only their
- * undeclared Development objects are set aside; nothing is created, changed or dropped.
- * REMOVE this list when SN4 merges. If any of these tables gains a declaration, the check fails
- * until the exception is removed, so it can never hide a declared table.
- */
-const SN4_UNMERGED_TABLES = new Set(["snow_plan_needs", "snow_site_settings", "snow_team_stops"]);
-const ownedBySn4 = (entry: CatalogEntry) =>
-  SN4_UNMERGED_TABLES.has(entry.relation ?? "") || (entry.kind === "table" && SN4_UNMERGED_TABLES.has(entry.name));
-
 async function main() {
   const reference = await developmentReference();
   const candidate = await disposableCandidate(reference.major);
-  const declared = candidate.filter(ownedBySn4);
-  if (declared.length) {
-    console.error(`SN4 schema-drift exception is stale: ${declared.length} declared objects belong to its tables. Remove SN4_UNMERGED_TABLES.`);
-    process.exitCode = 1;
-    return;
-  }
-  const excepted = reference.catalog.filter(ownedBySn4);
-  if (excepted.length) console.warn(`Owner-authorized exception: ${excepted.length} undeclared Development objects on ${[...SN4_UNMERGED_TABLES].join(", ")} (unmerged SN4) not compared.`);
-  const differences = diffLogicalCatalog(reference.catalog.filter(entry => !ownedBySn4(entry)), candidate);
+  const differences = diffLogicalCatalog(reference.catalog, candidate);
   if (differences.length) {
     console.error(`${differences.length} logical catalog differences (Development vs. disposable declarations):`);
     for (const line of differences) console.error(line);

@@ -90,3 +90,4 @@
 - [Snow handler direction](snow-handler-direction.md) — sequential Snow pack; contract-owned coverage, independent seasonal teams, storm snapshots and a read-only rollout gate.
 - [Parallel task schema parity](parallel-task-schema-parity.md) — shared Development may contain another fork's unmerged schema; never drop unrelated objects to force parity.
 - [Invoice picker access](invoice-picker-access.md) — invoice search uses invoice-authorized reads (billing users aren't estimate users); MA/SN Custom contract categories never save to catalogs.
+- [Editor and board write order](editor-board-write-order.md) — whole-set autosaves must not undo newer board assignments; database locking alone cannot preserve user action order.

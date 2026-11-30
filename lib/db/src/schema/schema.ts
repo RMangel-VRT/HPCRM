@@ -1,4 +1,47 @@
 import { sql } from "drizzle-orm";
+export { snowNeedInput, snowNeedsInput, snowSitePatch } from "../snowPlanContracts";
+
+export const snowSiteSettings = pgTable("snow_site_settings", {
+  companyId: varchar("company_id").notNull(), customerId: varchar("customer_id").notNull(),
+  priorityTag: text("priority_tag").$type<"open_by_7am" | "daytime_traffic">(),
+  mapRequestedOn: date("map_requested_on"), notes: text("notes"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.companyId, t.customerId], name: "snow_site_settings_pkey" }),
+  check("snow_site_settings_priority_check", sql`${t.priorityTag} IN ('open_by_7am','daytime_traffic')`),
+  foreignKey({ name: "snow_site_settings_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_site_settings_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }).onDelete("cascade"),
+]);
+export const snowPlanNeeds = pgTable("snow_plan_needs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  seasonId: varchar("season_id").notNull(), customerId: varchar("customer_id").notNull(),
+  method: text("method").notNull().$type<"hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt">(),
+  teamId: varchar("team_id"),
+  triggerOverrideInches: numeric("trigger_override_inches", { precision: 4, scale: 1, mode: "number" }),
+  overrideReason: text("override_reason"), scopeNote: text("scope_note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [
+  unique("snow_plan_needs_season_customer_method_key").on(t.seasonId, t.customerId, t.method),
+  index("snow_plan_needs_company_season_idx").on(t.companyId, t.seasonId),
+  check("snow_plan_needs_method_check", sql`${t.method} IN ('hand','snowblower','atv','plow','skid','ice_melt')`),
+  check("snow_plan_needs_override_check", sql`(${t.triggerOverrideInches} IS NULL AND ${t.overrideReason} IS NULL) OR (${t.triggerOverrideInches} IS NOT NULL AND ${t.overrideReason} IS NOT NULL AND length(trim(${t.overrideReason})) > 0)`),
+  check("snow_plan_needs_depth_check", sql`${t.triggerOverrideInches} >= 0 AND (${t.method} <> 'ice_melt' OR ${t.triggerOverrideInches} IS NULL)`),
+  foreignKey({ name: "snow_plan_needs_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_plan_needs_season_fk", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_plan_needs_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_plan_needs_team_id_fkey", columns: [t.teamId], foreignColumns: [snowTeams.id] }).onDelete("set null"),
+]);
+export const snowTeamStops = pgTable("snow_team_stops", {
+  companyId: varchar("company_id").notNull(), teamId: varchar("team_id").notNull(),
+  customerId: varchar("customer_id").notNull(), sortOrder: integer("sort_order").notNull(),
+}, t => [
+  primaryKey({ columns: [t.teamId, t.customerId], name: "snow_team_stops_pkey" }),
+  index("snow_team_stops_company_team_order_idx").on(t.companyId, t.teamId, t.sortOrder),
+  check("snow_team_stops_order_check", sql`${t.sortOrder} >= 0`),
+  foreignKey({ name: "snow_team_stops_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_stops_team_fk", columns: [t.companyId, t.teamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_stops_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }).onDelete("cascade"),
+]);
 import { legacyBooleanText } from "./legacyBooleanText";
 import type { PgTableExtraConfigValue } from "drizzle-orm/pg-core";
 import { pgTable, text, char, varchar, timestamp, unique, primaryKey, integer, smallint, foreignKey, jsonb, real, boolean, date, index, uniqueIndex, numeric, bigint, AnyPgColumn, check } from "drizzle-orm/pg-core";

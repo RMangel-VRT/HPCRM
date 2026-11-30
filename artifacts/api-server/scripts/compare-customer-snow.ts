@@ -17,6 +17,7 @@ try {
     const data = await loadCustomerContractInputs(tx, id, false);
     const today = companyToday(), project = customerContractProjector(data, today);
     const mismatches: unknown[] = [], missingTerms: unknown[] = [];
+    let enabledWithoutCoverage = 0, coverageWithoutEnabled = 0;
     for (const c of data.customers) {
       const summary = project(c.id)!;
       const coveringTerms = summary.current.map(t => ({
@@ -25,10 +26,13 @@ try {
       }));
       if (c.snowEnabled !== summary.coverage.snow)
         mismatches.push({ id: c.id, name: c.name, manualSnow: c.snowEnabled, derivedSnow: summary.coverage.snow, coveringTerms });
+      if (c.snowEnabled && !summary.coverage.snow) enabledWithoutCoverage++;
+      if (!c.snowEnabled && summary.coverage.snow) coverageWithoutEnabled++;
       if (c.status === "active" && c.active === "true" && !summary.current.length)
         missingTerms.push({ id: c.id, name: c.name, parentCustomerId: c.parentCustomerId, coveringTerms });
     }
-    console.log(JSON.stringify({ asOf: today, companyId: id, customerCount: data.customers.length, mismatchCount: mismatches.length, missingTermCount: missingTerms.length,
+    console.log(JSON.stringify({ ...(process.argv.includes("--counts-only") ? {} : { asOf: today, companyId: id }),
+      customerCount: data.customers.length, mismatchCount: mismatches.length, missingTermCount: missingTerms.length, enabledWithoutCoverage, coverageWithoutEnabled,
       ...(process.argv.includes("--counts-only") ? {} : { mismatches, missingTerms }) }, null, 2));
     }
   });

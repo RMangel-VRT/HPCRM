@@ -83,7 +83,7 @@ const SnowEventsList = lazy(() => import("@/pages/SnowEventsList"));
 const SnowEventDetail = lazy(() => import("@/pages/SnowEventDetail"));
 const NewSnowEvent = lazy(() => import("@/pages/NewSnowEvent"));
 const SnowEquipment = lazy(() => import("@/pages/SnowEquipment"));
-const SnowPlanPage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowPlanPage })));
+const SnowPlanPage = lazy(() => import("@/pages/SnowPlan"));
 const SnowTeamsPage = lazy(() => import("@/pages/SnowTeams"));
 const SnowPeoplePage = lazy(() => import("@/pages/SnowPeople"));
 const SubcontractorsPage = lazy(() => import("@/pages/SubcontractorsPage"));

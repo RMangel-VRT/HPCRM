@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, lt, ne } from "drizzle-orm";
-import { companies, equipment, seasons, snowPeople, snowSeasonEquipment, snowTeamEquipment, snowTeamMembers, snowTeams, subcontractors } from "@workspace/db";
+import { companies, equipment, seasons, snowPeople, snowSeasonEquipment, snowTeamEquipment, snowTeamMembers, snowTeams, snowTeamStops, subcontractors } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
 import { snowTeamWarnings, validSnowTeamKind, type SnowTeamInput } from "../../../../lib/db/src/snowRosterContracts";
@@ -30,7 +30,7 @@ export async function listSnowTeams(companyId: string, seasonId: string, connect
     .orderBy(asc(snowTeams.sortOrder), asc(snowTeams.name), asc(snowTeams.id));
   if (!teams.length) return [];
   const teamIds = teams.map(t => t.id);
-  const [members, links, people, owned, seasonal, subs] = await Promise.all([
+  const [members, links, people, owned, seasonal, subs, stops] = await Promise.all([
     connection.select().from(snowTeamMembers).where(and(eq(snowTeamMembers.companyId, companyId), inArray(snowTeamMembers.teamId, teamIds))),
     connection.select().from(snowTeamEquipment).where(and(eq(snowTeamEquipment.companyId, companyId), inArray(snowTeamEquipment.teamId, teamIds))),
     connection.select().from(snowPeople).where(eq(snowPeople.companyId, companyId)),
@@ -38,6 +38,7 @@ export async function listSnowTeams(companyId: string, seasonId: string, connect
     connection.select().from(snowSeasonEquipment).where(and(eq(snowSeasonEquipment.companyId, companyId), eq(snowSeasonEquipment.seasonId, seasonId))),
     connection.select({ id: subcontractors.id, name: subcontractors.name, hasAppLogin: subcontractors.hasAppLogin,
       coiFilePath: subcontractors.coiFilePath, coiExpiresOn: subcontractors.coiExpiresOn }).from(subcontractors).where(eq(subcontractors.companyId, companyId)),
+    connection.select({ teamId: snowTeamStops.teamId }).from(snowTeamStops).where(and(eq(snowTeamStops.companyId, companyId), inArray(snowTeamStops.teamId, teamIds))),
   ]);
   const today = companyToday();
   return teams.map(team => {
@@ -55,7 +56,7 @@ export async function listSnowTeams(companyId: string, seasonId: string, connect
       equipment: items,
       // No raw private path is needed by Snow viewers.
       subcontractor: sub ? { ...sub, coiFilePath: sub.coiFilePath ? "available" : null } : null,
-      warnings: snowTeamWarnings(team, items, season.endDate!, sub, today), propertyCount: 0 };
+      warnings: snowTeamWarnings(team, items, season.endDate!, sub, today), propertyCount: stops.filter(s => s.teamId === team.id).length };
   });
 }
 async function validateReferences(tx: AppTransaction, companyId: string, seasonId: string, value: {

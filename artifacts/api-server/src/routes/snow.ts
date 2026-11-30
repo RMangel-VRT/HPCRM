@@ -9,6 +9,7 @@ import { seasonEquipmentFields, seasonEquipmentPatch, rentalDatesValid } from ".
 import { registerSnowRosterRoutes, requireSnowSubcontractor, snowAction, subcontractorRouter } from "./snowRoster";
 import { lockSnowCompany } from "../services/snowTeams";
 import type { CompanyDocumentObjects } from "../services/companyDocumentObjects";
+import { registerSnowPlanRoutes } from "./snowPlan";
 
 const gate: RequestHandler = (req, res, next) => {
   if (!req.isAuthenticated?.()) { res.status(401).send("Not authenticated"); return; }
@@ -35,6 +36,7 @@ export function registerSnowRoutes(app: Express, dependencies: { insuranceObject
   const router = Router();
   router.use(gate);
   registerSnowRosterRoutes(router);
+  registerSnowPlanRoutes(router);
   app.use("/api/subcontractors", gate, (req, res, next) => {
     if (!["admin", "office"].includes(accessRole((req.user as UserWithContext).activeRole))) {
       res.status(403).json({ message: "Insufficient permissions" }); return;

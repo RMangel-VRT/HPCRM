@@ -46,6 +46,7 @@ export function invalidateEquipmentProjections(qc: Pick<QueryClient, "invalidate
   void qc.invalidateQueries({ queryKey: ["/api/equipment"] });
   void qc.invalidateQueries({ queryKey: ["/api/snow/equipment"] });
   void qc.invalidateQueries({ queryKey: ["/api/snow/teams"] });
+  void qc.invalidateQueries({ queryKey: ["/api/snow/plan"] });
 }
 /** Header carrying the initiating company, same convention as snowJson/qboJson. */
 export const companyHeaders = (companyId: string | null | undefined) => (companyId ? { headers: { "X-Company-Id": companyId } } : undefined);
@@ -179,7 +180,7 @@ export const teamMembersKey = (companyId: string | null | undefined) => ["/api/t
 
 /** Team, people, subcontractor and season-equipment reads all project the same assignments. */
 export function invalidateSnowRoster(qc: Pick<QueryClient, "invalidateQueries">, companyId: string) {
-  for (const k of ["/api/snow/teams", "/api/snow/people", "/api/subcontractors", "/api/snow/season-equipment"]) void qc.invalidateQueries({ queryKey: [k, companyId] });
+  for (const k of ["/api/snow/teams", "/api/snow/people", "/api/subcontractors", "/api/snow/season-equipment", "/api/snow/plan"]) void qc.invalidateQueries({ queryKey: [k, companyId] });
 }
 
 /** "409: {\"message\":\"...\"}" -> "..." */

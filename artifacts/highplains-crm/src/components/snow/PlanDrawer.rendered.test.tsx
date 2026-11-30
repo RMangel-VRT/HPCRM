@@ -1,0 +1,213 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+import { useState } from "react";
+
+const { toast, snowJson } = vi.hoisted(() => ({ toast: vi.fn(), snowJson: vi.fn() }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
+vi.mock("@/lib/snow", async orig => ({ ...(await orig<typeof import("@/lib/snow")>()), snowJson: (...a: unknown[]) => snowJson(...a) }));
+
+import { PlanDrawer, planSaveQueues, planWritesBlocked, usePlanWritesBlocked } from "./PlanDrawer";
+import { wholeCardMethods } from "@/lib/snowPlan";
+
+const property = {
+  id: "c1", name: "Legends", street: "", city: "",
+  contract: { agreementId: "a1", termId: "t1", label: "Snow 2026-27", snowTriggers: "2 in walks", snowWalksInches: 2, snowDrivesInches: 4 },
+  areas: ["snow_walks", "snow_drives"], needs: [], settings: { priorityTag: null, mapRequestedOn: null, notes: null }, hasSnowMap: false, issues: [],
+} as any;
+const team = { id: "tm1", name: "HPB", methods: ["hand", "plow"], members: [], equipment: [], warnings: [], stops: [] } as any;
+
+function mount(opts: { current?: boolean; prop?: any; updatedAt?: number } = {}) {
+  const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+  const qc = new QueryClient();
+  const utils = render(
+    <QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}>
+      <PlanDrawer scope={{ companyId: "co", seasonId: "s1" }} property={opts.prop ?? property} teams={[team]} today="2026-11-12" canEdit
+        isCurrent={() => opts.current ?? true} dataUpdatedAt={opts.updatedAt ?? 0} stashKey="co|s1|c1" onClose={() => {}} />
+    </Router></QueryClientProvider>);
+  return utils;
+}
+const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
+
+beforeEach(() => { vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))); });
+afterEach(() => { cleanup(); planSaveQueues.clear(); toast.mockReset(); snowJson.mockReset(); });
+
+describe("PlanDrawer autosave", () => {
+  it("serializes saves: a second change waits and sends the latest full set", async () => {
+    let release!: () => void;
+    snowJson.mockImplementationOnce(() => new Promise(r => { release = () => r({ ok: true }); })).mockResolvedValue({ ok: true });
+    mount();
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    fireEvent.click(screen.getByTestId("check-need-plow"));
+    expect(snowJson).toHaveBeenCalledTimes(1);
+    await act(async () => { release(); });
+    await flush();
+    expect(snowJson).toHaveBeenCalledTimes(2);
+    const body = snowJson.mock.calls[1][3] as { needs: { method: string }[] };
+    expect(body.needs.map(n => n.method)).toEqual(["hand", "plow"]);
+    expect(snowJson.mock.calls[1][1]).toBe("/api/snow/plan/needs/c1?season=s1");
+  });
+
+  it("an override without a reason is not sent and the draft survives reopening", async () => {
+    snowJson.mockResolvedValue({ ok: true });
+    const { unmount } = mount();
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    await flush();
+    snowJson.mockClear();
+    fireEvent.change(screen.getByTestId("input-trigger-hand"), { target: { value: "3" } });
+    fireEvent.blur(screen.getByTestId("input-trigger-hand"));
+    expect(snowJson).not.toHaveBeenCalled();
+    expect(screen.getByTestId("error-need-hand").textContent).toBe("snow.plan.drawer.reasonRequired");
+    unmount();
+    mount({ updatedAt: Date.now() + 1e6 });
+    expect((screen.getByTestId("input-trigger-hand") as HTMLInputElement).value).toBe("3");
+  });
+
+  it("a 409 shows the server text and reverts without an optimistic change", async () => {
+    snowJson.mockRejectedValue(new Error('409: {"message":"HPB doesn\'t run ATV"}'));
+    mount();
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    await flush();
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ description: "HPB doesn't run ATV", variant: "destructive" }));
+    expect(screen.getByTestId("check-need-hand").getAttribute("data-state")).toBe("unchecked");
+  });
+
+  it("no toasts after the company/season changed", async () => {
+    snowJson.mockRejectedValue(new Error("500: boom"));
+    mount({ current: false });
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    await flush();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it("requested map with no map: Mark received links to Maps, never patches", () => {
+    mount({ prop: { ...property, settings: { ...property.settings, mapRequestedOn: "2026-11-10" } } });
+    const a = screen.getByTestId("button-map-received");
+    expect(a.getAttribute("href")).toBe("/dashboard/maps?customerId=c1");
+    expect(screen.getByTestId("text-map-received-hint")).toBeTruthy();
+    expect(screen.getByTestId("link-open-contract").getAttribute("href")).toBe("/dashboard/contracts/a1#term-t1");
+  });
+});
+
+describe("PlanDrawer close and reopen", () => {
+  it("close then board move cannot overtake pending PUTs or the resulting projection refresh", async () => {
+    const releases: (() => void)[] = [];
+    let persisted: any[] = [];
+    snowJson.mockImplementation((method, _url, _company, body) => {
+      if (method === "PATCH") {
+        persisted = persisted.map(n => n.method === "hand" ? { ...n, teamId: "new-team" } : n);
+        return Promise.resolve({ ok: true });
+      }
+      return new Promise(r => releases.push(() => { persisted = body.needs; r({ ok: true }); }));
+    });
+    function Journey() {
+      const [open, setOpen] = useState(true);
+      const [updatedAt, setUpdatedAt] = useState(0);
+      const blocked = usePlanWritesBlocked("co|s1|", updatedAt);
+      return <>
+        <button data-testid="board-move" disabled={blocked} onClick={() => {
+          if (!planWritesBlocked("co|s1|", updatedAt)) void snowJson("PATCH", "/api/snow/plan/needs/hand/team", "co", { teamId: "new-team" });
+        }}>Move chip</button>
+        <button data-testid="refresh-board" onClick={() => setUpdatedAt(Date.now() + 100)}>Refetch completed</button>
+        {open && <PlanDrawer scope={{ companyId: "co", seasonId: "s1" }} property={property} teams={[team]} today="2026-11-12"
+          canEdit isCurrent={() => true} dataUpdatedAt={updatedAt} stashKey="co|s1|c1" onClose={() => setOpen(false)} />}
+      </>;
+    }
+    const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+    render(<QueryClientProvider client={new QueryClient()}><Router hook={hook} searchHook={searchHook}><Journey /></Router></QueryClientProvider>);
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    fireEvent.click(screen.getByTestId("check-need-plow"));
+    fireEvent.click(screen.getByTestId("button-drawer-done"));
+    expect(screen.queryByTestId("drawer-plan-property")).toBeNull();
+    fireEvent.click(screen.getByTestId("board-move"));
+    expect(snowJson).toHaveBeenCalledTimes(1);
+    await act(async () => { releases[0](); }); await flush();
+    expect(snowJson).toHaveBeenCalledTimes(2);
+    expect(persisted.map(n => n.method)).toEqual(["hand"]);
+    fireEvent.click(screen.getByTestId("board-move"));
+    expect(snowJson).toHaveBeenCalledTimes(2);
+    await act(async () => { releases[1](); }); await flush();
+    expect(persisted.map(n => n.method)).toEqual(["hand", "plow"]);
+    // Even after both saves, a whole-card payload must not use the stale board response.
+    expect((screen.getByTestId("board-move") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId("refresh-board"));
+    fireEvent.click(screen.getByTestId("board-move"));
+    await flush();
+    expect(snowJson).toHaveBeenCalledTimes(3);
+    expect(persisted.find(n => n.method === "hand").teamId).toBe("new-team");
+    expect(persisted.map(n => n.method)).toEqual(["hand", "plow"]);
+  });
+
+  it("an older 409 cannot revert newer corrections that are queued and then saved", async () => {
+    let rejectFirst!: (e: Error) => void;
+    let finishLatest!: () => void;
+    let persisted: any[] = [];
+    snowJson.mockImplementationOnce(() => new Promise((_r, reject) => { rejectFirst = reject; }))
+      .mockImplementationOnce((_method, _url, _company, body) => new Promise(r => {
+        finishLatest = () => { persisted = body.needs; r({ ok: true }); };
+      }));
+    mount({ prop: { ...property, needs: [{ id: "h", method: "hand", teamId: "tm1", triggerOverrideInches: null, overrideReason: null, scopeNote: null }] } });
+    fireEvent.click(screen.getByTestId("check-need-plow")); // Older PUT still has the now-invalid hand team.
+    fireEvent.click(screen.getByTestId("check-need-hand")); // Correction removes that invalid need.
+    fireEvent.click(screen.getByTestId("check-need-ice_melt"));
+    await act(async () => { rejectFirst(new Error('409: {"message":"Team capability changed"}')); }); await flush();
+    expect(snowJson).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("check-need-hand").getAttribute("data-state")).toBe("unchecked");
+    expect(screen.getByTestId("check-need-plow").getAttribute("data-state")).toBe("checked");
+    expect(screen.getByTestId("check-need-ice_melt").getAttribute("data-state")).toBe("checked");
+    await act(async () => { finishLatest(); }); await flush();
+    expect(persisted.map(n => n.method)).toEqual(["plow", "ice_melt"]);
+    expect(screen.getByTestId("check-need-hand").getAttribute("data-state")).toBe("unchecked");
+    expect(screen.getByTestId("check-need-plow").getAttribute("data-state")).toBe("checked");
+    expect(screen.getByTestId("check-need-ice_melt").getAttribute("data-state")).toBe("checked");
+    expect(screen.getByTestId("text-save-state").textContent).toBe("snow.plan.drawer.savesAsYouGo");
+  });
+
+  it("a reopened panel joins the same queue: the newer set is sent only after the older one", async () => {
+    const releases: (() => void)[] = [];
+    snowJson.mockImplementation(() => new Promise(r => releases.push(() => r({ ok: true }))));
+    const first = mount();
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    expect(snowJson).toHaveBeenCalledTimes(1);
+    first.unmount();
+    mount({ updatedAt: Date.now() + 1e6 });
+    expect(screen.getByTestId("check-need-hand").getAttribute("data-state")).toBe("checked");
+    expect(screen.getByTestId("text-save-state").textContent).toBe("snow.plan.drawer.saving");
+    fireEvent.click(screen.getByTestId("check-need-plow"));
+    expect(snowJson).toHaveBeenCalledTimes(1);
+    await act(async () => { releases[0](); });
+    await flush();
+    expect(snowJson).toHaveBeenCalledTimes(2);
+    expect((snowJson.mock.calls[1][3] as any).needs.map((n: any) => n.method)).toEqual(["hand", "plow"]);
+    await act(async () => { releases[1](); });
+    await flush();
+    expect(screen.getByTestId("text-save-state").textContent).toBe("snow.plan.drawer.savesAsYouGo");
+  });
+
+  it("a failed save keeps the draft across reopen with an accurate Not saved status", async () => {
+    snowJson.mockRejectedValue(new Error("500: boom"));
+    const first = mount();
+    fireEvent.click(screen.getByTestId("check-need-hand"));
+    await flush();
+    first.unmount();
+    mount({ updatedAt: Date.now() + 1e6 });
+    expect(screen.getByTestId("check-need-hand").getAttribute("data-state")).toBe("checked");
+    expect(screen.getByTestId("text-save-state").textContent).toBe("snow.plan.drawer.notSaved");
+    snowJson.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getByTestId("check-need-plow"));
+    await flush();
+    expect(screen.getByTestId("text-save-state").textContent).toBe("snow.plan.drawer.savesAsYouGo");
+  });
+});
+
+describe("whole card", () => {
+  it("moves every need the destination runs, else the dragged set for the 409", () => {
+    const p = { needs: [{ method: "hand", teamId: "x" }, { method: "plow", teamId: null }, { method: "atv", teamId: "x" }] } as any;
+    expect(wholeCardMethods(p, { id: "tm1", methods: ["hand", "plow"] } as any, "x")).toEqual(["hand", "plow"]);
+    expect(wholeCardMethods(p, { id: "tm1", methods: ["skid"] } as any, "x")).toEqual(["hand", "atv"]);
+  });
+});

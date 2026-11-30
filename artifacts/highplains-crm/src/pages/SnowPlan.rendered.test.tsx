@@ -1,0 +1,93 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Router } from "wouter";
+import { memoryLocation } from "wouter/memory-location";
+
+const { snowJson, toast } = vi.hoisted(() => ({ snowJson: vi.fn(), toast: vi.fn() }));
+vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u", activeCompanyId: "co", activeRole: "admin", accessRole: "admin" } }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
+vi.mock("@/lib/snow", async original => ({
+  ...(await original<typeof import("@/lib/snow")>()),
+  snowJson: (...args: unknown[]) => snowJson(...args),
+  useSnowSeason: () => ({ companyId: "co", param: "s1", isLoading: false, data: {
+    season: { id: "s1", name: "Winter", startDate: "2026-10-01", endDate: "2027-05-31" },
+    seasons: [{ id: "s1", name: "Winter", startDate: "2026-10-01", endDate: "2027-05-31" }],
+  } }),
+}));
+
+import SnowPlan from "./SnowPlan";
+import { planSaveQueues } from "@/components/snow/PlanDrawer";
+import { snowPlanKey } from "@/lib/snowPlan";
+
+const baseNeed = { id: "n1", method: "hand", teamId: "old", triggerOverrideInches: null, overrideReason: null, scopeNote: null, effectiveTrigger: 1, validTeam: true };
+function snapshot(needs: any[]) {
+  return {
+    today: "2026-11-29", asOf: "2026-11-29", unassignedPeople: [],
+    readiness: { assignedNeeds: 1, totalNeeds: 1, missingTeam: 0, triggers: 0, map: 0, equipment: 0 },
+    properties: [{ id: "p1", name: "Alpha", street: "", city: "", areas: ["snow_walks"], hasSnowMap: true, issues: [],
+      contract: { agreementId: "a1", termId: "t1", label: "Winter", snowTriggers: "At 1 inch", snowWalksInches: 1, snowDrivesInches: 2 },
+      settings: { priorityTag: null, mapRequestedOn: null, notes: null }, needs: structuredClone(needs) }],
+    teams: ["old", "new"].map((id, sortOrder) => ({ id, name: id, sortOrder, methods: ["hand"], kind: "crew", leaderPersonId: null,
+      members: [], equipment: [], warnings: [], color: "blue", stops: needs.some(n => n.teamId === id) ? [{ customerId: "p1", sortOrder: 0 }] : [] })),
+  };
+}
+const transfer = () => ({ effectAllowed: "", setData: vi.fn(), getData: () => "p1" });
+beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))));
+afterEach(() => { cleanup(); planSaveQueues.clear(); snowJson.mockReset(); toast.mockReset(); vi.unstubAllGlobals(); });
+
+describe("SnowPlan read-after-write barrier", () => {
+  it.each([false, true])("blocks stale drawer/card writes through delayed refresh (failed refresh: %s)", async failRefresh => {
+    let persisted = [structuredClone(baseNeed)];
+    let finishGet!: (v: unknown) => void;
+    let failGet!: (e: Error) => void;
+    let gets = 0;
+    snowJson.mockImplementation((method, _url, _company, body) => {
+      if (method === "PATCH") {
+        persisted = persisted.map(n => ({ ...n, teamId: body.teamId }));
+        return Promise.resolve({ ok: true });
+      }
+      if (method === "PUT") { persisted = structuredClone(body.needs); return Promise.resolve({ ok: true }); }
+      if (++gets === 1) return Promise.resolve(snapshot(persisted));
+      return new Promise((resolve, reject) => { finishGet = resolve; failGet = reject; });
+    });
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+    render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><SnowPlan /></Router></QueryClientProvider>);
+    const chip = await screen.findByTestId("chip-stop-old-p1-hand");
+    const dt = transfer();
+    fireEvent.dragStart(chip, { dataTransfer: dt });
+    fireEvent.drop(screen.getByTestId("lane-new"), { dataTransfer: dt });
+    await waitFor(() => expect(gets).toBe(2));
+    expect(persisted[0].teamId).toBe("new"); // PATCH already committed; old board still visible.
+    fireEvent.click(screen.getByTestId("card-stop-old-p1"));
+    expect(screen.queryByTestId("drawer-plan-property")).toBeNull();
+    expect(screen.getByTestId("card-stop-old-p1").getAttribute("draggable")).toBe("false");
+    fireEvent.dragStart(screen.getByTestId("card-stop-old-p1"), { dataTransfer: dt });
+    fireEvent.drop(screen.getByTestId("lane-old"), { dataTransfer: dt });
+    expect(snowJson.mock.calls.filter(c => c[0] === "PUT")).toHaveLength(0);
+    if (failRefresh) {
+      await act(async () => { failGet(new Error("Temporary read failure")); });
+      await waitFor(() => expect(qc.getQueryState(snowPlanKey("co", "s1"))?.status).toBe("error"));
+      expect(screen.queryByTestId("drawer-plan-property")).toBeNull();
+      // A retry may fetch, but must not enable editing before it succeeds.
+      void qc.refetchQueries({ queryKey: snowPlanKey("co", "s1") });
+      await waitFor(() => expect(gets).toBe(3));
+    }
+    await act(async () => { finishGet(snapshot(persisted)); });
+    const freshCard = await screen.findByTestId("card-stop-new-p1");
+    await waitFor(() => expect(freshCard.getAttribute("draggable")).toBe("true"));
+    fireEvent.click(freshCard);
+    expect(await screen.findByTestId("drawer-plan-property")).toBeTruthy();
+    fireEvent.change(screen.getByTestId("input-note-hand"), { target: { value: "New scope note" } });
+    fireEvent.blur(screen.getByTestId("input-note-hand"));
+    await waitFor(() => expect(snowJson.mock.calls.filter(c => c[0] === "PUT")).toHaveLength(1));
+    expect(persisted[0]).toMatchObject({ teamId: "new", scopeNote: "New scope note" });
+    // Finish the final drawer invalidation to leave no hanging work.
+    await waitFor(() => expect(gets).toBe(failRefresh ? 4 : 3));
+    await act(async () => { finishGet(snapshot(persisted)); });
+    qc.clear();
+  });
+});
