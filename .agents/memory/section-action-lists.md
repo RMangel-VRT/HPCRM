@@ -12,14 +12,14 @@ Each section must use its own meaningful overdue clock, not a universal schedule
 Estimates dashboard direction was revised on November 12, 2026: its work
 population and priority must match the server-owned Action Center, including
 the translated reason. This supersedes historical instructions to leave the
-tile unchanged or apply the old seven-day dashboard rule. Bids is deliberately
-excluded from this revision.
+tile unchanged or apply the old seven-day dashboard rule. The November 29 RFP
+rules now require the same page/tile parity for RFPs too, including Onboarding.
 
-**Why:** The user explicitly made Part 1 of the Estimates cleanup brief the
-governing requirement to prevent dashboard/page disagreement.
+**Why:** The owner explicitly requires each action center's counts, urgency and
+prioritized translated reason to agree with its dashboard tile.
 
-**How to apply:** Preserve this Estimates-only exception when consulting older
-dashboard or section-clock specifications; do not extend it to Bids.
+**How to apply:** Use the separate authoritative classifier for each domain.
+Neither Estimates nor RFPs uses the historical universal seven-day tile rule.
 
 These three slices permit no schema changes; stop and ask if a column appears necessary. Reuse the established ticket visual system: matching type hue only on the left rail and type badge, universal status colors, token-based row styling rather than bordered cards.
 

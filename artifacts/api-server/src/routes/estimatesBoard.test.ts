@@ -2,7 +2,7 @@ import express from "express";
 import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { tickets, ticketStatusHistory, agreementTerms } from "@workspace/db";
+import { tickets, ticketStatusHistory, agreementTerms, ticketFieldValues, type EstimateActionTicket, type RfpActionTicket } from "@workspace/db";
 
 const mocks = vi.hoisted(() => ({
   select: vi.fn(), selectDistinct: vi.fn(), getTicketTypes: vi.fn(),
@@ -72,6 +72,9 @@ beforeEach(() => {
             expect(predicate.sql).toContain('"agreement_terms"."bid_ticket_id" in');
             expect(builder.innerJoin).toHaveBeenCalledTimes(2);
             result = linked;
+          } else if (table === ticketFieldValues) {
+            expect(builder.innerJoin).toHaveBeenCalledTimes(2);
+            result = [];
           } else {
             expect(predicate.params).toContain("company-a");
             result = [{ id: "user-a", name: "Development Estimator" }];
@@ -96,7 +99,7 @@ it("enriches only Bids with exact linked seasons, while Estimates has no contrac
     bidTicketId: bid.id, agreementId: "agreement", termId: "old-season", customerName: "Direct branch", line: "both",
     form: "theirs", seasonLabel: "2026", displayStatus: "expired", annualPriceCents: 3200000, snowPricing: "time_and_materials",
   }]);
-  expect(board.stages.flatMap(s => s.tickets)[0].owner).toBeNull();
+  expect(board.stages.flatMap(s => s.tickets)[0]).not.toHaveProperty("owner");
   rows = [ticket()];
   const estimates = await loadEstimatesBoard("company-a", now);
   expect(estimates.stages.flatMap(s => s.tickets)[0]).not.toHaveProperty("contracts");
@@ -129,7 +132,7 @@ it("serializes the complete action contract over HTTP and preserves the exact Bi
     followUpDate: "2026-11-19", followUpNote: "Called", estimate: summary, nextAction: { bucket: "start", urgency: "amber" },
   });
   const bid = (await request(app).get("/api/bids/board")).body.stages[0].tickets[0];
-  expect(Object.keys(bid).sort()).toEqual(["id", "title", "typeKey", "statusKey", "statusName", "customer", "assignee", "priority", "estimateNumber", "owner", "daysInStage", "contracts"].sort());
+  expect(Object.keys(bid).sort()).toEqual(["id", "title", "typeKey", "statusKey", "statusName", "customer", "assignee", "priority", "daysInStage", "contracts", "answers", "followUpDate", "followUpNote", "nextAction"].sort());
 });
 
 describe("Won ownership", () => {
@@ -179,7 +182,9 @@ describe("Won ownership", () => {
 describe.each([
   { type: "estimate_request", stages: ESTIMATE_STAGES, load: loadEstimatesBoard },
   { type: "rfp_request", stages: BID_STAGES, load: loadBidsBoard },
-] as const)("$type board", ({ type, stages, load }) => {
+] as const)("$type board", ({ type, stages, load: source }) => {
+  // Common inspection type for two intentionally different wire contracts.
+  const load: (company: string, now: Date) => Promise<{ stages: { key: string; tickets: (EstimateActionTicket | RfpActionTicket)[] }[] }> = source;
   it("exports exactly the supplied stage maps", () => {
     expect(ESTIMATE_STAGES).toEqual([
       { key: "new", statusKeys: ["new"] },
@@ -193,6 +198,7 @@ describe.each([
       { key: "new", statusKeys: ["new"] }, { key: "reviewing", statusKeys: ["reviewing", "waiting_info"] },
       { key: "walk", statusKeys: ["site_visit"] }, { key: "proposal", statusKeys: ["proposal_draft"] },
       { key: "submitted", statusKeys: ["proposal_sent"] }, { key: "awarded", statusKeys: ["awarded"] },
+      { key: "onboarding", statusKeys: ["onboarding"] },
     ]);
   });
   it.each(stages as readonly { key: string; statusKeys: readonly string[] }[])("places stage $key by stable status key", async stage => {
@@ -204,7 +210,7 @@ describe.each([
       typeKey: type, statusName: `Renamed ${stage.statusKeys[0]}`,
       customer: { id: "customer-a", name: "Safe Development Customer" },
       assignee: { id: "user-a", name: "Development Estimator" },
-      priority: "high", estimateNumber: "E-101", daysInStage: 20,
+      priority: "high", ...(type === "estimate_request" ? { estimateNumber: "E-101" } : {}), daysInStage: 20,
     });
   });
   it.each(stages.flatMap(stage => stage.statusKeys.map(status => ({ key: stage.key, status }))))
@@ -212,12 +218,13 @@ describe.each([
       rows = [ticket(type, status)];
       const result = (await load("company-a", now)).stages.find(s => s.key === key)!.tickets;
       expect(result).toHaveLength(1);
-      if (key !== "won") expect(result[0].owner).toBeNull();
+      if (type === "estimate_request" && key !== "won") expect((result[0] as EstimateActionTicket).owner).toBeNull();
+      if (type === "rfp_request") expect(result[0]).not.toHaveProperty("owner");
     });
   it("excludes out-of-range statuses, unrelated types and other companies in SQL", async () => {
     const excluded = type === "estimate_request"
       ? ["awarded", "closed_lost", "completed", "invoicing"]
-      : ["ready_to_schedule", "decision_received", "awaiting_response", "onboarding", "closed_lost", "scheduled", "completed", "invoicing"];
+      : ["ready_to_schedule", "decision_received", "awaiting_response", "closed_lost", "scheduled", "completed", "invoicing"];
     rows = [
       ticket(type), ...excluded.flatMap(status =>
         [ticket("estimate_request", status), ticket("rfp_request", status)]),
@@ -244,8 +251,9 @@ describe.each([
     histories = [{ ticketId: "recent", enteredAt: new Date("2026-10-21T05:00:00Z") }];
     const all = (await load("company-a", now)).stages[0].tickets;
     expect(all.map(t => [t.id, t.daysInStage])).toEqual([["a", 20], ["b", 20], ["recent", 1]]);
-    expect(all[2]).toMatchObject({ customer: null, assignee: null, estimateNumber: null });
-    expect(all.every(t => t.owner === null)).toBe(true);
+    expect(all[2]).toMatchObject({ customer: null, assignee: null, ...(type === "estimate_request" ? { estimateNumber: null } : {}) });
+    if (type === "estimate_request") expect(all.every(t => (t as EstimateActionTicket).owner === null)).toBe(true);
+    else expect(all.every(t => !("owner" in t) && !("estimateNumber" in t))).toBe(true);
   });
   it.each(type === "estimate_request"
     ? ["new", "ready_to_schedule", "scheduled", "work_completed", "ready_for_billing"] : ["new"])
@@ -261,7 +269,7 @@ describe.each([
         mocks.getTicketTypeStatuses.mock.calls.length + mocks.getCustomersByIds.mock.calls.length
         + (type === "estimate_request" ? estimateMocks.loadTicketEstimateSummaries.mock.calls.length : 0));
     }
-    expect(counts).toEqual([7, 7]);
+    expect(counts).toEqual(type === "estimate_request" ? [7, 7] : [8, 8]);
   });
   it.each(["UTC", "America/Denver"])("counts Colorado calendar days under TZ=%s across midnight and DST", timezone => {
     const previous = process.env.TZ;
@@ -279,7 +287,7 @@ describe.each([
 
 describe.each([
   { path: "/api/estimates/board", register: registerEstimatesBoardRoutes, type: "estimate_request", count: 6 },
-  { path: "/api/bids/board", register: registerBidsBoardRoutes, type: "rfp_request", count: 6 },
+  { path: "/api/bids/board", register: registerBidsBoardRoutes, type: "rfp_request", count: 7 },
 ])("$path authorization", ({ path, register, type, count }) => {
   function app(role: string, authenticated = true, activeCompanyId: string | null = "company-a") {
     const app = express();

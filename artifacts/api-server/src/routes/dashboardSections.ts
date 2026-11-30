@@ -13,6 +13,7 @@ import { loadPendingInvoices } from "./pendingInvoices";
 import { conversationScope, listConversations } from "../services/conversations";
 import { contractsSection } from "../lib/contractCenterPersistence";
 import { compareRows, flattenActionBoard, isAction, type EstimateActionMessage } from "@workspace/db/estimate-contracts";
+import { compareRfpRows, flattenRfpBoard, isRfpAction } from "@workspace/db/estimate-contracts";
 
 export type SectionKey = "estimates" | "bids" | "scheduling" | "invoicing" | "inbox" | "flags" | "contracts" | "mine";
 type Oldest = { label: string; detail: string; href: string; reason?: EstimateActionMessage };
@@ -55,15 +56,12 @@ export async function estimatesSummary(companyId: string, now: Date) {
 }
 
 export async function bidsSummary(companyId: string, now: Date) {
-  return opportunitySummary("bids", await loadBidsBoard(companyId, now));
-}
-
-function opportunitySummary(key: "bids", board: Awaited<ReturnType<typeof loadBidsBoard>>) {
-  const rows = board.stages.flatMap(stage => stage.tickets).sort((a, b) => b.daysInStage - a.daysInStage || a.id.localeCompare(b.id));
+  const rows = flattenRfpBoard(await loadBidsBoard(companyId, now))
+    .filter(row => isRfpAction(row.nextAction.bucket)).sort(compareRfpRows);
   const first = rows[0];
-  return summary(key, rows.length, rows.filter(row => row.daysInStage >= 7).length, first ? {
-    label: first.customer?.name ?? first.title,
-    detail: `${first.statusName} · ${first.daysInStage}d`, href: ticketHref(first.id),
+  return summary("bids", rows.length, rows.filter(row => row.nextAction.urgency === "red").length, first ? {
+    label: first.customer?.name ?? first.title, detail: "", reason: first.nextAction.reason,
+    href: `${ticketHref(first.id)}?from=rfps`,
   } : null);
 }
 
@@ -166,7 +164,7 @@ export async function mineSummary(user: UserWithContext, now: Date) {
     (${tickets.dueDate} AT TIME ZONE 'UTC' AT TIME ZONE 'America/Denver')::date)::text`;
   // Status keys are stable seeded identity, joined to their own company/type.
   const owned = ["new", "estimating", "reviewing", "waiting_info", "site_visit", "proposal_draft", "proposal_sent",
-    "awarded", "decision_received", "ready_to_schedule", "scheduled", "ready_for_billing", "pending_invoice"];
+    "awarded", "onboarding", "decision_received", "ready_to_schedule", "scheduled", "ready_for_billing", "pending_invoice"];
   const scope = and(eq(tickets.companyId, user.activeCompanyId), eq(tickets.assignedToId, user.id), isNull(tickets.completedAt),
     eq(ticketTypeStatuses.isFinal, "false"), eq(ticketTypeStatuses.actionType, "needs_action"),
     // To-Do's seeded new status belongs here, not Estimates.

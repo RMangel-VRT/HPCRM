@@ -116,11 +116,11 @@ describe("dashboard sections real PostgreSQL regressions", () => {
     }))).returning();
     insertedTicketIds.push(...rows.map(row => row.id));
     const bids = await loadBidsBoard(companyIds[0], NOW);
-    expect(bids.stages.map(s => s.tickets.length)).toEqual([1, 2, 1, 1, 1, 1]);
+    expect(bids.stages.map(s => s.tickets.length)).toEqual([1, 2, 1, 1, 1, 1, 1]);
     const estimates = await loadEstimatesBoard(companyIds[0], NOW);
     expect(estimates.stages.flatMap(s => s.tickets).every(t => t.typeKey === "estimate_request")).toBe(true);
     const sections = (await loadDashboardSections(viewer, NOW)).sections;
-    expect(sections.find(s => s.key === "bids")).toMatchObject({ total: 7, overdue: 7 });
+    expect(sections.find(s => s.key === "bids")).toMatchObject({ total: 7, overdue: 1 });
     expect(sections.find(s => s.key === "estimates")?.total).toBe(flattenActionBoard(estimates).filter(row => isAction(row.nextAction.bucket)).length);
     expect(sections.find(s => s.key === "mine")?.total).toBe(3);
     const assigned = await storage.getTickets(companyIds[0], { assignedToId: viewer.id });
@@ -134,7 +134,7 @@ describe("dashboard sections real PostgreSQL regressions", () => {
       { ticketId: rows[0].id, toStatusId: statuses[1].id, changedById: viewer.id, createdAt: new Date("2026-10-27T00:00Z") },
     ]);
     expect((await loadBidsBoard(companyIds[0], NOW)).stages[0].tickets[0].daysInStage).toBe(0);
-    expect((await loadDashboardSections(viewer, NOW)).sections.find(s => s.key === "bids")?.overdue).toBe(6);
+    expect((await loadDashboardSections(viewer, NOW)).sections.find(s => s.key === "bids")?.overdue).toBe(1);
   }, 30_000);
   it("never returns the populated tenant's rows from another active company", async () => {
     const result = await loadDashboardSections({ ...viewer, activeCompanyId: companyIds[1] }, NOW);

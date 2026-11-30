@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { getNavForUser, navigationIcon, type NavUser } from "@/components/nav/navConfig";
 import type { EstimateActionMessage } from "@shared/schema";
 import { messageParams } from "@/lib/estimateActionList";
+import { rfpMessage } from "@/lib/rfpActionList";
 import "./SectionRouter.css";
 
 export type SectionKey = "estimates" | "bids" | "scheduling" | "invoicing" | "inbox" | "flags" | "contracts" | "mine";
@@ -111,7 +112,9 @@ export default function SectionRouter() {
                 {s.oldest ? (
                   <>
                     <span className="sr-tile__oldest-label">{t("sectionRouter.oldest")}: {s.oldest.label}</span>
-                    <span className="sr-tile__oldest-detail">{key === "estimates" && s.oldest.reason
+                    <span className="sr-tile__oldest-detail">{key === "bids" && s.oldest.reason
+                      ? t(...rfpMessage(s.oldest.reason, i18n.language))
+                      : key === "estimates" && s.oldest.reason
                       ? t(s.oldest.reason.key, messageParams(s.oldest.reason, i18n.language))
                       : s.oldest.detail}</span>
                   </>

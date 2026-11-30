@@ -6,14 +6,12 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import "@/i18n";
 import i18n from "@/i18n";
-import BidsBoardPage from "./BidsBoardPage";
 import EstimatesBoardPage from "./EstimatesBoardPage";
 import { apiRequest } from "@/lib/queryClient";
 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: "admin" } }) }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: vi.fn() }));
 const configs = [
-  { name: "bids", Page: BidsBoardPage, keys: ["new", "reviewing", "walk", "proposal", "submitted", "awarded"], type: "rfp_request" },
   { name: "estimates", Page: EstimatesBoardPage, keys: ["new", "estimating", "proposal", "sent", "decision", "won"], type: "estimate_request" },
 ];
 afterEach(async () => { cleanup(); vi.resetAllMocks(); document.documentElement.className = ""; await i18n.changeLanguage("en"); });

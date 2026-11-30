@@ -415,14 +415,16 @@ export default function NewTicket() {
   };
 
   useEffect(() => {
-    const supported = ["contract", "extra_work", "admin", "estimate_request", "shop_todo"];
+    const supported = ["contract", "extra_work", "admin", "estimate_request", "shop_todo", "rfp_request"];
     if (appliedWorkType.current || !ticketTypesLoaded ||
         (preselectedCustomerId && !customersLoaded) ||
         !preselectedWorkType || !supported.includes(preselectedWorkType)) return;
     // Claim before invoking the async selection path: re-fetches and StrictMode
     // must not reset a form the user has already started editing.
     appliedWorkType.current = true;
-    void handleSelectWorkType(preselectedWorkType as WorkType).catch((error: Error) => {
+    // RFP mode is admin work plus the RFP flag; route it through its own selector.
+    const select = preselectedWorkType === "rfp_request" ? handleSelectRFPRequest() : handleSelectWorkType(preselectedWorkType as WorkType);
+    void select.catch((error: Error) => {
       toast({ title: t("newTicket.createFailed"), description: error.message, variant: "destructive" });
     });
   }, [ticketTypesLoaded, customersLoaded, preselectedWorkType, preselectedCustomerId]);

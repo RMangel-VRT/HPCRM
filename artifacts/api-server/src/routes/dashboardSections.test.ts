@@ -24,6 +24,7 @@ import {
   estimatesSummary, bidsSummary, schedulingSummary, invoicingSummary, contractsSummary, inboxSummary, mineSummary,
 } from "./dashboardSections";
 import type { UserWithContext } from "../auth";
+import { rfpNextAction } from "../services/rfpNextAction";
 
 const NOW = new Date("2026-10-27T01:00:00Z"); // Still Oct 26 in Colorado.
 const user = { id: "viewer", activeCompanyId: "company-a", activeRole: "admin", activeTags: [], isSuperAdminBool: false } as unknown as UserWithContext;
@@ -136,13 +137,15 @@ describe("dashboard sections access and contract", () => {
 });
 
 describe("section clocks and population parity", () => {
-  it("keeps six-stage Bids separate and uses the seven-day threshold", async () => {
+  it("uses RFP action classification and urgency rather than the retired seven-day rule", async () => {
     mocks.bids.mockResolvedValue({ stages: [0, 1, 6, 7, 8, 21].map((daysInStage, id) => ({
-      tickets: [{ id: `${id}`, title: `RFP ${id}`, statusName: "Renamed stage", customer: null, daysInStage }],
+      tickets: [{ id: `${id}`, title: `RFP ${id}`, statusName: "Renamed stage", customer: null, daysInStage,
+        nextAction: rfpNextAction({ statusKey: id === 5 ? "waiting_info" : "new", daysInStage, assignee: null,
+          answers: {}, contracts: [], followUpDate: null, followUpNote: null }, "2026-10-26") }],
     })) });
     expect(await bidsSummary("company-a", NOW)).toMatchObject({
-      key: "bids", href: "/dashboard/bids", total: 6, overdue: 3,
-      oldest: { label: "RFP 5", detail: "Renamed stage · 21d", href: "/dashboard/tickets/5" },
+      key: "bids", href: "/dashboard/bids", total: 5, overdue: 3,
+      oldest: { label: "RFP 4", detail: "", reason: { key: "rfpActions.reason.unassigned", params: { count: 8 } }, href: "/dashboard/tickets/4?from=rfps" },
     });
     expect(await estimatesSummary("company-a", NOW)).toMatchObject({ total: 0 });
   });
@@ -249,6 +252,7 @@ describe("section clocks and population parity", () => {
     expect(await mineSummary(user, NOW)).toMatchObject({ total: 2, overdue: 1, oldest: { label: "Personal" } });
     const predicate = predicates.find(p => p.table === tickets)!;
     expect(predicate.params).toEqual(expect.arrayContaining(["company-a", "viewer", "needs_action", "false"]));
+    expect(predicate.params).toContain("onboarding");
     const deadlineSelection = mocks.select.mock.calls.find(([selection]) => selection?.deadline)?.[0].deadline;
     expect(dialect.sqlToQuery(deadlineSelection).sql).toContain("'America/Denver'");
     expect(predicate.sql).toContain("'ready_for_billing'");

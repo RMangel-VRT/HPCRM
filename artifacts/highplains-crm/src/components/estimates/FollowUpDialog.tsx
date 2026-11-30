@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { CalendarClock, MessageSquareText } from "lucide-react";
-import type { EstimateActionTicket } from "@shared/schema";
+import type { EstimateActionTicket, RfpActionTicket } from "@shared/schema";
 import { denverToday, formatCalendarDate, isCalendarDate } from "@/lib/estimateBuilder";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { addDaysYmd } from "@/lib/estimateActionList";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/utils";
 const PICKS = [{ key: "d3", days: 3 }, { key: "w1", days: 7 }, { key: "w2", days: 14 }] as const;
 
 export function FollowUpDialog(props: {
-  ticket: EstimateActionTicket | null; busy: boolean; error: string | null;
+  ticket: EstimateActionTicket | RfpActionTicket | null; busy: boolean; error: string | null;
   onClose: () => void; onSave: (b: { followUpDate: string; followUpNote: string }) => void;
 }) {
   const { t, i18n } = useTranslation();
@@ -34,9 +34,18 @@ export function FollowUpDialog(props: {
     setDateErr(false);
     props.onSave({ followUpDate: date, followUpNote: note });
   }
-  const est = ticket?.estimate;
-  const parts = [
-    est?.number ?? ticket?.estimateNumber,
+  // Widened for RFP rows: they carry linked contracts, never estimate fields.
+  const estTicket = ticket && "estimate" in ticket ? ticket : null;
+  const rfpTicket = ticket && "contracts" in ticket ? ticket : null;
+  const est = estTicket?.estimate;
+  const rfpCents = rfpTicket?.contracts.filter(c => c.displayStatus === "sent").reduce((s, c) => s + (c.annualPriceCents ?? 0), 0) ?? 0;
+  const parts = rfpTicket ? [
+    rfpTicket.title,
+    rfpCents > 0 ? formatCents(rfpCents, i18n.language) : null,
+    rfpTicket.answers.proposal_due_date && isCalendarDate(rfpTicket.answers.proposal_due_date)
+      ? t("rfpActions.followUpResponseDue", { date: formatCalendarDate(rfpTicket.answers.proposal_due_date, i18n.language) }) : null,
+  ].filter(Boolean) : [
+    est?.number ?? estTicket?.estimateNumber,
     est && est.totalCents != null ? formatCents(est.totalCents, i18n.language) : null,
     est?.sentAt ? t("estimateActions.followUp.sentOn", { date: formatCalendarDate(denverToday(new Date(est.sentAt)), i18n.language) }) : null,
     est?.validUntil ? t("estimateActions.followUp.validUntil", { date: formatCalendarDate(est.validUntil, i18n.language) }) : null,

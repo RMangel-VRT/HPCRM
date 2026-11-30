@@ -5,6 +5,96 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type RfpActionMessageParams = { [key: string]: string | number };
+
+export interface RfpActionMessage {
+  key: string;
+  params?: RfpActionMessageParams;
+}
+
+export type RfpNextActionBucket =
+  (typeof RfpNextActionBucket)[keyof typeof RfpNextActionBucket];
+
+export const RfpNextActionBucket = {
+  start: "start",
+  review: "review",
+  draft: "draft",
+  follow_up: "follow_up",
+  onboard: "onboard",
+  waiting: "waiting",
+} as const;
+
+/**
+ * @nullable
+ */
+export type RfpNextActionUrgency =
+  | (typeof RfpNextActionUrgency)[keyof typeof RfpNextActionUrgency]
+  | null;
+
+export const RfpNextActionUrgency = {
+  red: "red",
+  amber: "amber",
+} as const;
+
+export interface RfpNextAction {
+  bucket: RfpNextActionBucket;
+  /** @nullable */
+  urgency: RfpNextActionUrgency;
+  reason: RfpActionMessage;
+  detail?: RfpActionMessage | null;
+}
+
+export interface RfpPerson {
+  id: string;
+  name: string;
+}
+
+export interface RfpLinkedSeason {
+  /** @nullable */
+  bidTicketId: string | null;
+  agreementId: string;
+  termId: string;
+  customerName: string;
+  line: string;
+  form: string;
+  seasonLabel: string;
+  displayStatus: string;
+  /** @nullable */
+  annualPriceCents: number | null;
+  /** @nullable */
+  snowPricing?: string | null;
+}
+
+export type RfpActionTicketAnswers = { [key: string]: string | null };
+
+export interface RfpActionTicket {
+  id: string;
+  title: string;
+  typeKey: string;
+  statusKey: string;
+  statusName: string;
+  customer: RfpPerson | null;
+  assignee: RfpPerson | null;
+  priority: string;
+  daysInStage: number;
+  /** @nullable */
+  followUpDate: string | null;
+  /** @nullable */
+  followUpNote: string | null;
+  answers: RfpActionTicketAnswers;
+  contracts: RfpLinkedSeason[];
+  nextAction: RfpNextAction;
+}
+
+export interface RfpBoardStage {
+  key: string;
+  tickets: RfpActionTicket[];
+}
+
+export interface RfpBoard {
+  stages: RfpBoardStage[];
+}
+
 export interface InvoiceSupplementInput {
   /**
    * @minLength 1

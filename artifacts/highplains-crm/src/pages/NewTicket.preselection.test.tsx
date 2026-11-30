@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-query", async original => ({
         { id: "task", typeKey: "task", isActive: "true" },
         { id: "todo", typeKey: "todo", isActive: "true" },
         { id: "estimate", typeKey: "estimate_request", isActive: "true" },
+        { id: "rfp", typeKey: "rfp_request", isActive: "true" },
       ] : undefined
       : queryKey[0] === "/api/customers"
         ? fx.customersLoaded ? { customers: [{ id: "customer", name: "Test property" }], total: 1 } : undefined
@@ -92,12 +93,28 @@ describe("New menu work-type deep links", () => {
     expect(await screen.findByTestId("input-title")).toBeTruthy();
     expect(screen.getByText("Test property")).toBeTruthy();
   });
-  it.each(["bogus", "invoice", "rfp_request", ""])("ignores unsupported query %s", async workType => {
+  it.each(["bogus", "invoice", ""])("ignores unsupported query %s", async workType => {
     fx.typesLoaded = true;
     mount(`?workType=${workType}`);
     await act(async () => {});
     expect(screen.getByTestId("card-worktype-contract")).toBeTruthy();
     expect(screen.queryByTestId("input-title")).toBeNull();
+  });
+  it("preselects RFP mode once from ?workType=rfp_request, retaining customerId and edits", async () => {
+    const rerender = mount("?workType=rfp_request&customerId=customer");
+    expect(screen.queryByTestId("input-response-due")).toBeNull();
+    fx.typesLoaded = true;
+    rerender();
+    const due = await screen.findByTestId("input-response-due");
+    expect(screen.queryByTestId("card-worktype-contract")).toBeNull();
+    expect(screen.getByText("Test property")).toBeTruthy();
+    fireEvent.change(due, { target: { value: "2027-01-15" } });
+    fx.typesLoaded = false;
+    rerender();
+    fx.typesLoaded = true;
+    rerender();
+    await waitFor(() => expect((screen.getByTestId("input-response-due") as HTMLInputElement).value).toBe("2027-01-15"));
+    expect(fx.api).not.toHaveBeenCalled();
   });
   it("uses customer selection when no customerId was supplied", async () => {
     fx.typesLoaded = true;

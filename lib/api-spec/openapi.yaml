@@ -23,6 +23,22 @@ tags:
   - name: ticket-work-items
     description: Per-ticket work items administered from the web CRM (Slice 2)
 paths:
+  /bids/board:
+    get:
+      operationId: getRfpBoard
+      parameters:
+        - in: header
+          name: X-Company-Id
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Complete open RFP population with server-owned next actions
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RfpBoard" }
+        "401": { description: Not authenticated }
+        "403": { description: Admin or office company access required }
   /invoices/change-orders:
     get:
       operationId: listInvoiceChangeOrders
@@ -2488,6 +2504,91 @@ components:
       scheme: bearer
       bearerFormat: opaque
   schemas:
+    RfpActionMessage:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string }
+        params:
+          type: object
+          additionalProperties:
+            oneOf:
+              - { type: string }
+              - { type: number }
+    RfpNextAction:
+      type: object
+      required: [bucket, urgency, reason]
+      properties:
+        bucket: { type: string, enum: [start, review, draft, follow_up, onboard, waiting] }
+        urgency: { type: [string, "null"], enum: [red, amber, null] }
+        reason: { $ref: "#/components/schemas/RfpActionMessage" }
+        detail:
+          anyOf:
+            - { $ref: "#/components/schemas/RfpActionMessage" }
+            - { type: "null" }
+    RfpPerson:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    RfpLinkedSeason:
+      type: object
+      required: [bidTicketId, agreementId, termId, customerName, line, form, seasonLabel, displayStatus, annualPriceCents]
+      properties:
+        bidTicketId: { type: [string, "null"] }
+        agreementId: { type: string }
+        termId: { type: string }
+        customerName: { type: string }
+        line: { type: string }
+        form: { type: string }
+        seasonLabel: { type: string }
+        displayStatus: { type: string }
+        annualPriceCents: { type: [integer, "null"] }
+        snowPricing: { type: [string, "null"] }
+    RfpActionTicket:
+      type: object
+      required: [id, title, typeKey, statusKey, statusName, customer, assignee, priority, daysInStage, followUpDate, followUpNote, answers, contracts, nextAction]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        typeKey: { type: string }
+        statusKey: { type: string }
+        statusName: { type: string }
+        customer:
+          anyOf:
+            - { $ref: "#/components/schemas/RfpPerson" }
+            - { type: "null" }
+        assignee:
+          anyOf:
+            - { $ref: "#/components/schemas/RfpPerson" }
+            - { type: "null" }
+        priority: { type: string }
+        daysInStage: { type: integer }
+        followUpDate: { type: [string, "null"] }
+        followUpNote: { type: [string, "null"] }
+        answers:
+          type: object
+          additionalProperties: { type: [string, "null"] }
+        contracts:
+          type: array
+          items: { $ref: "#/components/schemas/RfpLinkedSeason" }
+        nextAction: { $ref: "#/components/schemas/RfpNextAction" }
+    RfpBoardStage:
+      type: object
+      required: [key, tickets]
+      properties:
+        key: { type: string }
+        tickets:
+          type: array
+          items: { $ref: "#/components/schemas/RfpActionTicket" }
+    RfpBoard:
+      type: object
+      required: [stages]
+      properties:
+        stages:
+          type: array
+          items: { $ref: "#/components/schemas/RfpBoardStage" }
 # refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)
     InvoiceSupplementInput:
       type: object

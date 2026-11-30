@@ -129,6 +129,7 @@ import type {
   RevenueQboYearSelection,
   RevenueTargetUpdate,
   RevenueTargets,
+  RfpBoard,
   RfpLossInput,
   SampleCommunicationReview,
   SaveEmailWording422,
@@ -178,6 +179,72 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+export const getGetRfpBoardUrl = () => {
+  return `/api/bids/board`;
+};
+
+export const getRfpBoard = async (options?: RequestInit): Promise<RfpBoard> => {
+  return customFetch<RfpBoard>(getGetRfpBoardUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetRfpBoardQueryKey = () => {
+  return [`/api/bids/board`] as const;
+};
+
+export const getGetRfpBoardQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRfpBoard>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getRfpBoard>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetRfpBoardQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getRfpBoard>>> = ({
+    signal,
+  }) => getRfpBoard({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getRfpBoard>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetRfpBoardQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getRfpBoard>>
+>;
+export type GetRfpBoardQueryError = ErrorType<void>;
+
+export function useGetRfpBoard<
+  TData = Awaited<ReturnType<typeof getRfpBoard>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getRfpBoard>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetRfpBoardQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 export const getListInvoiceChangeOrdersUrl = () => {
   return `/api/invoices/change-orders`;

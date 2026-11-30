@@ -425,3 +425,43 @@ export function compareRows(a: ActionRow, b: ActionRow): number {
     || bucketRank(a.nextAction.bucket) - bucketRank(b.nextAction.bucket)
     || b.daysInStage - a.daysInStage || a.id.localeCompare(b.id);
 }
+
+/** RFP actions share message/urgency semantics, never Estimate commercial data. */
+export const RFP_ACTION_BUCKETS = ["start", "review", "draft", "follow_up", "onboard"] as const;
+export type RfpActionBucket = typeof RFP_ACTION_BUCKETS[number] | "waiting";
+export interface RfpNextAction {
+  bucket: RfpActionBucket; urgency: "red" | "amber" | null;
+  reason: EstimateActionMessage; detail?: EstimateActionMessage | null;
+}
+export interface RfpLinkedContract {
+  bidTicketId: string | null; agreementId: string; termId: string; customerName: string;
+  line: string; form: string; seasonLabel: string; displayStatus: string;
+  annualPriceCents: number | null; snowPricing?: string | null;
+}
+export interface RfpActionTicket {
+  id: string; title: string; typeKey: string; statusKey: string; statusName: string;
+  customer: { id: string; name: string } | null; assignee: { id: string; name: string } | null;
+  priority: string; daysInStage: number;
+  answers: Record<string, string | null>; contracts: RfpLinkedContract[];
+  followUpDate: string | null; followUpNote: string | null; nextAction: RfpNextAction;
+}
+export const RFP_ONBOARDING_KEYS = ["customer_setup", "maps_created", "board_contacts_collected", "kickoff_date"] as const;
+export const RFP_BOARD_ANSWER_KEYS = ["proposal_due_date", "walk_date", "info_requested_date", "service_request_type", ...RFP_ONBOARDING_KEYS] as const;
+export const rfpOnboardingDone = (answers: RfpActionTicket["answers"]) =>
+  RFP_ONBOARDING_KEYS.filter(key => !!answers[key]?.trim()).length;
+export const hasLiveRfpContract = (contracts: readonly Pick<RfpLinkedContract, "displayStatus">[]) =>
+  contracts.some(contract => !["lost", "cancelled"].includes(contract.displayStatus));
+export const isRfpAction = (bucket: RfpActionBucket): bucket is typeof RFP_ACTION_BUCKETS[number] =>
+  (RFP_ACTION_BUCKETS as readonly string[]).includes(bucket);
+/** Exact RFP ordering: urgency, longest current-stage age, stable identity. */
+export function compareRfpRows(a: Pick<RfpActionTicket, "id" | "daysInStage" | "nextAction">, b: Pick<RfpActionTicket, "id" | "daysInStage" | "nextAction">) {
+  return urgencyRank(a.nextAction.urgency) - urgencyRank(b.nextAction.urgency)
+    || b.daysInStage - a.daysInStage || a.id.localeCompare(b.id);
+}
+export function flattenRfpBoard(data: { stages: { tickets: RfpActionTicket[] }[] } | undefined): RfpActionTicket[] {
+  const seen = new Set<string>();
+  return (data?.stages ?? []).flatMap(stage => stage.tickets).filter(row => {
+    if (!row.nextAction || seen.has(row.id)) return false;
+    seen.add(row.id); return true;
+  });
+}

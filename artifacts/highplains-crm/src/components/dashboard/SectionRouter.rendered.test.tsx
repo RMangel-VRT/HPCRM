@@ -10,6 +10,7 @@ import { createInstance } from "i18next";
 import en from "@/i18n/locales/en";
 import es from "@/i18n/locales/es";
 import { messageParams } from "@/lib/estimateActionList";
+import { formatRfpDate } from "@/lib/rfpActionList";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
@@ -37,6 +38,18 @@ function mount(user: Record<string, unknown>, location = memoryLocation({ path: 
 const order = () => Array.from(document.querySelectorAll(".section-router__grid > *")).map(e => e.getAttribute("data-testid"));
 
 describe("SectionRouter", () => {
+  it.each(["en", "es"])("renders the RFP classifier's exact prioritized reason in %s", async language => {
+    const i18n = createInstance();
+    await i18n.init({ lng: language, resources: { en: { translation: en }, es: { translation: es } }, interpolation: { escapeValue: false } });
+    fx.language = language;
+    fx.translate = (key, options) => String(i18n.t(key, options));
+    respond({ sections: [sec("bids", 7, 2, { label: "Property", detail: "", href: "/dashboard/tickets/rfp?from=rfps",
+      reason: { key: "rfpActions.reason.responseDue", params: { count: -2, date: "2026-11-28" } } })] });
+    mount({ activeRole: "admin" });
+    expect((await screen.findByTestId("text-section-oldest-bids")).textContent).toContain(String(i18n.t("rfpActions.reason.responseDuePast", { date: formatRfpDate("2026-11-28", language) })));
+    expect(screen.getByTestId("text-section-total-bids").textContent).toBe("7");
+    expect(screen.getByTestId("text-section-overdue-bids").textContent).toContain("2");
+  });
   it.each([
     ["en", "Expired on Oct 20, 2026", "Follow-up 2 days overdue"],
     ["es", "Venció el 20 oct 2026", "Seguimiento con 2 días de atraso"],

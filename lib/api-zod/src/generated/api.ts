@@ -7,6 +7,97 @@
  */
 import * as zod from "zod";
 
+export const GetRfpBoardHeader = zod.object({
+  "X-Company-Id": zod.string(),
+});
+
+export const GetRfpBoardResponse = zod.object({
+  stages: zod.array(
+    zod.object({
+      key: zod.string(),
+      tickets: zod.array(
+        zod.object({
+          id: zod.string(),
+          title: zod.string(),
+          typeKey: zod.string(),
+          statusKey: zod.string(),
+          statusName: zod.string(),
+          customer: zod.union([
+            zod.object({
+              id: zod.string(),
+              name: zod.string(),
+            }),
+            zod.null(),
+          ]),
+          assignee: zod.union([
+            zod.object({
+              id: zod.string(),
+              name: zod.string(),
+            }),
+            zod.null(),
+          ]),
+          priority: zod.string(),
+          daysInStage: zod.number(),
+          followUpDate: zod.string().nullable(),
+          followUpNote: zod.string().nullable(),
+          answers: zod.record(zod.string(), zod.string().nullable()),
+          contracts: zod.array(
+            zod.object({
+              bidTicketId: zod.string().nullable(),
+              agreementId: zod.string(),
+              termId: zod.string(),
+              customerName: zod.string(),
+              line: zod.string(),
+              form: zod.string(),
+              seasonLabel: zod.string(),
+              displayStatus: zod.string(),
+              annualPriceCents: zod.number().nullable(),
+              snowPricing: zod.string().nullish(),
+            }),
+          ),
+          nextAction: zod.object({
+            bucket: zod.enum([
+              "start",
+              "review",
+              "draft",
+              "follow_up",
+              "onboard",
+              "waiting",
+            ]),
+            urgency: zod
+              .union([
+                zod.literal("red"),
+                zod.literal("amber"),
+                zod.literal(null),
+              ])
+              .nullable(),
+            reason: zod.object({
+              key: zod.string(),
+              params: zod
+                .record(zod.string(), zod.union([zod.string(), zod.number()]))
+                .optional(),
+            }),
+            detail: zod
+              .union([
+                zod.object({
+                  key: zod.string(),
+                  params: zod
+                    .record(
+                      zod.string(),
+                      zod.union([zod.string(), zod.number()]),
+                    )
+                    .optional(),
+                }),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+        }),
+      ),
+    }),
+  ),
+});
+
 export const ListInvoiceChangeOrdersHeader = zod.object({
   "X-Company-Id": zod.string(),
 });
