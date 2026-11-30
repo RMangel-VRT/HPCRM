@@ -2742,6 +2742,7 @@ const en = {
     conflict: "The estimate or active company changed. Reload this page before trying again.",
   },
   ticketDetail: {
+    backToRfps: "← Back to RFPs",
     uploadingPhotos: "Uploading photos…",
     noPhotosYet: "No photos yet. Photos can be added to this ticket at any time.",
     viewAllPhotos: "View all",

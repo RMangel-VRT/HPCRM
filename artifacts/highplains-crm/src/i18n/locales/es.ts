@@ -2744,6 +2744,7 @@ const es = {
     conflict: "El estimado o la empresa activa ha cambiado. Vuelva a cargar la página antes de intentarlo de nuevo.",
   },
   ticketDetail: {
+    backToRfps: "← Volver a RFP",
     uploadingPhotos: "Subiendo fotos…",
     noPhotosYet: "Todavía no hay fotos. Se pueden agregar fotos a este ticket en cualquier momento.",
     viewAllPhotos: "Ver todas",

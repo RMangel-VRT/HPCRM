@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient, useIsMutating } from "@tanstack/react-query";
-import { useRoute, Link, useLocation } from "wouter";
+import { useRoute, Link, useLocation, useSearch } from "wouter";
+import { RfpTicketProgress } from "@/components/rfps/RfpTicketProgress";
+import { useRfpReturn } from "@/hooks/use-rfp-return";
 import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -165,7 +167,7 @@ interface TicketDetails {
   ticket: Ticket;
   hasOpenScheduleStop?: boolean;
   editAvailability?: TicketEditAvailability;
-  archivedStatuses?: { id: string; name: string }[];
+  archivedStatuses?: { id: string; name: string; statusKey?: string | null }[];
   ticketType: { id: string; name: string; color: string | null; typeKey?: string | null; requiresInvoicing?: "true" | "false" };
   statuses: {
     id: string;
@@ -234,6 +236,7 @@ export default function TicketDetail() {
   const { t } = useTranslation();
   const [, params] = useRoute("/dashboard/tickets/:id");
   const ticketId = params?.id;
+  const search = useSearch();
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const invoiceCenter = useInvoiceCenterFeature(currentUser?.activeCompanyId, currentUser?.id, !!currentUser && canViewBilling(currentUser));
@@ -415,11 +418,14 @@ export default function TicketDetail() {
   const fieldRoles = ["field", "field_manager", "chemical_manager", "irrigation_manager", "shop_manager", "landscape_supervisor"];
   const isFieldRole = fieldRoles.includes(currentUser?.activeRole || "");
   const ticketsBreadcrumbHref = isFieldRole || currentUser?.activeRole === "crew_supervisor" ? "/dashboard/tickets/my" : "/dashboard/tickets";
+  const returnToRfps = isSeededTicketType(details?.ticketType, "rfp_request") &&
+    new URLSearchParams(search).get("from") === "rfps";
+  useRfpReturn(returnToRfps, setLocation);
 
   useSetBreadcrumbs([
-    { label: t('ticketDetail.breadcrumb'), href: ticketsBreadcrumbHref },
+    { label: returnToRfps ? t("bids.title") : t('ticketDetail.breadcrumb'), href: returnToRfps ? "/dashboard/bids" : ticketsBreadcrumbHref },
     { label: details?.ticket?.title || t('common.loading') },
-  ], [details?.ticket?.title]);
+  ], [details?.ticket?.title, returnToRfps, ticketsBreadcrumbHref, t]);
 
   useEffect(() => {
     const ticketTitle = details?.ticket?.title || (details?.ticket?.id ? `Ticket #${details.ticket.id}` : null);
@@ -1295,9 +1301,13 @@ export default function TicketDetail() {
       >
         <div className="px-3 py-3">
           <div className="flex items-center gap-2">
-            <Button variant="ghost" size="icon" data-testid="button-back" onClick={() => window.history.back()}>
+            {returnToRfps ? (
+              <Button variant="outline" data-testid="button-back-rfps" onClick={() => setLocation("/dashboard/bids")}>
+                {t("ticketDetail.backToRfps")}
+              </Button>
+            ) : <Button variant="ghost" size="icon" data-testid="button-back" onClick={() => window.history.back()}>
               <ArrowLeft className="w-5 h-5" />
-            </Button>
+            </Button>}
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-1 flex-wrap">
                 <span
@@ -1397,6 +1407,7 @@ export default function TicketDetail() {
             )}
           </div>
         </div>
+        {isRfp && <div className="border-t px-3 py-3"><RfpTicketProgress details={details} /></div>}
         <div
           className="flex flex-wrap border-t bg-muted/40"
           data-testid="strip-ticket-meta"

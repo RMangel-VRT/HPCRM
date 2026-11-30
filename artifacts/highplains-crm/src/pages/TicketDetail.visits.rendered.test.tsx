@@ -10,12 +10,12 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 const toast = vi.hoisted(() => vi.fn());
 const auth = vi.hoisted(() => ({ role: "admin" }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
-vi.mock("@/hooks/use-breadcrumbs", () => ({ useSetBreadcrumbs: () => undefined }));
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: auth.role, accessRole: auth.role, isSuperAdminBool: false, activeTags: [] } }),
 }));
 import TicketDetail from "./TicketDetail";
 import i18n from "@/i18n";
+import { BreadcrumbsProvider, useBreadcrumbs } from "@/hooks/use-breadcrumbs";
 
 const status = (id: string, key: string | null, name: string, order: number) => ({
   id, name, statusKey: key, displayOrder: order, description: null, color: null, isFinal: "false", actionType: "needs_action", waitingCategory: null, fields: [],
@@ -138,13 +138,18 @@ beforeEach(() => {
   gate = null;
   (globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
 });
-afterEach(async () => { cleanup(); document.documentElement.className = ""; await i18n.changeLanguage("en"); });
+afterEach(async () => { cleanup(); vi.useRealTimers(); document.documentElement.className = ""; await i18n.changeLanguage("en"); });
 
-function mount() {
-  const { hook } = memoryLocation({ path: "/dashboard/tickets/t1" });
+function TestBreadcrumbs() {
+  return <nav data-testid="test-breadcrumbs">{useBreadcrumbs().items.map((item, i) =>
+    <a key={i} href={item.href}>{item.label}</a>)}</nav>;
+}
+function mount(search = "") {
+  window.history.replaceState({}, "", `/dashboard/tickets/t1${search}`);
+  const loc = memoryLocation({ path: "/dashboard/tickets/t1", searchPath: search.replace(/^\?/, ""), record: true });
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async ({ queryKey }) => (await fetch(String(queryKey[0]))).json() } } });
   qcRef = qc;
-  return render(<QueryClientProvider client={qc}><TooltipProvider><Router hook={hook}><TicketDetail /></Router></TooltipProvider></QueryClientProvider>);
+  return { ...render(<QueryClientProvider client={qc}><TooltipProvider><Router hook={loc.hook} searchHook={loc.searchHook}><BreadcrumbsProvider><TestBreadcrumbs /><TicketDetail /></BreadcrumbsProvider></Router></TooltipProvider></QueryClientProvider>), loc: { get: () => loc.history.at(-1)?.split("?")[0] } };
 }
 const patchBody = () => calls.filter(c => c.method === "PATCH" && c.url === "/api/tickets/t1").at(-1)?.body;
 
@@ -184,6 +189,123 @@ function rfpDetails(key: string) {
 }
 
 describe("TicketDetail RFP workflow", () => {
+  it.each(["new", "reviewing", "waiting_info", "site_visit", "proposal_draft", "proposal_sent", "awarded", "onboarding", "closed_won", "closed_lost"])("renders the shared header ladder at %s on every tab", async key => {
+    details = rfpDetails(key);
+    details.archivedStatuses = [{ id: "archived-submitted", name: "Old display", statusKey: "proposal_sent" }];
+    details.statusHistory = [
+      { fromStatusId: "rfp-reviewing", toStatusId: "rfp-site_visit", createdAt: "2026-11-01T12:00:00Z" },
+      { fromStatusId: "archived-submitted", toStatusId: `rfp-${key}`, createdAt: "2026-11-29T12:00:00Z" },
+    ];
+    details.fieldValues.push({ fieldId: "customer_setup", value: "No" }, { fieldId: "maps_created", value: "  " },
+      { fieldId: "kickoff_notes", value: "optional doesn't count" });
+    mount();
+    const header = within(await screen.findByTestId("header-ticket-identity"));
+    const ladder = header.getByTestId("rfp-header-ladder");
+    expect(ladder.compareDocumentPosition(header.getByTestId("strip-ticket-meta")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (key === "waiting_info") {
+      expect(header.getByTestId("rfp-header-ladder-step-reviewing").getAttribute("data-waiting")).toBe("true");
+      expect(header.getByTestId("rfp-header-ladder-sub-reviewing").textContent).toBe("waiting on info");
+    } else if (key === "closed_lost") {
+      expect(header.queryByTestId("rfp-header-ladder-step-awarded")).toBeNull();
+      expect(header.getByTestId("rfp-header-ladder-step-proposal_sent").getAttribute("data-state")).toBe("done");
+      expect(header.getByTestId("rfp-header-ladder-step-closed_lost").getAttribute("data-state")).toBe("lost");
+    } else if (key === "closed_won") {
+      expect(ladder.querySelector('[data-state="current"]')).toBeNull();
+      expect(header.getByTestId("rfp-header-ladder-step-closed_won").getAttribute("data-state")).toBe("done");
+    } else {
+      expect(header.getByTestId(`rfp-header-ladder-step-${key}`).getAttribute("aria-current")).toBe("step");
+      if (key === "onboarding") expect(header.getByTestId("rfp-header-ladder-sub-onboarding").textContent).toBe("1 of 4 done");
+    }
+    fireEvent.click(screen.getByTestId("tab-workflow"));
+    expect(header.getByTestId("rfp-header-ladder")).toBe(ladder);
+  });
+
+  it("updates the header after skipping the walk through the existing move mutation", async () => {
+    details = rfpDetails("reviewing");
+    mount();
+    await userEvent.click(await screen.findByTestId("button-rfp-skip-site-walk"));
+    fireEvent.change(screen.getByTestId("input-field-proposal_version"), { target: { value: "1" } });
+    await userEvent.click(screen.getByTestId("button-confirm-status"));
+    await waitFor(() => expect(screen.getByTestId("rfp-header-ladder-step-proposal_draft").getAttribute("aria-current")).toBe("step"));
+    expect(screen.getByTestId("rfp-header-ladder-step-site_visit").getAttribute("data-state")).toBe("skipped");
+  });
+
+  it("uses Colorado calendar days since the latest entry, even after a repeated status", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T06:30:00Z")); // Still Nov 29 in Colorado.
+    details = rfpDetails("reviewing");
+    details.statusHistory = [
+      { fromStatusId: "rfp-new", toStatusId: "rfp-reviewing", createdAt: "2026-11-01T12:00:00Z" },
+      { fromStatusId: "rfp-waiting_info", toStatusId: "rfp-reviewing", createdAt: "2026-11-29T06:30:00Z" }, // Nov 28.
+      { fromStatusId: "rfp-reviewing", toStatusId: "rfp-waiting_info", createdAt: "2026-11-29T12:00:00Z" },
+    ];
+    mount();
+    expect((await screen.findByTestId("rfp-header-ladder-sub-reviewing")).textContent).toBe("1d here");
+  });
+
+  it.each(["en", "es"])("localizes the fixed return and breadcrumb in %s, including final tickets", async language => {
+    await i18n.changeLanguage(language);
+    details = rfpDetails("closed_lost");
+    const { loc } = mount("?from=rfps");
+    expect((await screen.findByTestId("button-back-rfps")).textContent).toBe(language === "en" ? "← Back to RFPs" : "← Volver a RFP");
+    const first = screen.getByTestId("test-breadcrumbs").querySelector("a")!;
+    expect(first.textContent).toBe(language === "en" ? "RFPs" : "RFP");
+    expect(first.getAttribute("href")).toBe("/dashboard/bids");
+    details = rfpDetails("closed_won");
+    await qcRef.invalidateQueries({ queryKey: ["/api/tickets", "t1", "details"] });
+    fireEvent.click(screen.getByTestId("button-back-rfps"));
+    expect(loc.get()).toBe("/dashboard/bids");
+  });
+
+  it("uses Escape to return but preserves typing and child overlays", async () => {
+    details = rfpDetails("new");
+    const { loc } = mount("?from=rfps");
+    await screen.findByTestId("button-back-rfps");
+    for (const tag of ["input", "textarea", "select", "div"]) {
+      const editor = document.createElement(tag);
+      if (tag === "div") editor.setAttribute("contenteditable", "true");
+      document.body.append(editor);
+      editor.focus();
+      fireEvent.keyDown(editor, { key: "Escape" });
+      expect(loc.get()).toBe("/dashboard/tickets/t1");
+      editor.remove();
+    }
+    for (const role of ["dialog", "alertdialog", "menu", "listbox"]) {
+      const overlay = document.createElement("div");
+      overlay.setAttribute("role", role);
+      document.body.append(overlay);
+      // A child's own handler can dismiss the overlay before our bubble listener.
+      overlay.addEventListener("keydown", () => overlay.remove());
+      fireEvent.keyDown(overlay, { key: "Escape" });
+      expect(loc.get()).toBe("/dashboard/tickets/t1");
+    }
+    const popover = document.createElement("div");
+    popover.setAttribute("data-radix-popper-content-wrapper", "");
+    document.body.append(popover);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(loc.get()).toBe("/dashboard/tickets/t1");
+    popover.remove();
+    await userEvent.click(screen.getByTestId("button-delete-ticket"));
+    fireEvent.keyDown(screen.getByRole("alertdialog"), { key: "Escape" });
+    expect(loc.get()).toBe("/dashboard/tickets/t1");
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(loc.get()).toBe("/dashboard/bids");
+  });
+
+  it.each([["rfp_request", ""], ["task", "?from=rfps"]])("preserves default back and breadcrumbs for %s %s", async (type, search) => {
+    details = type === "rfp_request" ? rfpDetails("new") : detailsFor(false);
+    const back = vi.spyOn(window.history, "back").mockImplementation(() => {});
+    const { loc } = mount(search);
+    fireEvent.click(await screen.findByTestId("button-back"));
+    expect(back).toHaveBeenCalledOnce();
+    expect(screen.queryByTestId("button-back-rfps")).toBeNull();
+    expect(!!screen.queryByTestId("rfp-header-ladder")).toBe(type === "rfp_request");
+    expect(screen.getByTestId("test-breadcrumbs").querySelector("a")?.getAttribute("href")).toBe("/dashboard/tickets");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(loc.get()).toBe("/dashboard/tickets/t1");
+    back.mockRestore();
+  });
   it.each(["en", "es"])("keeps empty RFP documents discoverable and localizes Response due in %s", async language => {
     await i18n.changeLanguage(language);
     details = rfpDetails("new");
@@ -277,7 +399,7 @@ describe("TicketDetail RFP workflow", () => {
   it.each([false, true])("submits a listed reason and refreshes caches (linked contract: %s)", async linked => {
     details = rfpDetails("reviewing");
     linkedRfpContracts = linked ? [{ agreementId: "a", termId: "t", displayStatus: "draft", line: "landscape", form: "ours", customerName: "Client", seasonLabel: "2027", annualPriceCents: null }] : [];
-    mount();
+    const { loc } = mount("?from=rfps");
     const listKey = ["/api/contract-center/contracts", "c1"];
     qcRef.setQueryData(listKey, []);
     await userEvent.click(await screen.findByTestId("button-rfp-mark-lost"));
@@ -299,6 +421,8 @@ describe("TicketDetail RFP workflow", () => {
     expect(request?.body).toEqual({ lossReason: "Incumbent", ...(linked ? { lossNotes: "Board decision" } : {}) });
     expect(patchBody()).toBeUndefined();
     expect(qcRef.getQueryState(listKey)?.isInvalidated).toBe(true);
+    fireEvent.click(screen.getByTestId("button-back-rfps"));
+    expect(loc.get()).toBe("/dashboard/bids");
   });
 
   it.each([
@@ -322,7 +446,7 @@ describe("TicketDetail RFP workflow", () => {
 
   it("enters Onboarding without pre-filling its checklist and blocks Won until the required answers are saved", async () => {
     details = rfpDetails("awarded");
-    mount();
+    const { loc } = mount("?from=rfps");
     await userEvent.click(await advance());
     const checklist = await screen.findByTestId("card-rfp-onboarding");
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -364,6 +488,9 @@ describe("TicketDetail RFP workflow", () => {
     await waitFor(() => expect((screen.getByTestId("button-advance-status") as HTMLButtonElement).disabled).toBe(false));
     await userEvent.click(await advance());
     await waitFor(() => expect(patchBody().currentStatusId).toBe("rfp-closed_won"));
+    await waitFor(() => expect(screen.getByTestId("rfp-header-ladder-step-closed_won").getAttribute("data-state")).toBe("done"));
+    fireEvent.click(screen.getByTestId("button-back-rfps"));
+    expect(loc.get()).toBe("/dashboard/bids");
   });
 });
 

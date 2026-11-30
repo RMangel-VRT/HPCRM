@@ -241,10 +241,11 @@ describe.each(["en", "es"])("RFPs What needs you page (%s)", (lang) => {
     fireEvent.click(screen.getByTestId("scope-all"));
     fireEvent.click(screen.getByTestId("card-bucket-review"));
     fireEvent.change(screen.getByTestId("input-search-rfps"), { target: { value: "property" } });
+    fireEvent.change(screen.getByTestId("select-assignee"), { target: { value: "u2" } });
     fireEvent.click(screen.getByTestId("toggle-rv"));
     fireEvent.click(screen.getByTestId("link-ticket-rv"));
     const saved = JSON.parse(sessionStorage.getItem(RFP_LIST_STATE_KEY)!);
-    expect(saved).toMatchObject({ scope: "all", bucket: "review", search: "property", open: ["rv"] });
+    expect(saved).toMatchObject({ scope: "all", bucket: "review", search: "property", assignee: "u2", open: ["rv"] });
     first.unmount();
     sessionStorage.setItem(RFP_LIST_STATE_KEY, JSON.stringify({ ...saved, open: ["rv", "gone"] }));
     renderPage();
@@ -252,6 +253,7 @@ describe.each(["en", "es"])("RFPs What needs you page (%s)", (lang) => {
     expect(screen.getByTestId("scope-all").getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByTestId("card-bucket-review").getAttribute("aria-pressed")).toBe("true");
     expect((screen.getByTestId("input-search-rfps") as HTMLInputElement).value).toBe("property");
+    expect((screen.getByTestId("select-assignee") as HTMLSelectElement).value).toBe("u2");
     await waitFor(() => expect(screen.getByTestId("toggle-rv").getAttribute("aria-expanded")).toBe("true"));
     await waitFor(() => expect(JSON.parse(sessionStorage.getItem(RFP_LIST_STATE_KEY)!).open).toEqual(["rv"]));
   });

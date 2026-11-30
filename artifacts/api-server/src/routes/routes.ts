@@ -7449,7 +7449,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             .then(member => member ? storage.getUserById(ticket.createdById!) : undefined)
         : null,
       ticketEditAvailability(db, user, ticket, ticketType, statuses),
-      archivedStatusIds.length ? db.select({ id: ticketTypeStatuses.id, name: ticketTypeStatuses.name })
+      archivedStatusIds.length ? db.select({ id: ticketTypeStatuses.id, name: ticketTypeStatuses.name, statusKey: ticketTypeStatuses.statusKey })
         .from(ticketTypeStatuses)
         .innerJoin(ticketTypes, and(eq(ticketTypes.id, ticketTypeStatuses.ticketTypeId), eq(ticketTypes.companyId, user.activeCompanyId)))
         .where(inArray(ticketTypeStatuses.id, archivedStatusIds)) : [],
