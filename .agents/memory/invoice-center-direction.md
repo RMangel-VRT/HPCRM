@@ -88,3 +88,9 @@ The latest PDF rules require a footer line and document/customer/page-count text
 **Why:** The November 2 upload explicitly replaces the earlier ambiguous mountains/footer placement with page-specific requirements.
 
 **How to apply:** Use these rules when implementing or reviewing the shared estimate/invoice PDF kit; preserve the other overflow, repeating-header and unsplit totals/payment requirements. This upload alone does not authorize changes to an active task.
+
+Decision 14 (approved November 29, 2026): invoices and estimates share one line editor. Invoice drafts reuse the estimate line components and the estimate snapshot resolver, and add only invoice-specific behavior around them (category or section grouping, prefix limits and source protection).
+
+**Why:** IC2's separate invoice line UI was a design miss that the owner found during live testing.
+
+**How to apply:** Extend the estimate components with adapters or a shared module; never fork invoice-only copies. Leave estimate behavior unchanged.
