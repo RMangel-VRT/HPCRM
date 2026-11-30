@@ -32,8 +32,7 @@ export const seasonEquipmentFields = z.object({
   rentalRate: optionalText,
   rentalFrom: optionalDate,
   rentalTo: optionalDate,
-  // There is no subcontractor directory in SN1. Never accept unvalidated IDs.
-  subcontractorId: z.preprocess(value => value === "" ? null : value, z.null().optional()),
+  subcontractorId: z.preprocess(value => value === "" ? null : value, z.string().min(1).nullable().optional()),
   notes: optionalText,
 }).strict();
 export const seasonEquipmentPatch = seasonEquipmentFields.partial();

@@ -20,3 +20,13 @@ This pack excludes mobile UI, publishing, production writes and real-customer ba
 **Why:** Incomplete contract coverage could omit properties from snow service, and task approval is not authorization to repair production data or release.
 
 **How to apply:** Report counts without customer data. Preserve Generate Tickets, Lock and Delete except the explicitly specified run-sheet completion eligibility rule.
+
+Moving another snow crew's leader requires selecting a replacement leader in
+the same save. Apply the person transfer and the old crew's replacement
+atomically; never pick a leader automatically or leave a crew leaderless.
+
+**Why:** The user resolved the conflict between move-on-save and the mandatory
+crew-leader invariant by explicitly choosing a same-save replacement.
+
+**How to apply:** Include replacement controls in team assignment flows and
+validate the complete final assignment graph before changing memberships.

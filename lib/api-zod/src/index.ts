@@ -11,3 +11,9 @@ export { CustomerContractedServicesTargetsParams } from "./generated/api";
 export type { CustomerContractedServicesTargetsParams as ContractedServicesTargetsQuery } from "./generated/types/customerContractedServicesTargetsParams";
 export { GetConversationParams } from "./generated/api";
 export type { GetConversationParams as ConversationQuery } from "./generated/types/getConversationParams";
+export {
+  UpdateSeasonSnowTeamParams,
+  DeleteSeasonSnowTeamParams,
+} from "./generated/api";
+export type { UpdateSeasonSnowTeamParams as UpdateSnowTeamSeasonQuery } from "./generated/types/updateSeasonSnowTeamParams";
+export type { DeleteSeasonSnowTeamParams as DeleteSnowTeamSeasonQuery } from "./generated/types/deleteSeasonSnowTeamParams";

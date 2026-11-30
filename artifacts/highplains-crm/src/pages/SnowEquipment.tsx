@@ -6,8 +6,6 @@ import { Truck, Plus, Pencil } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,9 +16,12 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
+import { SeasonEquipmentFields } from "@/components/snow/SeasonEquipmentFields";
+import { TeamCell } from "@/components/snow/teamBits";
 import {
-  SNOW_QUERY_OPTIONS, SNOW_ROLES, canEditSnow, invalidateEquipmentProjections, endsBeforeSeason, isSnowRole, seasonEquipmentKey, seasonEquipmentPayload, shortDate, snowEquipmentKey, snowJson,
-  useSnowSeason, type SeasonEquipmentDraft, type SnowEquipmentItem, type SnowRole, type SnowSeasonEquipmentRow,
+  SNOW_QUERY_OPTIONS, SNOW_ROLES, apiErrorText, canEditSnow, emptySeasonEquipmentDraft, invalidateEquipmentProjections, invalidateSnowRoster, endsBeforeSeason, isSnowRole,
+  seasonEquipmentKey, seasonEquipmentPayload, seasonEquipmentProblem, shortDate, snowEquipmentKey, snowJson, snowTeamsKey, subcontractorsKey, teamAssignments,
+  useSnowSeason, type SeasonEquipmentDraft, type SnowEquipmentItem, type SnowRole, type SnowSeasonEquipmentRow, type SnowTeam, type SubcontractorRow,
 } from "@/lib/snow";
 
 const NONE = "__none__";
@@ -29,12 +30,11 @@ const WARN = "border-transparent bg-[hsl(var(--est-warn-bg))] text-[hsl(var(--es
 type Scope = { companyId: string; seasonId: string; seasonName: string };
 const scopeId = (s: { companyId?: string | null; seasonId?: string | null } | null) => `${s?.companyId ?? ""}|${s?.seasonId ?? ""}`;
 
-const emptyDraft = (): SeasonEquipmentDraft => ({
-  name: "", makeModel: "", snowRole: "", ownership: "rental", rentalVendor: "", rentalRate: "", rentalFrom: "", rentalTo: "",
-});
+const emptyDraft = emptySeasonEquipmentDraft;
 const draftFrom = (r: SnowSeasonEquipmentRow): SeasonEquipmentDraft => ({
   name: r.name, makeModel: r.makeModel ?? "", snowRole: r.snowRole, ownership: r.ownership,
   rentalVendor: r.rentalVendor ?? "", rentalRate: r.rentalRate ?? "", rentalFrom: r.rentalFrom?.slice(0, 10) ?? "", rentalTo: r.rentalTo?.slice(0, 10) ?? "",
+  subcontractorId: r.subcontractorId ?? "", notes: r.notes ?? "",
 });
 
 export default function SnowEquipment() {
@@ -62,6 +62,26 @@ export default function SnowEquipment() {
     ...SNOW_QUERY_OPTIONS,
   });
 
+  const teamsQ = useQuery<SnowTeam[]>({
+    queryKey: snowTeamsKey(companyId, seasonId),
+    queryFn: () => snowJson("GET", `/api/snow/teams?season=${encodeURIComponent(seasonId!)}`, companyId),
+    enabled: !!companyId && !!seasonId,
+    ...SNOW_QUERY_OPTIONS,
+  });
+  // The directory is admin/office only; field managers read sub names off the teams projection instead.
+  const subsQ = useQuery<SubcontractorRow[]>({
+    queryKey: subcontractorsKey(companyId),
+    queryFn: () => snowJson("GET", "/api/subcontractors", companyId),
+    enabled: !!companyId && canEdit,
+    ...SNOW_QUERY_OPTIONS,
+  });
+  const assigned = teamAssignments(teamsQ.data);
+  const subName = (id: string | null) => {
+    if (!id) return null;
+    return subsQ.data?.find(s => s.id === id)?.name ?? teamsQ.data?.find(tm => tm.subcontractor?.id === id)?.subcontractor?.name ?? null;
+  };
+  const teamCell = (team: SnowTeam | undefined, id: string) => teamsQ.isLoading ? <Skeleton className="h-4 w-20" /> : teamsQ.isError ? null : <TeamCell team={team} testId={`team-${id}`} />;
+
   const roleLabel = (r: string | null | undefined) => (r && isSnowRole(r) ? t(`snow.roles.${r}`) : "");
 
   /* ---- Our equipment: snow role saves on the equipment row ---- */
@@ -73,6 +93,7 @@ export default function SnowEquipment() {
       snowJson("PATCH", `/api/equipment/${encodeURIComponent(v.id)}`, v.companyId, { snowRole: v.snowRole }),
     onSuccess: (_r, v) => {
       invalidateEquipmentProjections(qc); // Equipment list + detail (prefix) and the Snow projection
+      invalidateSnowRoster(qc, v.companyId); // team equipment, warnings and unassigned pools
       if (v.companyId !== companyId) return;
       setPickItem(""); setPickRole("");
       toast({ title: t("snow.equip.roleSaved") });
@@ -93,7 +114,7 @@ export default function SnowEquipment() {
     setDlg({ row, scope: { companyId, seasonId: season.id, seasonName: season.name } });
   };
   const done = (scope: Scope, msg: string) => {
-    void qc.invalidateQueries({ queryKey: seasonEquipmentKey(scope.companyId, scope.seasonId) });
+    invalidateSnowRoster(qc, scope.companyId);
     if (scopeId(scope) !== currentScope.current) return;
     setDlg(null); setConfirmDel(false);
     toast({ title: msg });
@@ -106,19 +127,18 @@ export default function SnowEquipment() {
         : snowJson("POST", `/api/snow/season-equipment${q}`, v.scope.companyId, v.body);
     },
     onSuccess: (_r, v) => done(v.scope, v.id ? t("snow.equip.saved") : t("snow.equip.added")),
-    onError: (e: Error) => toast({ title: t("snow.equip.saveFailed"), description: e.message, variant: "destructive" }),
+    onError: (e: Error) => toast({ title: t("snow.equip.saveFailed"), description: apiErrorText(e), variant: "destructive" }),
   });
   const delMut = useMutation({
     mutationFn: (v: { scope: Scope; id: string }) =>
       snowJson("DELETE", `/api/snow/season-equipment/${encodeURIComponent(v.id)}?season=${encodeURIComponent(v.scope.seasonId)}`, v.scope.companyId),
     onSuccess: (_r, v) => done(v.scope, t("snow.equip.removed")),
-    onError: (e: Error) => toast({ title: t("snow.equip.saveFailed"), description: e.message, variant: "destructive" }),
+    onError: (e: Error) => { setConfirmDel(false); toast({ title: t("snow.equip.saveFailed"), description: apiErrorText(e), variant: "destructive" }); },
   });
   const submit = () => {
     if (!dlg) return;
-    if (!draft.name.trim()) return setErr(t("snow.equip.nameRequired"));
-    if (!draft.snowRole) return setErr(t("snow.equip.roleRequired"));
-    if (draft.ownership === "rental" && draft.rentalFrom && draft.rentalTo && draft.rentalTo < draft.rentalFrom) return setErr(t("snow.equip.datesOrder"));
+    const problem = seasonEquipmentProblem(draft);
+    if (problem) return setErr(t(problem));
     setErr(null);
     saveMut.mutate({ scope: dlg.scope, id: dlg.row?.id ?? null, body: seasonEquipmentPayload(draft) });
   };
@@ -234,7 +254,7 @@ export default function SnowEquipment() {
                       </TableCell>
                       <TableCell className="text-sm">{[e.make, e.model].filter(Boolean).join(" ")}</TableCell>
                       <TableCell data-testid={`status-our-${e.id}`}>{statusBadge(e.status)}</TableCell>
-                      <TableCell className="text-sm" />
+                      <TableCell className="text-sm">{teamCell(assigned.byEquipment.get(e.id), `our-${e.id}`)}</TableCell>
                       <TableCell className="text-right">
                         {canEdit && (
                           <Button asChild variant="outline" size="sm" className="h-6 px-2 text-xs">
@@ -297,7 +317,7 @@ export default function SnowEquipment() {
                       <TableRow key={r.id} data-testid={`row-season-${r.id}`}>
                         <TableCell className="font-semibold">{r.name}{r.makeModel && <div className="text-xs font-normal text-muted-foreground">{r.makeModel}</div>}</TableCell>
                         <TableCell className="text-sm">{roleLabel(r.snowRole)}</TableCell>
-                        <TableCell>{rental ? <Badge className={WARN}>{t("snow.equip.rental")}</Badge> : <Badge variant="outline">{t("snow.equip.subcontractor")}</Badge>}</TableCell>
+                        <TableCell>{rental ? <Badge className={WARN}>{t("snow.equip.rental")}</Badge> : <Badge variant="outline">{subName(r.subcontractorId) ? t("snow.equip.subsOwn", { name: subName(r.subcontractorId) }) : t("snow.equip.subcontractor")}</Badge>}</TableCell>
                         <TableCell className="text-sm">
                           {rental ? <>{r.rentalVendor}{r.rentalRate && <div className="text-xs text-muted-foreground">{r.rentalRate}</div>}</>
                             : <span className="text-muted-foreground">{t("snow.equip.subcontractor")}</span>}
@@ -310,7 +330,7 @@ export default function SnowEquipment() {
                             </>
                           ) : <span className="text-muted-foreground">{t("snow.equip.allSeason")}</span>}
                         </TableCell>
-                        <TableCell className="text-sm" />
+                        <TableCell className="text-sm">{teamCell(assigned.bySeasonEquipment.get(r.id), `season-${r.id}`)}</TableCell>
                         <TableCell className="text-right">
                           {canEdit && (
                             <Button variant="ghost" size="icon" aria-label={t("snow.equip.edit")} onClick={() => openDlg(r)} data-testid={`button-edit-season-${r.id}`}>
@@ -336,62 +356,7 @@ export default function SnowEquipment() {
             <DialogDescription>{t("snow.equip.dlgDesc", { season: dlg?.scope.seasonName ?? "" })}</DialogDescription>
           </DialogHeader>
           <form className="space-y-3" onSubmit={e => { e.preventDefault(); submit(); }}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>{t("snow.equip.whose")}</Label>
-                <Select value={draft.ownership} onValueChange={v => upd({ ownership: v as SeasonEquipmentDraft["ownership"] })}>
-                  <SelectTrigger data-testid="select-ownership"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="rental">{t("snow.equip.rental")}</SelectItem>
-                    <SelectItem value="subcontractor">{t("snow.equip.subcontractorsOwn")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>{t("snow.equip.role")}</Label>
-                <Select value={draft.snowRole} onValueChange={v => upd({ snowRole: v as SnowRole })}>
-                  <SelectTrigger data-testid="select-season-role"><SelectValue placeholder={t("snow.equip.pickRole")} /></SelectTrigger>
-                  <SelectContent>{SNOW_ROLES.map(r => <SelectItem key={r} value={r}>{roleLabel(r)}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="se-name">{t("snow.equip.name")}</Label>
-                <Input id="se-name" value={draft.name} onChange={e => upd({ name: e.target.value })} placeholder={t("snow.equip.namePh")} data-testid="input-season-name" />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="se-make">{t("snow.equip.makeModel")}</Label>
-                <Input id="se-make" value={draft.makeModel} onChange={e => upd({ makeModel: e.target.value })} data-testid="input-season-make" />
-              </div>
-            </div>
-            {draft.ownership === "rental" ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="se-vendor">{t("snow.equip.rentedFrom")}</Label>
-                  <Input id="se-vendor" value={draft.rentalVendor} onChange={e => upd({ rentalVendor: e.target.value })} placeholder={t("snow.equip.rentedFromPh")} data-testid="input-rental-vendor" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="se-rate">{t("snow.equip.rate")}</Label>
-                  <Input id="se-rate" value={draft.rentalRate} onChange={e => upd({ rentalRate: e.target.value })} placeholder={t("snow.equip.ratePh")} data-testid="input-rental-rate" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="se-from">{t("snow.equip.from")}</Label>
-                  <Input id="se-from" type="date" value={draft.rentalFrom} onChange={e => upd({ rentalFrom: e.target.value })} data-testid="input-rental-from" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="se-to">{t("snow.equip.until")}</Label>
-                  <Input id="se-to" type="date" value={draft.rentalTo} onChange={e => upd({ rentalTo: e.target.value })} data-testid="input-rental-to" />
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                <Label>{t("snow.equip.subcontractor")}</Label>
-                <Select disabled value="">
-                  <SelectTrigger data-testid="select-subcontractor"><SelectValue placeholder={t("snow.equip.subcontractor")} /></SelectTrigger>
-                  <SelectContent />
-                </Select>
-                <p className="text-xs text-muted-foreground">{t("snow.equip.subHint")}</p>
-              </div>
-            )}
+            <SeasonEquipmentFields draft={draft} onChange={upd} subs={(subsQ.data ?? []).filter(x => x.isActive || x.id === draft.subcontractorId)} subsEnabled={canEdit && !!subsQ.data} />
             {err && <p className="text-sm text-destructive" data-testid="text-season-error">{err}</p>}
             <DialogFooter className="flex-row justify-between sm:justify-between gap-2 pt-2">
               {dlg?.row ? (

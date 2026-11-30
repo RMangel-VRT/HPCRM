@@ -133,9 +133,11 @@ describe("SN1 real database and production route regression coverage", () => {
   it("rejects server-owned identities, invalid dates, empty required fields and unvalidated subcontractor IDs", async () => {
     const instance = app();
     for (const change of [{ companyId: b }, { seasonId: other }, { name: " " }, { snowRole: "" },
-      { ownership: "" }, { rentalFrom: "2026-02-30" }, { rentalFrom: "2027-03-01" }, { subcontractorId: foreignAsset }]) {
+      { ownership: "" }, { rentalFrom: "2026-02-30" }, { rentalFrom: "2027-03-01" }]) {
       expect((await request(instance).post(url()).send({ ...body, ...change })).status).toBe(400);
     }
+    // SN2 validates directory references instead of rejecting every non-null ID.
+    expect((await request(instance).post(url()).send({ ...body, subcontractorId: foreignAsset })).status).toBe(422);
     const created = await request(instance).post(url()).send({ ...body, rentalFrom: "", rentalTo: "", makeModel: "", ownership: "subcontractor", subcontractorId: "" });
     expect(created.status).toBe(201);
     expect(created.body).toMatchObject({ ownership: "subcontractor", subcontractorId: null, makeModel: null, rentalFrom: null, rentalTo: null });

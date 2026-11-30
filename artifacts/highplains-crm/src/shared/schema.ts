@@ -3,6 +3,7 @@ export * from "../../../../lib/db/src/documentContracts";
 export * from "../../../../lib/db/src/estimateContracts";
 export * from "../../../../lib/db/src/invoiceContracts";
 export * from "../../../../lib/db/src/statementContracts";
+export { subcontractorFields as insertSubcontractorSchema, snowPersonFields as insertSnowPersonSchema, snowTeamFields as insertSnowTeamSchema } from "../../../../lib/db/src/snowRosterContracts";
 export { routeStopBody, routeStopFields } from "../../../../lib/db/src/routeContracts";
 import { z } from "zod";
 import { ESTIMATE_UNITS } from "../../../../lib/db/src/estimateUnits";
@@ -56,6 +57,73 @@ import { sql, pgTable, text, char, varchar, timestamp, unique, primaryKey, integ
 export { serviceCalendarReplacementSchema, summarizeServiceUsage, CAMPAIGN_TERM_STATUSES } from "../../../../lib/db/src/serviceCalendarContracts";
 import { campaignIdentityCheckName, campaignIdentityCheckSql } from "../../../../lib/db/src/campaignSql";
 import { serviceCalendarCheckSql } from "../../../../lib/db/src/serviceCalendarSql";
+
+export const subcontractors = pgTable("subcontractors", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  name: text("name").notNull(), contactName: text("contact_name"), phone: text("phone"), email: text("email"),
+  handles: text("handles").array().notNull().default(sql`'{}'::text[]`),
+  hasAppLogin: boolean("has_app_login").notNull().default(false), userId: varchar("user_id"),
+  coiExpiresOn: date("coi_expires_on"), coiFilePath: text("coi_file_path"), isActive: boolean("is_active").notNull().default(true), notes: text("notes"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t: any) => [
+  unique("subcontractors_company_id_id_key").on(t.companyId, t.id),
+  check("subcontractors_name_check", sql`length(trim(${t.name})) > 0`),
+  foreignKey({ name: "subcontractors_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "subcontractors_user_id_fkey", columns: [t.userId], foreignColumns: [users.id] }),
+]);
+export const snowPeople = pgTable("snow_people", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  name: text("name").notNull(), phone: text("phone"), roles: text("roles").array().notNull().default(sql`'{}'::text[]`),
+  userId: varchar("user_id"), isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t: any) => [
+  unique("snow_people_company_id_id_key").on(t.companyId, t.id),
+  unique("snow_people_company_user_key").on(t.companyId, t.userId),
+  check("snow_people_name_check", sql`length(trim(${t.name})) > 0`),
+  check("snow_people_roles_check", sql`${t.roles} <@ ARRAY['shoveler','truck_driver','skid_driver','atv_driver']::text[]`),
+  foreignKey({ name: "snow_people_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_people_user_id_fkey", columns: [t.userId], foreignColumns: [users.id] }),
+]);
+export const snowTeams = pgTable("snow_teams", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(), seasonId: varchar("season_id").notNull(),
+  name: text("name").notNull(), color: text("color"), kind: text("kind").notNull(),
+  leaderPersonId: varchar("leader_person_id"), subcontractorId: varchar("subcontractor_id"),
+  methods: text("methods").array().notNull().default(sql`'{}'::text[]`), sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t: any) => [
+  unique("snow_teams_company_id_id_key").on(t.companyId, t.id),
+  index("snow_teams_company_season_idx").on(t.companyId, t.seasonId),
+  check("snow_teams_name_check", sql`length(trim(${t.name})) > 0`),
+  check("snow_teams_kind_check", sql`(${t.kind} = 'crew' AND ${t.leaderPersonId} IS NOT NULL AND ${t.subcontractorId} IS NULL) OR (${t.kind} = 'subcontractor' AND ${t.subcontractorId} IS NOT NULL AND ${t.leaderPersonId} IS NULL)`),
+  check("snow_teams_methods_check", sql`${t.methods} <@ ARRAY['hand','snowblower','atv','plow','skid','ice_melt']::text[]`),
+  foreignKey({ name: "snow_teams_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_teams_company_season_fkey", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_teams_company_leader_fkey", columns: [t.companyId, t.leaderPersonId], foreignColumns: [snowPeople.companyId, snowPeople.id] }),
+  foreignKey({ name: "snow_teams_company_subcontractor_fkey", columns: [t.companyId, t.subcontractorId], foreignColumns: [subcontractors.companyId, subcontractors.id] }),
+]);
+export const snowTeamMembers = pgTable("snow_team_members", {
+  companyId: varchar("company_id").notNull(), teamId: varchar("team_id").notNull(), personId: varchar("person_id").notNull(),
+}, (t: any) => [
+  primaryKey({ columns: [t.teamId, t.personId], name: "snow_team_members_pkey" }),
+  index("snow_team_members_company_person_idx").on(t.companyId, t.personId),
+  foreignKey({ name: "snow_team_members_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_members_company_team_fkey", columns: [t.companyId, t.teamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_members_company_person_fkey", columns: [t.companyId, t.personId], foreignColumns: [snowPeople.companyId, snowPeople.id] }),
+]);
+export const snowTeamEquipment = pgTable("snow_team_equipment", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(), teamId: varchar("team_id").notNull(),
+  equipmentId: varchar("equipment_id"), seasonEquipmentId: varchar("season_equipment_id"),
+}, (t: any) => [
+  index("snow_team_equipment_company_team_idx").on(t.companyId, t.teamId),
+  check("snow_team_equipment_one_item_check", sql`(${t.equipmentId} IS NOT NULL) <> (${t.seasonEquipmentId} IS NOT NULL)`),
+  foreignKey({ name: "snow_team_equipment_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_equipment_company_team_fkey", columns: [t.companyId, t.teamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_equipment_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_equipment_season_equipment_id_fkey", columns: [t.seasonEquipmentId], foreignColumns: [snowSeasonEquipment.id] }).onDelete("cascade"),
+]);
+export type Subcontractor = typeof subcontractors.$inferSelect;
+export type SnowPerson = typeof snowPeople.$inferSelect;
+export type SnowTeam = typeof snowTeams.$inferSelect;
 
 export const companyDocuments = pgTable("company_documents", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -1710,7 +1778,7 @@ export const insertCustomerMapDocumentSchema = insertCustomerDocumentSchema;
 export type InsertCustomerMapDocument = InsertCustomerDocument;
 export type CustomerMapDocument = CustomerDocument;
 
-// ==================== SCHEDULING SYSTEM ====================
+// -------------------- SCHEDULING SYSTEM --------------------
 
 // Preset crew colors for visual differentiation
 export const CREW_COLORS = [
@@ -1859,7 +1927,7 @@ export type PropertyManagerWithContacts = PropertyManager & {
   phones: PropertyManagerPhone[];
 };
 
-// ==================== EQUIPMENT TRACKING MODULE ====================
+// -------------------- EQUIPMENT TRACKING MODULE --------------------
 
 // Equipment types for categorization
 export type EquipmentType = "truck" | "mower" | "trailer" | "skid_steer" | "atv_utv" | "specialty" | "other_vehicle";
@@ -2223,7 +2291,7 @@ export type EmailLogWithDetails = Omit<EmailLog, "htmlBody"> & {
   templateName?: string;
 };
 
-// ==================== PROPOSAL MAKER ====================
+// -------------------- PROPOSAL MAKER --------------------
 
 export const proposals = pgTable("proposals", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -2361,7 +2429,7 @@ export type ProposalWithDetails = Proposal & {
   plantPalette?: PlantPaletteWithItems | null;
 };
 
-// ==================== CREW WORKSHEETS ====================
+// -------------------- CREW WORKSHEETS --------------------
 
 export interface EquipmentItem {
   id: string;
@@ -2599,6 +2667,7 @@ export const snowSeasonEquipment = pgTable("snow_season_equipment", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table: any) => [
   index("snow_season_equipment_company_season_idx").on(table.companyId, table.seasonId),
+  foreignKey({ name: "snow_season_equipment_company_subcontractor_fkey", columns: [table.companyId, table.subcontractorId], foreignColumns: [subcontractors.companyId, subcontractors.id] }),
   check("snow_season_equipment_name_check", sql`length(trim(${table.name})) > 0`),
   check("snow_season_equipment_role_check", sql`${table.snowRole} IN ('plow_truck','shovel_truck','skid_loader','atv','snowblower','spreader')`),
   check("snow_season_equipment_ownership_check", sql`${table.ownership} IN ('rental','subcontractor')`),
@@ -4118,7 +4187,7 @@ export interface PlantCandidateProduct {
   pageUrl: string;
 }
 
-// ==================== PLANT PALETTES ====================
+// -------------------- PLANT PALETTES --------------------
 
 /** @deprecated Dormant since Slice 4.3. Drop in a dedicated, reviewed migration once no unlinked draft proposal references a palette. */
 export interface PlantPalette {
@@ -4157,7 +4226,7 @@ export interface PlantPaletteWithItems extends PlantPalette {
   customerName?: string | null;
 }
 
-// ==================== QBO CUSTOMER CACHE ====================
+// -------------------- QBO CUSTOMER CACHE --------------------
 
 export interface QboCustomerCache {
   id: string;
@@ -4226,7 +4295,7 @@ export interface QboPullResult {
   lastPulledAt: string;
 }
 
-// ==================== QBO CUSTOMER CACHE ====================
+// -------------------- QBO CUSTOMER CACHE --------------------
 
 // Automatic QuickBooks mirror, sync-service writes only; customers owns billing.
 export const qboCustomerCache = pgTable("qbo_customer_cache", {
@@ -4293,7 +4362,7 @@ export interface QboInitialSyncResult {
   branchesLinkedUnderMasterParent: { customerId: string; name: string; qboId: string }[];
 }
 
-// ==================== QBO CONNECTION ====================
+// -------------------- QBO CONNECTION --------------------
 
 export interface QboConnection {
   id: string;

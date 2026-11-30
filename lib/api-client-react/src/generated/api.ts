@@ -39,12 +39,16 @@ import type {
   ConversationPage,
   ConversationReplyInput,
   ConversationReplyPreview,
+  CopySeasonSnowTeamsParams,
+  CreateSeasonSnowTeamParams,
+  CreateSnowPersonParams,
   Crew,
   CrewInput,
   CrewPatch,
   CrewWithSupervisor,
   CustomerContractedServicesTargetsParams,
   CustomerServices,
+  DeleteSeasonSnowTeamParams,
   DuplicateSentReview,
   EligibleSupervisor,
   EmailEstimateVersion200,
@@ -76,6 +80,8 @@ import type {
   LegacyMailboxReview,
   LegacyMailboxSummary,
   ListConversationsParams,
+  ListSeasonSnowTeamsParams,
+  ListSnowPeopleParams,
   ListVisitsParams,
   LoadTemplateRequest,
   MailboxCleanupConfirmation,
@@ -129,18 +135,31 @@ import type {
   SchedulingQueueResult,
   SchedulingSkipInput,
   SchedulingSkipResult,
+  SeasonSnowTeam,
+  SeasonSnowTeamInput,
+  SeasonSnowTeamUpdate,
   SendCompanyDocumentEmail201,
   SendComposeDraft200,
   SendConversationReply200,
   ServiceCalendarDocument,
   ServiceTypeTemplate,
   ServiceTypeTemplateInput,
+  SnowInsuranceAcceptance,
+  SnowInsuranceUpload,
+  SnowInsuranceUploadInput,
+  SnowPersonInput,
+  SnowPersonUpdate,
+  SnowRosterPerson,
+  SnowSubcontractor,
+  SnowSubcontractorInput,
+  SnowSubcontractorUpdate,
   TicketNextStop,
   TicketSendBackInput,
   TicketWorkItem,
   TicketWorkItemInput,
   TicketWorkItemPatch,
   UpdateRevenueQboAccountMappings200,
+  UpdateSeasonSnowTeamParams,
   VisitDaySummary,
   VisitInput,
   VisitMutation,
@@ -312,6 +331,1445 @@ export const useCreateInvoiceSupplement = <
   TContext
 > => {
   return useMutation(getCreateInvoiceSupplementMutationOptions(options));
+};
+
+export const getListSnowSubcontractorsUrl = () => {
+  return `/api/subcontractors`;
+};
+
+export const listSnowSubcontractors = async (
+  options?: RequestInit,
+): Promise<SnowSubcontractor[]> => {
+  return customFetch<SnowSubcontractor[]>(getListSnowSubcontractorsUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSnowSubcontractorsQueryKey = () => {
+  return [`/api/subcontractors`] as const;
+};
+
+export const getListSnowSubcontractorsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSnowSubcontractors>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSnowSubcontractors>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListSnowSubcontractorsQueryKey();
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSnowSubcontractors>>
+  > = ({ signal }) => listSnowSubcontractors({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSnowSubcontractors>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSnowSubcontractorsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSnowSubcontractors>>
+>;
+export type ListSnowSubcontractorsQueryError = ErrorType<void>;
+
+export function useListSnowSubcontractors<
+  TData = Awaited<ReturnType<typeof listSnowSubcontractors>>,
+  TError = ErrorType<void>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof listSnowSubcontractors>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSnowSubcontractorsQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getCreateSnowSubcontractorUrl = () => {
+  return `/api/subcontractors`;
+};
+
+export const createSnowSubcontractor = async (
+  snowSubcontractorInput: SnowSubcontractorInput,
+  options?: RequestInit,
+): Promise<SnowSubcontractor> => {
+  return customFetch<SnowSubcontractor>(getCreateSnowSubcontractorUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowSubcontractorInput),
+  });
+};
+
+export const getCreateSnowSubcontractorMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSnowSubcontractor>>,
+    TError,
+    { data: BodyType<SnowSubcontractorInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSnowSubcontractor>>,
+  TError,
+  { data: BodyType<SnowSubcontractorInput> },
+  TContext
+> => {
+  const mutationKey = ["createSnowSubcontractor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSnowSubcontractor>>,
+    { data: BodyType<SnowSubcontractorInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createSnowSubcontractor(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSnowSubcontractorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSnowSubcontractor>>
+>;
+export type CreateSnowSubcontractorMutationBody =
+  BodyType<SnowSubcontractorInput>;
+export type CreateSnowSubcontractorMutationError = ErrorType<void>;
+
+export const useCreateSnowSubcontractor = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSnowSubcontractor>>,
+    TError,
+    { data: BodyType<SnowSubcontractorInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSnowSubcontractor>>,
+  TError,
+  { data: BodyType<SnowSubcontractorInput> },
+  TContext
+> => {
+  return useMutation(getCreateSnowSubcontractorMutationOptions(options));
+};
+
+export const getGetSnowSubcontractorUrl = (id: string) => {
+  return `/api/subcontractors/${id}`;
+};
+
+export const getSnowSubcontractor = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SnowSubcontractor> => {
+  return customFetch<SnowSubcontractor>(getGetSnowSubcontractorUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowSubcontractorQueryKey = (id: string) => {
+  return [`/api/subcontractors/${id}`] as const;
+};
+
+export const getGetSnowSubcontractorQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowSubcontractor>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowSubcontractor>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSnowSubcontractorQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSnowSubcontractor>>
+  > = ({ signal }) => getSnowSubcontractor(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowSubcontractor>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowSubcontractorQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowSubcontractor>>
+>;
+export type GetSnowSubcontractorQueryError = ErrorType<void>;
+
+export function useGetSnowSubcontractor<
+  TData = Awaited<ReturnType<typeof getSnowSubcontractor>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowSubcontractor>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowSubcontractorQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getUpdateSnowSubcontractorUrl = (id: string) => {
+  return `/api/subcontractors/${id}`;
+};
+
+export const updateSnowSubcontractor = async (
+  id: string,
+  snowSubcontractorUpdate: SnowSubcontractorUpdate,
+  options?: RequestInit,
+): Promise<SnowSubcontractor> => {
+  return customFetch<SnowSubcontractor>(getUpdateSnowSubcontractorUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowSubcontractorUpdate),
+  });
+};
+
+export const getUpdateSnowSubcontractorMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowSubcontractor>>,
+    TError,
+    { id: string; data: BodyType<SnowSubcontractorUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowSubcontractor>>,
+  TError,
+  { id: string; data: BodyType<SnowSubcontractorUpdate> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowSubcontractor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowSubcontractor>>,
+    { id: string; data: BodyType<SnowSubcontractorUpdate> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateSnowSubcontractor(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowSubcontractorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowSubcontractor>>
+>;
+export type UpdateSnowSubcontractorMutationBody =
+  BodyType<SnowSubcontractorUpdate>;
+export type UpdateSnowSubcontractorMutationError = ErrorType<void>;
+
+export const useUpdateSnowSubcontractor = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowSubcontractor>>,
+    TError,
+    { id: string; data: BodyType<SnowSubcontractorUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowSubcontractor>>,
+  TError,
+  { id: string; data: BodyType<SnowSubcontractorUpdate> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowSubcontractorMutationOptions(options));
+};
+
+export const getDeleteSnowSubcontractorUrl = (id: string) => {
+  return `/api/subcontractors/${id}`;
+};
+
+export const deleteSnowSubcontractor = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSnowSubcontractorUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSnowSubcontractorMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowSubcontractor>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSnowSubcontractor>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteSnowSubcontractor"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSnowSubcontractor>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteSnowSubcontractor(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSnowSubcontractorMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSnowSubcontractor>>
+>;
+
+export type DeleteSnowSubcontractorMutationError = ErrorType<void>;
+
+export const useDeleteSnowSubcontractor = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowSubcontractor>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSnowSubcontractor>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteSnowSubcontractorMutationOptions(options));
+};
+
+export const getRequestSnowInsuranceUploadUrl = (id: string) => {
+  return `/api/subcontractors/${id}/insurance/upload-url`;
+};
+
+export const requestSnowInsuranceUpload = async (
+  id: string,
+  snowInsuranceUploadInput: SnowInsuranceUploadInput,
+  options?: RequestInit,
+): Promise<SnowInsuranceUpload> => {
+  return customFetch<SnowInsuranceUpload>(
+    getRequestSnowInsuranceUploadUrl(id),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(snowInsuranceUploadInput),
+    },
+  );
+};
+
+export const getRequestSnowInsuranceUploadMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestSnowInsuranceUpload>>,
+    TError,
+    { id: string; data: BodyType<SnowInsuranceUploadInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof requestSnowInsuranceUpload>>,
+  TError,
+  { id: string; data: BodyType<SnowInsuranceUploadInput> },
+  TContext
+> => {
+  const mutationKey = ["requestSnowInsuranceUpload"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof requestSnowInsuranceUpload>>,
+    { id: string; data: BodyType<SnowInsuranceUploadInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return requestSnowInsuranceUpload(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RequestSnowInsuranceUploadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof requestSnowInsuranceUpload>>
+>;
+export type RequestSnowInsuranceUploadMutationBody =
+  BodyType<SnowInsuranceUploadInput>;
+export type RequestSnowInsuranceUploadMutationError = ErrorType<void>;
+
+export const useRequestSnowInsuranceUpload = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof requestSnowInsuranceUpload>>,
+    TError,
+    { id: string; data: BodyType<SnowInsuranceUploadInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof requestSnowInsuranceUpload>>,
+  TError,
+  { id: string; data: BodyType<SnowInsuranceUploadInput> },
+  TContext
+> => {
+  return useMutation(getRequestSnowInsuranceUploadMutationOptions(options));
+};
+
+export const getOpenSnowInsuranceUrl = (id: string) => {
+  return `/api/subcontractors/${id}/insurance`;
+};
+
+export const openSnowInsurance = async (
+  id: string,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getOpenSnowInsuranceUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getOpenSnowInsuranceQueryKey = (id: string) => {
+  return [`/api/subcontractors/${id}/insurance`] as const;
+};
+
+export const getOpenSnowInsuranceQueryOptions = <
+  TData = Awaited<ReturnType<typeof openSnowInsurance>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof openSnowInsurance>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getOpenSnowInsuranceQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof openSnowInsurance>>
+  > = ({ signal }) => openSnowInsurance(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof openSnowInsurance>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type OpenSnowInsuranceQueryResult = NonNullable<
+  Awaited<ReturnType<typeof openSnowInsurance>>
+>;
+export type OpenSnowInsuranceQueryError = ErrorType<void>;
+
+export function useOpenSnowInsurance<
+  TData = Awaited<ReturnType<typeof openSnowInsurance>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof openSnowInsurance>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getOpenSnowInsuranceQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getAcceptSnowInsuranceUrl = (id: string) => {
+  return `/api/subcontractors/${id}/insurance`;
+};
+
+export const acceptSnowInsurance = async (
+  id: string,
+  snowInsuranceAcceptance: SnowInsuranceAcceptance,
+  options?: RequestInit,
+): Promise<SnowSubcontractor> => {
+  return customFetch<SnowSubcontractor>(getAcceptSnowInsuranceUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowInsuranceAcceptance),
+  });
+};
+
+export const getAcceptSnowInsuranceMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptSnowInsurance>>,
+    TError,
+    { id: string; data: BodyType<SnowInsuranceAcceptance> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptSnowInsurance>>,
+  TError,
+  { id: string; data: BodyType<SnowInsuranceAcceptance> },
+  TContext
+> => {
+  const mutationKey = ["acceptSnowInsurance"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptSnowInsurance>>,
+    { id: string; data: BodyType<SnowInsuranceAcceptance> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return acceptSnowInsurance(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptSnowInsuranceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptSnowInsurance>>
+>;
+export type AcceptSnowInsuranceMutationBody = BodyType<SnowInsuranceAcceptance>;
+export type AcceptSnowInsuranceMutationError = ErrorType<void>;
+
+export const useAcceptSnowInsurance = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptSnowInsurance>>,
+    TError,
+    { id: string; data: BodyType<SnowInsuranceAcceptance> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof acceptSnowInsurance>>,
+  TError,
+  { id: string; data: BodyType<SnowInsuranceAcceptance> },
+  TContext
+> => {
+  return useMutation(getAcceptSnowInsuranceMutationOptions(options));
+};
+
+export const getListSnowPeopleUrl = (params?: ListSnowPeopleParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/people?${stringifiedParams}`
+    : `/api/snow/people`;
+};
+
+export const listSnowPeople = async (
+  params?: ListSnowPeopleParams,
+  options?: RequestInit,
+): Promise<SnowRosterPerson[]> => {
+  return customFetch<SnowRosterPerson[]>(getListSnowPeopleUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSnowPeopleQueryKey = (params?: ListSnowPeopleParams) => {
+  return [`/api/snow/people`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSnowPeopleQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSnowPeople>>,
+  TError = ErrorType<void>,
+>(
+  params?: ListSnowPeopleParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSnowPeople>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSnowPeopleQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listSnowPeople>>> = ({
+    signal,
+  }) => listSnowPeople(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSnowPeople>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSnowPeopleQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSnowPeople>>
+>;
+export type ListSnowPeopleQueryError = ErrorType<void>;
+
+export function useListSnowPeople<
+  TData = Awaited<ReturnType<typeof listSnowPeople>>,
+  TError = ErrorType<void>,
+>(
+  params?: ListSnowPeopleParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSnowPeople>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSnowPeopleQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getCreateSnowPersonUrl = (params?: CreateSnowPersonParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/people?${stringifiedParams}`
+    : `/api/snow/people`;
+};
+
+export const createSnowPerson = async (
+  snowPersonInput: SnowPersonInput,
+  params?: CreateSnowPersonParams,
+  options?: RequestInit,
+): Promise<SnowRosterPerson> => {
+  return customFetch<SnowRosterPerson>(getCreateSnowPersonUrl(params), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowPersonInput),
+  });
+};
+
+export const getCreateSnowPersonMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSnowPerson>>,
+    TError,
+    { data: BodyType<SnowPersonInput>; params?: CreateSnowPersonParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSnowPerson>>,
+  TError,
+  { data: BodyType<SnowPersonInput>; params?: CreateSnowPersonParams },
+  TContext
+> => {
+  const mutationKey = ["createSnowPerson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSnowPerson>>,
+    { data: BodyType<SnowPersonInput>; params?: CreateSnowPersonParams }
+  > = (props) => {
+    const { data, params } = props ?? {};
+
+    return createSnowPerson(data, params, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSnowPersonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSnowPerson>>
+>;
+export type CreateSnowPersonMutationBody = BodyType<SnowPersonInput>;
+export type CreateSnowPersonMutationError = ErrorType<void>;
+
+export const useCreateSnowPerson = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSnowPerson>>,
+    TError,
+    { data: BodyType<SnowPersonInput>; params?: CreateSnowPersonParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSnowPerson>>,
+  TError,
+  { data: BodyType<SnowPersonInput>; params?: CreateSnowPersonParams },
+  TContext
+> => {
+  return useMutation(getCreateSnowPersonMutationOptions(options));
+};
+
+export const getUpdateSnowPersonUrl = (id: string) => {
+  return `/api/snow/people/${id}`;
+};
+
+export const updateSnowPerson = async (
+  id: string,
+  snowPersonUpdate: SnowPersonUpdate,
+  options?: RequestInit,
+): Promise<SnowRosterPerson> => {
+  return customFetch<SnowRosterPerson>(getUpdateSnowPersonUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowPersonUpdate),
+  });
+};
+
+export const getUpdateSnowPersonMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowPerson>>,
+    TError,
+    { id: string; data: BodyType<SnowPersonUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowPerson>>,
+  TError,
+  { id: string; data: BodyType<SnowPersonUpdate> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowPerson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowPerson>>,
+    { id: string; data: BodyType<SnowPersonUpdate> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateSnowPerson(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowPersonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowPerson>>
+>;
+export type UpdateSnowPersonMutationBody = BodyType<SnowPersonUpdate>;
+export type UpdateSnowPersonMutationError = ErrorType<void>;
+
+export const useUpdateSnowPerson = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowPerson>>,
+    TError,
+    { id: string; data: BodyType<SnowPersonUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowPerson>>,
+  TError,
+  { id: string; data: BodyType<SnowPersonUpdate> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowPersonMutationOptions(options));
+};
+
+export const getDeleteSnowPersonUrl = (id: string) => {
+  return `/api/snow/people/${id}`;
+};
+
+export const deleteSnowPerson = async (
+  id: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSnowPersonUrl(id), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSnowPersonMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowPerson>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSnowPerson>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["deleteSnowPerson"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSnowPerson>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return deleteSnowPerson(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSnowPersonMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSnowPerson>>
+>;
+
+export type DeleteSnowPersonMutationError = ErrorType<void>;
+
+export const useDeleteSnowPerson = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowPerson>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSnowPerson>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getDeleteSnowPersonMutationOptions(options));
+};
+
+export const getListSeasonSnowTeamsUrl = (
+  params: ListSeasonSnowTeamsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/teams?${stringifiedParams}`
+    : `/api/snow/teams`;
+};
+
+export const listSeasonSnowTeams = async (
+  params: ListSeasonSnowTeamsParams,
+  options?: RequestInit,
+): Promise<SeasonSnowTeam[]> => {
+  return customFetch<SeasonSnowTeam[]>(getListSeasonSnowTeamsUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSeasonSnowTeamsQueryKey = (
+  params?: ListSeasonSnowTeamsParams,
+) => {
+  return [`/api/snow/teams`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSeasonSnowTeamsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSeasonSnowTeams>>,
+  TError = ErrorType<void>,
+>(
+  params: ListSeasonSnowTeamsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSeasonSnowTeams>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListSeasonSnowTeamsQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSeasonSnowTeams>>
+  > = ({ signal }) =>
+    listSeasonSnowTeams(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSeasonSnowTeams>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSeasonSnowTeamsQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSeasonSnowTeams>>
+>;
+export type ListSeasonSnowTeamsQueryError = ErrorType<void>;
+
+export function useListSeasonSnowTeams<
+  TData = Awaited<ReturnType<typeof listSeasonSnowTeams>>,
+  TError = ErrorType<void>,
+>(
+  params: ListSeasonSnowTeamsParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSeasonSnowTeams>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSeasonSnowTeamsQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getCreateSeasonSnowTeamUrl = (
+  params: CreateSeasonSnowTeamParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/teams?${stringifiedParams}`
+    : `/api/snow/teams`;
+};
+
+export const createSeasonSnowTeam = async (
+  seasonSnowTeamInput: SeasonSnowTeamInput,
+  params: CreateSeasonSnowTeamParams,
+  options?: RequestInit,
+): Promise<SeasonSnowTeam> => {
+  return customFetch<SeasonSnowTeam>(getCreateSeasonSnowTeamUrl(params), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(seasonSnowTeamInput),
+  });
+};
+
+export const getCreateSeasonSnowTeamMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSeasonSnowTeam>>,
+    TError,
+    { data: BodyType<SeasonSnowTeamInput>; params: CreateSeasonSnowTeamParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSeasonSnowTeam>>,
+  TError,
+  { data: BodyType<SeasonSnowTeamInput>; params: CreateSeasonSnowTeamParams },
+  TContext
+> => {
+  const mutationKey = ["createSeasonSnowTeam"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSeasonSnowTeam>>,
+    { data: BodyType<SeasonSnowTeamInput>; params: CreateSeasonSnowTeamParams }
+  > = (props) => {
+    const { data, params } = props ?? {};
+
+    return createSeasonSnowTeam(data, params, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSeasonSnowTeamMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSeasonSnowTeam>>
+>;
+export type CreateSeasonSnowTeamMutationBody = BodyType<SeasonSnowTeamInput>;
+export type CreateSeasonSnowTeamMutationError = ErrorType<void>;
+
+export const useCreateSeasonSnowTeam = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSeasonSnowTeam>>,
+    TError,
+    { data: BodyType<SeasonSnowTeamInput>; params: CreateSeasonSnowTeamParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSeasonSnowTeam>>,
+  TError,
+  { data: BodyType<SeasonSnowTeamInput>; params: CreateSeasonSnowTeamParams },
+  TContext
+> => {
+  return useMutation(getCreateSeasonSnowTeamMutationOptions(options));
+};
+
+export const getUpdateSeasonSnowTeamUrl = (
+  id: string,
+  params: UpdateSeasonSnowTeamParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/teams/${id}?${stringifiedParams}`
+    : `/api/snow/teams/${id}`;
+};
+
+export const updateSeasonSnowTeam = async (
+  id: string,
+  seasonSnowTeamUpdate: SeasonSnowTeamUpdate,
+  params: UpdateSeasonSnowTeamParams,
+  options?: RequestInit,
+): Promise<SeasonSnowTeam> => {
+  return customFetch<SeasonSnowTeam>(getUpdateSeasonSnowTeamUrl(id, params), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(seasonSnowTeamUpdate),
+  });
+};
+
+export const getUpdateSeasonSnowTeamMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSeasonSnowTeam>>,
+    TError,
+    {
+      id: string;
+      data: BodyType<SeasonSnowTeamUpdate>;
+      params: UpdateSeasonSnowTeamParams;
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSeasonSnowTeam>>,
+  TError,
+  {
+    id: string;
+    data: BodyType<SeasonSnowTeamUpdate>;
+    params: UpdateSeasonSnowTeamParams;
+  },
+  TContext
+> => {
+  const mutationKey = ["updateSeasonSnowTeam"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSeasonSnowTeam>>,
+    {
+      id: string;
+      data: BodyType<SeasonSnowTeamUpdate>;
+      params: UpdateSeasonSnowTeamParams;
+    }
+  > = (props) => {
+    const { id, data, params } = props ?? {};
+
+    return updateSeasonSnowTeam(id, data, params, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSeasonSnowTeamMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSeasonSnowTeam>>
+>;
+export type UpdateSeasonSnowTeamMutationBody = BodyType<SeasonSnowTeamUpdate>;
+export type UpdateSeasonSnowTeamMutationError = ErrorType<void>;
+
+export const useUpdateSeasonSnowTeam = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSeasonSnowTeam>>,
+    TError,
+    {
+      id: string;
+      data: BodyType<SeasonSnowTeamUpdate>;
+      params: UpdateSeasonSnowTeamParams;
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSeasonSnowTeam>>,
+  TError,
+  {
+    id: string;
+    data: BodyType<SeasonSnowTeamUpdate>;
+    params: UpdateSeasonSnowTeamParams;
+  },
+  TContext
+> => {
+  return useMutation(getUpdateSeasonSnowTeamMutationOptions(options));
+};
+
+export const getDeleteSeasonSnowTeamUrl = (
+  id: string,
+  params: DeleteSeasonSnowTeamParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/teams/${id}?${stringifiedParams}`
+    : `/api/snow/teams/${id}`;
+};
+
+export const deleteSeasonSnowTeam = async (
+  id: string,
+  params: DeleteSeasonSnowTeamParams,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSeasonSnowTeamUrl(id, params), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSeasonSnowTeamMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSeasonSnowTeam>>,
+    TError,
+    { id: string; params: DeleteSeasonSnowTeamParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSeasonSnowTeam>>,
+  TError,
+  { id: string; params: DeleteSeasonSnowTeamParams },
+  TContext
+> => {
+  const mutationKey = ["deleteSeasonSnowTeam"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSeasonSnowTeam>>,
+    { id: string; params: DeleteSeasonSnowTeamParams }
+  > = (props) => {
+    const { id, params } = props ?? {};
+
+    return deleteSeasonSnowTeam(id, params, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSeasonSnowTeamMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSeasonSnowTeam>>
+>;
+
+export type DeleteSeasonSnowTeamMutationError = ErrorType<void>;
+
+export const useDeleteSeasonSnowTeam = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSeasonSnowTeam>>,
+    TError,
+    { id: string; params: DeleteSeasonSnowTeamParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSeasonSnowTeam>>,
+  TError,
+  { id: string; params: DeleteSeasonSnowTeamParams },
+  TContext
+> => {
+  return useMutation(getDeleteSeasonSnowTeamMutationOptions(options));
+};
+
+export const getCopySeasonSnowTeamsUrl = (
+  params: CopySeasonSnowTeamsParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {});
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/teams/copy-forward?${stringifiedParams}`
+    : `/api/snow/teams/copy-forward`;
+};
+
+export const copySeasonSnowTeams = async (
+  params: CopySeasonSnowTeamsParams,
+  options?: RequestInit,
+): Promise<SeasonSnowTeam[]> => {
+  return customFetch<SeasonSnowTeam[]>(getCopySeasonSnowTeamsUrl(params), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getCopySeasonSnowTeamsMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof copySeasonSnowTeams>>,
+    TError,
+    { params: CopySeasonSnowTeamsParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof copySeasonSnowTeams>>,
+  TError,
+  { params: CopySeasonSnowTeamsParams },
+  TContext
+> => {
+  const mutationKey = ["copySeasonSnowTeams"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof copySeasonSnowTeams>>,
+    { params: CopySeasonSnowTeamsParams }
+  > = (props) => {
+    const { params } = props ?? {};
+
+    return copySeasonSnowTeams(params, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CopySeasonSnowTeamsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof copySeasonSnowTeams>>
+>;
+
+export type CopySeasonSnowTeamsMutationError = ErrorType<void>;
+
+export const useCopySeasonSnowTeams = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof copySeasonSnowTeams>>,
+    TError,
+    { params: CopySeasonSnowTeamsParams },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof copySeasonSnowTeams>>,
+  TError,
+  { params: CopySeasonSnowTeamsParams },
+  TContext
+> => {
+  return useMutation(getCopySeasonSnowTeamsMutationOptions(options));
 };
 
 export const getGetRevenuePlanUrl = (year: number) => {

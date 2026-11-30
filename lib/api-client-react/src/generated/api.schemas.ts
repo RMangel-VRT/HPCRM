@@ -76,6 +76,448 @@ export interface InvoiceChangeOrder {
   reviseInvoice: InvoiceChangeOrderReviseInvoice;
 }
 
+export interface SnowSubcontractorUpdate {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name?: string;
+  /** @nullable */
+  contactName?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  email?: string | null;
+  handles?: string[];
+  hasAppLogin?: boolean;
+  /** @nullable */
+  userId?: string | null;
+  /** @nullable */
+  coiExpiresOn?: string | null;
+  isActive?: boolean;
+  /** @nullable */
+  notes?: string | null;
+}
+
+export interface SnowSubcontractorInput {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /** @nullable */
+  contactName?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  email?: string | null;
+  handles?: string[];
+  hasAppLogin?: boolean;
+  /** @nullable */
+  userId?: string | null;
+  /** @nullable */
+  coiExpiresOn?: string | null;
+  isActive?: boolean;
+  /** @nullable */
+  notes?: string | null;
+}
+
+export type SnowSubcontractorInsuranceStatus =
+  (typeof SnowSubcontractorInsuranceStatus)[keyof typeof SnowSubcontractorInsuranceStatus];
+
+export const SnowSubcontractorInsuranceStatus = {
+  missing: "missing",
+  expired: "expired",
+  expiring: "expiring",
+  valid: "valid",
+} as const;
+
+export interface SnowUsageLink {
+  id: string;
+  name: string;
+  seasonId: string;
+}
+
+export interface SnowSubcontractor {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /** @nullable */
+  contactName?: string | null;
+  /** @nullable */
+  phone?: string | null;
+  /** @nullable */
+  email?: string | null;
+  handles?: string[];
+  hasAppLogin?: boolean;
+  /** @nullable */
+  userId?: string | null;
+  /** @nullable */
+  coiExpiresOn?: string | null;
+  isActive?: boolean;
+  /** @nullable */
+  notes?: string | null;
+  id: string;
+  companyId: string;
+  /** @nullable */
+  coiFilePath?: string | null;
+  insuranceStatus?: SnowSubcontractorInsuranceStatus;
+  equipment?: SnowUsageLink[];
+  teams?: SnowUsageLink[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SnowInsuranceUploadInput {
+  /**
+   * @minLength 1
+   * @maxLength 255
+   */
+  fileName: string;
+  /**
+   * @minimum 1
+   * @maximum 26214400
+   */
+  fileSize: number;
+  contentType: string;
+}
+
+export interface SnowInsuranceUpload {
+  uploadURL: string;
+  uploadToken: string;
+}
+
+export interface SnowInsuranceAcceptance {
+  /**
+   * @minLength 1
+   * @maxLength 4096
+   */
+  uploadToken: string;
+}
+
+export type SnowPersonUpdateRolesItem =
+  (typeof SnowPersonUpdateRolesItem)[keyof typeof SnowPersonUpdateRolesItem];
+
+export const SnowPersonUpdateRolesItem = {
+  shoveler: "shoveler",
+  truck_driver: "truck_driver",
+  skid_driver: "skid_driver",
+  atv_driver: "atv_driver",
+} as const;
+
+export interface SnowPersonUpdate {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name?: string;
+  /** @nullable */
+  phone?: string | null;
+  roles?: SnowPersonUpdateRolesItem[];
+  /** @nullable */
+  userId?: string | null;
+  isActive?: boolean;
+}
+
+export type SnowPersonInputRolesItem =
+  (typeof SnowPersonInputRolesItem)[keyof typeof SnowPersonInputRolesItem];
+
+export const SnowPersonInputRolesItem = {
+  shoveler: "shoveler",
+  truck_driver: "truck_driver",
+  skid_driver: "skid_driver",
+  atv_driver: "atv_driver",
+} as const;
+
+export interface SnowPersonInput {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /** @nullable */
+  phone?: string | null;
+  roles?: SnowPersonInputRolesItem[];
+  /** @nullable */
+  userId?: string | null;
+  isActive?: boolean;
+}
+
+export type SnowRosterPersonRolesItem =
+  (typeof SnowRosterPersonRolesItem)[keyof typeof SnowRosterPersonRolesItem];
+
+export const SnowRosterPersonRolesItem = {
+  shoveler: "shoveler",
+  truck_driver: "truck_driver",
+  skid_driver: "skid_driver",
+  atv_driver: "atv_driver",
+} as const;
+
+export interface SnowTeamLink {
+  id: string;
+  name: string;
+  /** @nullable */
+  color?: string | null;
+  /** @nullable */
+  leaderPersonId?: string | null;
+}
+
+export interface SnowRosterPerson {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /** @nullable */
+  phone?: string | null;
+  roles?: SnowRosterPersonRolesItem[];
+  /** @nullable */
+  userId?: string | null;
+  isActive?: boolean;
+  id: string;
+  companyId: string;
+  createdAt?: string;
+  updatedAt?: string;
+  team?: SnowTeamLink | null;
+}
+
+export type SeasonSnowTeamUpdateKind =
+  (typeof SeasonSnowTeamUpdateKind)[keyof typeof SeasonSnowTeamUpdateKind];
+
+export const SeasonSnowTeamUpdateKind = {
+  crew: "crew",
+  subcontractor: "subcontractor",
+} as const;
+
+export type SeasonSnowTeamUpdateMethodsItem =
+  (typeof SeasonSnowTeamUpdateMethodsItem)[keyof typeof SeasonSnowTeamUpdateMethodsItem];
+
+export const SeasonSnowTeamUpdateMethodsItem = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export type SeasonSnowTeamUpdateLeaderReplacementsItem = {
+  /** @minLength 1 */
+  teamId: string;
+  /** @minLength 1 */
+  personId: string;
+};
+
+export interface SeasonSnowTeamUpdate {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name?: string;
+  /**
+   * @nullable
+   * @pattern ^#[0-9a-fA-F]{6}$
+   */
+  color?: string | null;
+  kind?: SeasonSnowTeamUpdateKind;
+  /** @nullable */
+  leaderPersonId?: string | null;
+  /** @nullable */
+  subcontractorId?: string | null;
+  methods?: SeasonSnowTeamUpdateMethodsItem[];
+  /** @minimum 0 */
+  sortOrder?: number;
+  personIds?: string[];
+  equipmentIds?: string[];
+  seasonEquipmentIds?: string[];
+  /**
+   * Replacement leaders applied atomically when a person leaves another crew.
+   * @maxItems 500
+   */
+  leaderReplacements?: SeasonSnowTeamUpdateLeaderReplacementsItem[];
+}
+
+export type SeasonSnowTeamInputKind =
+  (typeof SeasonSnowTeamInputKind)[keyof typeof SeasonSnowTeamInputKind];
+
+export const SeasonSnowTeamInputKind = {
+  crew: "crew",
+  subcontractor: "subcontractor",
+} as const;
+
+export type SeasonSnowTeamInputMethodsItem =
+  (typeof SeasonSnowTeamInputMethodsItem)[keyof typeof SeasonSnowTeamInputMethodsItem];
+
+export const SeasonSnowTeamInputMethodsItem = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export type SeasonSnowTeamInputLeaderReplacementsItem = {
+  /** @minLength 1 */
+  teamId: string;
+  /** @minLength 1 */
+  personId: string;
+};
+
+export interface SeasonSnowTeamInput {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * @nullable
+   * @pattern ^#[0-9a-fA-F]{6}$
+   */
+  color?: string | null;
+  kind: SeasonSnowTeamInputKind;
+  /** @nullable */
+  leaderPersonId?: string | null;
+  /** @nullable */
+  subcontractorId?: string | null;
+  methods?: SeasonSnowTeamInputMethodsItem[];
+  /** @minimum 0 */
+  sortOrder?: number;
+  personIds?: string[];
+  equipmentIds?: string[];
+  seasonEquipmentIds?: string[];
+  /**
+   * Replacement leaders applied atomically when a person leaves another crew.
+   * @maxItems 500
+   */
+  leaderReplacements?: SeasonSnowTeamInputLeaderReplacementsItem[];
+}
+
+export type SeasonSnowTeamKind =
+  (typeof SeasonSnowTeamKind)[keyof typeof SeasonSnowTeamKind];
+
+export const SeasonSnowTeamKind = {
+  crew: "crew",
+  subcontractor: "subcontractor",
+} as const;
+
+export type SeasonSnowTeamMethodsItem =
+  (typeof SeasonSnowTeamMethodsItem)[keyof typeof SeasonSnowTeamMethodsItem];
+
+export const SeasonSnowTeamMethodsItem = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export type SeasonSnowTeamLeaderReplacementsItem = {
+  /** @minLength 1 */
+  teamId: string;
+  /** @minLength 1 */
+  personId: string;
+};
+
+export type SnowAssignedEquipmentOwnership =
+  (typeof SnowAssignedEquipmentOwnership)[keyof typeof SnowAssignedEquipmentOwnership];
+
+export const SnowAssignedEquipmentOwnership = {
+  owned: "owned",
+  rental: "rental",
+  subcontractor: "subcontractor",
+} as const;
+
+export interface SnowAssignedEquipment {
+  id: string;
+  /** @nullable */
+  equipmentId?: string | null;
+  /** @nullable */
+  seasonEquipmentId?: string | null;
+  name: string;
+  /** @nullable */
+  snowRole?: string | null;
+  status: string;
+  ownership: SnowAssignedEquipmentOwnership;
+  /** @nullable */
+  rentalTo?: string | null;
+}
+
+export interface SnowTeamSubcontractor {
+  id: string;
+  name: string;
+  hasAppLogin: boolean;
+  /**
+   * Presence marker only
+   * @nullable
+   */
+  coiFilePath?: string | null;
+  /** @nullable */
+  coiExpiresOn?: string | null;
+}
+
+export type SnowTeamWarningCode =
+  (typeof SnowTeamWarningCode)[keyof typeof SnowTeamWarningCode];
+
+export const SnowTeamWarningCode = {
+  missing_plow_truck: "missing_plow_truck",
+  missing_skid_loader: "missing_skid_loader",
+  missing_atv: "missing_atv",
+  equipment_in_repair: "equipment_in_repair",
+  equipment_out_of_service: "equipment_out_of_service",
+  rental_ends_early: "rental_ends_early",
+  insurance_missing: "insurance_missing",
+  insurance_expired: "insurance_expired",
+  insurance_expiring: "insurance_expiring",
+} as const;
+
+export interface SnowTeamWarning {
+  code: SnowTeamWarningCode;
+  name?: string;
+}
+
+export interface SeasonSnowTeam {
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  name: string;
+  /**
+   * @nullable
+   * @pattern ^#[0-9a-fA-F]{6}$
+   */
+  color?: string | null;
+  kind: SeasonSnowTeamKind;
+  /** @nullable */
+  leaderPersonId?: string | null;
+  /** @nullable */
+  subcontractorId?: string | null;
+  methods?: SeasonSnowTeamMethodsItem[];
+  /** @minimum 0 */
+  sortOrder?: number;
+  personIds?: string[];
+  equipmentIds?: string[];
+  seasonEquipmentIds?: string[];
+  /**
+   * Replacement leaders applied atomically when a person leaves another crew.
+   * @maxItems 500
+   */
+  leaderReplacements?: SeasonSnowTeamLeaderReplacementsItem[];
+  id: string;
+  companyId: string;
+  seasonId: string;
+  createdAt?: string;
+  updatedAt?: string;
+  propertyCount: 0;
+  members: SnowRosterPerson[];
+  equipment: SnowAssignedEquipment[];
+  subcontractor?: SnowTeamSubcontractor | null;
+  warnings: SnowTeamWarning[];
+}
+
 export interface RevenuePlanPatch {
   /**
    * @minimum -10
@@ -2537,6 +2979,34 @@ export interface OwnerResponseTicket {
   followUpNote?: string | null;
   [key: string]: unknown;
 }
+
+export type ListSnowPeopleParams = {
+  season?: string;
+};
+
+export type CreateSnowPersonParams = {
+  season?: string;
+};
+
+export type ListSeasonSnowTeamsParams = {
+  season: string;
+};
+
+export type CreateSeasonSnowTeamParams = {
+  season: string;
+};
+
+export type UpdateSeasonSnowTeamParams = {
+  season: string;
+};
+
+export type DeleteSeasonSnowTeamParams = {
+  season: string;
+};
+
+export type CopySeasonSnowTeamsParams = {
+  season: string;
+};
 
 export type GetRevenueIncomeParams = {
   /**

@@ -84,8 +84,9 @@ const SnowEventDetail = lazy(() => import("@/pages/SnowEventDetail"));
 const NewSnowEvent = lazy(() => import("@/pages/NewSnowEvent"));
 const SnowEquipment = lazy(() => import("@/pages/SnowEquipment"));
 const SnowPlanPage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowPlanPage })));
-const SnowTeamsPage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowTeamsPage })));
-const SnowPeoplePage = lazy(() => import("@/pages/SnowPlaceholder").then(m => ({ default: m.SnowPeoplePage })));
+const SnowTeamsPage = lazy(() => import("@/pages/SnowTeams"));
+const SnowPeoplePage = lazy(() => import("@/pages/SnowPeople"));
+const SubcontractorsPage = lazy(() => import("@/pages/SubcontractorsPage"));
 const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
 const ProposalMaker = lazy(() => import("@/pages/ProposalMaker"));
 const ProposalDraft = lazy(() => import("@/pages/ProposalDraft"));
@@ -474,6 +475,7 @@ function Router() {
           <QueryPreservingRedirect to="/dashboard/settings/service-calendar" />
         </Route>
         <ProtectedRoute path="/dashboard/settings/crews" component={SettingsPage} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/subcontractors" component={SubcontractorsPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/reports" component={ReportsPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/users" component={UsersPage} allowedRoles={["admin"]} />
         <ProtectedRoute path="/dashboard/settings" component={SettingsPage} allowedRoles={["admin", "office"]} />

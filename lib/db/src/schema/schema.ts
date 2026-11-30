@@ -2891,6 +2891,81 @@ export const insertSeasonSchema = createInsertSchema(seasons).omit({
 export type InsertSeason = z.infer<typeof insertSeasonSchema>;
 export type Season = typeof seasons.$inferSelect;
 
+export const subcontractors = pgTable("subcontractors", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  name: text("name").notNull(), contactName: text("contact_name"), phone: text("phone"), email: text("email"),
+  handles: text("handles").array().notNull().default(sql`'{}'::text[]`),
+  hasAppLogin: boolean("has_app_login").notNull().default(false), userId: varchar("user_id"),
+  coiExpiresOn: date("coi_expires_on"), coiFilePath: text("coi_file_path"),
+  isActive: boolean("is_active").notNull().default(true), notes: text("notes"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [
+  unique("subcontractors_company_id_id_key").on(t.companyId, t.id),
+  check("subcontractors_name_check", sql`length(trim(${t.name})) > 0`),
+  foreignKey({ name: "subcontractors_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "subcontractors_user_id_fkey", columns: [t.userId], foreignColumns: [users.id] }),
+]);
+export const snowPeople = pgTable("snow_people", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  name: text("name").notNull(), phone: text("phone"),
+  roles: text("roles").array().notNull().default(sql`'{}'::text[]`), userId: varchar("user_id"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [
+  unique("snow_people_company_id_id_key").on(t.companyId, t.id),
+  unique("snow_people_company_user_key").on(t.companyId, t.userId),
+  check("snow_people_name_check", sql`length(trim(${t.name})) > 0`),
+  check("snow_people_roles_check", sql`${t.roles} <@ ARRAY['shoveler','truck_driver','skid_driver','atv_driver']::text[]`),
+  foreignKey({ name: "snow_people_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_people_user_id_fkey", columns: [t.userId], foreignColumns: [users.id] }),
+]);
+export const snowTeams = pgTable("snow_teams", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  seasonId: varchar("season_id").notNull(), name: text("name").notNull(), color: text("color"),
+  kind: text("kind").notNull().$type<"crew" | "subcontractor">(),
+  leaderPersonId: varchar("leader_person_id"), subcontractorId: varchar("subcontractor_id"),
+  methods: text("methods").array().notNull().default(sql`'{}'::text[]`), sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, t => [
+  unique("snow_teams_company_id_id_key").on(t.companyId, t.id),
+  index("snow_teams_company_season_idx").on(t.companyId, t.seasonId),
+  check("snow_teams_name_check", sql`length(trim(${t.name})) > 0`),
+  check("snow_teams_kind_check", sql`(${t.kind} = 'crew' AND ${t.leaderPersonId} IS NOT NULL AND ${t.subcontractorId} IS NULL) OR (${t.kind} = 'subcontractor' AND ${t.subcontractorId} IS NOT NULL AND ${t.leaderPersonId} IS NULL)`),
+  check("snow_teams_methods_check", sql`${t.methods} <@ ARRAY['hand','snowblower','atv','plow','skid','ice_melt']::text[]`),
+  foreignKey({ name: "snow_teams_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_teams_company_season_fkey", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_teams_company_leader_fkey", columns: [t.companyId, t.leaderPersonId], foreignColumns: [snowPeople.companyId, snowPeople.id] }),
+  foreignKey({ name: "snow_teams_company_subcontractor_fkey", columns: [t.companyId, t.subcontractorId], foreignColumns: [subcontractors.companyId, subcontractors.id] }),
+]);
+// Season belongs to the team. All HTTP assignment writers serialize by company
+// before checking/replacing memberships, including copy-forward and deletion.
+export const snowTeamMembers = pgTable("snow_team_members", {
+  companyId: varchar("company_id").notNull(), teamId: varchar("team_id").notNull(), personId: varchar("person_id").notNull(),
+}, t => [
+  primaryKey({ columns: [t.teamId, t.personId], name: "snow_team_members_pkey" }),
+  index("snow_team_members_company_person_idx").on(t.companyId, t.personId),
+  foreignKey({ name: "snow_team_members_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_members_company_team_fkey", columns: [t.companyId, t.teamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_members_company_person_fkey", columns: [t.companyId, t.personId], foreignColumns: [snowPeople.companyId, snowPeople.id] }),
+]);
+export const snowTeamEquipment = pgTable("snow_team_equipment", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(), teamId: varchar("team_id").notNull(),
+  equipmentId: varchar("equipment_id"), seasonEquipmentId: varchar("season_equipment_id"),
+}, t => [
+  index("snow_team_equipment_company_team_idx").on(t.companyId, t.teamId),
+  check("snow_team_equipment_one_item_check", sql`(${t.equipmentId} IS NOT NULL) <> (${t.seasonEquipmentId} IS NOT NULL)`),
+  foreignKey({ name: "snow_team_equipment_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_equipment_company_team_fkey", columns: [t.companyId, t.teamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_equipment_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_team_equipment_season_equipment_id_fkey", columns: [t.seasonEquipmentId], foreignColumns: [snowSeasonEquipment.id] }).onDelete("cascade"),
+]);
+export type Subcontractor = typeof subcontractors.$inferSelect;
+export type SnowPerson = typeof snowPeople.$inferSelect;
+export type SnowTeam = typeof snowTeams.$inferSelect;
+export { subcontractorFields as insertSubcontractorSchema, snowPersonFields as insertSnowPersonSchema, snowTeamFields as insertSnowTeamSchema } from "../snowRosterContracts";
+
 export const snowSeasonEquipment = pgTable("snow_season_equipment", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull(),
@@ -2903,13 +2978,13 @@ export const snowSeasonEquipment = pgTable("snow_season_equipment", {
   rentalRate: text("rental_rate"),
   rentalFrom: date("rental_from"),
   rentalTo: date("rental_to"),
-  // SN2 adds the subcontractor owner and its company-scoped FK.
   subcontractorId: varchar("subcontractor_id"),
   notes: text("notes"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
   index("snow_season_equipment_company_season_idx").on(table.companyId, table.seasonId),
+  foreignKey({ name: "snow_season_equipment_company_subcontractor_fkey", columns: [table.companyId, table.subcontractorId], foreignColumns: [subcontractors.companyId, subcontractors.id] }),
   check("snow_season_equipment_name_check", sql`length(trim(${table.name})) > 0`),
   check("snow_season_equipment_role_check", sql`${table.snowRole} IN ('plow_truck','shovel_truck','skid_loader','atv','snowblower','spreader')`),
   check("snow_season_equipment_ownership_check", sql`${table.ownership} IN ('rental','subcontractor')`),

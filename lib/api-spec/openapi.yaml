@@ -67,6 +67,226 @@ paths:
         "404": { description: Source not found or Invoice Center disabled }
         "409": { description: Accepted version changed or no positive change order }
         "422": { description: Monetary amount out of range }
+  /subcontractors:
+    parameters:
+      - &snowCompanyHeader
+        in: header
+        name: X-Company-Id
+        schema: { type: string }
+    get:
+      operationId: listSnowSubcontractors
+      responses:
+        "200":
+          description: Company subcontractors including insurance status, seasonal equipment and team usage; admin or office only
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SnowSubcontractor" } }
+        default: &snowFailure
+          description: Invalid input (400), authentication (401), permission (403), missing record (404), conflict (409), or invalid company reference (422)
+    post:
+      operationId: createSnowSubcontractor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowSubcontractorInput" }
+      responses:
+        "201":
+          description: Created subcontractor
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowSubcontractor" }
+        default: *snowFailure
+  /subcontractors/{id}:
+    parameters:
+      - &snowId
+        in: path
+        name: id
+        required: true
+        schema: { type: string }
+      - *snowCompanyHeader
+    get:
+      operationId: getSnowSubcontractor
+      responses:
+        "200":
+          description: Company subcontractor; admin or office only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowSubcontractor" }
+        default: *snowFailure
+    patch:
+      operationId: updateSnowSubcontractor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowSubcontractorUpdate" }
+      responses:
+        "200":
+          description: Updated supplied fields only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowSubcontractor" }
+        default: *snowFailure
+    delete:
+      operationId: deleteSnowSubcontractor
+      responses:
+        "204": { description: Deleted unreferenced subcontractor }
+        default: *snowFailure
+  /subcontractors/{id}/insurance/upload-url:
+    parameters: [*snowId, *snowCompanyHeader]
+    post:
+      operationId: requestSnowInsuranceUpload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowInsuranceUploadInput" }
+      responses:
+        "200":
+          description: Session, user, company and subcontractor-bound upload grant
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowInsuranceUpload" }
+        default: *snowFailure
+  /subcontractors/{id}/insurance:
+    parameters: [*snowId, *snowCompanyHeader]
+    get:
+      operationId: openSnowInsurance
+      responses:
+        "200":
+          description: Private certificate, reauthorized on every request, sandboxed and never publicly served
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        default: *snowFailure
+    post:
+      operationId: acceptSnowInsurance
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowInsuranceAcceptance" }
+      responses:
+        "201":
+          description: Validated bytes copied to a fresh immutable private identity
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowSubcontractor" }
+        default: *snowFailure
+  /snow/people:
+    parameters:
+      - *snowCompanyHeader
+      - in: query
+        name: season
+        schema: { type: string }
+    get:
+      operationId: listSnowPeople
+      responses:
+        "200":
+          description: Company roster and optional selected-season team projection
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SnowRosterPerson" } }
+        default: *snowFailure
+    post:
+      operationId: createSnowPerson
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowPersonInput" }
+      responses:
+        "201":
+          description: Created reusable snow person
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowRosterPerson" }
+        default: *snowFailure
+  /snow/people/{id}:
+    parameters: [*snowId, *snowCompanyHeader]
+    patch:
+      operationId: updateSnowPerson
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowPersonUpdate" }
+      responses:
+        "200":
+          description: Updated supplied fields only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowRosterPerson" }
+        default: *snowFailure
+    delete:
+      operationId: deleteSnowPerson
+      responses:
+        "204": { description: Deleted unassigned person }
+        default: *snowFailure
+  /snow/teams:
+    parameters:
+      - *snowCompanyHeader
+      - &snowSeasonRequired
+        in: query
+        name: season
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listSeasonSnowTeams
+      responses:
+        "200":
+          description: Teams with live people, equipment, subcontractor and warning projections
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SeasonSnowTeam" } }
+        default: *snowFailure
+    post:
+      operationId: createSeasonSnowTeam
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SeasonSnowTeamInput" }
+      responses:
+        "201":
+          description: Created team and atomically moved selected assignments
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeasonSnowTeam" }
+        default: *snowFailure
+  /snow/teams/{id}:
+    parameters: [*snowId, *snowCompanyHeader, *snowSeasonRequired]
+    patch:
+      operationId: updateSeasonSnowTeam
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SeasonSnowTeamUpdate" }
+      responses:
+        "200":
+          description: Updated supplied fields; supplied whole lists replace atomically
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SeasonSnowTeam" }
+        default: *snowFailure
+    delete:
+      operationId: deleteSeasonSnowTeam
+      responses:
+        "204": { description: Deleted team and its assignment links }
+        default: *snowFailure
+  /snow/teams/copy-forward:
+    parameters: [*snowCompanyHeader, *snowSeasonRequired]
+    post:
+      operationId: copySeasonSnowTeams
+      responses:
+        "201":
+          description: Copied most recent earlier teams, members and owned equipment into an empty season; seasonal equipment excluded
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SeasonSnowTeam" } }
+        default: *snowFailure
   /revenue/plan/{year}:
     parameters:
       - &revenuePlanningYear
@@ -2268,6 +2488,7 @@ components:
       scheme: bearer
       bearerFormat: opaque
   schemas:
+# refused_by: statement_fold · collision: none (1 contested hunk(s), neither side deleted the other's lines)
     InvoiceSupplementInput:
       type: object
       additionalProperties: false
@@ -2312,6 +2533,181 @@ components:
           properties:
             id: { type: string }
             number: { type: string }
+    SnowSubcontractorUpdate:
+      type: object
+      additionalProperties: false
+      properties: &snowSubcontractorFields
+        name: { type: string, minLength: 1, maxLength: 200 }
+        contactName: { type: [string, "null"] }
+        phone: { type: [string, "null"] }
+        email: { type: [string, "null"] }
+        handles: { type: array, items: { type: string } }
+        hasAppLogin: { type: boolean }
+        userId: { type: [string, "null"] }
+        coiExpiresOn: { type: [string, "null"], format: date }
+        isActive: { type: boolean }
+        notes: { type: [string, "null"] }
+    SnowSubcontractorInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties: *snowSubcontractorFields
+    SnowSubcontractor:
+      type: object
+      required: [id, companyId, name]
+      properties:
+        <<: *snowSubcontractorFields
+        id: { type: string }
+        companyId: { type: string }
+        coiFilePath: { type: [string, "null"] }
+        insuranceStatus: { type: string, enum: [missing, expired, expiring, valid] }
+        equipment: { type: array, items: { $ref: "#/components/schemas/SnowUsageLink" } }
+        teams: { type: array, items: { $ref: "#/components/schemas/SnowUsageLink" } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    SnowUsageLink:
+      type: object
+      required: [id, name, seasonId]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        seasonId: { type: string }
+    SnowInsuranceUploadInput:
+      type: object
+      additionalProperties: false
+      required: [fileName, fileSize, contentType]
+      properties:
+        fileName: { type: string, minLength: 1, maxLength: 255 }
+        fileSize: { type: integer, minimum: 1, maximum: 26214400 }
+        contentType: { type: string }
+    SnowInsuranceUpload:
+      type: object
+      required: [uploadURL, uploadToken]
+      properties:
+        uploadURL: { type: string }
+        uploadToken: { type: string }
+    SnowInsuranceAcceptance:
+      type: object
+      additionalProperties: false
+      required: [uploadToken]
+      properties:
+        uploadToken: { type: string, minLength: 1, maxLength: 4096 }
+    SnowPersonUpdate:
+      type: object
+      additionalProperties: false
+      properties: &snowPersonFields
+        name: { type: string, minLength: 1, maxLength: 200 }
+        phone: { type: [string, "null"] }
+        roles:
+          type: array
+          items: { type: string, enum: [shoveler, truck_driver, skid_driver, atv_driver] }
+        userId: { type: [string, "null"] }
+        isActive: { type: boolean }
+    SnowPersonInput:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties: *snowPersonFields
+    SnowRosterPerson:
+      type: object
+      required: [id, companyId, name]
+      properties:
+        <<: *snowPersonFields
+        id: { type: string }
+        companyId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        team:
+          oneOf:
+            - { $ref: "#/components/schemas/SnowTeamLink" }
+            - { type: "null" }
+    SnowTeamLink:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        color: { type: [string, "null"] }
+        leaderPersonId: { type: [string, "null"] }
+    SeasonSnowTeamUpdate:
+      type: object
+      additionalProperties: false
+      properties: &snowTeamFields
+        name: { type: string, minLength: 1, maxLength: 200 }
+        color: { type: [string, "null"], pattern: "^#[0-9a-fA-F]{6}$" }
+        kind: { type: string, enum: [crew, subcontractor] }
+        leaderPersonId: { type: [string, "null"] }
+        subcontractorId: { type: [string, "null"] }
+        methods:
+          type: array
+          items: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+        sortOrder: { type: integer, minimum: 0 }
+        personIds: { type: array, items: { type: string } }
+        equipmentIds: { type: array, items: { type: string } }
+        seasonEquipmentIds: { type: array, items: { type: string } }
+        leaderReplacements:
+          type: array
+          maxItems: 500
+          description: Replacement leaders applied atomically when a person leaves another crew.
+          items:
+            type: object
+            additionalProperties: false
+            required: [teamId, personId]
+            properties:
+              teamId: { type: string, minLength: 1 }
+              personId: { type: string, minLength: 1 }
+    SeasonSnowTeamInput:
+      type: object
+      additionalProperties: false
+      required: [name, kind]
+      properties: *snowTeamFields
+    SeasonSnowTeam:
+      type: object
+      required: [id, companyId, seasonId, name, kind, members, equipment, warnings, propertyCount]
+      properties:
+        <<: *snowTeamFields
+        id: { type: string }
+        companyId: { type: string }
+        seasonId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        propertyCount: { type: integer, const: 0 }
+        members: { type: array, items: { $ref: "#/components/schemas/SnowRosterPerson" } }
+        equipment: { type: array, items: { $ref: "#/components/schemas/SnowAssignedEquipment" } }
+        subcontractor:
+          oneOf:
+            - { $ref: "#/components/schemas/SnowTeamSubcontractor" }
+            - { type: "null" }
+        warnings: { type: array, items: { $ref: "#/components/schemas/SnowTeamWarning" } }
+    SnowTeamSubcontractor:
+      type: object
+      required: [id, name, hasAppLogin]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        hasAppLogin: { type: boolean }
+        coiFilePath: { type: [string, "null"], description: Presence marker only, never a private object path }
+        coiExpiresOn: { type: [string, "null"], format: date }
+    SnowAssignedEquipment:
+      type: object
+      required: [id, name, status, ownership]
+      properties:
+        id: { type: string }
+        equipmentId: { type: [string, "null"] }
+        seasonEquipmentId: { type: [string, "null"] }
+        name: { type: string }
+        snowRole: { type: [string, "null"] }
+        status: { type: string }
+        ownership: { type: string, enum: [owned, rental, subcontractor] }
+        rentalTo: { type: [string, "null"], format: date }
+    SnowTeamWarning:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          enum: [missing_plow_truck, missing_skid_loader, missing_atv, equipment_in_repair, equipment_out_of_service, rental_ends_early, insurance_missing, insurance_expired, insurance_expiring]
+        name: { type: string }
     RevenuePlanPatch:
       type: object
       additionalProperties: false

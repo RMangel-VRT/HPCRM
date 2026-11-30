@@ -55,6 +55,709 @@ export const CreateInvoiceSupplementBody = zod.object({
   versionId: zod.string().min(1).max(createInvoiceSupplementBodyVersionIdMax),
 });
 
+export const ListSnowSubcontractorsHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const listSnowSubcontractorsResponseNameMax = 200;
+
+export const ListSnowSubcontractorsResponseItem = zod.object({
+  name: zod.string().min(1).max(listSnowSubcontractorsResponseNameMax),
+  contactName: zod.string().nullish(),
+  phone: zod.string().nullish(),
+  email: zod.string().nullish(),
+  handles: zod.array(zod.string()).optional(),
+  hasAppLogin: zod.boolean().optional(),
+  userId: zod.string().nullish(),
+  coiExpiresOn: zod.coerce.date().nullish(),
+  isActive: zod.boolean().optional(),
+  notes: zod.string().nullish(),
+  id: zod.string(),
+  companyId: zod.string(),
+  coiFilePath: zod.string().nullish(),
+  insuranceStatus: zod
+    .enum(["missing", "expired", "expiring", "valid"])
+    .optional(),
+  equipment: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        seasonId: zod.string(),
+      }),
+    )
+    .optional(),
+  teams: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        seasonId: zod.string(),
+      }),
+    )
+    .optional(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+});
+export const ListSnowSubcontractorsResponse = zod.array(
+  ListSnowSubcontractorsResponseItem,
+);
+
+export const CreateSnowSubcontractorHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const createSnowSubcontractorBodyNameMax = 200;
+
+export const CreateSnowSubcontractorBody = zod.object({
+  name: zod.string().min(1).max(createSnowSubcontractorBodyNameMax),
+  contactName: zod.string().nullish(),
+  phone: zod.string().nullish(),
+  email: zod.string().nullish(),
+  handles: zod.array(zod.string()).optional(),
+  hasAppLogin: zod.boolean().optional(),
+  userId: zod.string().nullish(),
+  coiExpiresOn: zod.coerce.date().nullish(),
+  isActive: zod.boolean().optional(),
+  notes: zod.string().nullish(),
+});
+
+export const GetSnowSubcontractorParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetSnowSubcontractorHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const getSnowSubcontractorResponseNameMax = 200;
+
+export const GetSnowSubcontractorResponse = zod.object({
+  name: zod.string().min(1).max(getSnowSubcontractorResponseNameMax),
+  contactName: zod.string().nullish(),
+  phone: zod.string().nullish(),
+  email: zod.string().nullish(),
+  handles: zod.array(zod.string()).optional(),
+  hasAppLogin: zod.boolean().optional(),
+  userId: zod.string().nullish(),
+  coiExpiresOn: zod.coerce.date().nullish(),
+  isActive: zod.boolean().optional(),
+  notes: zod.string().nullish(),
+  id: zod.string(),
+  companyId: zod.string(),
+  coiFilePath: zod.string().nullish(),
+  insuranceStatus: zod
+    .enum(["missing", "expired", "expiring", "valid"])
+    .optional(),
+  equipment: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        seasonId: zod.string(),
+      }),
+    )
+    .optional(),
+  teams: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        seasonId: zod.string(),
+      }),
+    )
+    .optional(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+});
+
+export const UpdateSnowSubcontractorParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateSnowSubcontractorHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const updateSnowSubcontractorBodyNameMax = 200;
+
+export const UpdateSnowSubcontractorBody = zod.object({
+  name: zod.string().min(1).max(updateSnowSubcontractorBodyNameMax).optional(),
+  contactName: zod.string().nullish(),
+  phone: zod.string().nullish(),
+  email: zod.string().nullish(),
+  handles: zod.array(zod.string()).optional(),
+  hasAppLogin: zod.boolean().optional(),
+  userId: zod.string().nullish(),
+  coiExpiresOn: zod.coerce.date().nullish(),
+  isActive: zod.boolean().optional(),
+  notes: zod.string().nullish(),
+});
+
+export const updateSnowSubcontractorResponseNameMax = 200;
+
+export const UpdateSnowSubcontractorResponse = zod.object({
+  name: zod.string().min(1).max(updateSnowSubcontractorResponseNameMax),
+  contactName: zod.string().nullish(),
+  phone: zod.string().nullish(),
+  email: zod.string().nullish(),
+  handles: zod.array(zod.string()).optional(),
+  hasAppLogin: zod.boolean().optional(),
+  userId: zod.string().nullish(),
+  coiExpiresOn: zod.coerce.date().nullish(),
+  isActive: zod.boolean().optional(),
+  notes: zod.string().nullish(),
+  id: zod.string(),
+  companyId: zod.string(),
+  coiFilePath: zod.string().nullish(),
+  insuranceStatus: zod
+    .enum(["missing", "expired", "expiring", "valid"])
+    .optional(),
+  equipment: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        seasonId: zod.string(),
+      }),
+    )
+    .optional(),
+  teams: zod
+    .array(
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        seasonId: zod.string(),
+      }),
+    )
+    .optional(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+});
+
+export const DeleteSnowSubcontractorParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const DeleteSnowSubcontractorHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const RequestSnowInsuranceUploadParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const RequestSnowInsuranceUploadHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const requestSnowInsuranceUploadBodyFileNameMax = 255;
+
+export const requestSnowInsuranceUploadBodyFileSizeMax = 26214400;
+
+export const RequestSnowInsuranceUploadBody = zod.object({
+  fileName: zod.string().min(1).max(requestSnowInsuranceUploadBodyFileNameMax),
+  fileSize: zod.number().min(1).max(requestSnowInsuranceUploadBodyFileSizeMax),
+  contentType: zod.string(),
+});
+
+export const RequestSnowInsuranceUploadResponse = zod.object({
+  uploadURL: zod.string(),
+  uploadToken: zod.string(),
+});
+
+export const OpenSnowInsuranceParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const OpenSnowInsuranceHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const AcceptSnowInsuranceParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const AcceptSnowInsuranceHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const acceptSnowInsuranceBodyUploadTokenMax = 4096;
+
+export const AcceptSnowInsuranceBody = zod.object({
+  uploadToken: zod.string().min(1).max(acceptSnowInsuranceBodyUploadTokenMax),
+});
+
+export const ListSnowPeopleQueryParams = zod.object({
+  season: zod.coerce.string().optional(),
+});
+
+export const ListSnowPeopleHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const listSnowPeopleResponseNameMax = 200;
+
+export const ListSnowPeopleResponseItem = zod.object({
+  name: zod.string().min(1).max(listSnowPeopleResponseNameMax),
+  phone: zod.string().nullish(),
+  roles: zod
+    .array(zod.enum(["shoveler", "truck_driver", "skid_driver", "atv_driver"]))
+    .optional(),
+  userId: zod.string().nullish(),
+  isActive: zod.boolean().optional(),
+  id: zod.string(),
+  companyId: zod.string(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+  team: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        color: zod.string().nullish(),
+        leaderPersonId: zod.string().nullish(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+});
+export const ListSnowPeopleResponse = zod.array(ListSnowPeopleResponseItem);
+
+export const CreateSnowPersonQueryParams = zod.object({
+  season: zod.coerce.string().optional(),
+});
+
+export const CreateSnowPersonHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const createSnowPersonBodyNameMax = 200;
+
+export const CreateSnowPersonBody = zod.object({
+  name: zod.string().min(1).max(createSnowPersonBodyNameMax),
+  phone: zod.string().nullish(),
+  roles: zod
+    .array(zod.enum(["shoveler", "truck_driver", "skid_driver", "atv_driver"]))
+    .optional(),
+  userId: zod.string().nullish(),
+  isActive: zod.boolean().optional(),
+});
+
+export const UpdateSnowPersonParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateSnowPersonHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const updateSnowPersonBodyNameMax = 200;
+
+export const UpdateSnowPersonBody = zod.object({
+  name: zod.string().min(1).max(updateSnowPersonBodyNameMax).optional(),
+  phone: zod.string().nullish(),
+  roles: zod
+    .array(zod.enum(["shoveler", "truck_driver", "skid_driver", "atv_driver"]))
+    .optional(),
+  userId: zod.string().nullish(),
+  isActive: zod.boolean().optional(),
+});
+
+export const updateSnowPersonResponseNameMax = 200;
+
+export const UpdateSnowPersonResponse = zod.object({
+  name: zod.string().min(1).max(updateSnowPersonResponseNameMax),
+  phone: zod.string().nullish(),
+  roles: zod
+    .array(zod.enum(["shoveler", "truck_driver", "skid_driver", "atv_driver"]))
+    .optional(),
+  userId: zod.string().nullish(),
+  isActive: zod.boolean().optional(),
+  id: zod.string(),
+  companyId: zod.string(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+  team: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        color: zod.string().nullish(),
+        leaderPersonId: zod.string().nullish(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+});
+
+export const DeleteSnowPersonParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const DeleteSnowPersonHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const ListSeasonSnowTeamsQueryParams = zod.object({
+  season: zod.coerce.string(),
+});
+
+export const ListSeasonSnowTeamsHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const listSeasonSnowTeamsResponseNameMax = 200;
+
+export const listSeasonSnowTeamsResponseColorRegExp = new RegExp(
+  "^#[0-9a-fA-F]{6}$",
+);
+export const listSeasonSnowTeamsResponseSortOrderMin = 0;
+
+export const listSeasonSnowTeamsResponseLeaderReplacementsMax = 500;
+
+export const listSeasonSnowTeamsResponseMembersItemNameMax = 200;
+
+export const ListSeasonSnowTeamsResponseItem = zod.object({
+  name: zod.string().min(1).max(listSeasonSnowTeamsResponseNameMax),
+  color: zod.string().regex(listSeasonSnowTeamsResponseColorRegExp).nullish(),
+  kind: zod.enum(["crew", "subcontractor"]),
+  leaderPersonId: zod.string().nullish(),
+  subcontractorId: zod.string().nullish(),
+  methods: zod
+    .array(zod.enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"]))
+    .optional(),
+  sortOrder: zod
+    .number()
+    .min(listSeasonSnowTeamsResponseSortOrderMin)
+    .optional(),
+  personIds: zod.array(zod.string()).optional(),
+  equipmentIds: zod.array(zod.string()).optional(),
+  seasonEquipmentIds: zod.array(zod.string()).optional(),
+  leaderReplacements: zod
+    .array(
+      zod.object({
+        teamId: zod.string().min(1),
+        personId: zod.string().min(1),
+      }),
+    )
+    .max(listSeasonSnowTeamsResponseLeaderReplacementsMax)
+    .optional()
+    .describe(
+      "Replacement leaders applied atomically when a person leaves another crew.",
+    ),
+  id: zod.string(),
+  companyId: zod.string(),
+  seasonId: zod.string(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+  propertyCount: zod.number(),
+  members: zod.array(
+    zod.object({
+      name: zod
+        .string()
+        .min(1)
+        .max(listSeasonSnowTeamsResponseMembersItemNameMax),
+      phone: zod.string().nullish(),
+      roles: zod
+        .array(
+          zod.enum(["shoveler", "truck_driver", "skid_driver", "atv_driver"]),
+        )
+        .optional(),
+      userId: zod.string().nullish(),
+      isActive: zod.boolean().optional(),
+      id: zod.string(),
+      companyId: zod.string(),
+      createdAt: zod.coerce.date().optional(),
+      updatedAt: zod.coerce.date().optional(),
+      team: zod
+        .union([
+          zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            color: zod.string().nullish(),
+            leaderPersonId: zod.string().nullish(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+    }),
+  ),
+  equipment: zod.array(
+    zod.object({
+      id: zod.string(),
+      equipmentId: zod.string().nullish(),
+      seasonEquipmentId: zod.string().nullish(),
+      name: zod.string(),
+      snowRole: zod.string().nullish(),
+      status: zod.string(),
+      ownership: zod.enum(["owned", "rental", "subcontractor"]),
+      rentalTo: zod.coerce.date().nullish(),
+    }),
+  ),
+  subcontractor: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        hasAppLogin: zod.boolean(),
+        coiFilePath: zod.string().nullish().describe("Presence marker only"),
+        coiExpiresOn: zod.coerce.date().nullish(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  warnings: zod.array(
+    zod.object({
+      code: zod.enum([
+        "missing_plow_truck",
+        "missing_skid_loader",
+        "missing_atv",
+        "equipment_in_repair",
+        "equipment_out_of_service",
+        "rental_ends_early",
+        "insurance_missing",
+        "insurance_expired",
+        "insurance_expiring",
+      ]),
+      name: zod.string().optional(),
+    }),
+  ),
+});
+export const ListSeasonSnowTeamsResponse = zod.array(
+  ListSeasonSnowTeamsResponseItem,
+);
+
+export const CreateSeasonSnowTeamQueryParams = zod.object({
+  season: zod.coerce.string(),
+});
+
+export const CreateSeasonSnowTeamHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const createSeasonSnowTeamBodyNameMax = 200;
+
+export const createSeasonSnowTeamBodyColorRegExp = new RegExp(
+  "^#[0-9a-fA-F]{6}$",
+);
+export const createSeasonSnowTeamBodySortOrderMin = 0;
+
+export const createSeasonSnowTeamBodyLeaderReplacementsMax = 500;
+
+export const CreateSeasonSnowTeamBody = zod.object({
+  name: zod.string().min(1).max(createSeasonSnowTeamBodyNameMax),
+  color: zod.string().regex(createSeasonSnowTeamBodyColorRegExp).nullish(),
+  kind: zod.enum(["crew", "subcontractor"]),
+  leaderPersonId: zod.string().nullish(),
+  subcontractorId: zod.string().nullish(),
+  methods: zod
+    .array(zod.enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"]))
+    .optional(),
+  sortOrder: zod.number().min(createSeasonSnowTeamBodySortOrderMin).optional(),
+  personIds: zod.array(zod.string()).optional(),
+  equipmentIds: zod.array(zod.string()).optional(),
+  seasonEquipmentIds: zod.array(zod.string()).optional(),
+  leaderReplacements: zod
+    .array(
+      zod.object({
+        teamId: zod.string().min(1),
+        personId: zod.string().min(1),
+      }),
+    )
+    .max(createSeasonSnowTeamBodyLeaderReplacementsMax)
+    .optional()
+    .describe(
+      "Replacement leaders applied atomically when a person leaves another crew.",
+    ),
+});
+
+export const UpdateSeasonSnowTeamParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateSeasonSnowTeamQueryParams = zod.object({
+  season: zod.coerce.string(),
+});
+
+export const UpdateSeasonSnowTeamHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const updateSeasonSnowTeamBodyNameMax = 200;
+
+export const updateSeasonSnowTeamBodyColorRegExp = new RegExp(
+  "^#[0-9a-fA-F]{6}$",
+);
+export const updateSeasonSnowTeamBodySortOrderMin = 0;
+
+export const updateSeasonSnowTeamBodyLeaderReplacementsMax = 500;
+
+export const UpdateSeasonSnowTeamBody = zod.object({
+  name: zod.string().min(1).max(updateSeasonSnowTeamBodyNameMax).optional(),
+  color: zod.string().regex(updateSeasonSnowTeamBodyColorRegExp).nullish(),
+  kind: zod.enum(["crew", "subcontractor"]).optional(),
+  leaderPersonId: zod.string().nullish(),
+  subcontractorId: zod.string().nullish(),
+  methods: zod
+    .array(zod.enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"]))
+    .optional(),
+  sortOrder: zod.number().min(updateSeasonSnowTeamBodySortOrderMin).optional(),
+  personIds: zod.array(zod.string()).optional(),
+  equipmentIds: zod.array(zod.string()).optional(),
+  seasonEquipmentIds: zod.array(zod.string()).optional(),
+  leaderReplacements: zod
+    .array(
+      zod.object({
+        teamId: zod.string().min(1),
+        personId: zod.string().min(1),
+      }),
+    )
+    .max(updateSeasonSnowTeamBodyLeaderReplacementsMax)
+    .optional()
+    .describe(
+      "Replacement leaders applied atomically when a person leaves another crew.",
+    ),
+});
+
+export const updateSeasonSnowTeamResponseNameMax = 200;
+
+export const updateSeasonSnowTeamResponseColorRegExp = new RegExp(
+  "^#[0-9a-fA-F]{6}$",
+);
+export const updateSeasonSnowTeamResponseSortOrderMin = 0;
+
+export const updateSeasonSnowTeamResponseLeaderReplacementsMax = 500;
+
+export const updateSeasonSnowTeamResponseMembersItemNameMax = 200;
+
+export const UpdateSeasonSnowTeamResponse = zod.object({
+  name: zod.string().min(1).max(updateSeasonSnowTeamResponseNameMax),
+  color: zod.string().regex(updateSeasonSnowTeamResponseColorRegExp).nullish(),
+  kind: zod.enum(["crew", "subcontractor"]),
+  leaderPersonId: zod.string().nullish(),
+  subcontractorId: zod.string().nullish(),
+  methods: zod
+    .array(zod.enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"]))
+    .optional(),
+  sortOrder: zod
+    .number()
+    .min(updateSeasonSnowTeamResponseSortOrderMin)
+    .optional(),
+  personIds: zod.array(zod.string()).optional(),
+  equipmentIds: zod.array(zod.string()).optional(),
+  seasonEquipmentIds: zod.array(zod.string()).optional(),
+  leaderReplacements: zod
+    .array(
+      zod.object({
+        teamId: zod.string().min(1),
+        personId: zod.string().min(1),
+      }),
+    )
+    .max(updateSeasonSnowTeamResponseLeaderReplacementsMax)
+    .optional()
+    .describe(
+      "Replacement leaders applied atomically when a person leaves another crew.",
+    ),
+  id: zod.string(),
+  companyId: zod.string(),
+  seasonId: zod.string(),
+  createdAt: zod.coerce.date().optional(),
+  updatedAt: zod.coerce.date().optional(),
+  propertyCount: zod.number(),
+  members: zod.array(
+    zod.object({
+      name: zod
+        .string()
+        .min(1)
+        .max(updateSeasonSnowTeamResponseMembersItemNameMax),
+      phone: zod.string().nullish(),
+      roles: zod
+        .array(
+          zod.enum(["shoveler", "truck_driver", "skid_driver", "atv_driver"]),
+        )
+        .optional(),
+      userId: zod.string().nullish(),
+      isActive: zod.boolean().optional(),
+      id: zod.string(),
+      companyId: zod.string(),
+      createdAt: zod.coerce.date().optional(),
+      updatedAt: zod.coerce.date().optional(),
+      team: zod
+        .union([
+          zod.object({
+            id: zod.string(),
+            name: zod.string(),
+            color: zod.string().nullish(),
+            leaderPersonId: zod.string().nullish(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+    }),
+  ),
+  equipment: zod.array(
+    zod.object({
+      id: zod.string(),
+      equipmentId: zod.string().nullish(),
+      seasonEquipmentId: zod.string().nullish(),
+      name: zod.string(),
+      snowRole: zod.string().nullish(),
+      status: zod.string(),
+      ownership: zod.enum(["owned", "rental", "subcontractor"]),
+      rentalTo: zod.coerce.date().nullish(),
+    }),
+  ),
+  subcontractor: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        name: zod.string(),
+        hasAppLogin: zod.boolean(),
+        coiFilePath: zod.string().nullish().describe("Presence marker only"),
+        coiExpiresOn: zod.coerce.date().nullish(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  warnings: zod.array(
+    zod.object({
+      code: zod.enum([
+        "missing_plow_truck",
+        "missing_skid_loader",
+        "missing_atv",
+        "equipment_in_repair",
+        "equipment_out_of_service",
+        "rental_ends_early",
+        "insurance_missing",
+        "insurance_expired",
+        "insurance_expiring",
+      ]),
+      name: zod.string().optional(),
+    }),
+  ),
+});
+
+export const DeleteSeasonSnowTeamParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const DeleteSeasonSnowTeamQueryParams = zod.object({
+  season: zod.coerce.string(),
+});
+
+export const DeleteSeasonSnowTeamHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
+export const CopySeasonSnowTeamsQueryParams = zod.object({
+  season: zod.coerce.string(),
+});
+
+export const CopySeasonSnowTeamsHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
+});
+
 export const getRevenuePlanPathYearMin = 2015;
 export const getRevenuePlanPathYearMax = 2100;
 

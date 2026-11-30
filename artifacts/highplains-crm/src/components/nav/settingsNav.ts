@@ -15,7 +15,7 @@ const item = (key: string, roles: readonly string[] = admin) => ({
 /** Ordered source of truth for every Settings destination, including standalone pages. */
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { labelKey: "settings.rail.sections.company", items: [
-    item("company"), item("documents"), item("seasons"), item("benchmarks"), item("crews"),
+    item("company"), item("documents"), item("seasons"), item("benchmarks"), item("crews"), item("subcontractors", ["admin", "office"]),
     item("property-management", ["admin", "office"]),
   ] },
   { labelKey: "settings.rail.sections.services", items: [
@@ -40,7 +40,7 @@ export function settingsRailFor(user: SettingsViewer): RailSection[] {
 }
 
 /** Standalone destinations are routed before SettingsPage, never rendered as stub tabs. */
-const standaloneKeys = new Set(["email-wording", "notification-templates", "shared-mailboxes", "qbo-customers", "service-calendar"]);
+const standaloneKeys = new Set(["email-wording", "notification-templates", "shared-mailboxes", "qbo-customers", "service-calendar", "subcontractors"]);
 export function settingsSectionFor(location: string, user: SettingsViewer): string {
   const requested = location.split("?")[0].split("/").filter(Boolean).at(-1);
   const validTabs = settingsRailFor(user).flatMap(section => section.items)

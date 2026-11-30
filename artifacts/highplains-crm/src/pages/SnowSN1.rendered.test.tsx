@@ -57,13 +57,13 @@ describe("URL season", () => {
 });
 
 describe("season equipment payload", () => {
-  it("normalizes blanks to null, drops rental fields for subcontractors, never links a subcontractor", () => {
-    const base = { name: " Rental skid ", makeModel: "", snowRole: "skid_loader" as const, rentalVendor: "  ", rentalRate: "$1,850 / month", rentalFrom: "", rentalTo: "2027-02-28" };
+  it("normalizes blanks to null, drops rental fields for subcontractors, links a subcontractor only for subcontractor rows", () => {
+    const base = { name: " Rental skid ", makeModel: "", snowRole: "skid_loader" as const, rentalVendor: "  ", rentalRate: "$1,850 / month", rentalFrom: "", rentalTo: "2027-02-28", subcontractorId: "sub1", notes: "  " };
     expect(seasonEquipmentPayload({ ...base, ownership: "rental" })).toEqual({
       name: "Rental skid", makeModel: null, snowRole: "skid_loader", ownership: "rental", rentalVendor: null, rentalRate: "$1,850 / month",
-      rentalFrom: null, rentalTo: "2027-02-28", subcontractorId: null });
+      rentalFrom: null, rentalTo: "2027-02-28", subcontractorId: null, notes: null });
     const sub = seasonEquipmentPayload({ ...base, ownership: "subcontractor" });
-    expect(sub.rentalRate).toBeNull(); expect(sub.rentalTo).toBeNull(); expect(sub.subcontractorId).toBeNull();
+    expect(sub.rentalRate).toBeNull(); expect(sub.rentalTo).toBeNull(); expect(sub.subcontractorId).toBe("sub1");
     expect(endsBeforeSeason({ ownership: "rental", rentalTo: "2027-02-28" }, { id: "s", name: "x", startDate: "2026-11-01", endDate: "2027-03-31" })).toBe(true);
   });
 });
@@ -89,6 +89,7 @@ describe("SnowEquipment page", () => {
       else if (url.startsWith("/api/snow/season-equipment") && method === "GET") data = co === "c1" ? [
         { id: "r1", companyId: "c1", seasonId: "s1", name: "Rental skid", makeModel: "CAT", snowRole: "skid_loader", ownership: "rental", rentalVendor: "Front Range", rentalRate: "$1", rentalFrom: "2026-12-01", rentalTo: "2027-02-28", subcontractorId: null, notes: null },
       ] : [];
+      else if ((url.startsWith("/api/snow/teams") || url === "/api/subcontractors") && method === "GET") data = [];
       return new Response(JSON.stringify(data), { status: 200 });
     }));
   });
@@ -149,16 +150,17 @@ describe("SN1 cache freshness", () => {
     expect(Number.isFinite(SNOW_QUERY_OPTIONS.staleTime)).toBe(true);
     expect(SNOW_QUERY_OPTIONS.refetchOnMount).toBe(true);
     const page = readFileSync(path.resolve(process.cwd(), "src/pages/SnowEquipment.tsx"), "utf8");
-    expect(page.match(/\.\.\.SNOW_QUERY_OPTIONS/g)?.length).toBe(2);
+    expect(page.match(/\.\.\.SNOW_QUERY_OPTIONS/g)?.length).toBe(4);
     expect(readFileSync(path.resolve(process.cwd(), "src/lib/snow.ts"), "utf8")).toMatch(/enabled: !!companyId,\s*\.\.\.SNOW_QUERY_OPTIONS/);
   });
   it("equipment saves mark both the Equipment cache and the Snow projection stale (role round-trip)", async () => {
     queryClient.clear();
     queryClient.setQueryData(["/api/snow/equipment", "c1"], []);
+    queryClient.setQueryData(["/api/snow/teams", "c1", "s1"], []);
     queryClient.setQueryData(["/api/equipment"], []);
     queryClient.setQueryData(["/api/equipment", "e1"], {});
     invalidateEquipmentProjections(queryClient);
-    for (const k of [["/api/snow/equipment", "c1"], ["/api/equipment"], ["/api/equipment", "e1"]])
+    for (const k of [["/api/snow/equipment", "c1"], ["/api/snow/teams", "c1", "s1"], ["/api/equipment"], ["/api/equipment", "e1"]])
       expect(queryClient.getQueryState(k)?.isInvalidated).toBe(true);
     for (const f of ["NewEquipment", "EquipmentDetail"]) {
       const src = readFileSync(path.resolve(process.cwd(), `src/pages/${f}.tsx`), "utf8");

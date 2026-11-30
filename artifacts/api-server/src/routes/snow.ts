@@ -6,6 +6,9 @@ import type { UserWithContext } from "../auth";
 import { companyToday } from "../lib/companyDay";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import { seasonEquipmentFields, seasonEquipmentPatch, rentalDatesValid } from "../lib/snowEquipmentValidation";
+import { registerSnowRosterRoutes, requireSnowSubcontractor, snowAction, subcontractorRouter } from "./snowRoster";
+import { lockSnowCompany } from "../services/snowTeams";
+import type { CompanyDocumentObjects } from "../services/companyDocumentObjects";
 
 const gate: RequestHandler = (req, res, next) => {
   if (!req.isAuthenticated?.()) { res.status(401).send("Not authenticated"); return; }
@@ -28,9 +31,16 @@ export function defaultSnowSeason(rows: Season[], today = companyToday()): Seaso
   return rows.filter(row => row.startDate && row.endDate && row.startDate <= today && row.endDate >= today)
     .sort((a, b) => b.startDate!.localeCompare(a.startDate!) || a.id.localeCompare(b.id))[0] ?? null;
 }
-export function registerSnowRoutes(app: Express): void {
+export function registerSnowRoutes(app: Express, dependencies: { insuranceObjects?: CompanyDocumentObjects } = {}): void {
   const router = Router();
   router.use(gate);
+  registerSnowRosterRoutes(router);
+  app.use("/api/subcontractors", gate, (req, res, next) => {
+    if (!["admin", "office"].includes(accessRole((req.user as UserWithContext).activeRole))) {
+      res.status(403).json({ message: "Insufficient permissions" }); return;
+    }
+    next();
+  }, subcontractorRouter(dependencies.insuranceObjects));
   router.get("/season", async (req, res): Promise<void> => {
     const companyId = (req.user as UserWithContext).activeCompanyId;
     if (req.query.season !== undefined && (typeof req.query.season !== "string" || !req.query.season)) {
@@ -65,26 +75,31 @@ export function registerSnowRoutes(app: Express): void {
       eq(snowSeasonEquipment.companyId, (req.user as UserWithContext).activeCompanyId),
       eq(snowSeasonEquipment.seasonId, String(req.query.season)))).orderBy(snowSeasonEquipment.name));
   });
-  router.post("/season-equipment", async (req, res): Promise<void> => {
+  router.post("/season-equipment", snowAction(async (req, res, companyId): Promise<void> => {
     const parsed = seasonEquipmentFields.safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ message: "Invalid season equipment", errors: parsed.error.issues }); return; }
     const data = parsed.data;
     if (!rentalDatesValid(data)) { res.status(400).json({ message: "Until must not be before From" }); return; }
-    const [row] = await db.insert(snowSeasonEquipment).values({
-      ...data, companyId: (req.user as UserWithContext).activeCompanyId, seasonId: String(req.query.season),
-      ...(data.ownership === "subcontractor" ? { rentalVendor: null, rentalRate: null, rentalFrom: null, rentalTo: null } : {}),
-    }).returning();
+    const row = await db.transaction(async tx => {
+      await lockSnowCompany(tx, companyId);
+      await requireSnowSubcontractor(tx, companyId, data.subcontractorId);
+      return (await tx.insert(snowSeasonEquipment).values({
+        ...data, companyId, seasonId: String(req.query.season),
+        ...(data.ownership === "subcontractor" ? { rentalVendor: null, rentalRate: null, rentalFrom: null, rentalTo: null } : { subcontractorId: null }),
+      }).returning())[0];
+    });
     res.status(201).json(row);
-  });
+  }));
   // Item URLs are used by the CRM. Collection PATCH/DELETE also accept a body
   // id, retaining the collection endpoint stated in the SN1 contract.
-  router.patch(["/season-equipment/:id", "/season-equipment"], async (req, res): Promise<void> => {
+  router.patch(["/season-equipment/:id", "/season-equipment"], snowAction(async (req, res, companyId): Promise<void> => {
     const id = req.params.id ?? req.body?.id;
     if (typeof id !== "string" || !id.trim()) { res.status(400).json({ message: "An equipment id is required" }); return; }
     const body = req.params.id ? req.body : Object.fromEntries(Object.entries(req.body ?? {}).filter(([key]) => key !== "id"));
     const parsed = seasonEquipmentPatch.safeParse(body);
     if (!parsed.success) { res.status(400).json({ message: "Invalid season equipment", errors: parsed.error.issues }); return; }
     const result = await db.transaction(async tx => {
+      await lockSnowCompany(tx, companyId);
       const scope = and(eq(snowSeasonEquipment.id, id),
         eq(snowSeasonEquipment.companyId, (req.user as UserWithContext).activeCompanyId),
         eq(snowSeasonEquipment.seasonId, String(req.query.season)));
@@ -92,23 +107,27 @@ export function registerSnowRoutes(app: Express): void {
       if (!current) return { status: 404, body: { message: "Season equipment not found" } };
       const changes = Object.fromEntries(Object.entries(parsed.data).filter(([, value]) => value !== undefined));
       const merged = { ...current, ...changes };
+      await requireSnowSubcontractor(tx, companyId, merged.subcontractorId);
       if (!rentalDatesValid(merged)) return { status: 400, body: { message: "Until must not be before From" } };
       const [row] = await tx.update(snowSeasonEquipment).set({
         ...changes, updatedAt: new Date(),
-        ...(merged.ownership === "subcontractor" ? { rentalVendor: null, rentalRate: null, rentalFrom: null, rentalTo: null } : {}),
+        ...(merged.ownership === "subcontractor" ? { rentalVendor: null, rentalRate: null, rentalFrom: null, rentalTo: null } : { subcontractorId: null }),
       }).where(scope).returning();
       return { status: 200, body: row };
     });
     res.status(result.status).json(result.body);
-  });
-  router.delete(["/season-equipment/:id", "/season-equipment"], async (req, res): Promise<void> => {
+  }));
+  router.delete(["/season-equipment/:id", "/season-equipment"], snowAction(async (req, res, companyId): Promise<void> => {
     const id = req.params.id ?? req.body?.id;
     if (typeof id !== "string" || !id.trim()) { res.status(400).json({ message: "An equipment id is required" }); return; }
-    const [row] = await db.delete(snowSeasonEquipment).where(and(eq(snowSeasonEquipment.id, id),
-      eq(snowSeasonEquipment.companyId, (req.user as UserWithContext).activeCompanyId),
-      eq(snowSeasonEquipment.seasonId, String(req.query.season)))).returning({ id: snowSeasonEquipment.id });
+    const row = await db.transaction(async tx => {
+      await lockSnowCompany(tx, companyId);
+      return (await tx.delete(snowSeasonEquipment).where(and(eq(snowSeasonEquipment.id, id),
+        eq(snowSeasonEquipment.companyId, companyId),
+        eq(snowSeasonEquipment.seasonId, String(req.query.season)))).returning({ id: snowSeasonEquipment.id }))[0];
+    });
     if (!row) { res.status(404).json({ message: "Season equipment not found" }); return; }
     res.sendStatus(204);
-  });
+  }));
   app.use("/api/snow", router);
 }

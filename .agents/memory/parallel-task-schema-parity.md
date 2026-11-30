@@ -27,3 +27,17 @@ deleting that work.
 
 **How to apply:** Record the exact approved scope and evidence, keep the default
 checker strict, and restore ordinary validation after the authorized one-off run.
+
+Keep the ordinary validation command in the committed final configuration.
+Do not point it at an ignored local script and rely on cleanup during or after
+completion to restore it.
+
+**Why:** Completion review can capture the temporary workflow registration
+before cleanup; the resulting clean checkout cannot execute an ignored script.
+Attempts to coordinate restoration while completion runs did not make that
+registration safe to ship.
+
+**How to apply:** Restore the normal command before the final completion
+attempt. If strict parity is still blocked by another branch's unmerged objects
+and no clean final-state exception mechanism is available, report the blocker
+and let the owning work merge rather than repeatedly registering local gates.
