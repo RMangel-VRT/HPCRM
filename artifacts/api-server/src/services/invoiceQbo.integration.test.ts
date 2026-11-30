@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 const fx = vi.hoisted(() => ({ request: vi.fn(), render: vi.fn(), failIssue: false }));
 vi.mock("./qboClient", async original => ({ ...await original<typeof import("./qboClient")>(), qboRequest: fx.request }));
@@ -16,7 +16,7 @@ import { companies, customers, settings, invoices, invoiceLines, invoiceEvents, 
 import { db, pool } from "../db";
 import { createDraftInvoice, createInvoiceLine, patchDraftInvoice, patchInvoiceLine, cancelDraftInvoice } from "./invoices";
 import { readInvoice } from "./invoiceReads";
-import { pushInvoice, voidInvoice } from "./invoiceQbo";
+import { pushInvoice, qboRequestId, voidInvoice } from "./invoiceQbo";
 import { ensureIssuedInvoicePdf, issuedInvoicePdfs, readIssuedInvoicePdf } from "./invoiceIssuedPdf";
 import { ObjectNotFoundError, ObjectStorageService } from "../objectStorage";
 import { logger } from "../lib/logger";
@@ -89,6 +89,14 @@ async function fresh(discount = false) {
   return readInvoice(companyId, draft.id);
 }
 const push = (id: string) => pushInvoice(companyId, null, id, { acknowledgeWarnings: true });
+afterEach(() => {
+  for (const call of fx.request.mock.calls.filter(c => c[1] === "POST")) {
+    const id = new URL(`https://fixture.invalid${call[2]}`).searchParams.get("requestid")!;
+    expect(id).toMatch(/^[a-f0-9]{40}$/);
+    expect(encodeURIComponent(id)).toBe(id);
+    expect(encodeURIComponent(id).length).toBeLessThanOrEqual(50);
+  }
+});
 describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreSQL)", { timeout: 20000 }, () => {
   it.each([false, true])("issues discounted=%s atomically and stores the PDF once", async discount => {
     const draft = await fresh(discount);
@@ -103,7 +111,11 @@ describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreS
     expect((await readIssuedInvoicePdf(companyId, draft.id)).buffer.toString()).toContain("%PDF");
     const events = await db.select().from(invoiceEvents).where(and(eq(invoiceEvents.invoiceId, draft.id), eq(invoiceEvents.kind, "pushed")));
     expect(events).toHaveLength(1);
-    expect(await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.invoiceId, draft.id))).toMatchObject([{ status: "succeeded" }]);
+    const key = `inv:${draft.id}:r0:create`;
+    expect(await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.invoiceId, draft.id)))
+      .toMatchObject([{ status: "succeeded", idempotencyKey: key }]);
+    const write = fx.request.mock.calls.find(c => c[1] === "POST")!;
+    expect(new URL(`https://fixture.invalid${write[2]}`).searchParams.get("requestid")).toBe(qboRequestId(key));
   });
   it("adopts after a timeout without posting again; freezes uncertain drafts", async () => {
     const draft = await fresh(true); timeout = true;
@@ -305,6 +317,12 @@ describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreS
     stale = true;
     const voided = await voidInvoice(companyId, null, draft.id, { reason: "Test correction" });
     expect(voided.status).toBe("void"); expect(voided.lines.every(l => !l.live)).toBe(true); expect(voids).toBe(2);
+    const key = `inv:${draft.id}:r0:void`;
+    const writes = fx.request.mock.calls.filter(c => String(c[2]).includes("operation=void"));
+    expect(writes.map(c => new URL(`https://fixture.invalid${c[2]}`).searchParams.get("requestid")))
+      .toEqual([qboRequestId(key), qboRequestId(key)]);
+    expect(await db.select().from(invoiceQboPushes).where(and(eq(invoiceQboPushes.invoiceId, draft.id), eq(invoiceQboPushes.operation, "void"))))
+      .toMatchObject([{ idempotencyKey: key }]);
     expect((await db.select().from(invoiceEvents).where(and(eq(invoiceEvents.invoiceId, draft.id), eq(invoiceEvents.kind, "voided"))))[0].detail)
       .toEqual({ reason: "Test correction" });
     expect((await db.select().from(tickets).where(eq(tickets.id, ticket.id)))[0].invoiceNumber).toBeNull();

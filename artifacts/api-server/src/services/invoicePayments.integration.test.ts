@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 const fx = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("./qboClient", async original => ({ ...await original<typeof import("./qboClient")>(), qboRequest: fx.request }));
@@ -60,6 +60,14 @@ beforeEach(async () => {
     remote.set(body.Id, updated);
     return answer({ Invoice: updated });
   });
+});
+afterEach(() => {
+  for (const call of fx.request.mock.calls.filter(c => c[1] === "POST")) {
+    const id = new URL(`https://fixture.invalid${call[2]}`).searchParams.get("requestid")!;
+    expect(id).toMatch(/^[a-f0-9]{40}(?:-\d+)?$/);
+    expect(encodeURIComponent(id)).toBe(id);
+    expect(encodeURIComponent(id).length).toBeLessThanOrEqual(50);
+  }
 });
 async function issued(over: Partial<typeof invoices.$inferInsert> = {}) {
   const n = ++seq, qboId = `remote-${n}`;

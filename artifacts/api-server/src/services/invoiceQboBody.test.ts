@@ -1,7 +1,31 @@
 import { describe, expect, it } from "vitest";
 import type { InvoiceDetailDto } from "@workspace/db/invoice-contracts";
 import { buildInvoiceQboBody, centsDollars, dollarsCents } from "./invoiceQboBody";
-import { invoiceQboMirrors } from "./invoiceQbo";
+import { invoiceQboMirrors, qboRequestId } from "./invoiceQbo";
+
+describe("QuickBooks encoded request IDs", () => {
+  it("uses the first 40 lowercase SHA-256 hex characters even for short keys", () => {
+    expect(qboRequestId("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a3");
+    expect(qboRequestId("abc", 0)).toBe("ba7816bf8f01cfea414140de5dae2223b00361a3-0");
+    expect(qboRequestId("abc", 1)).not.toBe(qboRequestId("abc", 0));
+    expect(qboRequestId("different")).not.toBe(qboRequestId("abc"));
+  });
+  it.each(["create", "void", "update"])("keeps %s IDs stable and URL-safe for retries 0–999", operation => {
+    const key = `inv:12345678-1234-1234-1234-123456789abc:r999:${operation}`;
+    const base = qboRequestId(key);
+    expect(base).toMatch(/^[a-f0-9]{40}$/);
+    expect(base).toBe(qboRequestId(key));
+    expect(encodeURIComponent(base)).toBe(base);
+    for (let retry = 0; retry <= 999; retry++) {
+      const id = qboRequestId(key, retry);
+      expect(id).toBe(`${base}-${retry}`);
+      expect(id).toBe(qboRequestId(key, retry));
+      expect(id).toMatch(/^[A-Za-z0-9-]+$/);
+      expect(encodeURIComponent(id)).toBe(id);
+      expect(encodeURIComponent(id).length).toBeLessThanOrEqual(50);
+    }
+  });
+});
 const detail = (over: object = {}) => ({
   id: "invoice-proof", revision: 2, number: "PR-1001", title: "Property work", memo: "Use west gate", poNumber: "TEST-1", txnDate: null,
   laborDiscountCents: 1, laborDiscountKind: "percent", laborDiscountValue: 1000, laborDiscountLabel: "Winter labor discount",

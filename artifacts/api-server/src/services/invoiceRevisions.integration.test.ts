@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 const fx = vi.hoisted(() => ({ request: vi.fn(), render: vi.fn(), rollback: false }));
 vi.mock("./qboClient", async original => ({ ...await original<typeof import("./qboClient")>(), qboRequest: fx.request }));
@@ -17,7 +17,7 @@ import { companies, customers, settings, invoices, invoiceLines, invoiceEvents, 
   tickets, ticketTypes, ticketTypeStatuses, campaigns, campaignItems, pool as schemaPool } from "@workspace/db";
 import { db, pool } from "../db";
 import { createDraftInvoice, createInvoiceLine, patchInvoiceLine, deleteInvoiceLine, patchDraftInvoice, reviseInvoice, cancelDraftInvoice } from "./invoices";
-import { pushInvoice, updateQboInvoice, voidInvoice } from "./invoiceQbo";
+import { pushInvoice, qboRequestId, updateQboInvoice, voidInvoice } from "./invoiceQbo";
 import { readInvoice, listInvoices, readInvoiceEvents } from "./invoiceReads";
 import { pullPayments } from "./invoicePayments";
 import { previewMonthlyRun } from "./invoiceMonthly";
@@ -73,7 +73,7 @@ beforeEach(() => {
     }
     expect(method).toBe("POST");
     const requestId = new URL(`https://fixture.invalid${path}`).searchParams.get("requestid")!;
-    expect(requestId.length).toBeLessThanOrEqual(50);
+    expect(encodeURIComponent(requestId).length).toBeLessThanOrEqual(50);
     // Any accidental create fails the entire test, not just a post-count assertion.
     expect(body.sparse).toBe(true); expect(body.Id).toBeTruthy(); expect(body).not.toHaveProperty("TxnDate");
     if (replayedUpdates.has(requestId)) return response({ Invoice: replayedUpdates.get(requestId) });
@@ -89,6 +89,14 @@ beforeEach(() => {
     if (timeout) { timeout = false; throw new Error("Lost response"); }
     return response({ Invoice: updated });
   });
+});
+afterEach(() => {
+  for (const call of fx.request.mock.calls.filter(c => c[1] === "POST")) {
+    const id = new URL(`https://fixture.invalid${call[2]}`).searchParams.get("requestid")!;
+    expect(id).toMatch(/^[a-f0-9]{40}-\d+$/);
+    expect(encodeURIComponent(id)).toBe(id);
+    expect(encodeURIComponent(id).length).toBeLessThanOrEqual(50);
+  }
 });
 async function issued(over: Partial<typeof invoices.$inferInsert> = {}) {
   const n = ++seq, qboId = `invoice-${n}`, number = `${over.invoicePrefix ?? "PR"}-${n}`;
@@ -240,7 +248,7 @@ describe("IC9 real PostgreSQL lifecycle and mocked transport", { timeout: 120000
     const calls = fx.request.mock.calls.filter(c => c[1] === "POST");
     expect(calls).toHaveLength(2);
     const requestIds = calls.map(c => new URL(`https://fixture.invalid${c[2]}`).searchParams.get("requestid")!);
-    expect(requestIds[0]).toMatch(/^upd:[A-Za-z0-9_-]{43}-0$/);
+    expect(requestIds[0]).toBe(qboRequestId(`inv:${draft.id}:r1:update`, 0));
     expect(requestIds[1]).toBe(requestIds[0].slice(0, -1) + "1");
     expect((await get(draft.id)).status).toBe("issued");
   });

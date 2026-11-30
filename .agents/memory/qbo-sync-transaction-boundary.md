@@ -47,3 +47,17 @@ stored ID a different meaning.
 
 **How to apply:** Require successful issuance provenance and compare its realm
 and environment before any void read or write. Missing provenance fails closed.
+
+QuickBooks' 50-character request-ID limit applies to the URL-encoded value, not
+just the raw key. Durable local claim keys and wire request IDs serve different
+purposes; shortening the latter must remain deterministic across recovery.
+
+**Why:** The owner supplied a live validation fault where colon escaping expanded
+an otherwise short invoice key beyond QuickBooks' limit. The owner confirmed
+all prior production creates had been definitively rejected, authorizing the
+initial wire-ID switch without a legacy compatibility branch.
+
+**How to apply:** Measure encoded IDs in transport assertions. Future changes
+to the wire-ID scheme must assess already accepted and uncertain operations;
+the original no-compatibility authorization is not permission to change IDs
+again after successful issuance.

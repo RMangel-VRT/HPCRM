@@ -172,7 +172,7 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
         // No lookup result does NOT prove a timed-out create was never received.
         if (!claim.mayCreate) throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
         writeStarted = true;
-        created = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(current.idempotencyKey)}`, snapshot.body, current, "create");
+        created = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(qboRequestId(current.idempotencyKey))}`, snapshot.body, current, "create");
         raw = created.Invoice;
       }
       if (!raw || !owned(raw, snapshot)) throw invalidReply(companyId, current, created, "create");
@@ -216,11 +216,11 @@ async function assertNoSend(tx: AppTransaction, companyId: string, id: string) {
     eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, id), inArray(invoiceSends.status, ["pending", "uncertain"]))).limit(1);
   if (sending) throw new InvoiceError(409, "INVOICE_EMAIL_IN_PROGRESS");
 }
-/** QBO caps requestid at 50 characters. Keep legacy short keys unchanged,
- * while retaining the full, specified durable key in our own attempt record. */
-function updateRequestId(key: string, retry: number) {
-  const original = `${key}-${retry}`;
-  return original.length <= 50 ? original : `upd:${createHash("sha256").update(key).digest("base64url")}-${retry}`;
+/** QBO counts the encoded requestid toward its 50-character limit.
+ * Hex stays URL-safe; the full durable key remains in our attempt record. */
+export function qboRequestId(key: string, retry?: number): string {
+  const hash = createHash("sha256").update(key).digest("hex").slice(0, 40);
+  return retry === undefined ? hash : `${hash}-${retry}`;
 }
 /** Replaces composition on the SAME remote Id. A committed request and stable
  * requestid survive timeout/rollback; retries never call the create path. */
@@ -298,7 +298,7 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       for (;;) {
         try {
           writeStarted = true;
-          updated = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(updateRequestId(attempt.idempotencyKey, snapshot.retry))}`, snapshot.body, attempt, "update");
+          updated = await remote(companyId, "POST", `/invoice?requestid=${encodeURIComponent(qboRequestId(attempt.idempotencyKey, snapshot.retry))}`, snapshot.body, attempt, "update");
           raw = updated.Invoice;
           break;
         } catch (error) {
@@ -398,7 +398,7 @@ export async function voidInvoice(companyId: string, actorId: string | null, id:
       let current = await fetchCurrent();
       for (let retry = 0; ; retry++) {
         try {
-          const result = await remote(companyId, "POST", `/invoice?operation=void&requestid=${encodeURIComponent(claim.idempotencyKey)}`,
+          const result = await remote(companyId, "POST", `/invoice?operation=void&requestid=${encodeURIComponent(qboRequestId(claim.idempotencyKey))}`,
             { Id: invoice.qboInvoiceId, SyncToken: current.SyncToken }, claim, "void");
           if (result.Invoice?.Id !== invoice.qboInvoiceId) throw invalidReply(companyId, claim, result, "void");
           break;
