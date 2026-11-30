@@ -1,8 +1,11 @@
 import { sql } from "drizzle-orm";
 import { pgTable, varchar, text, integer, numeric, boolean, timestamp, date, jsonb, unique, uniqueIndex, index, check, type AnyPgColumn, primaryKey, foreignKey } from "drizzle-orm/pg-core";
-import { companies, customers, users, emailLogs, agreementTerms, communications } from "./schema";
+import { companies, customers, users, emailLogs, agreementTerms, communications, plantCatalogItems, hardscapeCatalogItems } from "./schema";
+import { irrigationCatalogItems } from "./irrigation";
+import { estimateQuickItems } from "./estimateSetup";
+import type { ESTIMATE_LINE_TYPES } from "../estimateContracts";
 import type { EstimateDiscountKind } from "../estimateContracts";
-import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES } from "../invoiceContracts";
+import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES, type InvoiceRateSource } from "../invoiceContracts";
 export * from "../invoiceContracts";
 
 const id = () => varchar("id").notNull().default(sql`gen_random_uuid()`);
@@ -83,8 +86,13 @@ export const invoiceLines = pgTable("invoice_lines", {
   // Captured billed value; calculateExtendedCents is the sole calculated writer.
   amountCents: integer("amount_cents"),
   rateKey: text("rate_key"), termId: varchar("term_id"),
-  rateSource: text("rate_source").$type<"contract" | "rate_card" | "quoted" | "estimate">(),
+  rateSource: text("rate_source").$type<InvoiceRateSource>(),
   resolvedRateCents: integer("resolved_rate_cents"),
+  // IC12: estimate line identity. NULL line_type = legacy line, edited like custom.
+  lineType: text("line_type").$type<typeof ESTIMATE_LINE_TYPES[number]>(), detail: text("detail"),
+  plantCatalogItemId: varchar("plant_catalog_item_id"), hardscapeCatalogItemId: varchar("hardscape_catalog_item_id"),
+  irrigationCatalogItemId: varchar("irrigation_catalog_item_id"), quickItemId: varchar("quick_item_id"),
+  unitCostCents: integer("unit_cost_cents"),
   sourceType: text("source_type").notNull().default("manual").$type<typeof INVOICE_SOURCE_TYPES[number]>(),
   sourceId: varchar("source_id"), sourceLabel: text("source_label"), live: boolean("live").notNull().default(true),
   addedById: user("added_by_id"), ...times(),
@@ -94,7 +102,13 @@ export const invoiceLines = pgTable("invoice_lines", {
   check("invoice_lines_category_check", sql`${t.category} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services')`),
   check("invoice_lines_quantity_check", sql`${t.quantity} IS NULL OR ${t.quantity} > 0`),
   check("invoice_lines_rate_cents_check", sql`${t.rateCents} IS NULL OR ${t.rateCents} >= 0`),
-  check("invoice_lines_rate_source_check", sql`${t.rateSource} IS NULL OR ${t.rateSource} IN ('contract','rate_card','quoted','estimate')`),
+  check("invoice_lines_rate_source_v2_check", sql`${t.rateSource} IS NULL OR ${t.rateSource} IN ('contract','rate_card','quoted','estimate','catalog','quick_list','manual')`),
+  check("invoice_lines_line_type_check", sql`${t.lineType} IS NULL OR ${t.lineType} IN ('plant','hardscape','irrigation','labor','service','equipment','fee','custom')`),
+  check("invoice_lines_unit_cost_check", sql`${t.unitCostCents} IS NULL OR ${t.unitCostCents} >= 0`),
+  foreignKey({ name: "invoice_lines_plant_catalog_item_id_fkey", columns: [t.plantCatalogItemId], foreignColumns: [plantCatalogItems.id] }).onDelete("set null"),
+  foreignKey({ name: "invoice_lines_hardscape_catalog_item_id_fkey", columns: [t.hardscapeCatalogItemId], foreignColumns: [hardscapeCatalogItems.id] }).onDelete("set null"),
+  foreignKey({ name: "invoice_lines_irrigation_catalog_item_id_fkey", columns: [t.irrigationCatalogItemId], foreignColumns: [irrigationCatalogItems.id] }).onDelete("set null"),
+  foreignKey({ name: "invoice_lines_quick_item_id_fkey", columns: [t.quickItemId], foreignColumns: [estimateQuickItems.id] }).onDelete("set null"),
   check("invoice_lines_resolved_rate_check", sql`${t.resolvedRateCents} IS NULL OR ${t.resolvedRateCents} >= 0`),
   foreignKey({ name: "invoice_lines_term_id_fkey", columns: [t.termId], foreignColumns: [agreementTerms.id] }).onDelete("set null"),
   check("invoice_lines_check", sql`(${t.amountCents} IS NULL) = (${t.quantity} IS NULL OR ${t.rateCents} IS NULL)`),

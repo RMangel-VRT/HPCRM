@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { unitLabel } from "@/lib/estimateUnits";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -10,7 +10,7 @@ import {
   DEFAULT_UMBRELLA, FREE_UNITS, UMBRELLAS, validQuantity,
   type EstimateLineType, type EstimateUmbrella,
 } from "@/lib/estimateBuilder";
-import { idPart, pickerFetch, pickerQueryKey, pickerRows, type PickerRow, type PickerLinePreview } from "@/lib/pickerSources";
+import { PickerApiContext, idPart, pickerKeyFor, pickerQueryKey, pickerRows, type PickerRow, type PickerLinePreview } from "@/lib/pickerSources";
 import { CustomForm } from "@/components/estimates/CustomLineForm";
 import { RequiredMark } from "@/components/estimates/RequiredMark";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,17 @@ interface DialogProps {
   type: EstimateLineType | null; sectionId: string; customerId: string; companyId: string; initial?: AddLineInitial;
   onClose: () => void; onSubmit: (body: AddLineBody, preview?: PickerLinePreview) => Promise<boolean>;
   onSubmitCustom?: (body: AddLineBody, preview?: PickerLinePreview) => Promise<AddLineResult>;
+  /** Invoices only: umbrellas the document allows. Estimates omit it and offer every umbrella. */
+  allowedUmbrellas?: readonly EstimateUmbrella[];
+  /** Invoices only: extra Custom categories with no estimate umbrella (MA/SN contract categories). */
+  extraCategories?: readonly string[];
+}
+/** A picker row is addable when its resolved umbrella (or its type's default) is allowed. */
+export function rowAllowed(type: EstimateLineType, row: PickerRow, allowed?: readonly EstimateUmbrella[]): boolean {
+  if (!allowed || row.free) return true;
+  const umbrella = row.preview?.umbrellaKey ?? (type === "plant" ? "plants" : type === "hardscape" ? "landscape_materials"
+    : type === "irrigation" ? "irrigation_materials" : type === "labor" ? null : DEFAULT_UMBRELLA[type]);
+  return !!umbrella && allowed.includes(umbrella);
 }
 
 export function AddLineDialog(props: DialogProps) {
@@ -52,8 +63,9 @@ export function AddLineDialog(props: DialogProps) {
   );
 }
 
-function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, onSubmit }: DialogProps & { type: EstimateLineType }) {
+function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, onSubmit, allowedUmbrellas }: DialogProps & { type: EstimateLineType }) {
   const { t, i18n } = useTranslation();
+  const api = useContext(PickerApiContext);
   const lang = i18n.language;
   const { user } = useAuth();
   const scopeKey = [user?.activeCompanyId, user?.id, user?.activeRole] as const;
@@ -75,15 +87,16 @@ function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, 
 
   const filters = { search, category, brand, customerId };
   const q = useQuery<unknown>({
-    queryKey: pickerQueryKey(type, scopeKey, filters),
+    queryKey: pickerKeyFor(api, pickerQueryKey(type, scopeKey, filters)),
     staleTime: 30_000,
     enabled: !freeMode,
-    queryFn: ({ signal }) => pickerFetch(type, filters, companyId, signal),
+    queryFn: ({ signal }) => api.fetch(type, filters, companyId, signal),
   });
 
-  const { rows, categories, brands, serviceCats } = useMemo(
-    () => pickerRows(type, q.data, { search, category, t, lang, withFree: true }),
-    [q.data, type, search, category, lang, t]);
+  const { rows, categories, brands, serviceCats } = useMemo(() => {
+    const projected = pickerRows(type, q.data, { search, category, t, lang, withFree: true });
+    return allowedUmbrellas ? { ...projected, rows: projected.rows.filter((r) => rowAllowed(type, r, allowedUmbrellas)) } : projected;
+  }, [q.data, type, search, category, lang, t, allowedUmbrellas]);
 
   useEffect(() => { setHighlight(0); }, [rows.length, search, category, brand]);
   useEffect(() => {
@@ -130,7 +143,7 @@ function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, 
 
   const title = t(`estimateBuilder.picker.title.${type}`);
   if (freeMode) {
-    return <FreeForm type={type} title={title} pending={pending} quantity={quantity} setQuantity={setQuantity} qtyError={qtyError}
+    return <FreeForm type={type} title={title} allowedUmbrellas={allowedUmbrellas} pending={pending} quantity={quantity} setQuantity={setQuantity} qtyError={qtyError}
       onBack={() => setFreeMode(false)} onCancel={onClose}
       onSubmit={(fields) => void submit(fields)} />;
   }
@@ -229,7 +242,8 @@ function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, 
   );
 }
 
-function FreeForm({ type, title, pending, quantity, setQuantity, qtyError, onBack, onCancel, onSubmit }: {
+function FreeForm({ type, title, pending, quantity, setQuantity, qtyError, onBack, onCancel, onSubmit, allowedUmbrellas }: {
+  allowedUmbrellas?: readonly EstimateUmbrella[];
   type: EstimateLineType; title: string; pending: boolean; quantity: string; setQuantity: (v: string) => void; qtyError: string | null;
   onBack?: () => void; onCancel: () => void; onSubmit: (fields: Record<string, unknown>) => void;
 }) {
@@ -238,7 +252,9 @@ function FreeForm({ type, title, pending, quantity, setQuantity, qtyError, onBac
   const [detail, setDetail] = useState("");
   const [unit, setUnit] = useState<string>(type === "fee" || type === "custom" ? "EA" : type === "service" ? "1,000 SF" : "HR");
   const [rate, setRate] = useState("");
-  const [umbrella, setUmbrella] = useState<EstimateUmbrella>(DEFAULT_UMBRELLA[type as "service" | "equipment" | "fee" | "custom"] ?? "landscape_materials");
+  const umbrellas = allowedUmbrellas ? UMBRELLAS.filter((u) => allowedUmbrellas.includes(u)) : UMBRELLAS;
+  const preferred = DEFAULT_UMBRELLA[type as "service" | "equipment" | "fee" | "custom"] ?? "landscape_materials";
+  const [umbrella, setUmbrella] = useState<EstimateUmbrella>(umbrellas.includes(preferred) ? preferred : umbrellas[0] ?? preferred);
   const [errs, setErrs] = useState<{ name?: string; rate?: string }>({});
 
   function submit(e: FormEvent) {
@@ -290,7 +306,7 @@ function FreeForm({ type, title, pending, quantity, setQuantity, qtyError, onBac
         <div className="grid gap-1">
           <Label htmlFor="free-umbrella">{t("estimateBuilder.picker.umbrella")}</Label>
           <select id="free-umbrella" className={sel} value={umbrella} onChange={(e) => setUmbrella(e.target.value as EstimateUmbrella)} data-testid="select-free-umbrella">
-            {UMBRELLAS.map((u) => <option key={u} value={u}>{t(`qboSetup.umbrella.${u}`)}</option>)}
+            {umbrellas.map((u) => <option key={u} value={u}>{t(`qboSetup.umbrella.${u}`)}</option>)}
           </select>
         </div>
         <DialogFooter className="gap-2">

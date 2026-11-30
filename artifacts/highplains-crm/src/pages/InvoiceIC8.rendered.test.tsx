@@ -29,7 +29,6 @@ import { queryClient } from "@/lib/queryClient";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { InvoicingHub } from "./InvoicingHub";
 import InvoiceEditorPage from "./InvoiceEditor";
-import { moveWithinGroup } from "@/components/invoices/InvoiceLinesCard";
 import { EditQuotedPriceField, EstimateInvoicingPanel, TicketInvoicingCard } from "@/components/invoices/TicketInvoicing";
 import { quotedPriceMode, splitDollarFigures } from "@/lib/invoiceSources";
 import { ChangeOrderNotice, ChangeOrdersSection, SupplementalContext } from "@/components/invoices/InvoiceChangeOrders";
@@ -188,6 +187,11 @@ function mount(el: React.ReactNode, path = "/") {
 function mountEditor() {
   return mount(<Route path="/dashboard/invoicing/invoices/:id" component={InvoiceEditorPage} />, "/dashboard/invoicing/invoices/i1");
 }
+function openLineMenu(id: string) {
+  const trigger = screen.getByTestId(`button-line-menu-${id}`);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
+}
 const sent = (method: string, url: string) => fx.request.mock.calls.filter((c) => c[0] === method && c[1] === url);
 const job = (over: Record<string, unknown> = {}) => ({ id: "t1", title: "Replace 3 dead junipers", typeName: "Task", statusName: "Ready to invoice",
   completedAt: T, workCompletedDate: "2026-11-20T19:00:00.000Z", quotedPriceCents: 45000, quotedBy: "Randy", quotedAt: T, quoteChanged: false,
@@ -276,8 +280,9 @@ describe("IC8 draft editor", () => {
     const notes = screen.getAllByTestId(/^pricing-note-/).map((n) => n.dataset.testid);
     expect(notes).toEqual(["pricing-note-n2", "pricing-note-n1"]);
     expect(screen.getAllByTestId("highlight-dollar").map((m) => m.textContent)).toEqual(["$450", "$1,200.50"]);
-    expect(screen.queryByTestId("button-line-delete-l1")).toBeNull();
-    expect(screen.getByTestId("button-line-delete-l2")).toBeTruthy();
+    openLineMenu("l1");
+    expect(await screen.findByTestId("menu-duplicate-l1")).toBeTruthy();
+    expect(screen.queryByTestId("menu-remove-line-l1")).toBeNull();
   });
   it("quoted price change shows Apply and posts apply-quote", async () => {
     let cur = inv({ sourceJob: job({ quotedPriceCents: 52000, quoteChanged: true }), lines: [line("l1", { sourceType: "ticket" })] });
@@ -307,29 +312,25 @@ describe("IC8 draft editor", () => {
     await waitFor(() => expect(screen.queryByTestId("banner-estimate-mismatch")).toBeNull());
     expect(sent("POST", "/api/invoices/i1/acknowledge-estimate-total")[0][2]).toEqual({ note: "Customer dropped one shrub" });
   });
-  it("sectioned invoice groups by section and new lines pick a section", async () => {
+  it("sectioned invoice shows one card per section, each with its own search", async () => {
     const cur = inv({ lines: [line("a", { sectionLabel: "Front entrance", sourceType: "estimate_line" }), line("b", { displayOrder: 1, sectionLabel: "Mailboxes", category: "plants", sourceType: "estimate_line" })] });
-    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1/events": [], "GET /api/invoices/i1": cur,
-      "POST /api/invoices/i1/lines": () => cur });
+    routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1/events": [], "GET /api/invoices/i1": cur });
     mountEditor();
-    await screen.findByTestId("group-section-Front entrance");
-    expect(screen.getByTestId("group-section-Mailboxes")).toBeTruthy();
-    expect(screen.getByTestId("text-section-total-Front entrance").textContent).toBe("$170.00");
-    expect(screen.queryByTestId("group-landscape_labor")).toBeNull();
-    const trigger = screen.getByTestId("button-add-line");
-    trigger.focus();
-    fireEvent.keyDown(trigger, { key: "Enter" });
-    fireEvent.click(await screen.findByTestId("item-add-line-section-Additional work"));
-    await waitFor(() => expect(sent("POST", "/api/invoices/i1/lines")).toHaveLength(1));
-    expect(sent("POST", "/api/invoices/i1/lines")[0][2]).toMatchObject({ sectionLabel: "Additional work" });
+    await screen.findByTestId("card-section-section:Front entrance");
+    expect(screen.getByTestId("card-section-section:Mailboxes")).toBeTruthy();
+    expect(screen.getByTestId("text-section-subtotal-section:Front entrance").textContent).toBe("$170.00");
+    expect(screen.getByTestId("bar-add-section:Front entrance")).toBeTruthy();
+    expect(screen.getByTestId("bar-add-section:Mailboxes")).toBeTruthy();
+    expect(screen.queryByTestId("bar-add-invoice")).toBeNull();
   });
-  it("category invoices are unchanged: category groups, editable location, no section key", async () => {
+  it("category invoices group by category with one shared search and an editable location", async () => {
     routes({ "GET /api/invoices/feature": { enabled: true }, "GET /api/invoices/i1/events": [], "GET /api/invoices/i1": inv() });
     mountEditor();
-    await screen.findByTestId("group-landscape_labor");
+    expect((await screen.findByTestId("text-section-name-landscape_labor")).textContent).toBe("Landscape labor");
+    expect(screen.getByTestId("bar-add-invoice")).toBeTruthy();
+    expect(screen.queryByTestId("bar-add-landscape_labor")).toBeNull();
     expect(screen.getByTestId("input-work-location-label")).toBeTruthy();
     expect(screen.queryByTestId("card-source-job")).toBeNull();
-    expect(moveWithinGroup([line("x"), line("y", { displayOrder: 1 })] as never, "y", -1)).toEqual(["y", "x"]);
   });
 });
 

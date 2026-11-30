@@ -59,9 +59,9 @@ export function readinessItems(invoice: InvoiceDetailDto, t: (k: string, o?: Rec
 export function ReadinessCard({ invoice }: { invoice: InvoiceDetailDto }) {
   const { t } = useTranslation();
   const items = readinessItems(invoice, t, (ids) => {
-    const el = document.getElementById(`invoice-line-${ids[0]}`);
+    const el = [...document.querySelectorAll<HTMLElement>("[data-testid^='row-line-']")].find((x) => x.dataset.testid === `row-line-${ids[0]}`);
     el?.scrollIntoView?.({ behavior: "smooth", block: "center" });
-    el?.querySelector<HTMLInputElement>("input[data-testid^='input-line-rate']")?.focus();
+    el?.querySelector<HTMLInputElement>("input[data-testid^='input-rate-']")?.focus();
   });
   return (
     <section className={card} data-testid="card-readiness">

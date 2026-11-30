@@ -8,6 +8,7 @@ import { requireInvoice, InvoiceError } from "./invoiceErrors";
 import { invoicePayload } from "./invoiceReads";
 import { readDocumentSettings } from "./documentSettings";
 import { coloradoDate } from "./estimatePdf";
+import { customerSafeDetail } from "./documents/customerSafeDetail";
 import { categoryLabel } from "./documents/categories";
 import { invoiceDocumentHtml } from "./documents/invoice";
 import { renderDocumentPdf } from "./documents/render";
@@ -26,7 +27,7 @@ export interface InvoiceDocumentModel {
   preTaxTotalCents?: number;
   discounts?: { kind: "labor" | "total"; label: string; displayValue: string | null; cents: number }[];
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
-  groups: { label: string; lines: { description: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null }[] }[];
+  groups: { label: string; lines: { description: string; detail?: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null }[] }[];
   sectioned?: boolean;
 }
 function snapshot(value: unknown): { name: string; address: string } | null {
@@ -49,7 +50,9 @@ export function buildInvoiceDocumentModel(detail: InvoiceDetailDto, display: Inv
     const label = sectioned ? line.sectionLabel || "Additional work" : categoryLabel(line.category);
     let group = groups.find(g => g.label === label);
     if (!group) { group = { label, lines: [] }; groups.push(group); }
-    group.lines.push({ description: line.description, quantity: line.quantity, unit: line.unit, rateCents: line.rateCents, amountCents: line.amountCents });
+    // Lines without a customer-safe detail keep the exact pre-IC12 model shape.
+    const detail = customerSafeDetail(line.detail ?? null, line.lineType ?? undefined);
+    group.lines.push({ description: line.description, ...(detail ? { detail } : {}), quantity: line.quantity, unit: line.unit, rateCents: line.rateCents, amountCents: line.amountCents });
   }
   return {
     companyName: display.companyName, companyDocument: documentSettingsModel(display.companyDocument),

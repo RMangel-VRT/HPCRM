@@ -3,9 +3,10 @@ import { execFileSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 import { companies, customers, invoices, invoiceLines, settings, agreements, agreementTerms, termRates, rateCardItems,
-  invoiceQboPushes, invoiceSends, pool as schemaPool } from "@workspace/db";
+  invoiceQboPushes, invoiceSends, hardscapeCatalogItems, estimateQuickItems, pool as schemaPool } from "@workspace/db";
 import { db, pool } from "../db";
-import { createDraftInvoice, createInvoiceLine, patchInvoiceLine, patchDraftInvoice, deleteInvoiceLine, reorderInvoiceLines } from "./invoices";
+import { createDraftInvoice, createInvoiceLine, patchInvoiceLine, patchDraftInvoice, deleteInvoiceLine, reorderInvoiceLines,
+  replaceInvoiceLine, duplicateInvoiceLine } from "./invoices";
 import { listInvoices, readInvoice } from "./invoiceReads";
 import { previewEstimateRates } from "./estimateRates";
 import { renderInvoicePdf } from "./invoicePdf";
@@ -74,13 +75,14 @@ describe("IC2 rates, money and document integration", () => {
   it("enforces nonnegative money and the complete allowed provenance source set in PostgreSQL", async () => {
     const d = await fresh();
     const added = await createInvoiceLine(companyId, null, d.id, { category: "plants", description: "Proof", unit: "each" });
-    for (const update of [{ resolvedRateCents: -1 }, { rateSource: "manual" }, { rateSource: "invalid" }]) {
+    for (const update of [{ resolvedRateCents: -1 }, { rateSource: "invalid" }]) {
       let code: string | undefined;
       try { await db.update(invoiceLines).set(update as never).where(eq(invoiceLines.id, added.lines[0].id)); }
       catch (error) { code = postgresCode(error); }
       expect(code).toBe("23514");
     }
-    for (const rateSource of ["contract", "rate_card", "quoted", "estimate"] as const)
+    // IC12 (migration 0110) adds the estimate price sources manual, catalog and quick_list.
+    for (const rateSource of ["contract", "rate_card", "quoted", "estimate", "manual", "catalog", "quick_list"] as const)
       await db.update(invoiceLines).set({ rateSource }).where(eq(invoiceLines.id, added.lines[0].id));
     for (const update of [{ laborDiscountCents: -1 }, { totalDiscountCents: -1 }, { preTaxTotalCents: -1 }]) {
       let code: string | undefined;
@@ -123,4 +125,79 @@ describe("IC2 rates, money and document integration", () => {
     expect(await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.companyId, companyId))).toEqual([]);
     expect(await db.select().from(invoiceSends).where(eq(invoiceSends.companyId, companyId))).toEqual([]);
   }, 45000);
+});
+
+describe("IC12 estimate line shapes on invoices", () => {
+  const hard = async (name: string, retailPriceCents: number) => (await db.insert(hardscapeCatalogItems).values({
+    companyId, category: "Stone", name, sku: `HS-${randomUUID()}`, unit: "SF", retailPriceCents, umbrellaKey: "landscape_materials" }).returning())[0];
+  const ma = () => createDraftInvoice(companyId, null, { customerId, prefix: "MA", kind: "standalone", title: "IC12 maintenance" });
+  it("labor by rateKey takes the governing contract rate, else the rate card, with provenance", async () => {
+    const d = await fresh();
+    const contract = (await createInvoiceLine(companyId, null, d.id, { lineType: "labor", rateKey: key, quantity: "1" })).lines[0];
+    expect(contract).toMatchObject({ lineType: "labor", rateKey: key, rateSource: "contract", termId, category: "landscape_labor", quantity: "1.00" });
+    expect(contract.rateCents).toBe(contract.resolvedRateCents);
+    const card = (await createInvoiceLine(companyId, null, d.id, { lineType: "labor", rateKey: fallbackKey, quantity: "2" })).lines[1];
+    expect(card).toMatchObject({ rateSource: "rate_card", termId: null, rateCents: 10000, amountCents: 20000 });
+  });
+  it("catalog and custom creates resolve category and detail; saved customs reference the new catalog row", async () => {
+    const d = await fresh(), item = await hard(`Paver ${randomUUID()}`, 1200);
+    const hs = (await createInvoiceLine(companyId, null, d.id, { lineType: "hardscape", hardscapeCatalogItemId: item.id, quantity: "10" })).lines[0];
+    expect(hs).toMatchObject({ lineType: "hardscape", hardscapeCatalogItemId: item.id, category: "landscape_materials", rateSource: "catalog",
+      unit: "SF", rateCents: 1200, amountCents: 12000, sourceType: "manual" });
+    expect(hs.detail).toContain("Stone");
+    const name = `Rip rap ${randomUUID()}`;
+    const custom = (await createInvoiceLine(companyId, null, d.id, { lineType: "custom", quantity: "3", name, detail: "6in", unit: "CU. YD",
+      unitPriceCents: 6000, umbrellaKey: "landscape_materials", saveToCatalog: { catalog: "hardscape" } })).lines[1];
+    const [saved] = await db.select().from(hardscapeCatalogItems).where(eq(hardscapeCatalogItems.name, name));
+    expect(custom).toMatchObject({ lineType: "hardscape", hardscapeCatalogItemId: saved.id, description: name, amountCents: 18000, category: "landscape_materials" });
+    const fee = (await db.insert(estimateQuickItems).values({ companyId, kind: "fee", label: `Disposal ${randomUUID()}`, defaultUnit: "EA",
+      defaultRateCents: 4500, umbrellaKey: "fees_surcharges" }).returning())[0];
+    const f = (await createInvoiceLine(companyId, null, d.id, { lineType: "fee", quickItemId: fee.id, quantity: "1" })).lines[2];
+    expect(f).toMatchObject({ lineType: "fee", category: "fees_surcharges", rateSource: "quick_list", rateCents: 4500 });
+    // MA/SN accept fees only; a forced plant, labor or out-of-category custom gets the category error and writes nothing.
+    const m = await ma();
+    expect((await createInvoiceLine(companyId, null, m.id, { lineType: "fee", quickItemId: fee.id, quantity: "1" })).lines).toHaveLength(1);
+    for (const body of [{ lineType: "plant", plantCatalogItemId: randomUUID(), quantity: "1" }, { lineType: "labor", rateKey: key, quantity: "1" },
+      { lineType: "hardscape", hardscapeCatalogItemId: item.id, quantity: "1" },
+      { lineType: "custom", quantity: "1", name: "x", unit: "EA", unitPriceCents: 1, umbrellaKey: "landscape_materials" }])
+      await expect(createInvoiceLine(companyId, null, m.id, body)).rejects.toMatchObject({ status: 409, error: "PREFIX_CATEGORY_MISMATCH" });
+    expect((await readInvoice(companyId, m.id)).lines).toHaveLength(1);
+  });
+  it("MA/SN Custom lines post to their own contract categories and are never saved to a catalog", async () => {
+    const m = await ma();
+    const body = { lineType: "custom", quantity: "2", name: "Extra weed spray", detail: "Beds", unit: "EA", unitPriceCents: 4000, umbrellaKey: "chemical_contract" };
+    const line = (await createInvoiceLine(companyId, null, m.id, body)).lines[0];
+    expect(line).toMatchObject({ lineType: "custom", category: "chemical_contract", description: "Extra weed spray", detail: "Beds",
+      rateCents: 4000, amountCents: 8000, rateSource: "manual", quickItemId: null, hardscapeCatalogItemId: null });
+    await expect(createInvoiceLine(companyId, null, m.id, { ...body, saveToCatalog: { catalog: "fee" } })).rejects.toBeInstanceOf(Error);
+    const sn = await createDraftInvoice(companyId, null, { customerId, prefix: "SN", kind: "standalone", title: "IC12 snow" });
+    expect((await createInvoiceLine(companyId, null, sn.id, { ...body, umbrellaKey: "snow_services" })).lines[0].category).toBe("snow_services");
+    // Each prefix keeps its own categories: an SN category on MA and an MA category on PR are refused.
+    await expect(createInvoiceLine(companyId, null, m.id, { ...body, umbrellaKey: "snow_contract" })).rejects.toMatchObject({ status: 409, error: "PREFIX_CATEGORY_MISMATCH" });
+    await expect(createInvoiceLine(companyId, null, (await fresh()).id, body)).rejects.toMatchObject({ status: 409, error: "PREFIX_CATEGORY_MISMATCH" });
+    expect((await readInvoice(companyId, m.id)).lines).toHaveLength(1);
+  });
+  it("reset refreshes only the price and keeps edited detail; swap keeps a manual price; duplicate copies after the original", async () => {
+    const d = await fresh(), a1 = await hard(`A ${randomUUID()}`, 1200), a2 = await hard(`B ${randomUUID()}`, 2000);
+    const id = (await createInvoiceLine(companyId, null, d.id, { lineType: "hardscape", hardscapeCatalogItemId: a1.id, quantity: "10" })).lines[0].id;
+    await createInvoiceLine(companyId, null, d.id, { lineType: "fee", quickItemId: (await db.insert(estimateQuickItems).values({ companyId, kind: "fee",
+      label: `Tail ${randomUUID()}`, defaultUnit: "EA", defaultRateCents: 100, umbrellaKey: "fees_surcharges" }).returning())[0].id, quantity: "1" });
+    await expect(patchInvoiceLine(companyId, null, d.id, id, { description: "Renamed" })).rejects.toMatchObject({ status: 400, error: "FIELD_NOT_EDITABLE" });
+    const edited = await patchInvoiceLine(companyId, null, d.id, id, { detail: "Edited by office", rateCents: 1500 });
+    expect(edited.lines[0]).toMatchObject({ rateSource: "manual", amountCents: 15000 });
+    await db.update(hardscapeCatalogItems).set({ retailPriceCents: 1300 }).where(eq(hardscapeCatalogItems.id, a1.id));
+    const reset = await replaceInvoiceLine(companyId, null, d.id, id, { lineType: "hardscape", hardscapeCatalogItemId: a1.id, keepPrice: false, priceOnly: true });
+    expect(reset.lines[0]).toMatchObject({ rateCents: 1300, amountCents: 13000, rateSource: "catalog", detail: "Edited by office" });
+    await patchInvoiceLine(companyId, null, d.id, id, { rateCents: 1600 });
+    const swapped = await replaceInvoiceLine(companyId, null, d.id, id, { lineType: "hardscape", hardscapeCatalogItemId: a2.id, keepPrice: true });
+    expect(swapped.lines[0]).toMatchObject({ hardscapeCatalogItemId: a2.id, description: a2.name, rateCents: 1600, rateSource: "manual", amountCents: 16000 });
+    await expect(replaceInvoiceLine(companyId, null, d.id, id, { lineType: "hardscape", hardscapeCatalogItemId: a1.id, keepPrice: false, priceOnly: true }))
+      .rejects.toMatchObject({ status: 409, error: "INVOICE_LINE_CHANGED" });
+    const dup = await duplicateInvoiceLine(companyId, null, d.id, id);
+    expect(dup.lines.map(l => l.displayOrder)).toEqual([0, 1, 2]);
+    expect(dup.lines[1]).toMatchObject({ hardscapeCatalogItemId: a2.id, rateCents: 1600, sourceType: "manual", sourceId: null });
+    expect(dup.lines[1].id).not.toBe(id);
+    expect(dup.lines[2].lineType).toBe("fee");
+    expect(dup.subtotalCents).toBe(16000 * 2 + 100);
+  });
 });

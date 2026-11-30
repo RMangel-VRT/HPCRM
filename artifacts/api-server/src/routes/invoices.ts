@@ -2,12 +2,12 @@ import { Router, type Express, type RequestHandler } from "express";
 import { z } from "zod/v4";
 import { CreateInvoiceSupplementBody, ListInvoiceChangeOrdersResponse } from "@workspace/api-zod";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
-   reorderInvoiceLinesSchema, cancelInvoiceSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
+   reorderInvoiceLinesSchema, cancelInvoiceSchema, isInvoiceCatalogLineBody, replaceInvoiceLineSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
 import { invoiceAccess } from "../lib/invoiceAccess";
 import { logger } from "../lib/logger";
 import { InvoiceError } from "../services/invoiceErrors";
-import { postgresCode } from "../services/estimateErrors";
+import { postgresCode, EstimateError } from "../services/estimateErrors";
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoiceReads";
 import { renderInvoicePdf } from "../services/invoicePdf";
@@ -18,8 +18,15 @@ import { acknowledgeInvoiceDriftSchema, refreshInvoicePaymentsSchema } from "@wo
 import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
 import { emailInvoice, previewInvoiceEmail } from "../services/invoiceEmail";
 import { previewEstimateRates } from "../services/estimateRates";
+import { listInvoicePickerPlants } from "../services/invoicePicker";
+import { estimateQuickCatalog } from "../services/estimateQuickItems";
+import { estimateCategoryCatalog } from "../services/estimateServiceCategories";
+import { irrigationCatalog } from "../lib/irrigationCatalog";
+import { storage } from "../storage";
+import { QUICK_ITEM_KINDS } from "@workspace/db";
+import { accessRole } from "../../../../lib/db/src/accessRole";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
-import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine,
+import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceLine, replaceInvoiceLine, duplicateInvoiceLine,
   deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice, reviseInvoice } from "../services/invoices";
 import { monthlyRunInput, componentCategoryInput } from "@workspace/db/invoice-contracts";
 import { createSupplementalInvoice, listInvoiceChangeOrders } from "../services/invoiceChangeOrders";
@@ -36,6 +43,8 @@ const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) =>
     if (error instanceof z.ZodError) { res.status(400).json({ error: "INVALID_REQUEST" }); return; }
     if (error instanceof InvoiceError) { res.status(error.status).json({ error: error.error,
       ...(error.error === "INVOICE_PAID" ? { message: "Paid invoices can't be revised. Ask the bookkeeper about a credit." } : {}) }); return; }
+    // Shared estimate resolvers (IC12 snapshots and catalog saves) keep their own safe codes.
+    if (error instanceof EstimateError) { res.status(error.status).json({ error: error.error, ...error.extra }); return; }
     if (error instanceof RangeError) { res.status(422).json({ error: "AMOUNT_OUT_OF_RANGE" }); return; }
     const code = postgresCode(error);
     if (code === "23505") { res.status(409).json({ error: "CONFLICT" }); return; }
@@ -57,6 +66,31 @@ export function registerInvoiceRoutes(app: Express) {
       res.status(404).json({ error: "INVOICE_CENTER_DISABLED" }); return;
     }
     next();
+  }));
+  // IC12 line search reads. Invoice-authorized (billing-tagged users included), read-only and active rows only;
+  // catalog administration stays behind the estimate and catalog permissions.
+  const filter = z.string().max(500).optional();
+  const pickerQuery = z.object({ search: filter, category: filter, brand: filter }).strict();
+  router.get("/picker/plants", handle(async (req, res) => {
+    const q = pickerQuery.parse(req.query);
+    res.json(await listInvoicePickerPlants((req.user as UserWithContext).activeCompanyId, q.search ?? ""));
+  }));
+  router.get("/picker/hardscape", handle(async (req, res) => {
+    const q = pickerQuery.parse(req.query);
+    res.json(await storage.getHardscapeCatalog((req.user as UserWithContext).activeCompanyId,
+      { search: q.search?.trim() || undefined, category: q.category || undefined, includeInactive: false }));
+  }));
+  router.get("/picker/irrigation", handle(async (req, res) => {
+    const q = pickerQuery.parse(req.query);
+    res.json(await irrigationCatalog.list((req.user as UserWithContext).activeCompanyId,
+      { search: q.search?.trim() || undefined, category: q.category || undefined, brand: q.brand || undefined, includeInactive: false }));
+  }));
+  router.get("/picker/quick-items", handle(async (req, res) => {
+    const { kind } = z.object({ kind: z.enum(QUICK_ITEM_KINDS) }).strict().parse(req.query);
+    res.json((await estimateQuickCatalog.list((req.user as UserWithContext).activeCompanyId, kind)).filter(i => i.isActive));
+  }));
+  router.get("/picker/service-categories", handle(async (req, res) => {
+    res.json((await estimateCategoryCatalog.list((req.user as UserWithContext).activeCompanyId)).filter(c => c.isActive));
   }));
   router.get("/runs/monthly/reminder", handle(async (req, res) => {
     res.json(await monthlyRunReminder((req.user as UserWithContext).activeCompanyId));
@@ -199,7 +233,21 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.post("/:id/lines", handle(async (req, res) => {
     const u = req.user as UserWithContext;
-    res.status(201).json(await createInvoiceLine(u.activeCompanyId, u.id, path.parse(req.params).id, createInvoiceLineSchema.parse(req.body)));
+    // Saving a Custom line to a catalog is catalog administration: admin and office only.
+    if (req.body && typeof req.body === "object" && "saveToCatalog" in req.body && !["admin", "office"].includes(accessRole(u.activeRole))) {
+      res.status(403).json({ error: "CATALOG_SAVE_FORBIDDEN" }); return;
+    }
+    res.status(201).json(await createInvoiceLine(u.activeCompanyId, u.id, path.parse(req.params).id,
+      isInvoiceCatalogLineBody(req.body) ? req.body : createInvoiceLineSchema.parse(req.body)));
+  }));
+  router.post("/:id/lines/:lineId/replace", handle(async (req, res) => {
+    const u = req.user as UserWithContext, p = path.parse(req.params);
+    res.json(await replaceInvoiceLine(u.activeCompanyId, u.id, p.id, p.lineId!, replaceInvoiceLineSchema.parse(req.body)));
+  }));
+  router.post("/:id/lines/:lineId/duplicate", handle(async (req, res) => {
+    const u = req.user as UserWithContext, p = path.parse(req.params);
+    z.object({}).strict().parse(req.body ?? {});
+    res.status(201).json(await duplicateInvoiceLine(u.activeCompanyId, u.id, p.id, p.lineId!));
   }));
   router.patch("/:id/lines/:lineId", handle(async (req, res) => {
     const u = req.user as UserWithContext, p = path.parse(req.params);

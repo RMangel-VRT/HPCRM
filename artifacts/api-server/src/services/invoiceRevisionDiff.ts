@@ -1,6 +1,6 @@
 import type { InvoiceLineDto } from "@workspace/db/invoice-contracts";
-type Line = Pick<InvoiceLineDto, "id" | "category" | "description" | "sectionLabel" | "displayOrder" | "quantity" | "unit" | "rateCents" | "amountCents">;
-const facts = (l: Line) => JSON.stringify([l.category, l.description, l.sectionLabel, l.displayOrder, l.quantity, l.unit, l.rateCents, l.amountCents]);
+type Line = Pick<InvoiceLineDto, "id" | "category" | "description" | "sectionLabel" | "displayOrder" | "quantity" | "unit" | "rateCents" | "amountCents"> & Partial<Pick<InvoiceLineDto, "detail">>;
+const facts = (l: Line) => JSON.stringify([l.category, l.description, l.detail ?? null, l.sectionLabel, l.displayOrder, l.quantity, l.unit, l.rateCents, l.amountCents]);
 export function invoiceRevisionDiff(before: Line[], after: Line[], ids: Record<string, string>, beforeCents: number, afterCents: number) {
   const current = new Map(after.map(l => [l.id, l]));
   let removed = 0, changed = 0;

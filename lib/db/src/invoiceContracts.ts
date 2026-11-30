@@ -1,6 +1,7 @@
 /** Driver-free IC1 contracts. No database/Drizzle imports. */
 import { z } from "zod/v4";
-import { estimateQuantitySchema, estimateDiscountInputSchema, type EstimateDiscountKind } from "./estimateContracts";
+import { estimateQuantitySchema, estimateDiscountInputSchema, createEstimateLineSchema, replaceEstimateLineSchema,
+  ESTIMATE_UMBRELLAS, type EstimateDiscountKind, type CreateEstimateLineInput, type ESTIMATE_LINE_TYPES } from "./estimateContracts";
 import { isCalendarDate } from "./schema/calendarDate";
 export { isCalendarDate } from "./schema/calendarDate";
 export * from "./invoiceEmailContracts";
@@ -11,6 +12,9 @@ export const INVOICE_KINDS = ["standalone", "monthly"] as const;
 export const INVOICE_STATUSES = ["draft", "issued", "void", "superseded", "cancelled"] as const;
 export const INVOICE_CATEGORIES = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges", "grounds_contract", "chemical_contract", "snow_contract", "snow_services"] as const;
 export const INVOICE_SOURCE_TYPES = ["estimate_line", "term_billing_month", "ticket", "campaign_item", "snow_impact", "manual"] as const;
+/** IC12: the estimate price sources joined the original invoice rate sources. */
+export const INVOICE_RATE_SOURCES = ["contract", "rate_card", "quoted", "estimate", "catalog", "quick_list", "manual"] as const;
+export type InvoiceRateSource = typeof INVOICE_RATE_SOURCES[number];
 export const SNOW_CATEGORIES = ["snow_contract", "snow_services"] as const;
 export type InvoicePrefix = typeof INVOICE_PREFIXES[number];
 export type InvoiceStatus = typeof INVOICE_STATUSES[number];
@@ -51,9 +55,31 @@ export const createInvoiceLineSchema = z.object({
   if (!v.rateKey && (!v.category || v.description === undefined || !v.unit))
     ctx.addIssue({ code: "custom", message: "Manual lines require category, description and unit" });
 });
+/** IC12: the estimate create shapes without sectionId, plus the invoice's optional section label. */
+const INVOICE_LINE_PLACEHOLDER_SECTION = "invoice";
+/** Invoice categories with no estimate umbrella (MA/SN contract categories): allowed on one-off Custom lines only. */
+export const INVOICE_ONLY_CATEGORIES = INVOICE_CATEGORIES.filter(c => !(ESTIMATE_UMBRELLAS as readonly string[]).includes(c));
+/** `invoiceCategory` is set when a Custom line posts to an invoice-only category; the estimate snapshot then carries a stand-in umbrella. */
+export type CreateInvoiceCatalogLineInput = { sectionLabel?: string | null; line: CreateEstimateLineInput; invoiceCategory?: InvoiceCategory };
+export function parseCreateInvoiceCatalogLine(raw: unknown): CreateInvoiceCatalogLineInput {
+  const body = z.object({ sectionLabel: z.string().trim().min(1).max(500).nullable().optional() }).passthrough()
+    .refine(b => !("sectionId" in b), "Invoices use sectionLabel").parse(raw);
+  const { sectionLabel, ...rest } = body;
+  const invoiceCategory = rest.lineType === "custom" && (INVOICE_ONLY_CATEGORIES as readonly unknown[]).includes(rest.umbrellaKey)
+    ? rest.umbrellaKey as InvoiceCategory : undefined;
+  // Catalogs hold estimate umbrellas only, so an invoice-only category can never be saved to one.
+  if (invoiceCategory) z.object({ saveToCatalog: z.undefined({ error: "Invoice-only categories cannot be saved to a catalog" }) }).parse(rest);
+  const line = createEstimateLineSchema.parse({ ...rest, ...(invoiceCategory ? { umbrellaKey: "fees_surcharges" } : {}), sectionId: INVOICE_LINE_PLACEHOLDER_SECTION });
+  return { sectionLabel, line, ...(invoiceCategory ? { invoiceCategory } : {}) };
+}
+/** Bodies with a lineType are estimate shapes; others keep the original rateKey/manual contract. */
+export const isInvoiceCatalogLineBody = (raw: unknown): boolean =>
+  !!raw && typeof raw === "object" && !Array.isArray(raw) && "lineType" in raw;
+export const replaceInvoiceLineSchema = replaceEstimateLineSchema;
 export const patchInvoiceLineSchema = z.object({
   sectionLabel: z.string().trim().min(1).max(500).nullable().optional(),
   category: z.enum(INVOICE_CATEGORIES).optional(), description: z.string().trim().max(500).optional(), unit: name.optional(),
+  detail: z.string().max(10000).nullable().optional(),
   quantity: estimateQuantitySchema.nullable().optional(), rateCents: cents.nullable().optional(),
 }).strict().refine(nonempty, "Empty PATCH");
 export const reorderInvoiceLinesSchema = z.object({ lineIds: z.array(invoiceIdSchema) }).strict();
@@ -97,8 +123,12 @@ export interface InvoiceLineDto {
   id: string; companyId: string; invoiceId: string; displayOrder: number; category: InvoiceCategory;
   description: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null;
   sourceType: typeof INVOICE_SOURCE_TYPES[number]; sourceId: string | null; sourceLabel: string | null;
-  rateKey: string | null; termId: string | null; rateSource: "contract" | "rate_card" | "quoted" | "estimate" | null;
+  rateKey: string | null; termId: string | null; rateSource: InvoiceRateSource | null;
   resolvedRateCents: number | null;
+  /** IC12 estimate line identity. NULL lineType is a legacy line, edited like custom. */
+  lineType?: typeof ESTIMATE_LINE_TYPES[number] | null; detail?: string | null;
+  plantCatalogItemId?: string | null; hardscapeCatalogItemId?: string | null; irrigationCatalogItemId?: string | null;
+  quickItemId?: string | null; unitCostCents?: number | null;
   live: boolean; addedById: string | null; createdAt: string; updatedAt: string;
 }
 export type InvoiceReadinessProblem =

@@ -1206,7 +1206,7 @@ const es = {
       saveHelp: "Todos podr\u00e1n encontrarlo en la b\u00fasqueda. D\u00e9jelo sin marcar para una l\u00ednea \u00fanica.",
       saveReason: {
         category: "Elija primero una categor\u00eda.", plants: "Las plantas vienen de la Biblioteca de plantas", irrigation: "Las piezas de riego vienen de IrrigoPro",
-        labor: "Las tarifas de mano de obra est\u00e1n en Mano de obra y tarifas", unit: "El cat\u00e1logo {{catalog}} no admite \u201c{{unit}}\u201d. Elija otra unidad para guardar.",
+        invoiceOnly: "Las categor\u00edas de contrato son solo para esta factura", permission: "Solo los usuarios de administraci\u00f3n y oficina pueden agregar art\u00edculos al cat\u00e1logo", labor: "Las tarifas de mano de obra est\u00e1n en Mano de obra y tarifas", unit: "El cat\u00e1logo {{catalog}} no admite \u201c{{unit}}\u201d. Elija otra unidad para guardar.",
       },
       matchesError: "No se pudieron buscar art\u00edculos similares. A\u00fan puede agregar la l\u00ednea.", matchesLabel: "Art\u00edculos similares del cat\u00e1logo",
       matches_one: "{{count}} art\u00edculo similar ya est\u00e1 en el cat\u00e1logo \u2014 Use uno de estos o guarde el suyo como nuevo.",

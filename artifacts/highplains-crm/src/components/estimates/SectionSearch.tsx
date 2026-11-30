@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ArrowRight, PenLine, Search } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
-import { LINE_TINT, type EstimateLineType } from "@/lib/estimateBuilder";
+import { LINE_TINT, type EstimateLineType, type EstimateUmbrella } from "@/lib/estimateBuilder";
+import { rowAllowed } from "./AddLineDialog";
 import {
-  SEARCH_DEBOUNCE_MS, SEARCH_MIN_CHARS, SEARCH_TYPES, groupSearchRows, idPart, pickerFetch, pickerQueryKey, pickerRows,
+  SEARCH_DEBOUNCE_MS, SEARCH_MIN_CHARS, SEARCH_TYPES, PickerApiContext, groupSearchRows, idPart, pickerKeyFor, pickerQueryKey, pickerRows,
   type PickerRow, type SearchGroup, type SearchType,
 } from "@/lib/pickerSources";
 import { Input } from "@/components/ui/input";
@@ -25,13 +26,16 @@ type Opt =
  * Section-wide search: fans out to the seven catalog pickers in parallel through the
  * shared picker helpers. The caller handles add, replace, or a typed form.
  */
-export function SectionSearch({ sectionId, customerId, companyId, onOpen, preferredType, onDismiss }: {
+export function SectionSearch({ sectionId, customerId, companyId, onOpen, preferredType, onDismiss, allowedUmbrellas }: {
   sectionId: string; customerId: string; companyId: string; onOpen: (h: SearchHandoff) => void;
   preferredType?: EstimateLineType; onDismiss?: () => void;
+  /** Invoices only: rows whose umbrella the document does not allow are not offered. */
+  allowedUmbrellas?: readonly EstimateUmbrella[];
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { user } = useAuth();
+  const api = useContext(PickerApiContext);
   const scopeKey = [user?.activeCompanyId, user?.id, user?.activeRole] as const;
   const [input, setInput] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -50,10 +54,10 @@ export function SectionSearch({ sectionId, customerId, companyId, onOpen, prefer
     queries: SEARCH_TYPES.map((type) => {
       const f = { search: query, category: null, brand: null, customerId };
       return {
-        queryKey: pickerQueryKey(type, scopeKey, f),
+        queryKey: pickerKeyFor(api, pickerQueryKey(type, scopeKey, f)),
         staleTime: 30_000,
         enabled: !!query && (type !== "labor" || !!customerId),
-        queryFn: ({ signal }: { signal: AbortSignal }) => pickerFetch(type, f, companyId, signal),
+        queryFn: ({ signal }: { signal: AbortSignal }) => api.fetch(type, f, companyId, signal),
       };
     }),
   });
@@ -61,7 +65,7 @@ export function SectionSearch({ sectionId, customerId, companyId, onOpen, prefer
   // Projection per type; a query result whose search differs from the current one is never shown.
   const sections = SEARCH_TYPES.map((type, i) => {
     const r = results[i];
-    const rows = r.data && query ? pickerRows(type, r.data, { search: query, category: null, t, lang }).rows : [];
+    const rows = r.data && query ? pickerRows(type, r.data, { search: query, category: null, t, lang }).rows.filter(row => rowAllowed(type, row, allowedUmbrellas)) : [];
     const groups: SearchGroup[] = groupSearchRows(type, rows, swapping ? Infinity : undefined);
     return { type, groups, error: r.isError, loading: r.isLoading && r.fetchStatus !== "idle", refetch: r.refetch };
   }).sort((a, b) => Number(b.type === preferredType) - Number(a.type === preferredType));

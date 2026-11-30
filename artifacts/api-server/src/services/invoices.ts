@@ -1,8 +1,9 @@
-import { and, eq, sql, inArray } from "drizzle-orm";
+import { and, asc, eq, sql, inArray } from "drizzle-orm";
 import { invoices, invoiceLines, invoiceNumberSequences, invoiceEvents, invoiceSends, customers, users, type Invoice } from "@workspace/db";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
   reorderInvoiceLinesSchema, cancelInvoiceSchema, categoryAllowedOnPrefix, type CreateInvoiceInput, type PatchInvoiceInput,
-  type CreateInvoiceLineInput, type PatchInvoiceLineInput, type InvoiceStatus, type InvoiceCategory, type MonthlyRunGroup } from "@workspace/db/invoice-contracts";
+  type CreateInvoiceLineInput, type PatchInvoiceLineInput, isInvoiceCatalogLineBody, parseCreateInvoiceCatalogLine,
+  replaceInvoiceLineSchema, type InvoiceStatus, type InvoiceCategory, type MonthlyRunGroup } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { normalizeQuantity } from "./estimateMath";
@@ -13,6 +14,10 @@ import { invoicePayload } from "./invoiceReads";
 import { assertInvoiceNotClaimed, assertNoOpenRevision, assertInvoiceNotClaimedForRevision, invoiceOperationLock } from "./invoicePushGuard";
 import { lockVisitCompany } from "../lib/visitLocks";
 import { invoiceJobIds } from "./invoiceJobSources";
+import { estimateCatalogReference, matchesEstimateCatalogReference, type CreateEstimateLineInput, type ReplaceEstimateLineInput } from "@workspace/db/estimate-contracts";
+import { snapshotEstimateLine } from "./estimateSnapshots";
+import { saveCustomCatalogItem, conflictingQuickItem } from "./estimateCatalogSaves";
+import { EstimateError, postgresCode } from "./estimateErrors";
 export { pushReadiness } from "./invoiceMath";
 
 const invoiceWhere = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
@@ -132,7 +137,79 @@ async function lineFor(tx: AppTransaction, companyId: string, id: string, lineId
   if (!["manual", "term_billing_month", "ticket", "estimate_line"].includes(line.sourceType)) throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
   return line;
 }
-export async function createInvoiceLine(companyId: string, userId: string | null, id: string, raw: CreateInvoiceLineInput) {
+type InvoiceLine = typeof invoiceLines.$inferSelect;
+async function addedByLabel(tx: AppTransaction, userId: string | null) {
+  const [actor] = userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, userId)) : [];
+  return `Added by ${actor?.name.trim().split(/\s+/)[0] || "Unknown"}`;
+}
+async function nextDisplayOrder(tx: AppTransaction, companyId: string, id: string) {
+  const [last] = await tx.select({ order: sql<number>`coalesce(max(${invoiceLines.displayOrder}), -1)` }).from(invoiceLines).where(linesWhere(companyId, id));
+  return last.order + 1;
+}
+/** Sectioned invoices default new lines to "Additional work"; category-grouped invoices never carry a label. */
+async function newLineSection(tx: AppTransaction, companyId: string, id: string, requested: string | null | undefined) {
+  const sectioned = await tx.select({ label: invoiceLines.sectionLabel }).from(invoiceLines).where(linesWhere(companyId, id));
+  const labels = sectioned.flatMap(l => l.label ? [l.label] : []);
+  const sectionLabel = labels.length ? requested ?? "Additional work" : null;
+  if (labels.length && sectionLabel !== "Additional work" && !labels.includes(sectionLabel!)) throw new InvoiceError(400, "INVALID_SECTION");
+  return sectionLabel;
+}
+/** IC12 lock rule, the same as estimate lines: catalog identity fields stay with the catalog. NULL lineType is a free line. */
+function catalogLocked(line: InvoiceLine) {
+  if (!line.lineType) return false;
+  return !!estimateCatalogReference({ ...line, lineType: line.lineType }) || line.rateSource === "quick_list"
+    || !["service", "equipment", "fee", "custom"].includes(line.lineType);
+}
+function sameCatalogReference(line: InvoiceLine, reference: Parameters<typeof matchesEstimateCatalogReference>[1]) {
+  return !!line.lineType && matchesEstimateCatalogReference({ ...line, lineType: line.lineType }, reference);
+}
+type EstimateSnapshot = Awaited<ReturnType<typeof snapshotEstimateLine>>;
+/** Writes the resolved estimate snapshot onto invoice line columns. */
+function snapshotColumns(snapshot: EstimateSnapshot, lineType: NonNullable<InvoiceLine["lineType"]>) {
+  return {
+    lineType, description: snapshot.name, detail: snapshot.detail ?? null, unit: snapshot.unit,
+    rateCents: snapshot.unitPriceCents, resolvedRateCents: snapshot.unitPriceCents, unitCostCents: snapshot.unitCostCents ?? null,
+    category: snapshot.umbrellaKey as InvoiceCategory, rateSource: snapshot.priceSource,
+    plantCatalogItemId: snapshot.plantCatalogItemId ?? null, hardscapeCatalogItemId: snapshot.hardscapeCatalogItemId ?? null,
+    irrigationCatalogItemId: snapshot.irrigationCatalogItemId ?? null, quickItemId: snapshot.quickItemId ?? null,
+    rateKey: snapshot.rateKey ?? null, termId: snapshot.termId ?? null,
+  };
+}
+const FIXED_TYPE_CATEGORIES: Partial<Record<NonNullable<InvoiceLine["lineType"]>, InvoiceCategory[]>> = {
+  plant: ["plants"], labor: ["landscape_labor", "irrigation_labor"],
+};
+async function createCatalogInvoiceLine(companyId: string, userId: string | null, id: string, raw: unknown) {
+  const { sectionLabel: requested, line: input, invoiceCategory } = parseCreateInvoiceCatalogLine(raw);
+  try {
+    return await mutateDraft(companyId, id, async ({ tx, invoice }) => {
+      // Custom lines are checked before any catalog save; snapshots are checked on their resolved category.
+      if (input.lineType === "custom") checkCategory(invoice, invoiceCategory ?? input.umbrellaKey);
+      // Types whose category is fixed are refused before any catalog lookup (MA/SN accept no plants or labor).
+      const fixed = FIXED_TYPE_CATEGORIES[input.lineType];
+      if (fixed && !fixed.some(c => categoryAllowedOnPrefix(invoice.invoicePrefix, c))) throw new InvoiceError(409, "PREFIX_CATEGORY_MISMATCH");
+      const reference = input.lineType === "custom" && input.saveToCatalog ? await saveCustomCatalogItem(tx, companyId, input) : input;
+      const snapshot = await snapshotEstimateLine(tx, companyId, invoice.customerId, reference);
+      const columns = { ...snapshotColumns(snapshot, reference.lineType), ...(invoiceCategory ? { category: invoiceCategory } : {}) };
+      checkCategory(invoice, columns.category);
+      const quantity = normalizeQuantity(input.quantity);
+      const sectionLabel = await newLineSection(tx, companyId, id, requested);
+      const [line] = await tx.insert(invoiceLines).values({ ...columns, companyId, invoiceId: id, sectionLabel, quantity,
+        amountCents: invoiceLineAmount(quantity, columns.rateCents), displayOrder: await nextDisplayOrder(tx, companyId, id),
+        sourceType: "manual", sourceId: null, sourceLabel: await addedByLabel(tx, userId), addedById: userId,
+      }).returning();
+      await event(tx, invoice, userId, "line_added", { lineId: line.id, lineType: reference.lineType });
+    });
+  } catch (error) {
+    if (input.lineType === "custom" && input.saveToCatalog && input.saveToCatalog.catalog !== "hardscape" && postgresCode(error) === "23505") {
+      const existing = await conflictingQuickItem(companyId, input.name);
+      if (existing) throw new EstimateError(409, "CATALOG_ITEM_EXISTS", { existing });
+    }
+    throw error;
+  }
+}
+/** Accepts the original rateKey/manual shapes (IC7, IC8, tests) and, since IC12, the estimate create shapes. */
+export async function createInvoiceLine(companyId: string, userId: string | null, id: string, raw: CreateInvoiceLineInput | Record<string, unknown>) {
+  if (isInvoiceCatalogLineBody(raw)) return createCatalogInvoiceLine(companyId, userId, id, raw);
   const input = createInvoiceLineSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     let category = input.category!, description = input.description ?? "", unit = input.unit ?? "hour";
@@ -151,17 +228,12 @@ export async function createInvoiceLine(companyId: string, userId: string | null
         rateSource: resolved.source === "contract" ? "contract" : "rate_card", resolvedRateCents: rateCents };
     }
     checkCategory(invoice, category);
-    const [actor] = userId ? await tx.select({ name: users.name }).from(users).where(eq(users.id, userId)) : [];
-    const [last] = await tx.select({ order: sql<number>`coalesce(max(${invoiceLines.displayOrder}), -1)` }).from(invoiceLines).where(linesWhere(companyId, id));
     const quantity = input.quantity == null ? null : normalizeQuantity(input.quantity);
-    const sectioned = await tx.select({ label: invoiceLines.sectionLabel }).from(invoiceLines).where(linesWhere(companyId, id));
-    const labels = sectioned.flatMap(l => l.label ? [l.label] : []);
-    const sectionLabel = labels.length ? input.sectionLabel ?? "Additional work" : null;
-    if (labels.length && sectionLabel !== "Additional work" && !labels.includes(sectionLabel!)) throw new InvoiceError(400, "INVALID_SECTION");
+    const sectionLabel = await newLineSection(tx, companyId, id, input.sectionLabel);
     const [line] = await tx.insert(invoiceLines).values({ category, description, unit, ...provenance, companyId, invoiceId: id,
       sectionLabel,
-      quantity, rateCents, amountCents: invoiceLineAmount(quantity, rateCents), displayOrder: last.order + 1,
-      sourceType: "manual", sourceId: null, sourceLabel: `Added by ${actor?.name.trim().split(/\s+/)[0] || "Unknown"}`, addedById: userId,
+      quantity, rateCents, amountCents: invoiceLineAmount(quantity, rateCents), displayOrder: await nextDisplayOrder(tx, companyId, id),
+      sourceType: "manual", sourceId: null, sourceLabel: await addedByLabel(tx, userId), addedById: userId,
     }).returning();
     await event(tx, invoice, userId, "line_added", { lineId: line.id });
   });
@@ -170,6 +242,8 @@ export async function patchInvoiceLine(companyId: string, userId: string | null,
   const input = patchInvoiceLineSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     const line = await lineFor(tx, companyId, id, lineId);
+    if (catalogLocked(line) && ["unit", "description", "category"].some(k => Object.hasOwn(input, k) && (input as Record<string, unknown>)[k] !== undefined))
+      throw new InvoiceError(400, "FIELD_NOT_EDITABLE");
     checkCategory(invoice, input.category ?? line.category);
     const quantity = input.quantity === undefined ? line.quantity : input.quantity === null ? null : normalizeQuantity(input.quantity);
     const rateCents = input.rateCents === undefined ? line.rateCents : input.rateCents;
@@ -182,10 +256,60 @@ export async function patchInvoiceLine(companyId: string, userId: string | null,
     }
     // Cosmetic edits must never recalculate accepted extended cents.
     const pricingChanged = quantity !== line.quantity || rateCents !== line.rateCents;
-    await tx.update(invoiceLines).set({ ...input, quantity, rateCents,
+    // As on estimates: an edited rate on an IC12 line is a manual price. Legacy lines keep their provenance.
+    const rateSource = line.lineType && rateCents !== line.rateCents ? "manual" as const : line.rateSource;
+    await tx.update(invoiceLines).set({ ...input, quantity, rateCents, rateSource,
       amountCents: pricingChanged ? invoiceLineAmount(quantity, rateCents) : line.amountCents, updatedAt: new Date() })
       .where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId)));
     await event(tx, invoice, userId, "line_updated", { lineId, fields: Object.keys(input) });
+  });
+}
+/** Swap (keepPrice) and reset-to-price (priceOnly), following replaceEstimateLine. */
+export async function replaceInvoiceLine(companyId: string, userId: string | null, id: string, lineId: string, raw: ReplaceEstimateLineInput) {
+  const input = replaceInvoiceLineSchema.parse(raw);
+  return mutateDraft(companyId, id, async ({ tx, invoice }) => {
+    const line = await lineFor(tx, companyId, id, lineId);
+    const { keepPrice, priceOnly, ...reference } = input;
+    const sameReference = sameCatalogReference(line, reference);
+    if (priceOnly && keepPrice !== false) throw new InvoiceError(400, "INVALID_REQUEST");
+    if (priceOnly && !sameReference) throw new InvoiceError(409, "INVOICE_LINE_CHANGED");
+    const resetOnly = keepPrice === false && sameReference;
+    // Source-owned lines keep their identity; only their price can be refreshed.
+    if (!resetOnly && (line.sourceType !== "manual")) throw new InvoiceError(409, "SOURCE_LINE_REQUIRED");
+    const snapshot = await snapshotEstimateLine(tx, companyId, invoice.customerId,
+      { ...reference, sectionId: "invoice", quantity: line.quantity ?? "1" } as CreateEstimateLineInput);
+    const scope = and(linesWhere(companyId, id), eq(invoiceLines.id, lineId));
+    if (resetOnly) {
+      // Refresh rate provenance only: the product snapshot and customer edits (detail) stay.
+      await tx.update(invoiceLines).set({ rateCents: snapshot.unitPriceCents, resolvedRateCents: snapshot.unitPriceCents,
+        rateSource: snapshot.priceSource, termId: snapshot.termId ?? null,
+        amountCents: invoiceLineAmount(line.quantity, snapshot.unitPriceCents), updatedAt: new Date() }).where(scope);
+      await event(tx, invoice, userId, "line_updated", { lineId, fields: ["rateCents"], reset: true });
+      return;
+    }
+    const columns = snapshotColumns(snapshot, reference.lineType);
+    checkCategory(invoice, columns.category);
+    const manual = keepPrice && line.rateSource === "manual";
+    const rateCents = manual ? line.rateCents : columns.rateCents;
+    await tx.update(invoiceLines).set({ ...columns, rateCents, rateSource: manual ? "manual" : columns.rateSource,
+      amountCents: invoiceLineAmount(line.quantity, rateCents), updatedAt: new Date() }).where(scope);
+    await event(tx, invoice, userId, "line_replaced", { lineId, lineType: reference.lineType });
+  });
+}
+/** The copy goes right after the original and is always a manual line with no source id. */
+export async function duplicateInvoiceLine(companyId: string, userId: string | null, id: string, lineId: string) {
+  return mutateDraft(companyId, id, async ({ tx, invoice }) => {
+    const line = await lineFor(tx, companyId, id, lineId);
+    const rows = await tx.select({ id: invoiceLines.id }).from(invoiceLines).where(linesWhere(companyId, id))
+      .orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.createdAt), asc(invoiceLines.id));
+    // Resequence every row: tied legacy positions otherwise make "after" ambiguous.
+    const next = rows.findIndex(r => r.id === lineId) + 1;
+    const cases = sql.join(rows.map((r, i) => sql`WHEN ${r.id} THEN ${i < next ? i : i + 1}::integer`), sql` `);
+    await tx.update(invoiceLines).set({ displayOrder: sql`CASE ${invoiceLines.id} ${cases} END`, updatedAt: new Date() }).where(linesWhere(companyId, id));
+    const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = line;
+    const [added] = await tx.insert(invoiceLines).values({ ...copy, displayOrder: next, live: true,
+      sourceType: "manual", sourceId: null, sourceLabel: await addedByLabel(tx, userId), addedById: userId }).returning();
+    await event(tx, invoice, userId, "line_added", { lineId: added.id, duplicateOf: lineId });
   });
 }
 export async function deleteInvoiceLine(companyId: string, userId: string | null, id: string, lineId: string) {

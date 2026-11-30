@@ -31,7 +31,6 @@ import { InvoicingHub } from "./InvoicingHub";
 import InvoiceEditorPage from "./InvoiceEditor";
 import { invoiceErrorMessage, dollarsToCents, normalizeQty } from "@/lib/invoices";
 import { mergeFeatureFlags, parseStoredFlags } from "./SettingsPage";
-import { moveWithinGroup } from "@/components/invoices/InvoiceLinesCard";
 import { invoiceOverdue } from "@/lib/invoicePayments";
 
 const T = "2026-11-24T22:10:00.000Z";
@@ -80,6 +79,11 @@ afterEach(cleanup);
 function mount(el: React.ReactNode, path: string) {
   const { hook } = memoryLocation({ path });
   return render(<QueryClientProvider client={queryClient}><TooltipProvider><Router hook={hook}>{el}</Router></TooltipProvider></QueryClientProvider>);
+}
+function openLineMenu(id: string) {
+  const trigger = screen.getByTestId(`button-line-menu-${id}`);
+  trigger.focus();
+  fireEvent.keyDown(trigger, { key: "Enter" });
 }
 const sent = (method: string, url: string) => fx.request.mock.calls.filter((c) => c[0] === method && c[1] === url);
 
@@ -261,11 +265,12 @@ describe("Draft editor", () => {
       amountCents: 125000, sourceType: "term_billing_month", sourceId: "bm1", sourceLabel: "2026" });
     editorRoutes({}, inv({ invoicePrefix: "MA", number: "MA-1047", kind: "monthly", lines: [l] }));
     mountEditor();
-    const desc = await screen.findByTestId("input-line-description-m1");
-    expect(desc.hasAttribute("disabled")).toBe(false);
-    expect(screen.getByTestId("select-line-category-m1").hasAttribute("disabled")).toBe(false);
-    expect(screen.getByTestId("button-line-delete-m1")).toBeTruthy();
-    expect(screen.getByTestId("chip-line-source-m1").textContent).toBe("2026");
+    const name = await screen.findByTestId("input-line-name-m1");
+    expect(name.hasAttribute("disabled")).toBe(false);
+    expect(screen.getByTestId("input-rate-m1").hasAttribute("disabled")).toBe(false);
+    openLineMenu("m1");
+    expect(await screen.findByTestId("menu-remove-line-m1")).toBeTruthy();
+    expect(screen.getByTestId("badge-source-m1").textContent).toBe("From 2026");
   });
   it("renders header, saves the title and details on blur, and activity in plain words", async () => {
     editorRoutes({ "PATCH /api/invoices/i1": (b: Record<string, unknown>) => inv({ ...b }) });
@@ -286,62 +291,30 @@ describe("Draft editor", () => {
     expect(sent("PATCH", "/api/invoices/i1")[0][3].headers).toMatchObject({ "X-Company-Id": "c1" });
   });
 
-  it("limits categories to the prefix and sends exact qty and rate", async () => {
+  it("sends exact qty and rate in invoice field names and rejects sub-cent rates", async () => {
     editorRoutes({ "PATCH /api/invoices/i1/lines/l1": (b: Record<string, unknown>) => inv({ lines: [line("l1", b)] }) });
     mountEditor();
-    const select = await screen.findByTestId("select-line-category-l1") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges"]);
-    fireEvent.focus(screen.getByTestId("input-line-qty-l1"));
-    fireEvent.change(screen.getByTestId("input-line-qty-l1"), { target: { value: "2.25" } });
-    fireEvent.blur(screen.getByTestId("input-line-qty-l1"));
+    const qty = await screen.findByTestId("input-quantity-l1");
+    fireEvent.change(qty, { target: { value: "2.25" } });
+    fireEvent.blur(qty);
     await waitFor(() => expect(sent("PATCH", "/api/invoices/i1/lines/l1")[0][2]).toEqual({ quantity: "2.25" }));
-    fireEvent.change(screen.getByTestId("input-line-rate-l1"), { target: { value: "$92.10" } });
-    fireEvent.blur(screen.getByTestId("input-line-rate-l1"));
+    fireEvent.change(screen.getByTestId("input-rate-l1"), { target: { value: "$92.10" } });
+    fireEvent.blur(screen.getByTestId("input-rate-l1"));
     await waitFor(() => expect(sent("PATCH", "/api/invoices/i1/lines/l1")[1][2]).toEqual({ rateCents: 9210 }));
-    fireEvent.change(screen.getByTestId("input-line-rate-l1"), { target: { value: "9.999" } });
-    fireEvent.blur(screen.getByTestId("input-line-rate-l1"));
-    expect(screen.getByTestId("input-line-rate-l1").getAttribute("aria-invalid")).toBe("true");
-    expect(sent("PATCH", "/api/invoices/i1/lines/l1")).toHaveLength(2);
+    fireEvent.change(screen.getByTestId("input-line-name-l1"), { target: { value: "Pruning" } });
+    fireEvent.blur(screen.getByTestId("input-line-name-l1"));
+    await waitFor(() => expect(sent("PATCH", "/api/invoices/i1/lines/l1")[2][2]).toEqual({ description: "Pruning" }));
+    fireEvent.change(screen.getByTestId("input-rate-l1"), { target: { value: "9.999" } });
+    fireEvent.blur(screen.getByTestId("input-rate-l1"));
+    expect(sent("PATCH", "/api/invoices/i1/lines/l1")).toHaveLength(3);
   });
 
-  it("MA invoices only offer contract categories and hide Add labor", async () => {
+  it("MA invoices have no Add labor button and offer one search bar", async () => {
     editorRoutes({}, inv({ invoicePrefix: "MA", number: "MA-1001", lines: [line("l1", { category: "grounds_contract" })] }));
     mountEditor();
-    const select = await screen.findByTestId("select-line-category-l1") as HTMLSelectElement;
-    expect([...select.options].map((o) => o.value)).toEqual(["grounds_contract", "chemical_contract", "fees_surcharges"]);
+    expect(await screen.findByTestId("bar-add-invoice")).toBeTruthy();
     expect(screen.queryByTestId("button-add-labor")).toBeNull();
-  });
-
-  it("Add labor menu lists contract and card rates, posts rateKey alone, shows provenance and reset", async () => {
-    const added = line("l2", { rateKey: "landscape_hourly", rateSource: "contract", rateCents: 8500, resolvedRateCents: 8500, quantity: null, amountCents: null, description: "Landscape labor" });
-    editorRoutes({
-      "GET /api/invoices/i1/labor-rates": { items: [
-        { rateKey: "landscape_hourly", label: "Landscape labor", unit: "hr", priceText: null, cardRateCents: 7500, cardPriceText: null, contractRateCents: 8500, contractPriceText: null, rateCents: 8500, source: "contract", line: "landscape" },
-        { rateKey: "irrigation_hourly", label: "Irrigation tech", unit: "hr", priceText: null, cardRateCents: 9500, cardPriceText: null, contractRateCents: null, contractPriceText: null, rateCents: 9500, source: "rate_card", line: "irrigation" },
-      ], governingContexts: [{ line: "landscape", termId: "t1", seasonLabel: "2026 season" }] },
-      "POST /api/invoices/i1/lines": () => inv({ lines: [line("l1"), added] }),
-      "PATCH /api/invoices/i1/lines/l2": (b: Record<string, unknown>) => inv({ lines: [line("l1"), { ...added, ...b }] }),
-    });
-    mountEditor();
-    const trigger = await screen.findByTestId("button-add-labor");
-    trigger.focus();
-    fireEvent.keyDown(trigger, { key: "Enter" });
-    const menu = within(await screen.findByTestId("menu-add-labor"));
-    expect(menu.getByText("Rates for Northview Townhomes")).toBeTruthy();
-    expect(await menu.findByText("Contract · 2026 season")).toBeTruthy();
-    expect(menu.getByText("Standard rate card (no contract rate)")).toBeTruthy();
-    fireEvent.click(menu.getByTestId("item-labor-rate-landscape_hourly"));
-    await waitFor(() => expect(sent("POST", "/api/invoices/i1/lines")[0][2]).toEqual({ rateKey: "landscape_hourly" }));
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("input-line-qty-l2")));
-    expect(screen.getByTestId("text-rate-source-l2").textContent).toBe("Contract rate");
-    expect(screen.getByTestId("row-line-l2").getAttribute("data-unpriced")).toBe("true");
-    expect(screen.getByTestId("text-line-amount-l2").textContent).toBe("needs price");
-    fireEvent.change(screen.getByTestId("input-line-rate-l2"), { target: { value: "90" } });
-    fireEvent.blur(screen.getByTestId("input-line-rate-l2"));
-    expect((await screen.findByTestId("text-rate-differs-l2")).textContent).toContain("Contract $85.00");
-    fireEvent.click(screen.getByTestId("button-rate-reset-l2"));
-    await waitFor(() => expect(sent("PATCH", "/api/invoices/i1/lines/l2")[1][2]).toEqual({ rateCents: 8500 }));
-    expect((await screen.findByTestId("text-rate-source-l2")).textContent).toBe("Contract rate");
+    expect(screen.queryByTestId("button-add-line")).toBeNull();
   });
 
   it("adds, edits and removes discounts with server totals", async () => {
@@ -383,17 +356,20 @@ describe("Draft editor", () => {
     fireEvent.click(card.getByTestId("button-readiness-unpriced"));
   });
 
-  it("reorders with the full id list and deletes after confirm", async () => {
-    const d = inv({ lines: [line("a", { displayOrder: 0 }), line("b", { displayOrder: 1 }), line("m", { displayOrder: 2, category: "plants" })] });
-    editorRoutes({ "POST /api/invoices/i1/lines/reorder": d, "DELETE /api/invoices/i1/lines/b": inv() }, d);
+  it("removes a line from its menu and never offers Remove on a source line", async () => {
+    const d = inv({ lines: [line("a", { displayOrder: 0 }), line("b", { displayOrder: 1 }), line("t", { displayOrder: 2, sourceType: "ticket", sourceId: "tk1", sourceLabel: "Job #44" })] });
+    editorRoutes({ "DELETE /api/invoices/i1/lines/b": inv() }, d);
     mountEditor();
-    fireEvent.click(await screen.findByTestId("button-line-down-a"));
-    await waitFor(() => expect(sent("POST", "/api/invoices/i1/lines/reorder")[0][2]).toEqual({ lineIds: ["b", "a", "m"] }));
-    expect(screen.getByTestId("button-line-down-b").hasAttribute("disabled")).toBe(true);
-    fireEvent.click(screen.getByTestId("button-line-delete-b"));
-    expect(sent("DELETE", "/api/invoices/i1/lines/b")).toHaveLength(0);
-    fireEvent.click(await screen.findByTestId("button-delete-line-confirm"));
+    await screen.findByTestId("button-line-menu-t");
+    openLineMenu("t");
+    expect(await screen.findByTestId("menu-duplicate-t")).toBeTruthy();
+    expect(screen.queryByTestId("menu-remove-line-t")).toBeNull();
+    fireEvent.keyDown(screen.getByTestId("menu-duplicate-t"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("menu-duplicate-t")).toBeNull());
+    openLineMenu("b");
+    fireEvent.click(await screen.findByTestId("menu-remove-line-b"));
     await waitFor(() => expect(sent("DELETE", "/api/invoices/i1/lines/b")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByTestId("row-line-b")).toBeNull());
   });
 
   it("cancel requires a reason, then the page is read-only", async () => {
@@ -407,8 +383,8 @@ describe("Draft editor", () => {
     fireEvent.click(screen.getByTestId("button-cancel-draft-confirm"));
     expect((await screen.findByTestId("banner-cancelled")).textContent).toContain("Cancelled · Duplicate");
     expect(screen.queryByTestId("input-invoice-title")).toBeNull();
-    expect(screen.queryByTestId("button-add-line")).toBeNull();
-    expect((screen.getByTestId("input-line-qty-l1") as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByTestId("bar-add-invoice")).toBeNull();
+    expect((screen.getByTestId("input-quantity-l1") as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByTestId("button-preview-pdf").hasAttribute("disabled")).toBe(true);
   });
 
@@ -428,8 +404,8 @@ describe("Draft editor", () => {
   it("a disabled answer from any invoice call flips the cached flag off", async () => {
     editorRoutes({ "PATCH /api/invoices/i1/lines/l1": new Error('403: {"error":"INVOICE_CENTER_DISABLED"}') });
     mountEditor();
-    fireEvent.change(await screen.findByTestId("input-line-unit-l1"), { target: { value: "day" } });
-    fireEvent.blur(screen.getByTestId("input-line-unit-l1"));
+    fireEvent.change(await screen.findByTestId("input-quantity-l1"), { target: { value: "4" } });
+    fireEvent.blur(screen.getByTestId("input-quantity-l1"));
     await waitFor(() => expect(screen.queryByTestId("page-invoice-editor")).toBeNull());
   });
 
@@ -441,14 +417,13 @@ describe("Draft editor", () => {
       return inv({ lines: [line("l1", { ...b, updatedAt: b.quantity === "3" ? "2026-11-24T22:11:00.000Z" : "2026-11-24T22:12:00.000Z" })] });
     } });
     mountEditor();
-    fireEvent.change(await screen.findByTestId("input-line-qty-l1"), { target: { value: "3" } });
-    fireEvent.blur(screen.getByTestId("input-line-qty-l1"));
-    fireEvent.change(screen.getByTestId("input-line-unit-l1"), { target: { value: "day" } });
-    fireEvent.blur(screen.getByTestId("input-line-unit-l1"));
+    fireEvent.change(await screen.findByTestId("input-quantity-l1"), { target: { value: "3" } });
+    fireEvent.blur(screen.getByTestId("input-quantity-l1"));
+    fireEvent.change(screen.getByTestId("select-unit-l1"), { target: { value: "DAY" } });
     await waitFor(() => expect(sent("PATCH", "/api/invoices/i1/lines/l1")).toHaveLength(1));
     await act(async () => { releaseFirst(); });
     await waitFor(() => expect(sent("PATCH", "/api/invoices/i1/lines/l1")).toHaveLength(2));
-    await waitFor(() => expect((screen.getByTestId("input-line-unit-l1") as HTMLInputElement).value).toBe("day"));
+    await waitFor(() => expect((screen.getByTestId("select-unit-l1") as HTMLSelectElement).value).toBe("DAY"));
   });
 
   it("drops a late mutation response after a company switch", async () => {
@@ -606,11 +581,6 @@ describe("helpers and translations", () => {
     expect(dollarsToCents("1.234")).toBeUndefined();
     expect(normalizeQty("2.25")).toBe("2.25");
     expect(normalizeQty("0")).toBeUndefined();
-  });
-  it("moves only within a category group", () => {
-    const ls = [line("a"), line("b", { displayOrder: 1 }), line("m", { displayOrder: 2, category: "plants" })] as never;
-    expect(moveWithinGroup(ls, "b", 1)).toBeNull();
-    expect(moveWithinGroup(ls, "b", -1)).toEqual(["b", "a", "m"]);
   });
   it("settings save keeps flags it does not show", () => {
     expect(mergeFeatureFlags('{"tickets_v2":true,"someFutureFlag":true}', { tickets_v2: false, invoiceCenter: true }))

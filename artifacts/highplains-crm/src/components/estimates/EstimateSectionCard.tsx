@@ -6,7 +6,7 @@ import { derivePaletteTypeLabel } from "../../../../../lib/db/src/plantExhibitCo
 import { estimateCatalogReference, estimateCatalogReferenceSchema, type EstimateCatalogReference } from "../../../../../lib/db/src/estimateContracts";
 import { normalizeEstimateUnit, unitLabel } from "@/lib/estimateUnits";
 import { centsToInput, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
-import { FREE_UNITS, FREE_UNIT_TYPES, LINE_TINT, validQuantity, type EstimateLineDto, type EstimateSectionDto } from "@/lib/estimateBuilder";
+import { FREE_UNITS, FREE_UNIT_TYPES, LINE_TINT, validQuantity, type EstimateLineDto, type EstimateSectionDto, type EstimateUmbrella } from "@/lib/estimateBuilder";
 import { isTemporaryLine } from "@/lib/estimateEditQueue";
 import type { PickerLinePreview } from "@/lib/pickerSources";
 import { cn } from "@/lib/utils";
@@ -28,9 +28,24 @@ type CardProps = CatalogActions & {
   paletteDefaults?: Record<string, string>;
   section: EstimateSectionDto; sections: EstimateSectionDto[]; subtotal: number; editable: boolean; lang: string; vBase: string;
   run: (method: string, url: string, body?: unknown) => Promise<boolean>;
-  invalid: (m: string) => void; onRemove: () => void; onAdd: (h: SearchHandoff) => void;
-  onDuplicate: (l: EstimateLineDto) => void; onMoveTo: (l: EstimateLineDto, sectionId: string) => void;
+  invalid: (m: string) => void; onRemove?: () => void; onAdd: (h: SearchHandoff) => void;
+  onDuplicate: (l: EstimateLineDto) => void; onMoveTo?: (l: EstimateLineDto, sectionId: string) => void;
   customerId: string; companyId: string;
+} & InvoiceCardOptions;
+/** Optional differences for documents that reuse this editor (invoices). Estimates pass none of them. */
+export type InvoiceCardOptions = {
+  /** The card title is fixed (for example a category name) rather than an editable section name. */
+  titleEditable?: boolean; titleClassName?: string;
+  /** Hide the bottom search bar when the document has a single shared bar. */
+  showSearch?: boolean;
+  allowedUmbrellas?: readonly EstimateUmbrella[];
+  showPalette?: boolean;
+  canRemoveLine?: (l: EstimateLineDto) => boolean;
+  fromLabel?: (l: EstimateLineDto) => string;
+  /** Free lines whose name is edited inline instead of swapped. */
+  nameEditable?: (l: EstimateLineDto) => boolean;
+  /** Free lines whose unit is chosen from the standard list regardless of their display type. */
+  unitEditable?: (l: EstimateLineDto) => boolean;
 };
 
 export function EstimateSectionCard(props: CardProps) {
@@ -43,15 +58,15 @@ export function EstimateSectionCard(props: CardProps) {
       <div className="flex flex-wrap items-center gap-2 rounded-t-lg border-b bg-[hsl(var(--table-header))] px-3 py-2">
         {editable && <EstimateDragHandle sort={sort} label={t("estimateBuilder.lineEdit.dragSection", { name: s.name })} testId={`button-drag-section-${s.id}`} />}
         <div className="min-w-0 flex-1">
-          {editable ? <InlineInput value={s.name} disabled={false} label={t("estimateBuilder.section.name")} testId={`input-section-name-${s.id}`}
+          {editable && props.titleEditable !== false ? <InlineInput value={s.name} disabled={false} label={t("estimateBuilder.section.name")} testId={`input-section-name-${s.id}`}
             className="border-transparent bg-transparent px-1 font-semibold shadow-none hover:border-input focus-visible:border-input"
             validate={raw => raw.trim() ? { value: raw.trim(), same: raw.trim() === s.name } : { error: t("estimateBuilder.err.required") }}
             onCommit={name => run("PATCH", `${vBase}/sections/${encodeURIComponent(s.id)}`, { name })} onInvalid={props.invalid} />
-            : <h2 className="px-1 font-semibold" data-testid={`text-section-name-${s.id}`}>{s.name}</h2>}
+            : <h2 className={cn("px-1 font-semibold", props.titleClassName)} data-testid={`text-section-name-${s.id}`}>{s.name}</h2>}
         </div>
         <span className="text-xs text-muted-foreground" data-testid={`text-section-count-${s.id}`}>{t("estimateBuilder.section.lines", { count: s.lines.length })}</span>
         <span className="font-semibold tabular-nums" data-testid={`text-section-subtotal-${s.id}`}>{formatCents(props.subtotal, lang)}</span>
-        {editable && props.sections.length > 1 &&
+        {editable && props.sections.length > 1 && props.onRemove &&
           <Button size="icon" variant="ghost" className="h-7 w-7" aria-label={t("estimateBuilder.section.remove")} onClick={props.onRemove} data-testid={`button-remove-section-${s.id}`}>
             <Trash2 className="h-4 w-4" />
           </Button>}
@@ -68,8 +83,8 @@ export function EstimateSectionCard(props: CardProps) {
           <ul className="divide-y">{s.lines.map(l => <EstimateLineRow key={l.id} line={l} {...props} />)}</ul>
         </SortableContext>
       </>}
-      {editable && <div className="rounded-b-lg border-t bg-muted/20 px-3 py-2.5" data-testid={`bar-add-${s.id}`}>
-        <SectionSearch sectionId={s.id} customerId={props.customerId} companyId={props.companyId} onOpen={props.onAdd} />
+      {editable && props.showSearch !== false && <div className="rounded-b-lg border-t bg-muted/20 px-3 py-2.5" data-testid={`bar-add-${s.id}`}>
+        <SectionSearch sectionId={s.id} customerId={props.customerId} companyId={props.companyId} onOpen={props.onAdd} allowedUmbrellas={props.allowedUmbrellas} />
       </div>}
     </section>
   );
@@ -85,7 +100,7 @@ function EstimateLineRow({ line: l, editable, lang, run, vBase, invalid, section
   const url = `${vBase}/lines/${encodeURIComponent(l.id)}`;
   const patch = (body: Record<string, unknown>) => run("PATCH", url, body);
   const reference = estimateCatalogReference(l);
-  const units = !reference && l.priceSource !== "quick_list" && FREE_UNIT_TYPES.includes(l.lineType) ? FREE_UNITS : null;
+  const units = props.unitEditable?.(l) ? FREE_UNITS : !reference && l.priceSource !== "quick_list" && FREE_UNIT_TYPES.includes(l.lineType) ? FREE_UNITS : null;
   const others = sections.filter(s => s.id !== l.sectionId);
   const tint = LINE_TINT[l.lineType];
   const type = t(`estimateBuilder.line.type.${l.lineType}`);
@@ -104,18 +119,22 @@ function EstimateLineRow({ line: l, editable, lang, run, vBase, invalid, section
       </span>
       <div className="estimate-item min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          {canEdit ? <Popover open={swapOpen} onOpenChange={setSwapOpen}>
+          {canEdit && props.nameEditable?.(l) ? <InlineInput value={l.name} disabled={false} label={t("estimateBuilder.lineEdit.item")} maxLength={500}
+            testId={`input-line-name-${l.id}`} className="-ml-1 h-7 border-transparent bg-transparent px-1 font-semibold shadow-none hover:border-input focus-visible:border-input"
+            validate={raw => raw.trim() ? { value: raw.trim(), same: raw.trim() === l.name } : { error: t("estimateBuilder.err.required") }}
+            onCommit={name => patch({ name })} onInvalid={invalid} />
+          : canEdit ? <Popover open={swapOpen} onOpenChange={setSwapOpen}>
             <PopoverTrigger asChild><button type="button" className="min-w-0 text-left font-semibold leading-tight [overflow-wrap:anywhere] hover:underline"
               title={t("estimateBuilder.lineEdit.swap")} data-testid={`text-line-name-${l.id}`}>{l.name}</button></PopoverTrigger>
             <PopoverContent align="start" aria-label={t("estimateBuilder.lineEdit.swap")} className="w-[min(25rem,calc(100vw-2rem))] p-2">
-              <SectionSearch sectionId={`swap-${l.id}`} companyId={props.companyId} customerId={props.customerId} preferredType={l.lineType}
+              <SectionSearch sectionId={`swap-${l.id}`} companyId={props.companyId} customerId={props.customerId} preferredType={l.lineType} allowedUmbrellas={props.allowedUmbrellas}
                 onDismiss={() => setSwapOpen(false)} onOpen={({ type, row }) => {
                   const parsed = estimateCatalogReferenceSchema.safeParse({ lineType: type, ...row?.body });
                   if (parsed.success) { setSwapOpen(false); props.onSwap(l, parsed.data, row?.preview); }
                 }} />
             </PopoverContent>
           </Popover> : <span className="font-semibold leading-tight" data-testid={`text-line-name-${l.id}`}>{l.name}</span>}
-          {l.lineType === "plant" && <button type="button" disabled={!canEdit} aria-pressed={l.includeInPalette}
+          {l.lineType === "plant" && props.showPalette !== false && <button type="button" disabled={!canEdit} aria-pressed={l.includeInPalette}
             aria-label={t("estimateBuilder.line.palette", { name: l.name })} onClick={() => void patch({ includeInPalette: !l.includeInPalette })}
             data-testid={`toggle-palette-${l.id}`} className={cn("inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] disabled:cursor-default",
               l.includeInPalette ? "border-primary/25 bg-primary/10 text-primary" : "text-muted-foreground")}>
@@ -128,7 +147,7 @@ function EstimateLineRow({ line: l, editable, lang, run, vBase, invalid, section
           validate={raw => ({ value: raw.trim() ? raw : null, same: raw.trim() ? raw === l.detail : l.detail === null })}
           onCommit={detail => patch({ detail })} onInvalid={invalid} />
           : l.detail && <div className="whitespace-pre-wrap break-words text-xs text-muted-foreground" data-testid={`text-line-detail-${l.id}`}>{l.detail}</div>}
-        {l.lineType === "plant" && <div className="flex flex-wrap items-center gap-1">
+        {l.lineType === "plant" && props.showPalette !== false && <div className="flex flex-wrap items-center gap-1">
           {canEdit ? <>
             <InlineInput value={paletteLabel} disabled={false} label={t("plantExhibits.label", { name: l.name })} testId={`palette-label-${l.id}`}
               className="h-7 w-32 max-w-full text-xs" maxLength={500}
@@ -171,20 +190,20 @@ function EstimateLineRow({ line: l, editable, lang, run, vBase, invalid, section
             aria-label={t("estimateBuilder.lineEdit.menu", { name: l.name })} data-testid={`button-line-menu-${l.id}`}><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground" data-testid={`badge-source-${l.id}`}>
-              {t("estimateBuilder.lineEdit.from", { source: l.priceSource === "manual" && reference ? type : source })}
+              {props.fromLabel ? props.fromLabel(l) : t("estimateBuilder.lineEdit.from", { source: l.priceSource === "manual" && reference ? type : source })}
             </DropdownMenuLabel>
             <DropdownMenuItem onSelect={() => props.onDuplicate(l)} data-testid={`menu-duplicate-${l.id}`}>{t("estimateBuilder.lineEdit.duplicate")}</DropdownMenuItem>
-            {others.length > 0 && <DropdownMenuSub>
+            {others.length > 0 && props.onMoveTo && <DropdownMenuSub>
               <DropdownMenuSubTrigger data-testid={`menu-move-${l.id}`}>{t("estimateBuilder.lineEdit.move")}</DropdownMenuSubTrigger>
-              <DropdownMenuPortal><DropdownMenuSubContent>{others.map(s => <DropdownMenuItem key={s.id} onSelect={() => props.onMoveTo(l, s.id)}
+              <DropdownMenuPortal><DropdownMenuSubContent>{others.map(s => <DropdownMenuItem key={s.id} onSelect={() => props.onMoveTo?.(l, s.id)}
                 data-testid={`menu-move-${l.id}-${s.id}`}>{s.name}</DropdownMenuItem>)}</DropdownMenuSubContent></DropdownMenuPortal>
             </DropdownMenuSub>}
             {reference && l.priceSource === "manual" && <DropdownMenuItem onSelect={() => props.onReset(l, reference)} data-testid={`menu-reset-price-${l.id}`}>
               {t("estimateBuilder.lineEdit.resetPrice")}
             </DropdownMenuItem>}
-            <DropdownMenuSeparator />
+            {(props.canRemoveLine?.(l) ?? true) && <><DropdownMenuSeparator />
             <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void run("DELETE", url)}
-              data-testid={`menu-remove-line-${l.id}`}>{t("estimateBuilder.lineEdit.remove")}</DropdownMenuItem>
+              data-testid={`menu-remove-line-${l.id}`}>{t("estimateBuilder.lineEdit.remove")}</DropdownMenuItem></>}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>}

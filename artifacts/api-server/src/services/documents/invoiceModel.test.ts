@@ -4,6 +4,7 @@ import { buildInvoiceDocumentModel } from "../invoicePdf";
 import { invoiceDocumentHtml } from "./invoice";
 import { createHash } from "node:crypto";
 import { invoiceFixture } from "./fixtures";
+import { qboLineDescription, QBO_DESCRIPTION_MAX } from "../invoiceQboBody";
 const detail = {
   id: "secret-id", companyId: "secret-company", customerId: "secret-customer", number: "MA-1001", revision: 1, status: "draft",
   title: "<script>title</script>", memo: "<script>memo</script>", txnDate: null, dueDate: "2026-12-01", termsLabel: "Net 30",
@@ -63,5 +64,21 @@ describe("allowlisted read-only invoice model", () => {
   });
   it("rejects impossible calendar dates instead of silently projecting another day", () => {
     expect(() => buildInvoiceDocumentModel(detail, display, "2026-02-30")).toThrow("INVALID_DOCUMENT_DATE");
+  });
+});
+describe("IC12 line detail on the invoice document and QuickBooks body", () => {
+  it("old lines keep the exact model shape and QuickBooks description", () => {
+    const m = buildInvoiceDocumentModel(detail, display, "2026-11-02");
+    expect(Object.keys(m.groups[0].lines[0])).toEqual(["description", "quantity", "unit", "rateCents", "amountCents"]);
+    expect(qboLineDescription("Mulch refresh", null, null)).toBe("Mulch refresh");
+    expect(qboLineDescription("Mulch refresh", "", "custom")).toBe("Mulch refresh");
+  });
+  it("shows a customer-safe detail on the PDF and appends it in QuickBooks", () => {
+    const withDetail = { ...detail, lines: [{ ...detail.lines[0], description: "Rip rap", lineType: "hardscape", detail: "6in · HS-114" }] } as unknown as InvoiceDetailDto;
+    const m = buildInvoiceDocumentModel(withDetail, display, "2026-11-02");
+    expect(m.groups[0].lines[0].detail).toBe("6in");
+    expect(invoiceDocumentHtml(m)).toContain('<div class="secondary">6in</div>');
+    expect(qboLineDescription("Rip rap", "6in · HS-114", "hardscape")).toBe("Rip rap — 6in");
+    expect(qboLineDescription("Labor", "x".repeat(5000), "labor")).toHaveLength(QBO_DESCRIPTION_MAX);
   });
 });

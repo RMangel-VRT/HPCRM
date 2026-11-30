@@ -12,7 +12,7 @@ import { DocumentPdfPreviewDialog } from "@/components/estimates/PdfPreviewDialo
 import { InvoicingLayout } from "@/components/invoices/InvoicingRail";
 import { InvoiceStatusPill, Pill } from "@/components/invoices/InvoiceStatusPill";
 import { InvoiceDetailsCard } from "@/components/invoices/InvoiceDetailsCard";
-import { DEFAULT_MANUAL_CATEGORY, InvoiceLinesCard, type LinesActions } from "@/components/invoices/InvoiceLinesCard";
+import { InvoiceLineEditor } from "@/components/invoices/InvoiceLineEditor";
 import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
 import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
@@ -67,7 +67,6 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
   const [issuedPdfOpen, setIssuedPdfOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [reviseOpen, setReviseOpen] = useState(false);
-  const [focus, setFocus] = useState<{ lineId: string; field: "description" | "quantity" } | null>(null);
   const detailKey = invoiceKeys.detail(companyId, userId, id);
   const q = useQuery<InvoiceDetailDto>({
     queryKey: detailKey,
@@ -85,13 +84,13 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
   // Mutations run one at a time, so each stored detail is newer than the last; no response can overwrite a later one.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [busy, setBusy] = useState(0);
-  function run(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown, opts: { refetchOnError?: boolean } = {}): Promise<InvoiceDetailDto | null> {
+  function run(method: "POST" | "PATCH" | "DELETE", url: string, body?: unknown, opts: { refetchOnError?: boolean; rethrow?: boolean } = {}): Promise<InvoiceDetailDto | null> {
     setBusy((n) => n + 1);
     const next = queue.current.then(() => send(method, url, body, opts)).finally(() => setBusy((n) => n - 1));
     queue.current = next.catch(() => undefined);
     return next;
   }
-  async function send(method: "POST" | "PATCH" | "DELETE", url: string, body: unknown, opts: { refetchOnError?: boolean }): Promise<InvoiceDetailDto | null> {
+  async function send(method: "POST" | "PATCH" | "DELETE", url: string, body: unknown, opts: { refetchOnError?: boolean; rethrow?: boolean }): Promise<InvoiceDetailDto | null> {
     const captured = companyId;
     try {
       const detail = await invoiceSend<InvoiceDetailDto>(method, url, captured, body);
@@ -103,6 +102,8 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
       if (isFeatureDisabledError(err)) { navigate(INVOICING_BASE, { replace: true }); return null; }
       // A failed push refetches the server's readiness (and any saved push error); typed edits live in local state and stay.
       if (opts.refetchOnError || parseInvoiceError(err).code === "INVOICE_NOT_DRAFT") void queryClient.invalidateQueries({ queryKey: detailKey });
+      // Custom-line saves show their error inline in the dialog (for example an existing catalog item).
+      if (opts.rethrow) throw err;
       toast({ title: invoiceErrorMessage(err, t, invoice?.invoicePrefix), variant: "destructive" });
       return null;
     }
@@ -130,23 +131,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
   const canPush = pushReady && busy === 0;
   const pushHint = !editable ? null : !pushReady ? t("invoiceCenter.pushBlocked") : busy > 0 ? t("invoiceCenter.pushWaitSave") : null;
   const patch = async (p: PatchInvoiceInput) => !!(await runRef.current("PATCH", base, p));
-  const actions: LinesActions = {
-    addLabor: async (rateKey) => {
-      const before = new Set(invoice.lines.map((l) => l.id));
-      const d = await runRef.current("POST", `${base}/lines`, { rateKey });
-      const added = d?.lines.find((l) => !before.has(l.id));
-      if (added) setFocus({ lineId: added.id, field: "quantity" });
-    },
-    addLine: async (sectionLabel) => {
-      const before = new Set(invoice.lines.map((l) => l.id));
-      const d = await runRef.current("POST", `${base}/lines`, { category: DEFAULT_MANUAL_CATEGORY[invoice.invoicePrefix], description: "", unit: "each", quantity: "1", ...(sectionLabel ? { sectionLabel } : {}) });
-      const added = d?.lines.find((l) => !before.has(l.id));
-      if (added) setFocus({ lineId: added.id, field: "description" });
-    },
-    patchLine: async (lineId, p) => !!(await runRef.current("PATCH", `${base}/lines/${encodeURIComponent(lineId)}`, p)),
-    deleteLine: async (lineId) => { await runRef.current("DELETE", `${base}/lines/${encodeURIComponent(lineId)}`); },
-    reorder: async (lineIds) => { await runRef.current("POST", `${base}/lines/reorder`, { lineIds }); },
-  };
+
 
   return (
     <div className="space-y-4" data-testid="page-invoice-editor" aria-busy={busy > 0 || undefined}>
@@ -243,7 +228,8 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
       <div className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
           <InvoiceDetailsCard invoice={invoice} editable={editable} companyId={companyId} userId={userId} onPatch={patch} />
-          <InvoiceLinesCard invoice={invoice} editable={editable} companyId={companyId} userId={userId} actions={actions} focus={focus} />
+          <InvoiceLineEditor invoice={invoice} editable={editable} companyId={companyId} base={base}
+            run={(method, url, body, opts) => runRef.current(method, url, body, opts)} />
           <InvoiceTotalsCard invoice={invoice} editable={editable}
             onDiscount={(scope, input) => patch(scope === "labor" ? { laborDiscount: input } : { totalDiscount: input } as PatchInvoiceInput)} />
         </div>

@@ -1205,7 +1205,7 @@ const en = {
       saveHelp: "Everyone can find it in search next time. Leave unchecked for a one-off line.",
       saveReason: {
         category: "Pick a category first.", plants: "Plants come from the Plant Library", irrigation: "Irrigation parts come from IrrigoPro",
-        labor: "Labor rates live in Labor & Rates", unit: "The {{catalog}} catalog can't use \u201c{{unit}}\u201d. Pick another unit to save.",
+        invoiceOnly: "Contract categories are for this invoice only", permission: "Only admin and office users can add catalog items", labor: "Labor rates live in Labor & Rates", unit: "The {{catalog}} catalog can't use \u201c{{unit}}\u201d. Pick another unit to save.",
       },
       matchesError: "Couldn't check for similar items. You can still add the line.", matchesLabel: "Similar catalog items",
       matches_one: "{{count}} similar item is already in the catalog \u2014 Use one of these instead, or save yours as a new item.",

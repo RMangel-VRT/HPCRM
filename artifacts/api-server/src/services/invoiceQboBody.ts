@@ -1,6 +1,15 @@
 import type { InvoiceDetailDto, InvoiceCategory } from "@workspace/db/invoice-contracts";
 import { allocate, basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { InvoiceError } from "./invoiceErrors";
+import { customerSafeDetail } from "./documents/customerSafeDetail";
+
+/** QuickBooks' line Description limit. */
+export const QBO_DESCRIPTION_MAX = 4000;
+/** Lines without a customer-safe detail are sent byte for byte as before IC12. */
+export function qboLineDescription(description: string, detail: string | null | undefined, lineType: string | null | undefined): string {
+  const safe = customerSafeDetail(detail ?? null, lineType ?? undefined);
+  return safe ? `${description} — ${safe}`.slice(0, QBO_DESCRIPTION_MAX) : description;
+}
 
 /** Decimal boundary only: all monetary calculations happen in integer cents. */
 export function centsDollars(cents: number): number {
@@ -32,7 +41,7 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
   const lines = [...d.lines].sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id));
   const Line: unknown[] = lines.map(l => {
     if (l.quantity === null || l.rateCents === null || l.amountCents === null) throw new InvoiceError(409, "UNPRICED_LINE");
-    return sales(l.category, l.description, Number(l.quantity), centsDollars(l.rateCents), l.amountCents);
+    return sales(l.category, qboLineDescription(l.description, l.detail, l.lineType), Number(l.quantity), centsDollars(l.rateCents), l.amountCents);
   });
   // Split by category, not line: category's first display position/id breaks ties.
   const categories = [...new Set(lines.filter(l => ["landscape_labor", "irrigation_labor"].includes(l.category)).map(l => l.category))];

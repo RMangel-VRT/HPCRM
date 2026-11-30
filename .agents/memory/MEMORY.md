@@ -89,3 +89,4 @@
 - [Integration fixture workers](integration-fixture-workers.md) — stop development API workers during fake-token database tests; workers can change fixture connection status mid-run.
 - [Snow handler direction](snow-handler-direction.md) — sequential Snow pack; contract-owned coverage, independent seasonal teams, storm snapshots and a read-only rollout gate.
 - [Parallel task schema parity](parallel-task-schema-parity.md) — shared Development may contain another fork's unmerged schema; never drop unrelated objects to force parity.
+- [Invoice picker access](invoice-picker-access.md) — invoice search uses invoice-authorized reads (billing users aren't estimate users); MA/SN Custom contract categories never save to catalogs.

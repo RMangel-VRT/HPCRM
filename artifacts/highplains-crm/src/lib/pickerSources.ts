@@ -1,8 +1,9 @@
+import { createContext } from "react";
 import type { TFunction } from "i18next";
 import { normalizeEstimateUnit, unitLabel } from "./estimateUnits";
 import { catalogListUrl, fetchJson, formatCents, parseDollarsToCents, type HardscapeListResponse } from "@/lib/hardscapeCatalog";
 import { irrigationListUrl, type IrrigationListResponse } from "@/lib/irrigationCatalog";
-import { QUICK_ITEMS_API, RATES_PREVIEW_API, moneyOrText, type QuickItem } from "@/lib/estimateSettings";
+import { QUICK_ITEMS_API, RATES_PREVIEW_API, SERVICE_CATEGORIES_API, moneyOrText, type QuickItem } from "@/lib/estimateSettings";
 import { UMBRELLAS, type EstimateLineDto, type EstimateLineType, type PlantVariety, type RatesPreviewWithContext } from "@/lib/estimateBuilder";
 import { moneyStringToCents, PLANT_DEFAULT_PRICE } from "../../../../lib/db/src/estimateMath";
 
@@ -59,6 +60,44 @@ function plantDollars(s: string | null, lang: string): string | null {
 }
 
 export interface PickerProjection { rows: PickerRow[]; categories: string[]; brands: string[]; serviceCats: { id: string; name: string }[] }
+
+/**
+ * Where the picker reads its catalogs. Estimates use the catalog endpoints; invoices (IC12) read the same
+ * shapes through invoice-authorized endpoints, so billing-tagged users can search without catalog access.
+ */
+export interface PickerApi {
+  /** Separates cached results when the same user reads through a different endpoint family. */
+  cacheTag: string | null;
+  fetch: (type: EstimateLineType, f: PickerFilters, companyId: string, signal?: AbortSignal) => Promise<unknown>;
+  serviceCategoriesUrl: string;
+  /** False when the signed-in user may not add catalog items (Custom "Also save" is then unavailable). */
+  canSaveToCatalog: boolean;
+}
+export const ESTIMATE_PICKER_API: PickerApi = { cacheTag: null, fetch: pickerFetch, serviceCategoriesUrl: SERVICE_CATEGORIES_API, canSaveToCatalog: true };
+export const PickerApiContext = createContext<PickerApi>(ESTIMATE_PICKER_API);
+export const pickerKeyFor = (api: PickerApi, key: readonly unknown[]) => api.cacheTag ? [...key, api.cacheTag] : key;
+
+export const INVOICE_PICKER_BASE = "/api/invoices/picker";
+/** IC12 invoice reads: same response shapes as the estimate picker sources. */
+export function invoicePickerApi(invoiceId: string, canSaveToCatalog: boolean): PickerApi {
+  return {
+    cacheTag: "invoice", serviceCategoriesUrl: `${INVOICE_PICKER_BASE}/service-categories`, canSaveToCatalog,
+    fetch: (type, { search, category, brand }, companyId, signal) => {
+      const p = new URLSearchParams();
+      if (search) p.set("search", search);
+      if (category && (type === "hardscape" || type === "irrigation")) p.set("category", category);
+      if (brand && type === "irrigation") p.set("brand", brand);
+      const qs = p.toString() ? `?${p}` : "";
+      switch (type) {
+        case "plant": return fetchJson(`${INVOICE_PICKER_BASE}/plants${qs}`, companyId, signal);
+        case "hardscape": return fetchJson(`${INVOICE_PICKER_BASE}/hardscape${qs}`, companyId, signal);
+        case "irrigation": return fetchJson(`${INVOICE_PICKER_BASE}/irrigation${qs}`, companyId, signal);
+        case "labor": return fetchJson(`/api/invoices/${encodeURIComponent(invoiceId)}/labor-rates`, companyId, signal);
+        default: return fetchJson(`${INVOICE_PICKER_BASE}/quick-items?kind=${type}`, companyId, signal);
+      }
+    },
+  };
+}
 
 /** Projects one type's response into picker rows. `withFree` appends the Free-type row (picker only). */
 export function pickerRows(type: EstimateLineType, d: unknown, o: { search: string; category: string | null; t: TFunction; lang: string; withFree?: boolean }): PickerProjection {

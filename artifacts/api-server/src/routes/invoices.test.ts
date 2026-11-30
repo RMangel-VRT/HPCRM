@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   updateQboInvoice: vi.fn(), acknowledgeInvoiceDrift: vi.fn(),
   paymentPullStatus: vi.fn(), pullPayments: vi.fn(), requestPaymentRefresh: vi.fn(),
   previewMonthlyRun: vi.fn(), createMonthlyRun: vi.fn(), saveComponentCategories: vi.fn(), monthlyRunReminder: vi.fn(),
+  listInvoicePickerPlants: vi.fn(), quickList: vi.fn(), categoryList: vi.fn(), irrigationList: vi.fn(), getHardscapeCatalog: vi.fn(),
 }));
 vi.mock("../services/invoices", () => mocks);
 vi.mock("../services/invoiceReads", () => mocks);
@@ -23,6 +24,11 @@ vi.mock("../services/invoiceIssuedPdf", () => mocks);
 vi.mock("../services/invoiceEmail", () => mocks);
 vi.mock("../services/invoicePayments", () => mocks);
 vi.mock("../services/invoiceMonthly", () => mocks);
+vi.mock("../services/invoicePicker", () => mocks);
+vi.mock("../services/estimateQuickItems", () => ({ estimateQuickCatalog: { list: mocks.quickList } }));
+vi.mock("../services/estimateServiceCategories", () => ({ estimateCategoryCatalog: { list: mocks.categoryList } }));
+vi.mock("../lib/irrigationCatalog", () => ({ irrigationCatalog: { list: mocks.irrigationList } }));
+vi.mock("../storage", () => ({ storage: { getHardscapeCatalog: mocks.getHardscapeCatalog } }));
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerInvoiceRoutes } from "./invoices";
 import { InvoiceError } from "../services/invoiceErrors";
@@ -209,5 +215,40 @@ describe("all ten invoice route boundaries", () => {
     mocks.listInvoices.mockRejectedValue({ code: "PRIVATE_DATA" });
     await request(appFor()).get("/api/invoices");
     expect(mocks.log).toHaveBeenCalledWith({ code: "INVOICE_ERROR" }, "Invoice request failed");
+  });
+});
+
+describe("IC12 invoice picker reads and catalog saves", () => {
+  it("lets a billing-tagged field user search every picker source through invoice auth, active rows only", async () => {
+    const billing = appFor("crew_supervisor", "a", ["billing"]);
+    mocks.quickList.mockResolvedValue([{ id: "f1", isActive: true }, { id: "f2", isActive: false }]);
+    mocks.categoryList.mockResolvedValue([{ id: "s1", isActive: false }, { id: "s2", isActive: true }]);
+    const fees = await request(billing).get("/api/invoices/picker/quick-items?kind=fee");
+    expect(fees.status).toBe(200);
+    expect(fees.body).toEqual([{ id: "f1", isActive: true }]);
+    expect(mocks.quickList).toHaveBeenCalledWith("a", "fee");
+    expect((await request(billing).get("/api/invoices/picker/service-categories")).body).toEqual([{ id: "s2", isActive: true }]);
+    expect((await request(billing).get("/api/invoices/i/labor-rates")).status).toBe(200);
+    expect((await request(billing).get("/api/invoices/picker/plants?search=pa")).status).toBe(200);
+    expect(mocks.listInvoicePickerPlants).toHaveBeenCalledWith("a", "pa");
+    expect((await request(billing).get("/api/invoices/picker/hardscape?search=pav")).status).toBe(200);
+    expect(mocks.getHardscapeCatalog).toHaveBeenCalledWith("a", { search: "pav", category: undefined, includeInactive: false });
+    expect((await request(billing).get("/api/invoices/picker/irrigation?brand=Rain")).status).toBe(200);
+    expect(mocks.irrigationList).toHaveBeenCalledWith("a", { search: undefined, category: undefined, brand: "Rain", includeInactive: false });
+    // Unknown filters and kinds are refused; non-billing field users stay out.
+    expect((await request(billing).get("/api/invoices/picker/quick-items?kind=bogus")).status).toBe(400);
+    expect((await request(billing).get("/api/invoices/picker/hardscape?includeInactive=true")).status).toBe(400);
+    expect((await request(appFor("crew_supervisor")).get("/api/invoices/picker/quick-items?kind=fee")).status).toBe(403);
+  });
+  it("only admin and office may save a Custom line to a catalog; billing users can still add catalog lines", async () => {
+    const custom = { lineType: "custom", quantity: "1", name: "Rip rap", unit: "EA", unitPriceCents: 100, umbrellaKey: "landscape_materials" };
+    const billing = appFor("crew_supervisor", "a", ["billing"]);
+    const denied = await request(billing).post("/api/invoices/i/lines").send({ ...custom, saveToCatalog: { catalog: "hardscape" } });
+    expect(denied.status).toBe(403);
+    expect(denied.body).toEqual({ error: "CATALOG_SAVE_FORBIDDEN" });
+    expect(mocks.createInvoiceLine).not.toHaveBeenCalled();
+    expect((await request(billing).post("/api/invoices/i/lines").send({ lineType: "fee", quickItemId: "f1", quantity: "1" })).status).toBe(201);
+    expect((await request(billing).post("/api/invoices/i/lines").send(custom)).status).toBe(201);
+    expect((await request(appFor("office")).post("/api/invoices/i/lines").send({ ...custom, saveToCatalog: { catalog: "hardscape" } })).status).toBe(201);
   });
 });

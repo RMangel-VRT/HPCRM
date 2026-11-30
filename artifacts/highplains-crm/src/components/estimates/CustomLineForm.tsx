@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { normalizeEstimateUnit, unitLabel } from "@/lib/estimateUnits";
 import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -7,7 +7,7 @@ import { AlertTriangle, BookPlus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
 import { SERVICE_CATEGORIES_API, type ServiceCategory } from "@/lib/estimateSettings";
-import { validQuantity, type EstimateLineType } from "@/lib/estimateBuilder";
+import { validQuantity, type EstimateLineType, type EstimateUmbrella } from "@/lib/estimateBuilder";
 import {
   CUSTOM_UNITS, FIXED_AFTER, FIXED_BEFORE, FIXED_TARGETS, canReuse, catalogMatchesUrl, customSaveError, referenceBody, saveToCatalogBody, unitAllowed,
   type CatalogMatch, type CategoryTarget, type CustomSaveError, type SaveCatalog,
@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
-import type { PickerLinePreview } from "@/lib/pickerSources";
+import { PickerApiContext, pickerKeyFor, type PickerLinePreview } from "@/lib/pickerSources";
 import type { ExistingItem } from "@/lib/customLine";
 
 type Body = Record<string, unknown> & { lineType: EstimateLineType; sectionId: string; quantity: string };
@@ -31,16 +31,24 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 const SVC = "svc:";
+const INV = "inv:";
+/** Invoice-only categories post where they say and are never saved to a catalog. */
+type Target = { umbrella: string; save: CategoryTarget["save"] | { reason: "invoiceOnly" } };
 
 /** Category-led custom line (Slice 4.7): category decides the umbrella; optional atomic save to a catalog. */
-export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, onSubmitCustom }: {
+export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, onSubmitCustom, allowedUmbrellas, extraCategories }: {
   sectionId: string; companyId: string; initial?: { name?: string };
+  /** Invoices only: extra categories with no estimate umbrella (MA/SN contract categories). */
+  extraCategories?: readonly string[];
+  /** Invoices only: categories whose umbrella the document does not allow are not offered. */
+  allowedUmbrellas?: readonly EstimateUmbrella[];
   onClose: () => void; onSubmit: (body: Body, preview?: PickerLinePreview) => Promise<boolean>;
   onSubmitCustom?: (body: Body, preview?: PickerLinePreview) => Promise<Result>;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { user } = useAuth();
+  const api = useContext(PickerApiContext);
   const qc = useQueryClient();
   const scopeKey = [user?.activeCompanyId, user?.id, user?.activeRole] as const;
   const [categoryId, setCategoryId] = useState<string | null>(null);
@@ -57,28 +65,34 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const catsKey = [SERVICE_CATEGORIES_API, ...scopeKey] as const;
+  const catsKey = pickerKeyFor(api, [SERVICE_CATEGORIES_API, ...scopeKey]);
   const cats = useQuery<ServiceCategory[]>({
     queryKey: catsKey,
     staleTime: 30_000,
-    queryFn: ({ signal }) => fetchJson<ServiceCategory[]>(SERVICE_CATEGORIES_API, companyId, signal),
+    queryFn: ({ signal }) => fetchJson<ServiceCategory[]>(api.serviceCategoriesUrl, companyId, signal),
   });
-  const activeCats = useMemo(() => (cats.data ?? []).filter((c) => c.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)), [cats.data]);
+  const offered = (umbrella: EstimateUmbrella) => !allowedUmbrellas || allowedUmbrellas.includes(umbrella);
+  const activeCats = useMemo(() => (cats.data ?? []).filter((c) => c.isActive && (!allowedUmbrellas || allowedUmbrellas.includes(c.defaultUmbrellaKey)))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)), [cats.data, allowedUmbrellas]);
 
   // Hidden or inactive categories resolve to no target: never reused, never submitted.
-  const target: CategoryTarget | null = useMemo(() => {
+  const target: Target | null = useMemo(() => {
     if (!categoryId) return null;
+    if (categoryId.startsWith(INV)) {
+      const key = categoryId.slice(INV.length);
+      return extraCategories?.includes(key) ? { umbrella: key, save: { reason: "invoiceOnly" } } : null;
+    }
     if (categoryId.startsWith(SVC)) {
       const c = activeCats.find((x) => x.id === categoryId.slice(SVC.length));
       return c ? { umbrella: c.defaultUmbrellaKey, save: { catalog: "service", serviceCategoryId: c.id } } : null;
     }
     return FIXED_TARGETS[categoryId as keyof typeof FIXED_TARGETS] ?? null;
-  }, [categoryId, activeCats]);
+  }, [categoryId, activeCats, extraCategories]);
 
   const saveTarget = target && "catalog" in target.save ? target.save : null;
   const catalogName = (c: SaveCatalog) => t(`estimateBuilder.customLine.catalogName.${c}`);
-  const saveReason = !target ? t("estimateBuilder.customLine.saveReason.category")
+  const saveReason = !api.canSaveToCatalog ? t("estimateBuilder.customLine.saveReason.permission")
+    : !target ? t("estimateBuilder.customLine.saveReason.category")
     : !saveTarget ? t(`estimateBuilder.customLine.saveReason.${(target.save as { reason: string }).reason}`)
     : !unitAllowed(saveTarget.catalog, unit) ? t("estimateBuilder.customLine.saveReason.unit", { unit: unitLabel(unit, t), catalog: catalogName(saveTarget.catalog) })
     : null;
@@ -154,7 +168,7 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
   const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
   const chipBtn = (id: string, label: string) => (
     <button key={id} type="button" role="radio" aria-checked={categoryId === id} className={chip(categoryId === id)}
-      onClick={() => { setCategoryId(id); setErrs((x) => ({ ...x, category: undefined })); }} data-testid={`chip-custom-category-${id.replace(SVC, "service-")}`}>
+      onClick={() => { setCategoryId(id); setErrs((x) => ({ ...x, category: undefined })); }} data-testid={`chip-custom-category-${id.replace(SVC, "service-").replace(INV, "invoice-")}`}>
       {label}
     </button>
   );
@@ -177,9 +191,10 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
         <div className="grid gap-1.5">
           <span id="custom-category-label" className="text-sm font-medium leading-none">{t("estimateBuilder.customLine.category")}<RequiredMark /></span>
           <div role="radiogroup" aria-labelledby="custom-category-label" aria-required="true" className="flex flex-wrap gap-1.5" data-testid="group-custom-category">
-            {FIXED_BEFORE.map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
+            {FIXED_BEFORE.filter((k) => offered(FIXED_TARGETS[k].umbrella)).map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
             {activeCats.map((c) => chipBtn(`${SVC}${c.id}`, c.name))}
-            {FIXED_AFTER.map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
+            {FIXED_AFTER.filter((k) => offered(FIXED_TARGETS[k].umbrella)).map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
+            {extraCategories?.map((k) => chipBtn(`${INV}${k}`, t(`invoiceCenter.category.${k}`)))}
           </div>
           {cats.isError && (
             <p className="text-xs text-muted-foreground" data-testid="error-custom-service-categories">
@@ -188,7 +203,7 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
             </p>
           )}
           <p className="text-xs text-muted-foreground" data-testid="text-custom-posts-to">
-            {target ? <>{t("estimateBuilder.customLine.postsTo")} <strong className="font-semibold text-foreground">{t(`qboSetup.umbrella.${target.umbrella}`)}</strong></>
+            {target ? <>{t("estimateBuilder.customLine.postsTo")} <strong className="font-semibold text-foreground">{categoryId?.startsWith(INV) ? t(`invoiceCenter.category.${target.umbrella}`) : t(`qboSetup.umbrella.${target.umbrella}`)}</strong></>
               : t("estimateBuilder.customLine.pickCategory")}
           </p>
           {errs.category && <p className="text-xs text-destructive" data-testid="error-custom-category">{errs.category}</p>}
