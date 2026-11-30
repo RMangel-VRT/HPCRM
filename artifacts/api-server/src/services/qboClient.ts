@@ -283,6 +283,7 @@ export async function qboRequest(
   path: string,
   body?: unknown,
   expectedConnection?: { realmId: string; environment: string },
+  options?: { accept?: "application/json" | "application/pdf" },
 ): Promise<Response> {
   const [conn] = await db
     .select()
@@ -310,7 +311,7 @@ export async function qboRequest(
 
   const headers: Record<string, string> = {
     Authorization: `Bearer ${accessToken}`,
-    Accept: "application/json",
+    Accept: options?.accept ?? "application/json",
   };
   if (body) headers["Content-Type"] = "application/json";
 

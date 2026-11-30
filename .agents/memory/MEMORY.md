@@ -48,6 +48,7 @@
 - [Estimate ticket recovery](estimate-ticket-recovery.md) — at-target retries reconcile mapped fields without replaying status; newest draft is not itself a lifecycle event.
 - [Mention access policy](mention-access-policy.md) — mentions never grant ticket access; denied clicks still mark read and show an inline note.
 - [PDF decoration preservation](pdf-decoration-preservation.md) — explicitly restore PDF text state while preserving legacy proposal exhibit overflow geometry.
+- [Shared PDF paginator contract](shared-pdf-paginator-contract.md) — multi-table documents need rendered-text checks; pricing annotations can omit rows or reorder totals.
 - [Document font embedding](document-font-embedding.md) — use WOFF2 in Chromium but losslessly decompressed TTF for pdf-lib; fontkit can fail only during WOFF2 subset encoding.
 - [Container query verification](container-query-verification.md) — verify populated sections and both sidebar states; mocked widths can miss clipped rails.
 - [Route coverage precedence](route-coverage-precedence.md) — property contracts govern; parent coverage cannot restore a service excluded by a qualifying property contract.

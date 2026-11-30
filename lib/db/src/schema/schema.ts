@@ -462,6 +462,7 @@ export const customers = pgTable("customers", {
   billZip: text("bill_zip"),
   qboTermId: text("qbo_term_id"),
   branchBillingMode: text("branch_billing_mode").notNull().default("master").$type<"master" | "separate">(),
+  sendMonthlyStatement: boolean("send_monthly_statement").notNull().default(false),
   // Server-owned synchronization metadata; baseline is an agreed-value snapshot.
   qboSyncToken: text("qbo_sync_token"),
   qboBaseline: jsonb("qbo_baseline"),
@@ -476,6 +477,7 @@ export const customers = pgTable("customers", {
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => [
   index("customers_company_account_manager_idx").on(table.companyId, table.accountManagerId),
+  unique("customers_company_id_id_key").on(table.companyId, table.id),
   index("customers_name_trgm_idx").using("gin", sql`lower(name) gin_trgm_ops`),
   uniqueIndex("customers_qbo_customer_id_uniq")
     .on(table.companyId, table.qboCustomerId)
@@ -489,6 +491,7 @@ export const customers = pgTable("customers", {
 ]);
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({
+  sendMonthlyStatement: true,
   snowEnabled: true,
   id: true,
   createdAt: true,
@@ -4064,7 +4067,7 @@ export const communications = pgTable("communications", {
   bccAddresses: text("bcc_addresses").array().default(sql`'{}'::text[]`),
   receivedAt: timestamp("received_at"),
   providerThreadId: text("provider_thread_id"),
-  routingMethod: text("routing_method").$type<"manual" | "email_match" | "thread_match" | "content_match" | "llm" | "company_documents" | "estimate_email" | "invoice_email">(),
+  routingMethod: text("routing_method").$type<"manual" | "email_match" | "thread_match" | "content_match" | "llm" | "company_documents" | "estimate_email" | "invoice_email" | "statement_email">(),
   routingConfidence: real("routing_confidence"),
   attachmentsJson: jsonb("attachments_json").default(sql`'[]'::jsonb`),
   automationRuleId: varchar("automation_rule_id"),

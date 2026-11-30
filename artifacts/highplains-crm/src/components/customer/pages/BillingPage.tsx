@@ -7,6 +7,7 @@ import { Info } from "lucide-react";
 import { useCustomerContractSummary, type ContractSummaryTerm } from "@/hooks/useCustomerContractSummary";
 import { contractTermHref } from "@/components/customer/CustomerContractPanels";
 import QboCustomerCard from "@/components/qbo/QboCustomerCard";
+import { StatementSettingCard } from "@/components/customer/StatementSettingCard";
 import { formatCurrency } from "@/lib/currency";
 import { Card, CardContent } from "@/components/ui/card";
 import { StandardRatesSection } from "@/components/contracts/ContractWidgets";
@@ -74,6 +75,7 @@ export default function BillingPage({ customerId, isParent, view, onViewChange, 
   const qbo = (
     <div className="max-w-xl space-y-1" data-testid="billing-qbo">
       <QboCustomerCard customerId={customerId} isParent={isParent} />
+      <StatementSettingCard customerId={customerId} />
       {canEditCustomer && (
         <Link href={`/dashboard/customers/${customerId}/edit#billing`} className="text-xs text-primary underline" data-testid="link-edit-billing">
           {t("customerPages.billing.editBilling")}

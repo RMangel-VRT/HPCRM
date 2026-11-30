@@ -2,6 +2,7 @@ export * from "../../../../lib/db/src/documentContracts";
 // Driver-free, explicit Estimate Builder validation shared with the API.
 export * from "../../../../lib/db/src/estimateContracts";
 export * from "../../../../lib/db/src/invoiceContracts";
+export * from "../../../../lib/db/src/statementContracts";
 export { routeStopBody, routeStopFields } from "../../../../lib/db/src/routeContracts";
 import { z } from "zod";
 import { ESTIMATE_UNITS } from "../../../../lib/db/src/estimateUnits";
@@ -413,6 +414,7 @@ export const customers = pgTable("customers", {
   billZip: text("bill_zip"),
   qboTermId: text("qbo_term_id"),
   branchBillingMode: text("branch_billing_mode").notNull().default("master"),
+  sendMonthlyStatement: boolean("send_monthly_statement").notNull().default(false),
   // Server-owned sync metadata; baseline is an agreed-value snapshot.
   qboSyncToken: text("qbo_sync_token"),
   qboBaseline: jsonb("qbo_baseline"),
@@ -440,6 +442,7 @@ export const customers = pgTable("customers", {
 }));
 
 export const insertCustomerSchema = createInsertSchema(customers).omit({
+  sendMonthlyStatement: true,
   snowEnabled: true,
   id: true,
   createdAt: true,
@@ -454,6 +457,7 @@ export const insertCustomerSchema = createInsertSchema(customers).omit({
   qboPushedAt: true,
 }).extend({
   street: z.string().optional(),
+  sendMonthlyStatement: z.never().optional(),
   city: z.string().optional(),
   state: z.string().optional(),
   zip: z.string().optional(),
@@ -3679,7 +3683,7 @@ export const communications = pgTable("communications", {
   bccAddresses: text("bcc_addresses").array().default(sql`'{}'::text[]`),
   receivedAt: timestamp("received_at"),
   providerThreadId: text("provider_thread_id"),
-  routingMethod: text("routing_method").$type<"manual" | "email_match" | "thread_match" | "content_match" | "llm" | "company_documents" | "estimate_email" | "invoice_email">(),
+  routingMethod: text("routing_method").$type<"manual" | "email_match" | "thread_match" | "content_match" | "llm" | "company_documents" | "estimate_email" | "invoice_email" | "statement_email">(),
   routingConfidence: real("routing_confidence"),
   attachmentsJson: jsonb("attachments_json").default(sql`'[]'::jsonb`),
   automationRuleId: varchar("automation_rule_id"),

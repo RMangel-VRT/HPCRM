@@ -1,0 +1,39 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`shared-kit statement template golden > matches the rendered PDF text golden and keeps the PDF as ignored evidence 1`] = `
+"Statement
+ST-2026-11
+November 2026
+BILL TO                                   FROM
+AMOUNT DUE
+Example Bank                              Example Property
+100 Test Lane
+Denver, CO 80202
+Maintenance
+PO NUMBER
+$176.26
+One payment covers these invoices
+PO-example
+Invoices on this statement
+INVOICE                     DATE   DESCRIPTION                                                    AMOUNT          BALANCE
+MA-1001          Nov 15,           November maintenance                                           125.42          125.42
+2026
+IR-1001          Nov 15,           Branch irrigation 1                                            125.42            25.42
+2026
+IR-1002          Nov 15,           Branch irrigation 2                                            125.42            25.42
+2026
+By branch
+Display breakdown only; not a billing allocation. Snow invoices appear in the invoice list only.
+BRANCH                                           MAINTENANCE            IRRIGATION           PROJECTS                TOTAL
+FB58 · Tech Center                                    125.42              250.84                    0.00          376.26
+How to pay
+Please send one check for the amount due, payable to
+Amount due                                      $176.26
+Example Property Maintenance. Reference ST-2026-11
+on your check.
+Make checks payable to Example Property Maintenance.
+Mail to: 100 Office Way
+Denver, CO 80202
+Payments are applied to each invoice in QuickBooks. This statement is not a new invoice.
+Statement ST-2026-11 · Example Bank                                                                               Page 1 of 1"
+`;

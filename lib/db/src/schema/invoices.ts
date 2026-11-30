@@ -65,6 +65,7 @@ export const invoices = pgTable("invoices", {
   check("invoices_delivery_state_check", sql`${t.deliveryState} IN ('not_sent','sent','failed')`),
   check("invoices_payment_state_check", sql`${t.paymentState} IN ('unpaid','partial','paid','voided_in_qbo')`),
   unique("invoices_company_id_invoice_prefix_invoice_seq_revision_key").on(t.companyId, t.invoicePrefix, t.invoiceSeq, t.revision),
+  unique("invoices_company_id_id_key").on(t.companyId, t.id),
   primaryKey({ name: "invoices_pkey", columns: [t.id] }),
   foreignKey({ name: "invoices_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "invoices_created_by_id_fkey", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),

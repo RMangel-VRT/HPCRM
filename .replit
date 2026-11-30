@@ -29,7 +29,7 @@ isValidation = true
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "pnpm --filter @workspace/scripts exec tsx ./src/check-ic10-schema.ts"
+args = "pnpm --filter @workspace/scripts run check-required-extensions && pnpm --filter @workspace/scripts run check-schema-drift"
 
 [agent]
 stack = "PNPM_WORKSPACE"

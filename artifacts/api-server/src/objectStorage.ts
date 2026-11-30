@@ -161,7 +161,7 @@ export class ObjectStorageService {
     return { uploadUrl, storagePath };
   }
 
-  async getObjectEntityFile(objectPath: string, options?: { allowEstimatePhoto?: boolean; allowIssuedEstimatePdf?: boolean; allowIssuedInvoicePdf?: boolean }): Promise<File> {
+  async getObjectEntityFile(objectPath: string, options?: { allowEstimatePhoto?: boolean; allowIssuedEstimatePdf?: boolean; allowIssuedInvoicePdf?: boolean; allowStatementPdf?: boolean }): Promise<File> {
     if (!objectPath.startsWith("/objects/")) {
       throw new ObjectNotFoundError();
     }
@@ -177,6 +177,7 @@ export class ObjectStorageService {
     if (isEstimatePhotoObject(objectPath) && !options?.allowEstimatePhoto) throw new ObjectNotFoundError();
     if (entityId.startsWith(ESTIMATE_ISSUED_PDF_PREFIX) && !options?.allowIssuedEstimatePdf) throw new ObjectNotFoundError();
     if (entityId.startsWith(INVOICE_ISSUED_PDF_PREFIX) && !options?.allowIssuedInvoicePdf) throw new ObjectNotFoundError();
+    if (entityId.startsWith("statements/") && !options?.allowStatementPdf) throw new ObjectNotFoundError();
     let entityDir = this.getPrivateObjectDir();
     if (!entityDir.endsWith("/")) {
       entityDir = `${entityDir}/`;

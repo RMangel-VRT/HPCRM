@@ -854,3 +854,31 @@ mtime_ms = 1795993207256
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/78b92d72-d183-4a0e-8e71-cddd32c69a2e/dade0bf1-4c92-4ce5-9a12-83183bc59834"
 storage_version_token = "1795993293378056"
 content_type = "image/png"
+
+[[outputs]]
+id = "EuZ3_FONz3Ct78ZCrB0_4"
+uri = "file://generated-artifacts/ic11/ST-2026-11.pdf"
+type = "pdf"
+title = "Statement PDF — synthetic fixture"
+description = "Rendered with the shared document kit. Example data only; no real customer statement or email was created."
+logical_id = "158f7be1-4a37-4e2f-9f8a-56ce0543edaf"
+content_hash = "sha256:4b2e8cd570ac9e02b149a66336f78d96086184ce5ccb5a8cc019d1d3abfa78e2"
+size = 617446
+mtime_ms = 1795996825606
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/158f7be1-4a37-4e2f-9f8a-56ce0543edaf/357650c0-20db-4c26-b1db-4b10c723f1e6"
+storage_version_token = "1795997795957212"
+content_type = "application/pdf"
+
+[[outputs]]
+id = "wl_bAuox9mrVw8bG9jEys"
+uri = "file://generated-artifacts/ic11/screenshots/03-detail-desktop-1440.png"
+type = "image"
+title = "Statement detail — synthetic browser capture"
+description = "Intercepted test data, captured before the final small header and month-control refinements. Not live QuickBooks or Gmail proof."
+logical_id = "5d029f39-93b2-49b8-9cc2-3fb341e41184"
+content_hash = "sha256:2aedfbbb322db40cbe9d7d05e3a90249ade9f3200229e8fe58535a210f20039d"
+size = 242669
+mtime_ms = 1795997221754
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/5d029f39-93b2-49b8-9cc2-3fb341e41184/9097598d-7471-4d9b-80bb-ecee2de903d1"
+storage_version_token = "1795997796348940"
+content_type = "image/png"
