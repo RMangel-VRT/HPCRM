@@ -1,3 +1,4 @@
+import { SnowTriggerDepthDisplay } from "@/components/contracts/SnowTriggerDepths";
 import { useState } from "react";
 import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
@@ -88,6 +89,7 @@ export function CustomerContractPanel({ customerId, kind }: { customerId: string
           {(term.line === "snow" || term.line === "both") && <p className={!term.snowTriggers?.trim() ? "text-amber-700" : ""}>
             {t("cp1.snowTriggers")}: {term.snowTriggers?.trim() || t("cp1.notStated")}
           </p>}
+          {(term.line === "snow" || term.line === "both") && <SnowTriggerDepthDisplay {...term} />}
         </>}
       </>}
     </CardContent>

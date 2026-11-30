@@ -126,6 +126,8 @@ export function planAuditImport(files: AuditFiles, data: AuditData): ImportPlan 
       ? v.start_date?.slice(0, 4) : `${v.start_date?.slice(0, 4)}–${v.end_date?.slice(2, 4)}`),
       startDate: v.start_date ?? "", endDate: v.end_date ?? "", snowPricing: v.snow_pricing as "time_and_materials" | "flat_rate" | undefined,
       snowFlatPriceCents, needsReview: boolean(row, "needs_review"),
+      ...Object.fromEntries(["snow_walks_inches", "snow_drives_inches"].filter(k => v[k] !== undefined).map(k =>
+        [k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), v[k] === "" ? null : Number(v[k])])),
       ...Object.fromEntries(["managing_agent_name", "legal_name", "project_contact", "contact_phone", "contact_email", "project_address", "po", "snow_triggers", "notes"]
         .filter(k => v[k] !== undefined).map(k => [k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), v[k]])) };
     attempt(row, () => termFieldsSchema.parse(values), undefined);

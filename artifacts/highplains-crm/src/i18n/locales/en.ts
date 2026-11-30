@@ -2,6 +2,12 @@ import { NON_RENEWAL_LABELS } from "@shared/contractCatalog";
 import { activeCustomersText } from "../../../../../lib/db/src/activeCustomersText";
 import { billingEn, customersEn } from "@/components/revenue-v2/revenueContractViews";
 const en = {
+  snowDepth: {
+    snowWalksInches: "Sidewalks and steps at (inches)",
+    snowDrivesInches: "Streets, drives and alleys at (inches)",
+    help: "0 = any accumulation", walks: "Walks", drives: "Drives",
+    invalid: "Snow trigger depths must be between 0 and 48 inches.",
+  },
   invoiceRevisions: {
     action: "Revise invoice", open: "Open revision", cancel: "Cancel revision", history: "Revisions",
     banner: "Revision {{revision}} of {{number}} · the issued invoice stays in force until you push this",

@@ -61,6 +61,32 @@ beforeEach(() => { posts = 0; fx.api.mockReset(); fx.toast.mockReset(); fx.uploa
 afterEach(cleanup);
 
 describe("New contract flow", () => {
+  it("keeps numeric snow edits and manual-wording protection through saved drafts", async () => {
+    store("u1", "co1", draft({ step: 2, line: "snow", form: "ours" }));
+    const first = mount();
+    await settle();
+    fireEvent.change(screen.getByTestId("input-snowWalksInches"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("input-snowDrivesInches"), { target: { value: "4" } });
+    expect((screen.getByTestId("input-snow-triggers") as HTMLTextAreaElement).value)
+      .toBe("Two inches (2”) on sidewalks and steps & Four inches (4”) on streets and drives");
+    fireEvent.change(screen.getByTestId("input-snow-triggers"), { target: { value: "By request only" } });
+    await settle();
+    first.unmount();
+    mount();
+    await settle();
+    fireEvent.change(screen.getByTestId("input-snowWalksInches"), { target: { value: "0" } });
+    expect((screen.getByTestId("input-snow-triggers") as HTMLTextAreaElement).value).toBe("By request only");
+    expect((screen.getByTestId("input-snowWalksInches") as HTMLInputElement).value).toBe("0");
+    expect((screen.getByTestId("input-snowDrivesInches") as HTMLInputElement).value).toBe("4");
+  });
+  it("shows bounded depth inputs but never rewrites their form", async () => {
+    store("u1", "co1", draft({ step: 2, line: "snow", form: "theirs", snowTriggers: "Their contract" }));
+    mount(); await settle();
+    const input = screen.getByTestId("input-snowWalksInches") as HTMLInputElement;
+    expect(input.min).toBe("0"); expect(input.max).toBe("48"); expect(input.placeholder).toBe("Not stated");
+    fireEvent.change(input, { target: { value: "2" } });
+    expect((screen.getByTestId("input-snow-triggers") as HTMLTextAreaElement).value).toBe("Their contract");
+  });
   it("shows every matching agreement with a default only for exactly one eligible destination", async () => {
     store("u1", "co1", draft({ form: "ours" }));
     routes({ "/api/contract-center/contracts": [existingAgreement(), existingAgreement("blocked", [{

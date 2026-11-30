@@ -1,3 +1,4 @@
+import { SnowTriggerDepthDisplay } from "@/components/contracts/SnowTriggerDepths";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { CardListSkeleton, CustomerCardHeader, PageEmptyState, fromNestedControl, rowKeyOpen, useCustomerDates } from "@/components/customer/page";
@@ -43,6 +44,7 @@ export default function SnowPage({ customerId, summary, canOpenContract }: { cus
                 <p data-testid={`text-snow-triggers-${term.termId ?? i}`} className={triggers ? "" : "text-[hsl(var(--est-warn))]"}>
                   <span className="text-muted-foreground">{t("cp1.snowTriggers")}: </span>{triggers || t("cp1.notStated")}
                 </p>
+                <SnowTriggerDepthDisplay {...term} />
                 {status && (
                   <p className="flex items-center gap-1.5" data-testid={`snow-flag-status-${term.termId}`}>
                     {open && <AlertTriangle className="w-3.5 h-3.5 text-[hsl(var(--est-warn))]" />}

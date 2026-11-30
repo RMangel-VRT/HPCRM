@@ -82,6 +82,7 @@ export function planChangingRenewal(source: AgreementTerm, payments: Payments, o
       legalName: source.legalName, managingAgentName: source.managingAgentName,
       projectContact: source.projectContact, contactPhone: source.contactPhone, contactEmail: source.contactEmail,
       projectAddress: source.projectAddress, snowTriggers: source.snowTriggers, po: source.po, notes: source.notes,
+      snowWalksInches: source.snowWalksInches, snowDrivesInches: source.snowDrivesInches,
       snowPricing: coverage.snowPricing, snowFlatPriceCents: snow, paymentSchedule: "pattern" as const,
       annualPriceCents: summary.annualPriceCents, billingType: summary.billingType };
     validateSnow(line, fields);

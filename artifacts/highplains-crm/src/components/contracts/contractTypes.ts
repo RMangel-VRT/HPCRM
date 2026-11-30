@@ -78,6 +78,7 @@ export interface DetailTerm extends TermSummary {
   agreementId?: string;
   legalName?: string | null; projectContact?: string | null; contactPhone?: string | null; contactEmail?: string | null;
   projectAddress?: string | null; snowTriggers?: string | null; po?: string | null; notes?: string | null;
+  snowWalksInches?: number | null; snowDrivesInches?: number | null;
   reviewNote?: string | null; renewedFromTermId?: string | null;
   allowedMoves?: string[]; editable?: boolean;
   renewalSet?: RenewalSetInfo | null;

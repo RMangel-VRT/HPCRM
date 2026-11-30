@@ -198,6 +198,18 @@ describe("CC-ATTN serialized attention accounting", () => {
   });
 });
 describe("Contract Center lifecycle routes", () => {
+  it("saves snow depths with PATCH omission, explicit blank clearing and bounded validation", async () => {
+    const agent = request(app()), { termId } = await create(agent);
+    await agent.patch(`${base}/terms/${termId}`).send({ snowWalksInches: 0, snowDrivesInches: 48 }).expect(200);
+    await agent.patch(`${base}/terms/${termId}`).send({ po: "Keep depths" }).expect(200);
+    expect(rows("agreement_terms").find(t => t.id === termId)).toMatchObject({ snowWalksInches: 0, snowDrivesInches: 48 });
+    for (const value of [-1, 49]) {
+      for (const key of ["snowWalksInches", "snowDrivesInches"])
+        await agent.patch(`${base}/terms/${termId}`).send({ [key]: value }).expect(400);
+    }
+    const cleared = await agent.patch(`${base}/terms/${termId}`).send({ snowWalksInches: "", snowDrivesInches: 0 }).expect(200);
+    expect(cleared.body).toMatchObject({ snowWalksInches: null, snowDrivesInches: 0 });
+  });
   it.each(["", "scope", "payments", "rates"])("rolls back a correction when its %s history write fails", async part => {
     vi.spyOn(companyDay, "companyToday").mockReturnValue("2026-11-25");
     const { termId } = await create(request(app("admin")));
@@ -744,15 +756,18 @@ describe("Contract Center lifecycle routes", () => {
     vi.spyOn(companyDay, "companyToday").mockReturnValue("2026-06-01");
     const agent = request(app());
     const created = await agent.post(`${base}/contracts`).send({ ...body, line: "snow",
-      term: { ...body.term, snowPricing: "flat_rate", snowFlatPriceCents: 50000, projectContact: "Site contact", snowTriggers: "2 inches" },
+      term: { ...body.term, snowPricing: "flat_rate", snowFlatPriceCents: 50000, projectContact: "Site contact", snowTriggers: "2 inches",
+        snowWalksInches: 0, snowDrivesInches: 48 },
       scope: [{ serviceKey: "snow_walks", included: true }],
       payments: [{ component: "Snow", months: [12,1,2,3,4].map(month => ({ month, amountCents: 10000 })) }] });
     expect(created.status).toBe(201);
+    expect(created.body.terms[0]).toMatchObject({ snowWalksInches: 0, snowDrivesInches: 48 });
     const termId = created.body.terms[0].id;
     rows("agreement_terms")[0].status = "active";
     const preview = await agent.post(`${base}/contracts/${created.body.id}/renew`).send({ roundTo: "dollar", increasePct: 3, dryRun: true });
     expect(preview.status).toBe(200);
     expect(preview.body).toMatchObject({ projectContact: "Site contact", snowTriggers: "2 inches", snowFlatPriceCents: 51500,
+      snowWalksInches: 0, snowDrivesInches: 48,
       annualPriceCents: 51500, snowFlatPrice: { before: 50000, after: 51500 } });
     expect((await agent.patch(`${base}/terms/${termId}`).send({ snowPricing: "time_and_materials", snowFlatPriceCents: null })).status).toBe(400);
     expect((await agent.put(`${base}/terms/${termId}/payments`).send([])).status).toBe(200);

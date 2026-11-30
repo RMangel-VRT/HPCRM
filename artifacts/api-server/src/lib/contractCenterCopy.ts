@@ -328,6 +328,7 @@ export function planLegacyCopy(input: CopyInput, dryRun = true): CopyPlan {
               projectContact: null, contactPhone: null, contactEmail: null,
               projectAddress: `${customer.street}, ${customer.city}, ${customer.state} ${customer.zip}`,
               snowTriggers: null, po: old[0].po, sentAt: null, signedAt: null, masterId: null,
+              snowWalksInches: null, snowDrivesInches: null,
               needsReview: flags.length > 0, reviewNote: flags.length ? flags.join("; ") : null, notes: notes.join("\n") || null },
             scope: scopeLines, rates: termRates, billingMonths,
             documents: uniqueDocuments.map(d => ({

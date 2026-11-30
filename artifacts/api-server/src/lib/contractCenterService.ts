@@ -27,6 +27,8 @@ export const termFieldsSchema = z.object({
   legalName: optionalText, managingAgentName: optionalText, projectContact: optionalText,
   contactPhone: optionalText, contactEmail: optionalText, projectAddress: optionalText,
   snowTriggers: optionalText, po: optionalText, notes: optionalText,
+  snowWalksInches: z.preprocess(v => v === "" ? null : v, z.number().min(0).max(48).nullable().optional()),
+  snowDrivesInches: z.preprocess(v => v === "" ? null : v, z.number().min(0).max(48).nullable().optional()),
   snowPricing: z.preprocess(v => v === "" || v === null ? undefined : v,
     z.enum(["time_and_materials", "flat_rate"]).optional()),
   snowFlatPriceCents: cents.nullable().optional(),

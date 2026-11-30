@@ -42,7 +42,7 @@ export function auditBatches(data: AuditData, size: number) {
 const RATE_COLUMNS = ["generalLabor", "operatorLabor", "irrigationLabor", "emergencyGeneralLabor", "emergencyIrrigationLabor",
   "handShovelLabor", "plowTruck", "atv", "skidSteer", "snowBlower", "iceMeltMaterial", "iceMeltApplicationLabor"] as const;
 const snake = (key: string) => key.replace(/[A-Z]/g, c => `_${c.toLowerCase()}`);
-export const SEASON_COLUMNS = "customer_id customer_name parent_customer_name agreement_id import_ref line form term_id season start end status display_status renewed_from_term_id signed_at annual_price payment_lines documents".split(" ");
+export const SEASON_COLUMNS = "customer_id customer_name parent_customer_name agreement_id import_ref line form term_id season start end status display_status renewed_from_term_id signed_at annual_price payment_lines documents snow_triggers snow_walks_inches snow_drives_inches".split(" ");
 function sortedSeasons(data: AuditData, customerIds: string[]) {
   const ids = new Set(customerIds);
   return data.terms.flatMap(t => {
@@ -71,7 +71,8 @@ export function seasonCsv(data: AuditData, customerIds: string[]) {
       const amounts = new Set(p.months.map(m => m.amountCents));
       return `${p.component}${p.fee ? " [Fee]" : ""}: ${amounts.size === 1 ? `${p.months.length} x ${dollars(p.months[0].amountCents)} (${p.months.map(m => MONTHS[m.month - 1]).join(", ")})`
         : p.months.map(m => `${MONTHS[m.month - 1]} ${dollars(m.amountCents)}`).join(", ")}`;
-    })).join("; "), data.termDocs.filter(d => d.termId === t.id).length,
+     })).join("; "), data.termDocs.filter(d => d.termId === t.id).length,
+     t.snowTriggers, t.snowWalksInches, t.snowDrivesInches,
   ]));
 }
 export function currentCsvTables(data: AuditData) {
@@ -86,6 +87,7 @@ export function currentCsvTables(data: AuditData) {
     legal_name: t.legalName, managing_agent_name: t.managingAgentName, project_contact: t.projectContact,
     contact_phone: t.contactPhone, contact_email: t.contactEmail, project_address: t.projectAddress,
     po: t.po, snow_triggers: t.snowTriggers, notes: t.notes,
+    snow_walks_inches: t.snowWalksInches, snow_drives_inches: t.snowDrivesInches,
     allow_pre_start: t.paymentSchedule === "explicit" && (data.billing ?? []).some(r => r.termId === t.id && r.month < t.startDate.slice(0, 7) + "-01") ? "yes" : "",
   }));
   return {

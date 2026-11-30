@@ -19,7 +19,7 @@ export type RenewalTerm = Omit<ImportTerm, "documents" | "scope"> & {
 export type RenewalPlan = { errors: Diagnostic[]; warnings: Diagnostic[]; customers: {
   id: string; name: string; terms: RenewalTerm[];
 }[] };
-const fields = "legal_name managing_agent_name project_contact contact_phone contact_email project_address po snow_triggers notes".split(" ");
+const fields = "legal_name managing_agent_name project_contact contact_phone contact_email project_address po snow_triggers snow_walks_inches snow_drives_inches notes".split(" ");
 const camel = (s: string) => s.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
 export function planRenewalImport(files: AuditFiles, data: AuditData): RenewalPlan {
   const plan: RenewalPlan = { errors: [...files.errors], warnings: [], customers: [] };

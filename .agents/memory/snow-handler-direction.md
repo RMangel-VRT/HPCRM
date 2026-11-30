@@ -30,3 +30,16 @@ crew-leader invariant by explicitly choosing a same-save replacement.
 
 **How to apply:** Include replacement controls in team assignment flows and
 validate the complete final assignment graph before changing memberships.
+
+Numeric contract depths may generate wording only on our form while the original
+default remains untouched. Manual wording edits permanently disable generation
+for that draft, even if the user restores the default text. Preserve that intent
+when saving/reloading a draft; blank legacy/custom wording is not an untouched
+default.
+
+**Why:** The user explicitly keeps contract wording authoritative, and equality
+with previously generated text alone cannot prove that wording was untouched.
+
+**How to apply:** Distinguish the original default, automatically generated
+wording, and manually edited wording. Do not infer numeric depths from text or
+mockup examples, and never regenerate wording on their form or an existing term.

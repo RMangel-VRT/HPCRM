@@ -1,3 +1,4 @@
+import { SnowTriggerDepthInputs, SnowTriggerDepthDisplay } from "@/components/contracts/SnowTriggerDepths";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Redirect, useLocation, useParams } from "wouter";
@@ -57,7 +58,7 @@ const FIELD_INPUTS: { key: keyof FieldDraft; label: string }[] = [
 /** Keys each panel may write through PATCH; anything else in the draft is never sent from that panel. */
 const PANEL_FIELD_KEYS: Record<"billing" | "details", (keyof FieldDraft)[]> = {
   billing: ["snowPricing", "flatInput"],
-  details: [...FIELD_INPUTS.map(i => i.key), "snowTriggers"],
+  details: [...FIELD_INPUTS.map(i => i.key), "snowTriggers", "snowWalksInches", "snowDrivesInches"],
 };
 type Pending = { kind: "term"; id: string } | { kind: "leave"; href: string } | { kind: "panel"; to: EditPanel } | { kind: "renew" } | { kind: "cancel" } | { kind: "done" } | null;
 
@@ -583,6 +584,9 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
                   </label>
                 )}
               </div>
+              {snow && <SnowTriggerDepthInputs value={{
+                snowWalksInches: fieldValue("snowWalksInches"), snowDrivesInches: fieldValue("snowDrivesInches"),
+              }} onChange={(key, raw) => setF({ [key]: raw })} />}
               {editBar("details", fieldsDirty)}
             </div>
           ) : (
@@ -597,7 +601,8 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
               { key: "contactEmail", label: "Email", value: term.contactEmail },
               { key: "projectAddress", label: "Address", value: term.projectAddress },
               { key: "po", label: "PO", value: term.po },
-              ...(snow ? [{ key: "snowTriggers", label: translate("cp1.snowTriggers"), value: term.snowTriggers?.trim() || translate("cp1.notStated") }] : []),
+              ...(snow ? [{ key: "snowTriggers", label: translate("cp1.snowTriggers"), value: term.snowTriggers?.trim() || translate("cp1.notStated"),
+                after: <SnowTriggerDepthDisplay {...term} /> }] : []),
               { key: "notes", label: "Notes", value: term.notes },
             ]} />
           )}

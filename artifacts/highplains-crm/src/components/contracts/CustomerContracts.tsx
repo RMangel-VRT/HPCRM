@@ -1,3 +1,4 @@
+import { SnowTriggerDepthDisplay } from "./SnowTriggerDepths";
 import type { ReactNode } from "react";
 import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
@@ -46,6 +47,7 @@ export function CustomerContracts({ customerId }: { customerId: string; children
               {["snow", "both"].includes(term.line) && <p className={!term.snowTriggers?.trim() ? "text-amber-700" : ""}>
                 {t("cp1.snowTriggers")}: {term.snowTriggers?.trim() || t("cp1.notStated")}
               </p>}
+              {["snow", "both"].includes(term.line) && <SnowTriggerDepthDisplay {...term} />}
               {term.termId && <Link className="underline text-primary" href={contractTermHref(term)}>{t("common.open")}</Link>}
             </CardContent>
           </Card>)}

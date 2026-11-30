@@ -8,6 +8,7 @@ export interface ContractSummaryTerm extends Partial<ContractProjection> {
   agreementId?: string; termId?: string; label: string; line: "landscape" | "snow" | "both";
   startDate: string; endDate: string; status?: string; form?: string;
   annualCents?: number | null; snowPricing?: string | null; snowTriggers?: string | null;
+  snowWalksInches?: number | null; snowDrivesInches?: number | null;
   parentCustomerId?: string | null;
   /** CP3: server-projected Contract Center renewal rule (successor/non-renewal aware). */
   renewalDue?: boolean;

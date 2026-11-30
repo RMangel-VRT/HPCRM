@@ -33,6 +33,8 @@ import { prefillRfp, type RfpPrefill } from "@/components/contracts/newContractD
 import { useTranslation } from "react-i18next";
 import { useScopeCalendar } from "@/hooks/useScopeCalendar";
 import { ScopeCalendarState } from "@/components/contracts/ScopeCalendarState";
+import { SnowTriggerDepthInputs } from "@/components/contracts/SnowTriggerDepths";
+import { withSnowDepth } from "@/components/contracts/snowTriggerDepths";
 
 const STEPS = ["Customer and type", "Term and contacts", "Scope", "Rates", "Payments", "Review and create"];
 interface CustomerLite {
@@ -416,8 +418,11 @@ function NewContractBody({ companyId, userId, storageKey, fromRfp }: { companyId
           <label className="space-y-1 block"><span className="text-xs text-muted-foreground">Notes</span>
             <Textarea value={d.notes} onChange={e => patch({ notes: e.target.value })} data-testid="input-notes" /></label>
           {hasSnow(d.line) && (
-            <label className="space-y-1 block"><span className="text-xs text-muted-foreground">Snow triggers</span>
-              <Textarea value={d.snowTriggers} onChange={e => patch({ snowTriggers: e.target.value })} data-testid="input-snow-triggers" /></label>
+            <div className="space-y-3">
+              <label className="space-y-1 block"><span className="text-xs text-muted-foreground">{t("cp1.snowTriggers")}</span>
+                <Textarea value={d.snowTriggers} onChange={e => patch({ snowTriggers: e.target.value, snowTriggersEdited: true })} data-testid="input-snow-triggers" /></label>
+              <SnowTriggerDepthInputs value={d} onChange={(key, raw) => setD(cur => withSnowDepth(cur, key, raw))} />
+            </div>
           )}
           <Button type="button" variant="ghost" size="sm" data-testid="button-reset-dates"
             onClick={() => setD(cur => { const x = defaultDates(cur.line, today); return setDates(cur, x); })}>Use default dates</Button>
@@ -446,7 +451,7 @@ function NewContractBody({ companyId, userId, storageKey, fromRfp }: { companyId
             empty={calendar.entries?.length === 0} retry={() => void calendar.refetch()} />}
           <fieldset disabled={hasLandscape(d.line) && !calendar.entries}>
           <ScopeEditor calendar={calendar.entries ?? []} line={line} rows={scopeRows} editing onChange={rows => patch({ scope: rows })}
-            snowTriggers={d.snowTriggers} onSnowTriggers={v => patch({ snowTriggers: v })} />
+            snowTriggers={d.snowTriggers} onSnowTriggers={v => patch({ snowTriggers: v, snowTriggersEdited: true })} />
           </fieldset>
         </section>
       )}

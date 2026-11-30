@@ -2,6 +2,12 @@ import { NON_RENEWAL_LABELS } from "@shared/contractCatalog";
 import { activeCustomersText } from "../../../../../lib/db/src/activeCustomersText";
 import { billingEs, customersEs } from "@/components/revenue-v2/revenueContractViews";
 const es = {
+  snowDepth: {
+    snowWalksInches: "Aceras y escalones a (pulgadas)",
+    snowDrivesInches: "Calles, entradas y callejones a (pulgadas)",
+    help: "0 = cualquier acumulación", walks: "Aceras", drives: "Entradas",
+    invalid: "Los umbrales de nieve deben estar entre 0 y 48 pulgadas.",
+  },
   invoiceRevisions: {
     action: "Revisar factura", open: "Abrir revisión", cancel: "Cancelar revisión", history: "Revisiones",
     banner: "Revisión {{revision}} de {{number}} · la factura emitida sigue vigente hasta enviar esta actualización",

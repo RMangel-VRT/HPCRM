@@ -1,11 +1,14 @@
 import { parseDollarsToCents } from "./rateCardUtils";
 import { errorText } from "./contractFormat";
 import type { DetailTerm } from "./contractTypes";
+import { SNOW_DEPTH_KEYS, depthValue, validDepth } from "./snowTriggerDepths";
+import i18n from "i18next";
 
 export interface FieldDraft {
   seasonLabel?: string; startDate?: string; endDate?: string; legalName?: string | null; managingAgentName?: string | null;
   projectContact?: string | null; contactPhone?: string | null; contactEmail?: string | null; projectAddress?: string | null;
   po?: string | null; notes?: string | null; snowTriggers?: string | null; snowPricing?: string; flatInput?: string;
+  snowWalksInches?: string | number | null; snowDrivesInches?: string | number | null;
 }
 
 const TEXT_KEYS = ["seasonLabel", "startDate", "endDate", "legalName", "managingAgentName", "projectContact", "contactPhone", "contactEmail", "projectAddress", "po", "notes", "snowTriggers"] as const;
@@ -15,6 +18,12 @@ const REQUIRED = ["seasonLabel", "startDate", "endDate"];
 export function buildFieldPatch(f: FieldDraft, t: Pick<DetailTerm, "snowPricing" | "snowFlatPriceCents"> & Partial<DetailTerm>) {
   const patch: Record<string, unknown> = {};
   const problems: string[] = [];
+  for (const key of SNOW_DEPTH_KEYS) {
+    if (f[key] === undefined) continue;
+    const value = depthValue(f[key]);
+    if (!validDepth(value)) problems.push(i18n.t("snowDepth.invalid"));
+    else if (value !== (t[key] ?? null)) patch[key] = value;
+  }
   for (const k of TEXT_KEYS) {
     if (f[k] === undefined) continue;
     const cur = (t[k as keyof DetailTerm] as string | null | undefined) ?? "";

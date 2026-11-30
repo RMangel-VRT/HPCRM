@@ -13,6 +13,7 @@ import { parseDollarsToCents } from "./rateCardUtils";
 import type { RateCardItem } from "./rateCardUtils";
 import { initialScope as standardScope, standardScopeIncludes, inStandardPackage, type PackageCalendarEntry } from "@workspace/api-zod/contractScope";
 import { SCOPE_CATALOG } from "@/shared/contractCatalog";
+import { SNOW_DEPTH_KEYS, depthValue, validDepth } from "./snowTriggerDepths";
 
 export type SnowPricing = "time_and_materials" | "flat_rate";
 export interface NewContractDraft {
@@ -26,6 +27,9 @@ export interface NewContractDraft {
   seasonLabel: string; seasonEdited: boolean; startDate: string; endDate: string; datesEdited: boolean;
   legalName: string; projectContact: string; contactPhone: string; contactEmail: string; projectAddress: string; po: string; notes: string;
   snowTriggers: string;
+  snowWalksInches?: string | number | null; snowDrivesInches?: string | number | null;
+  snowTriggersEdited?: boolean;
+  snowTriggersGenerated?: boolean;
   scope: ScopeRow[] | null; rates: RateRow[] | null; payments: PaymentLine[] | null;
   /** Older saved drafts need explicit scope review instead of silently retaining hard-coded defaults. */
   scopePolicy?: "calendar-package";
@@ -62,7 +66,8 @@ export function newDraft(today: string): NewContractDraft {
     step: 1, customerId: "", customerName: "", line: "", form: "", snowPricing: "time_and_materials", flatPrice: "",
     managingAgentName: "", propertyManagementCompanyId: null, ...d, seasonLabel: seasonLabelFor(d.startDate, d.endDate),
     seasonEdited: false, datesEdited: false, legalName: "", projectContact: "", contactPhone: "", contactEmail: "", projectAddress: "",
-    po: "", notes: "", snowTriggers: DEFAULT_SNOW_TRIGGERS, scope: null, scopePolicy: "calendar-package", rates: null, payments: null, created: null,
+    po: "", notes: "", snowTriggers: DEFAULT_SNOW_TRIGGERS, snowWalksInches: null, snowDrivesInches: null,
+    snowTriggersEdited: false, scope: null, scopePolicy: "calendar-package", rates: null, payments: null, created: null,
   };
 }
 
@@ -140,6 +145,8 @@ export function stepProblems(d: NewContractDraft, step: number): string[] {
     if (hasSnow(d.line) && d.snowPricing === "flat_rate" && !((flatCents(d) ?? 0) > 0)) out.push("Enter a flat snow price above $0");
   }
   if (step === 2) {
+    if (hasSnow(d.line) && SNOW_DEPTH_KEYS.some(key => !validDepth(depthValue(d[key]))))
+      out.push(i18n.t("snowDepth.invalid"));
     let ok = true;
     if (!realDate(d.startDate)) { out.push("Enter a valid start date"); ok = false; }
     else if (Number(d.startDate.slice(0, 4)) < 2000) { out.push("The start date must be in 2000 or later"); ok = false; }
@@ -180,7 +187,8 @@ export function createBody(d: NewContractDraft) {
       legalName: text(d.legalName), managingAgentName: text(d.managingAgentName), projectContact: text(d.projectContact),
       contactPhone: text(d.contactPhone), contactEmail: text(d.contactEmail), projectAddress: text(d.projectAddress),
       po: text(d.po), notes: text(d.notes),
-      ...(hasSnow(d.line) ? { snowTriggers: text(d.snowTriggers), snowPricing: d.snowPricing,
+      ...(hasSnow(d.line) ? { snowTriggers: text(d.snowTriggers),
+        snowWalksInches: depthValue(d.snowWalksInches), snowDrivesInches: depthValue(d.snowDrivesInches), snowPricing: d.snowPricing,
         snowFlatPriceCents: flat ? (snowLine ? lineSum(snowLine) : flatCents(d)) : null } : {}),
     },
     scope: scopePayload(d.scope ?? initialScope(d.line as AgreementLine)),

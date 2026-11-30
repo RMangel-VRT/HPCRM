@@ -216,13 +216,15 @@ export function BillingSummary({ term, snow, snowLineOnly }: { term: DetailTerm;
   );
 }
 
-export function DetailsList({ items }: { items: { key: string; label: string; value: string | null | undefined }[] }) {
+export function DetailsList({ items }: { items: { key: string; label: string; value: string | null | undefined; after?: React.ReactNode }[] }) {
   return (
     <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-4 gap-y-1.5 text-sm" data-testid="list-contract-details">
       {items.map(i => (
         <div key={i.key} className="contents">
           <dt className="text-xs text-muted-foreground pt-0.5">{i.label}</dt>
-          <dd className={cn("min-w-0 break-words whitespace-pre-line", !i.value && "text-muted-foreground")} data-testid={`text-detail-${i.key}`}>{i.value || "\u2014"}</dd>
+          <dd className={cn("min-w-0 break-words whitespace-pre-line", !i.value && "text-muted-foreground")}>
+            <span data-testid={`text-detail-${i.key}`}>{i.value || "\u2014"}</span>{i.after}
+          </dd>
         </div>
       ))}
     </dl>
