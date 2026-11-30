@@ -16,6 +16,7 @@ vi.mock("@tanstack/react-query", async importOriginal => ({
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: fixtures.user, isLoading: false }) }));
 vi.mock("@assets/LOGO_-_SPREAD-06_1773353516653.png", () => ({ default: "logo.png" }));
 import "@/i18n";
+import i18n from "@/i18n";
 import AppSidebar from "./AppSidebar";
 import { SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -42,6 +43,16 @@ function route(role: any, tags: string[]) {
 }
 
 describe("billing sidebar and access", () => {
+  it.each(["en", "es"])("renders the unchanged sidebar route as RFPs in %s", async language => {
+    await i18n.changeLanguage(language);
+    fixtures.user = { id: "u", activeRole: "admin", activeTags: [], isSuperAdminBool: false };
+    const html = sidebar("admin", []);
+    expect(html).toContain('data-testid="nav-bids"');
+    expect(html).toContain("/dashboard/bids");
+    expect(html).toMatch(language === "en" ? />RFPs</ : />RFP</);
+    expect(html).not.toMatch(/>Bids<|>Ofertas</);
+    await i18n.changeLanguage("en");
+  });
   it("office + billing-tagged: no entry or badge, lands on To invoice, keeps direct URL", () => {
     const html = sidebar("office", ["billing"]);
     expect(html).not.toContain('data-testid="nav-billing"');

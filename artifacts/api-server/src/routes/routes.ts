@@ -131,6 +131,8 @@ import { signTicketPhotoUpload, ticketPhotoAdditions } from "../lib/ticketPhotoU
 import type { VisitTransaction } from "../lib/visitSync";
 import { CrewLinkError, lockCrewCompany, recordCrewLinkChoice } from "../lib/crewLinks";
 import { insertCampaignCrewSchema } from "@workspace/db";
+import { signTicketDocumentUpload, ticketDocumentAdditions, appendTicketDocuments, supportsTicketDocuments } from "../lib/ticketDocumentUploads";
+import { relabelRfpResponseDue } from "../lib/rfpResponseDueLabel";
 function isCrewUniqueViolation(e: unknown): boolean {
   return typeof e === "object" && e !== null &&
     (("code" in e && e.code === "23505") || ("cause" in e && typeof e.cause === "object" && e.cause !== null && "code" in e.cause && e.cause.code === "23505"));
@@ -2069,6 +2071,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // "Project (No Estimate)" → "Project" before any ensure*/seed* calls look them up by name.
   await migrateTicketTypeRename();
   await migrateRfpWorkflow();
+  await relabelRfpResponseDue();
   await renameReadyForBillingStatusLabel();
 
   // DML only: convert the existing row and its tickets once, before key/capability backfill.
@@ -5409,6 +5412,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
 
     const user = req.user as UserWithContext;
+    if (!matchesCapturedCompany(req, res, user.activeCompanyId)) return;
     
     if (user.activeRole === "field") {
       return res.status(403).send("Insufficient permissions");
@@ -5418,7 +5422,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const objectStorageService = new ObjectStorageService();
       const uploadURL = await objectStorageService.getObjectEntityUploadURL();
       const normalizedPath = objectStorageService.normalizeObjectEntityPath(uploadURL);
-      res.json({ uploadURL, objectPath: normalizedPath });
+      const uploadToken = signTicketDocumentUpload(normalizedPath, { companyId: user.activeCompanyId, userId: user.id }, req.sessionID);
+      res.json({ uploadURL, objectPath: normalizedPath, uploadToken });
     } catch (error) {
       console.error("Error getting document upload URL:", error);
       res.status(500).send("Failed to get upload URL");
@@ -5454,13 +5459,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).send("Invalid assignee - user must belong to this company");
     }
 
-    // Documents are only allowed on estimate_request tickets
-    if (req.body.documents && req.body.documents.length > 0 && req.body.workType !== "estimate_request") {
-      return res.status(400).send("Documents can only be attached to Estimate Request tickets");
-    }
-    if (req.body.documentNames && req.body.documentNames.length > 0 && req.body.workType !== "estimate_request") {
-      return res.status(400).send("Document names can only be attached to Estimate Request tickets");
-    }
     if (req.body.documents && req.body.documentNames && req.body.documents.length !== req.body.documentNames.length) {
       return res.status(400).send("Documents and document names arrays must have the same length");
     }
@@ -5477,6 +5475,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     if (isSeededTicketType(ticketType, "invoice") && await isInvoiceCenterEnabled(user.activeCompanyId))
       return res.status(409).json({ error: "USE_INVOICE_CENTER", message: "Create invoice drafts in Invoice Center." });
+
+    // Preserve the existing estimate-work creation contract (including Project).
+    // RFPs use admin work, so only their resolved ticket identity enables it.
+    if ((req.body.documents?.length || req.body.documentNames?.length)
+      && req.body.workType !== "estimate_request" && !isSeededTicketType(ticketType, "rfp_request")) {
+      return res.status(400).send("Documents can only be attached to RFP or Estimate Request tickets");
+    }
 
     const statuses = await storage.getTicketTypeStatuses(ticketType.id);
     if (statuses.length === 0) {
@@ -5928,6 +5933,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } else if (existingTicket.customerId && await assertNotParentCustomer(existingTicket.customerId, user.activeCompanyId, res)) return;
 
     const ptType = billingType ?? await storage.getTicketTypeById(existingTicket.ticketTypeId, user.activeCompanyId);
+    // Validate all document grants before either attachment path changes an ACL.
+    let documentAdditions: ReturnType<typeof ticketDocumentAdditions> | undefined;
+    if (Object.hasOwn(req.body, "appendDocuments")) {
+      if (!matchesCapturedCompany(req, res, user.activeCompanyId)) return;
+      if (!["admin", "office"].includes(user.accessRole)) return res.status(403).send("Insufficient permissions");
+      if (!supportsTicketDocuments(ptType)) return res.status(422).send("Documents are not supported for this ticket type");
+      if (Object.hasOwn(req.body, "documents") || Object.hasOwn(req.body, "documentNames")) {
+        return res.status(400).send("Cannot replace and append documents together");
+      }
+      try {
+        documentAdditions = ticketDocumentAdditions(req.body.appendDocuments, { companyId: user.activeCompanyId, userId: user.id }, req.sessionID);
+      } catch {
+        return res.status(400).send("Invalid or expired document upload. Please upload the document again.");
+      }
+    }
     if (Object.hasOwn(req.body, "appendPhotos")) {
       if (req.get("X-Company-Id") && req.get("X-Company-Id") !== user.activeCompanyId) {
         return res.status(409).send("Active company changed. Reload and try again.");
@@ -5951,6 +5971,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // see the committed photo list rather than overwriting another upload.
       req.body.photos = [...new Set([...(existingTicket.photos ?? []), ...additions])];
       delete req.body.appendPhotos;
+    }
+    if (documentAdditions) {
+      const objectStorageService = new ObjectStorageService();
+      for (const { path } of documentAdditions) {
+        await objectStorageService.trySetObjectEntityAclPolicy(path, {
+          owner: user.id, visibility: "private",
+          aclRules: [{ group: { type: ObjectAccessGroupType.COMPANY_MEMBER, id: user.activeCompanyId }, permission: ObjectPermission.READ }],
+        });
+      }
+      Object.assign(req.body, appendTicketDocuments(existingTicket, documentAdditions));
+      delete req.body.appendDocuments;
     }
     let invoiceCompletion: InvoiceCompletionOutcome | undefined;
     const isTask = isSeededTicketType(ptType, "task");

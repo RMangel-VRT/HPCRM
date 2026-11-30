@@ -137,6 +137,9 @@ export default function NewTicket() {
   const [newProspectContactPhone, setNewProspectContactPhone] = useState("");
   const [newProspectAddr, setNewProspectAddr] = useState({ street: "", city: "", state: "", zip: "" });
   const [serviceRequestType, setServiceRequestType] = useState<string>("");
+  // A calendar-only answer, never a scheduled work date.
+  const [responseDue, setResponseDue] = useState("");
+  const [responseDueError, setResponseDueError] = useState(false);
   
   const [locationLat, setLocationLat] = useState<number | null>(null);
   const [locationLng, setLocationLng] = useState<number | null>(null);
@@ -263,6 +266,9 @@ export default function NewTicket() {
 
     return null;
   };
+  const selectedTicketType = ticketTypes.find(type => type.id === (selectedWorkType && getTicketTypeForWorkType(selectedWorkType)));
+  const supportsDocuments = isSeededTicketType(selectedTicketType, "rfp_request") || selectedWorkType === "estimate_request";
+  const documentCompanyId = useRef<string | null>(null);
   
   // Initialize RFP Request ticket type if needed
   const initRFPMutation = useMutation({
@@ -354,18 +360,19 @@ export default function NewTicket() {
         locationLabel: locationLabel || null,
         locationDescription: locationDescription || null,
         photos: !isRFPRequest && photos.length > 0 ? photos.map(p => p.path) : null,
-        documents: selectedWorkType === "estimate_request" && documents.length > 0 ? documents.map(d => d.path) : null,
-        documentNames: selectedWorkType === "estimate_request" && documents.length > 0 ? documents.map(d => d.fileName) : null,
+        documents: supportsDocuments && documents.length > 0 ? documents.map(d => d.path) : null,
+        documentNames: supportsDocuments && documents.length > 0 ? documents.map(d => d.fileName) : null,
         // Invoice-specific fields
         workCompletedDate: isInvoice && workCompletedDate ? new Date(workCompletedDate.getFullYear(), workCompletedDate.getMonth(), workCompletedDate.getDate(), 12, 0, 0) : null,
         invoiceCategory: isInvoice ? invoiceCategory : null,
         // RFP-specific fields to be saved after ticket creation
         initialFieldValues: isRFPRequest ? {
           service_request_type: serviceRequestType,
+          proposal_due_date: responseDue,
         } : undefined,
         // Shop to-do specific - equipment link
         equipmentId: selectedWorkType === "shop_todo" ? selectedEquipmentId : null,
-      });
+      }, documents.length > 0 && documentCompanyId.current ? { headers: { "X-Company-Id": documentCompanyId.current } } : undefined);
     },
     onSuccess: async (res) => {
       const ticket = await res.json();
@@ -635,7 +642,11 @@ export default function NewTicket() {
           continue;
         }
 
-        const uploadUrlResponse = await apiRequest("POST", "/api/tickets/document-upload-url");
+        const companyId = user?.activeCompanyId;
+        if (!companyId || (documentCompanyId.current && documentCompanyId.current !== companyId)) {
+          throw new Error(t("companyDocuments.errors.companyChanged"));
+        }
+        const uploadUrlResponse = await apiRequest("POST", "/api/tickets/document-upload-url", undefined, { headers: { "X-Company-Id": companyId } });
         const { uploadURL, objectPath } = await uploadUrlResponse.json();
 
         const uploadResponse = await fetch(uploadURL, {
@@ -650,6 +661,7 @@ export default function NewTicket() {
           throw new Error("Failed to upload document");
         }
 
+        documentCompanyId.current = companyId;
         setDocuments((prev) => [...prev, { path: objectPath, fileName: file.name }]);
         toast({ title: t('newTicket.documentAdded') });
       }
@@ -659,7 +671,7 @@ export default function NewTicket() {
     } finally {
       setIsUploadingDocument(false);
     }
-  }, [toast, t]);
+  }, [toast, t, user?.activeCompanyId]);
 
   const handleDocumentUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const files = event.target.files;
@@ -703,6 +715,10 @@ export default function NewTicket() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isRFPRequest && !responseDue) {
+      setResponseDueError(true);
+      return;
+    }
     
     // RFP and Invoice have required titles, regular tickets need manual title
     if (!isRFPRequest && !isInvoice && !title.trim()) {
@@ -1130,6 +1146,7 @@ export default function NewTicket() {
 
             {/* Service Request Type - RFP only */}
             {isRFPRequest && (
+              <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="serviceRequestType">
                   {t('newTicket.serviceRequestType')} <span className="text-red-500">*</span>
@@ -1145,6 +1162,14 @@ export default function NewTicket() {
                     <SelectItem value="Custom">Custom</SelectItem>
                   </SelectContent>
                 </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="responseDue">{t("newTicket.responseDue")} <span className="text-red-500">*</span></Label>
+                <Input id="responseDue" type="date" value={responseDue} data-testid="input-response-due"
+                  aria-required="true" aria-invalid={responseDueError} aria-describedby={responseDueError ? "responseDue-error" : undefined}
+                  onChange={event => { setResponseDue(event.target.value); setResponseDueError(false); }} />
+                {responseDueError && <p id="responseDue-error" role="alert" className="text-sm text-destructive">{t("newTicket.responseDueRequired")}</p>}
+              </div>
               </div>
             )}
 
@@ -1351,7 +1376,7 @@ export default function NewTicket() {
               </div>
             )}
 
-            {selectedWorkType === "estimate_request" && (
+            {supportsDocuments && (
               <div className="space-y-2">
                 <Label>{t('newTicket.documents')}</Label>
                 <div className="space-y-3">
@@ -1567,7 +1592,7 @@ export default function NewTicket() {
             <Button 
               type="submit" 
               className="w-full h-12"
-              disabled={!canSubmit || createTicketMutation.isPending}
+              disabled={!canSubmit || createTicketMutation.isPending || isUploadingDocument}
               data-testid="button-create-ticket"
             >
               {createTicketMutation.isPending ? (

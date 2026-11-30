@@ -35,13 +35,13 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { 
-  ArrowLeft, 
-  Send, 
+  ArrowLeft,
+  Send,
   Calculator,
-  Check, 
-  ChevronRight, 
-  MapPin, 
-  User, 
+  Check,
+  ChevronRight,
+  MapPin,
+  User,
   CalendarDays,
   MessageSquare,
   History,
@@ -110,6 +110,8 @@ import { refreshWorkLocation } from "@/lib/workLocation";
 import { LockedTicketField, TicketEditCustomerPicker } from "@/components/tickets/TicketEditFields";
 import type { ChangeTicketType200, ChangeTicketTypeBody } from "@workspace/api-client-react";
 import { TICKET_CREATION_TYPE_KEYS, TICKET_EDIT_REASONS, type TicketEditAvailability, type TicketEditReason } from "../../../../lib/db/src/ticketEditContracts";
+
+import { AddTicketDocuments } from "@/components/tickets/AddTicketDocuments";
 
 type TaskWork = "contract" | "extra_work";
 type EditTypeChoice = { id: string; name: string; typeKey?: string | null; isActive?: string };
@@ -727,7 +729,11 @@ export default function TicketDetail() {
   });
 
   const rfpFieldSaveKey = [...detailsKey, "save-rfp-field"];
-  const isRfp = details?.ticketType.typeKey === "rfp_request";
+  const isRfp = isSeededTicketType(details?.ticketType, "rfp_request");
+  const supportsDocuments = isRfp || isSeededTicketType(details?.ticketType, "estimate_request");
+  const workflowFieldLabel = (field: { fieldKey: string; fieldLabel: string }) =>
+    isRfp && field.fieldKey === "proposal_due_date" && field.fieldLabel === "Response due"
+      ? t("newTicket.responseDue") : field.fieldLabel;
   const saveFieldValueMutation = useMutation({
     mutationKey: isRfp ? rfpFieldSaveKey : undefined,
     mutationFn: async ({ fieldId, value }: { fieldId: string; value: string }) => {
@@ -1812,7 +1818,7 @@ export default function TicketDetail() {
                           const isLongText = field.fieldType === "textarea" && fv.value.length > 60;
                           return (
                             <div key={field.id} className={isLongText ? "" : "flex items-baseline justify-between gap-2"} data-testid={`field-value-${field.fieldKey}`}>
-                              <span className="text-xs text-muted-foreground shrink-0">{field.fieldLabel}</span>
+                              <span className="text-xs text-muted-foreground shrink-0">{workflowFieldLabel(field)}</span>
                               {isLongText ? (
                                 <p className="text-sm whitespace-pre-wrap mt-0.5">{displayValue}</p>
                               ) : (
@@ -2447,17 +2453,21 @@ export default function TicketDetail() {
             </Dialog>
           )}
 
-          {ticket.documents && ticket.documents.length > 0 && ticket.workType === "estimate_request" && (
+          {(supportsDocuments || (ticket.workType === "estimate_request" && !!ticket.documents?.length)) && (
             <Card data-testid="card-documents">
               <CardHeader className="pb-2">
                 <CardTitle className="text-sm flex items-center gap-2">
                   <FileText className="w-4 h-4" />
-                  {t('ticketDetail.documents')} ({ticket.documents.length})
+                  {t('ticketDetail.documents')} ({ticket.documents?.length ?? 0})
                 </CardTitle>
+                {supportsDocuments && isAdminOrOffice && currentUser?.activeCompanyId && <AddTicketDocuments
+                  key={`${ticket.id}:${currentUser.activeCompanyId}:${currentUser.id}`}
+                  ticketId={ticket.id} companyId={currentUser.activeCompanyId} />}
               </CardHeader>
               <CardContent className="pb-3">
                 <div className="space-y-2">
-                  {ticket.documents.map((doc, index) => {
+                  {!ticket.documents?.length && <p className="text-sm text-muted-foreground">{t("ticketDetail.noDocuments")}</p>}
+                  {(ticket.documents ?? []).map((doc, index) => {
                     const docUrl = doc.startsWith("/objects/") 
                       ? doc 
                       : `/objects/${doc.replace(/^\/[^/]+\/[^/]+\//, "")}`;
@@ -2771,7 +2781,7 @@ export default function TicketDetail() {
                           const value = getFieldValue(field.id);
                           return (
                             <div key={field.id} className="text-sm">
-                              <span className="text-muted-foreground">{field.fieldLabel}: </span>
+                              <span className="text-muted-foreground">{workflowFieldLabel(field)}: </span>
                               <span className="font-medium">{value || "—"}</span>
                             </div>
                           );
@@ -3208,7 +3218,7 @@ export default function TicketDetail() {
                 {currentStatus.fields.map((field) => (
                   <div key={field.id} className="space-y-2">
                     <Label htmlFor={field.id}>
-                      {field.fieldLabel}
+                      {workflowFieldLabel(field)}
                       {field.isRequired === "true" && <span className="text-red-500 ml-1">*</span>}
                     </Label>
                     {field.fieldType === "textarea" ? (
@@ -3258,7 +3268,7 @@ export default function TicketDetail() {
                 {fieldsOnEntry(statuses.find(s => s.id === pendingStatusId)).map((field) => (
                   <div key={field.id} className="space-y-2">
                     <Label htmlFor={field.id}>
-                      {field.fieldLabel}
+                      {workflowFieldLabel(field)}
                       {field.isRequired === "true" && <span className="text-red-500 ml-1">*</span>}
                     </Label>
                     {field.fieldType === "textarea" ? (

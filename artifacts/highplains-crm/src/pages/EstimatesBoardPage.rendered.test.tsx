@@ -373,10 +373,13 @@ describe("Estimates action list", () => {
 });
 
 describe("Bids stays on the shared opportunity board", () => {
-  it("still renders the OpportunityBoard stage columns", async () => {
+  it.each(["en", "es"])("still renders the board with the localized RFP title in %s", async language => {
+    await i18n.changeLanguage(language);
     vi.mocked(apiRequest).mockResolvedValue(ok({ stages: [] }));
     const loc = memoryLocation({ path: "/dashboard/bids" });
     render(<QueryClientProvider client={new QueryClient()}><Router hook={loc.hook}><BidsBoardPage /></Router></QueryClientProvider>);
     for (const k of ["new", "reviewing", "walk", "proposal", "submitted", "awarded"]) expect(await screen.findByTestId(`column-${k}`)).toBeTruthy();
+    expect(document.title).toBe(`${language === "en" ? "RFPs" : "RFP"} | High Plains Property Maintenance`);
+    expect(screen.getByTestId("bids-board").getAttribute("aria-label")).toBe(language === "en" ? "RFPs" : "RFP");
   });
 });

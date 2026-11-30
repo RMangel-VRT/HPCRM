@@ -56,6 +56,8 @@ describe("SectionRouter", () => {
     expect(detail.textContent).toContain(expired);
     expect(detail.textContent).toContain(String(i18n.t(reason.key, messageParams(reason, language))));
     expect(screen.getByTestId("text-section-oldest-bids").textContent).toContain("Renamed stage · 21d");
+    expect(screen.getByTestId("tile-section-bids").textContent).toContain(language === "en" ? "RFPs" : "RFP");
+    expect(screen.getByTestId("tile-section-bids").textContent).not.toMatch(/Bids|Ofertas/);
     expect(screen.getByTestId("tile-section-estimates").getAttribute("href")).toBe("/dashboard/estimates");
     fireEvent.click(screen.getByTestId("tile-section-estimates"));
     expect(location.history?.at(-1)).toBe("/dashboard/estimates");

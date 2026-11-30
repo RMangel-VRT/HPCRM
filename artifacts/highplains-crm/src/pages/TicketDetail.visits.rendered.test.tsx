@@ -184,6 +184,27 @@ function rfpDetails(key: string) {
 }
 
 describe("TicketDetail RFP workflow", () => {
+  it.each(["en", "es"])("keeps empty RFP documents discoverable and localizes Response due in %s", async language => {
+    await i18n.changeLanguage(language);
+    details = rfpDetails("new");
+    details.statuses[0].fields = [{ id: "response", statusId: "rfp-new", fieldKey: "proposal_due_date", fieldLabel: "Response due", fieldType: "date", isRequired: "false", options: [], displayOrder: 0 }];
+    details.fieldValues = [{ fieldId: "response", value: "2026-12-15" }];
+    mount();
+    const card = await screen.findByTestId("card-documents");
+    expect(within(card).getByText(i18n.t("ticketDetail.noDocuments"))).toBeTruthy();
+    expect(within(card).getByTestId("button-add-ticket-document")).toBeTruthy();
+    expect(screen.getAllByText(i18n.t("newTicket.responseDue")).length).toBeGreaterThan(0);
+  });
+  it("retains existing document links and hides Add document from field viewers", async () => {
+    auth.role = "field";
+    details = rfpDetails("new");
+    details.ticket.documents = ["/objects/uploads/existing"];
+    details.ticket.documentNames = ["Original.pdf"];
+    mount();
+    expect((await screen.findByTestId("document-link-0")).getAttribute("href")).toBe("/objects/uploads/existing");
+    expect(screen.getByText("Original.pdf")).toBeTruthy();
+    expect(screen.queryByTestId("button-add-ticket-document")).toBeNull();
+  });
   beforeEach(() => { history = () => ({ json: [] }); });
   const advance = () => screen.findByTestId("button-advance-status");
   const confirm = () => userEvent.click(screen.getByTestId("button-confirm-status"));
