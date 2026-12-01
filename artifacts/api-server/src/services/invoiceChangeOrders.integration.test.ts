@@ -88,7 +88,8 @@ afterAll(async () => {
   await db.delete(users).where(eq(users.id, actor));
   await Promise.all([pool.end(), schemaPool.end()]);
 });
-describe("IC10 supplemental invoices", { timeout: 20000 }, () => {
+// Multi-generation/revision fixtures make many serialized round trips to Development.
+describe("IC10 supplemental invoices", { timeout: 60000 }, () => {
   it("replays the migration twice and proves nullable FK/link cleanup on PostgreSQL", async () => {
     const migration = await readFile("../../.migration-backup/migrations/0106_invoice_supplements.sql", "utf8");
     const client = await pool.connect();
@@ -212,6 +213,22 @@ describe("IC10 supplemental invoices", { timeout: 20000 }, () => {
     draft = await patchInvoiceLine(companyId, actor, draft.id, draft.lines[0].id, { rateCents: 0 });
     expect(draft.preTaxTotalCents).toBe(1000);
     expect(draft.pushReadiness.problems.some(p => p.code === "SUPPLEMENT_TOTAL_MISMATCH")).toBe(false);
+  });
+  it("excludes original, revision and supplemental surcharges from accepted cohort differences", async () => {
+    const f = await fixture({ issued: false });
+    await patchDraftInvoice(companyId, actor, f.original.id, { fuelSurcharge: { kind: "amount", value: "5" } });
+    await issue(f.original.id);
+    expect((await sourceInvoicePanel(companyId, "estimate", f.estimate.id)).changeOrder?.differenceCents).toBe(2000);
+    let supplement = await createSupplementalInvoice(companyId, actor, f.estimate.id, f.next.id);
+    supplement = await patchDraftInvoice(companyId, actor, supplement.id, { fuelSurcharge: { kind: "percent", value: "2.99" } });
+    expect(supplement).toMatchObject({ fuelSurchargeCents: 60, preTaxTotalCents: 2060 });
+    expect(supplement.pushReadiness.problems.some(p => p.code === "SUPPLEMENT_TOTAL_MISMATCH")).toBe(false);
+    expect((await sourceInvoicePanel(companyId, "estimate", f.estimate.id)).differenceCents).toBe(0);
+    const revision = await reviseInvoice(companyId, actor, f.original.id);
+    const changed = await patchDraftInvoice(companyId, actor, revision.id, { fuelSurcharge: { kind: "amount", value: "99" } });
+    expect(changed.preTaxTotalCents).toBe(13900);
+    expect((await sourceInvoicePanel(companyId, "estimate", f.estimate.id)).differenceCents).toBe(0);
+    expect((await readInvoice(companyId, supplement.id)).pushReadiness.problems.some(p => p.code === "SUPPLEMENT_TOTAL_MISMATCH")).toBe(false);
   });
   it("uses legacy frozen subtotal without inventing discounts", async () => {
     const f = await fixture({ legacy: true });

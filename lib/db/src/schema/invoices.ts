@@ -36,6 +36,9 @@ export const invoices = pgTable("invoices", {
   totalDiscountKind: text("total_discount_kind").$type<EstimateDiscountKind>(), totalDiscountValue: integer("total_discount_value"), totalDiscountLabel: text("total_discount_label"),
   laborDiscountCents: integer("labor_discount_cents").notNull().default(0),
   totalDiscountCents: integer("total_discount_cents").notNull().default(0),
+  fuelSurchargeKind: text("fuel_surcharge_kind").$type<EstimateDiscountKind>(),
+  fuelSurchargeValue: integer("fuel_surcharge_value"), fuelSurchargeLabel: text("fuel_surcharge_label"),
+  fuelSurchargeCents: integer("fuel_surcharge_cents").notNull().default(0),
   preTaxTotalCents: integer("pre_tax_total_cents").notNull().default(0),
   // QBO mirror, written only by pushInvoice/pullPayments
   taxCents: integer("tax_cents"), totalCents: integer("total_cents"), balanceCents: integer("balance_cents"),
@@ -59,6 +62,8 @@ export const invoices = pgTable("invoices", {
   check("invoices_labor_discount_check", sql`(${t.laborDiscountKind} IS NULL AND ${t.laborDiscountValue} IS NULL AND ${t.laborDiscountLabel} IS NULL) OR (${t.laborDiscountKind} IS NOT NULL AND ${t.laborDiscountValue} IS NOT NULL AND ((${t.laborDiscountKind} = 'percent' AND ${t.laborDiscountValue} BETWEEN 1 AND 10000) OR (${t.laborDiscountKind} = 'amount' AND ${t.laborDiscountValue} >= 1)))`),
   check("invoices_total_discount_check", sql`(${t.totalDiscountKind} IS NULL AND ${t.totalDiscountValue} IS NULL AND ${t.totalDiscountLabel} IS NULL) OR (${t.totalDiscountKind} IS NOT NULL AND ${t.totalDiscountValue} IS NOT NULL AND ((${t.totalDiscountKind} = 'percent' AND ${t.totalDiscountValue} BETWEEN 1 AND 10000) OR (${t.totalDiscountKind} = 'amount' AND ${t.totalDiscountValue} >= 1)))`),
   check("invoices_discount_amounts_check", sql`${t.laborDiscountCents} >= 0 AND ${t.totalDiscountCents} >= 0 AND ${t.preTaxTotalCents} >= 0`),
+  check("invoices_fuel_surcharge_check", sql`(${t.fuelSurchargeKind} IS NULL AND ${t.fuelSurchargeValue} IS NULL AND ${t.fuelSurchargeLabel} IS NULL) OR (${t.fuelSurchargeKind} IS NOT NULL AND ${t.fuelSurchargeValue} IS NOT NULL AND ((${t.fuelSurchargeKind} = 'percent' AND ${t.fuelSurchargeValue} BETWEEN 1 AND 10000) OR (${t.fuelSurchargeKind} = 'amount' AND ${t.fuelSurchargeValue} >= 1)))`),
+  check("invoices_fuel_surcharge_amount_check", sql`${t.fuelSurchargeCents} >= 0`),
   check("invoices_invoice_seq_check", sql`${t.invoiceSeq} > 0`),
   check("invoices_revision_check", sql`${t.revision} >= 0`),
   check("invoices_kind_check", sql`${t.kind} IN ('standalone','monthly')`),

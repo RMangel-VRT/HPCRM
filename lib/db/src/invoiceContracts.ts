@@ -43,6 +43,7 @@ export const patchInvoiceSchema = z.object({
   txnDate: calendar.nullable().optional(), customerId: invoiceIdSchema.optional(),
   laborDiscount: estimateDiscountInputSchema.nullable().optional(),
   totalDiscount: estimateDiscountInputSchema.nullable().optional(),
+  fuelSurcharge: estimateDiscountInputSchema.nullable().optional(),
   workLocationLabel: nullableText.optional(), workLocationDescription: nullableText.optional(),
 }).strict().refine(nonempty, "Empty PATCH");
 export const createInvoiceLineSchema = z.object({
@@ -111,6 +112,8 @@ export interface InvoiceDto {
   laborDiscountKind: EstimateDiscountKind | null; laborDiscountValue: number | null; laborDiscountLabel: string | null;
   totalDiscountKind: EstimateDiscountKind | null; totalDiscountValue: number | null; totalDiscountLabel: string | null;
   laborDiscountCents: number; totalDiscountCents: number; preTaxTotalCents: number;
+  fuelSurchargeKind: EstimateDiscountKind | null; fuelSurchargeValue: number | null; fuelSurchargeLabel: string | null;
+  fuelSurchargeCents: number;
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
   qboInvoiceId: string | null; qboSyncToken: string | null; qboDocNumber: string | null; qboLastSyncedAt: string | null;
   supersedesInvoiceId: string | null; pdfObjectKey: string | null; sourceSummary: string;
@@ -163,6 +166,7 @@ export interface InvoiceSourceJobDto {
 }
 export interface InvoiceSourceLinkDto {
   id: string; number: string; status: InvoiceStatus; preTaxTotalCents: number;
+  fuelSurchargeCents?: number;
 }
 export interface InvoiceSourcePanelDto {
   changeOrder?: InvoiceChangeOrderDto | null;
@@ -183,4 +187,8 @@ export interface WaitingInvoiceJobDto {
 export interface InvoiceEventDto {
   id: string; companyId: string; invoiceId: string; revision: number; kind: string;
   detail: unknown; actorId: string | null; createdAt: string;
+}
+/** Commercial goods only: accepted estimates never contain invoice-owned surcharges. */
+export function invoiceGoodsTotalCents(invoice: { preTaxTotalCents: number; fuelSurchargeCents?: number }): number {
+  return invoice.preTaxTotalCents - (invoice.fuelSurchargeCents ?? 0);
 }

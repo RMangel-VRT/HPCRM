@@ -15,7 +15,10 @@ const es = {
     partial: "Esta factura está pagada parcialmente. Los cambios alteran el saldo pendiente.",
     paid: "Las facturas pagadas no se pueden revisar. Consulte al contador sobre un crédito.",
     confirm: "Crear un borrador de revisión con el mismo número. La factura emitida sigue vigente hasta que la actualización se complete.",
-    changed: "Qué cambió", lineChanges: "{{added}} líneas añadidas · {{removed}} eliminadas · {{changed}} modificadas",
+    changed: "Qué cambió", notNow: "Ahora no",
+    linesAdded_one: "{{count}} línea añadida", linesAdded_other: "{{count}} líneas añadidas",
+    linesRemoved_one: "{{count}} eliminada", linesRemoved_other: "{{count}} eliminadas",
+    linesChanged_one: "{{count}} modificada", linesChanged_other: "{{count}} modificadas",
     rev: "Rev {{revision}}", issued: "Emitida {{date}}", storedPdf: "PDF guardado disponible en esta revisión",
     cancelDesc: "Conservar esta revisión cancelada en el historial y restaurar las fuentes de la factura emitida. No se elimina nada.",
     pushDesc: "Actualizar la misma factura de QuickBooks con el mismo número y fecha. La versión anterior sigue vigente hasta que se complete.",
@@ -1045,7 +1048,7 @@ const es = {
     rates: { card: "Tarifario", contract: "Contrato · {{season}}", contractNoSeason: "Contrato", unavailable: "Tarifas: contexto no disponible", lines: "{{lines}}", loading: "Tarifas: cargando" },
     readOnly: { historical: "Está viendo la versión {{n}}, una versión anterior. Es de solo lectura.", nonDraft: "Esta versión está {{status}} y es de solo lectura.", void: "Este estimado está anulado y es de solo lectura.", viewCurrent: "Ver versión actual" },
     locked: "Esta versión se bloqueó en otro lugar (por ejemplo, se envió desde otra pestaña). La página muestra los datos más recientes del servidor y la edición está desactivada.",
-    section: { name: "Nombre de la sección", lines: "{{count}} líneas", remove: "Quitar sección", removeTitle: "¿Quitar {{name}}?", removeBody: "Todas las líneas de esta sección se quitan con ella.", confirm: "Quitar", add: "Agregar sección", newName: "Nueva sección", lastSection: "Un estimado conserva al menos una sección.", empty: "Aún no hay líneas." },
+    section: { name: "Nombre de la sección", lines_one: "{{count}} línea", lines_other: "{{count}} líneas", remove: "Quitar sección", removeTitle: "¿Quitar {{name}}?", removeBody: "Todas las líneas de esta sección se quitan con ella.", confirm: "Quitar", add: "Agregar sección", newName: "Nueva sección", lastSection: "Un estimado conserva al menos una sección.", empty: "Aún no hay líneas." },
     line: {
       type: { plant: "Planta", hardscape: "Hardscape", irrigation: "Riego", labor: "Mano de obra", service: "Servicio", equipment: "Equipo", fee: "Cargo", custom: "Personalizado" },
       source: { catalog: "catálogo", contract: "contrato", rate_card: "tarifario", quick_list: "lista rápida", manual: "manual" },
@@ -1256,6 +1259,11 @@ const es = {
     stepBackWarning: 'El ticket de factura "{{title}}" ya se completó. Retroceder más allá de Ready to invoice eliminará permanentemente este ticket de factura y todos sus datos.',
   },
   invoiceCenter: {
+    surcharge: {
+      addTotal: "Agregar recargo de combustible", type: "Tipo de recargo", percentValue: "Porcentaje del recargo", amountValue: "Monto del recargo",
+      label: "Etiqueta para el cliente", edit: "Editar {{name}}", remove: "Quitar {{name}}",
+      invalidPercent: "Ingresa un porcentaje entre 0.01 y 100.", invalidAmount: "Ingresa un monto mayor que $0.",
+    },
     ic10: {
       title: "Órdenes de cambio aceptadas",
       positive: "{{number}} v{{version}} agrega {{amount}} a lo ya facturado",

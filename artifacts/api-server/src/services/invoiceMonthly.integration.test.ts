@@ -157,6 +157,17 @@ describe("monthly run database workflow", () => {
     expect(updated.lines[0]).toMatchObject({ sourceId: line.sourceId, sourceType: "term_billing_month", amountCents: 4000 });
     await patchInvoiceLine(companyId, null, i.id, line.id, { description: line.description, rateCents: line.rateCents });
   });
+  it("includes only explicitly added fuel in monthly payable totals and never creates a default", async () => {
+    const before = await previewMonthlyRun(companyId, month);
+    expect(before.invoices.every(i => i.fuelSurchargeCents === 0 && i.fuelSurchargeKind === null)).toBe(true);
+    const invoice = before.invoices.find(i => i.customerId === landscape)!;
+    await patchDraftInvoice(companyId, null, invoice.id, { fuelSurcharge: { kind: "amount", value: "17.25" } });
+    const added = await previewMonthlyRun(companyId, month);
+    expect(added.invoices.find(i => i.id === invoice.id)?.preTaxTotalCents).toBe(invoice.preTaxTotalCents + 1725);
+    expect(added.invoices.reduce((sum, i) => sum + i.preTaxTotalCents, 0))
+      .toBe(before.invoices.reduce((sum, i) => sum + i.preTaxTotalCents, 0) + 1725);
+    await patchDraftInvoice(companyId, null, invoice.id, { fuelSurcharge: null });
+  });
   it("surfaces review, unsigned and unlinked sources, then admits corrected owner facts", async () => {
     review = await term(await customer("IC7 review"), { needsReview: true, reviewNote: "Verify approved amount" });
     unlinked = await customer("IC7 unlinked", false);

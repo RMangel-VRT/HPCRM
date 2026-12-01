@@ -1,14 +1,10 @@
 import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
 import { SectionRail, SectionRailLayout, type RailSection } from "@/components/nav/SectionRail";
-import { apiRequest } from "@/lib/queryClient";
-import { pendingInvoicesKey } from "@/lib/billing";
-import { companyHeaders } from "@/lib/hardscapeCatalog";
+import { useInvoicingCounts } from "@/hooks/use-invoicing-counts";
 import { INVOICING_STATEMENTS_PATH } from "@/lib/statements";
-import { useWaitingInvoiceJobs } from "@/lib/invoiceSources";
 import {
-  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH, useInvoiceList,
+  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH,
 } from "@/lib/invoices";
 
 export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review" | "monthly_run" | "statements";
@@ -33,23 +29,13 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
 
 export function InvoicingRail({ activeKey, companyId, userId }: { activeKey: InvoicingRailKey; companyId: string; userId: string }): JSX.Element {
   const { t } = useTranslation();
-  const list = useInvoiceList(companyId, userId);
-  // Legacy holders and new missing drafts are separate; sourced jobs with an
-  // existing draft must not be counted a second time.
-  const jobs = useWaitingInvoiceJobs(companyId, userId);
-  const waiting = useQuery<Array<{ kind?: string }>>({
-    queryKey: pendingInvoicesKey(companyId, userId, "all", "waiting"),
-    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/pending-invoices?scope=all&view=waiting", undefined, { headers: companyHeaders(companyId), signal })).json(),
-    enabled: !!companyId,
-  });
-  const drafts = (list.data ?? []).filter((i) => i.status === "draft").length;
+  const counts = useInvoicingCounts(companyId, userId);
   return (
     <SectionRail
       title={t("invoiceCenter.title")}
       ariaLabel={t("invoiceCenter.rail.label")}
       activeKey={activeKey}
-      sections={invoicingRailSections(t, { drafts, billing:
-        (Array.isArray(waiting.data) ? waiting.data.filter(r => r.kind !== "stranded").length : 0) + (jobs.data?.length ?? 0) })}
+      sections={invoicingRailSections(t, counts)}
     />
   );
 }

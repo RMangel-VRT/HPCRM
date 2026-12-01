@@ -1,3 +1,4 @@
+import { invoiceSurchargeLabel } from "./invoiceSurcharge";
 import { and, eq } from "drizzle-orm";
 import { customers, invoices, settings } from "@workspace/db";
 import { invoiceBillTo } from "./invoiceBillTo";
@@ -25,6 +26,7 @@ export interface InvoiceDocumentModel {
   number: string; revision: number; draft: boolean; documentDate: string; dueDate: string | null; termsLabel: string | null;
   poNumber: string | null; title: string; memo: string | null; subtotalCents: number;
   preTaxTotalCents?: number;
+  fuelSurcharge?: { label: string; cents: number };
   discounts?: { kind: "labor" | "total"; label: string; displayValue: string | null; cents: number }[];
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
   groups: { label: string; lines: { description: string; detail?: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null }[] }[];
@@ -62,6 +64,7 @@ export function buildInvoiceDocumentModel(detail: InvoiceDetailDto, display: Inv
     number: detail.number, revision: detail.revision, draft, documentDate: detail.txnDate ?? today,
     dueDate: detail.dueDate, termsLabel: detail.termsLabel, poNumber: detail.poNumber, title: detail.title, memo: detail.memo,
     subtotalCents: detail.subtotalCents, preTaxTotalCents: detail.preTaxTotalCents ?? detail.subtotalCents,
+    ...(detail.fuelSurchargeCents > 0 ? { fuelSurcharge: { label: invoiceSurchargeLabel(detail), cents: detail.fuelSurchargeCents } } : {}),
     discounts: (["labor", "total"] as const).flatMap(kind => {
       const cents = kind === "labor" ? detail.laborDiscountCents : detail.totalDiscountCents;
       const setting = kind === "labor" ? detail.laborDiscountKind : detail.totalDiscountKind;

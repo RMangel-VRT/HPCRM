@@ -1,4 +1,5 @@
 import type { InvoiceDto } from "@workspace/db/invoice-contracts";
+import { invoiceSurchargeLabel } from "../invoiceSurcharge";
 import { basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { renderEmailLayout, type Block, type EmailCompany } from "./layout";
 import { greetingFor } from "./text";
@@ -15,7 +16,9 @@ export function invoiceEmailFilename(invoice: Pick<InvoiceDto, "kind" | "periodM
 }
 export type InvoiceEmailFacts = Pick<InvoiceDto, "companyId" | "invoicePrefix" | "kind" | "periodMonth" | "title" | "dueDate" | "poNumber" |
   "subtotalCents" | "balanceCents" | "taxCents" | "laborDiscountCents" | "totalDiscountCents" | "laborDiscountKind" | "laborDiscountValue" |
-  "laborDiscountLabel" | "totalDiscountKind" | "totalDiscountValue" | "totalDiscountLabel"> & { number: string; customerName: string };
+  "laborDiscountLabel" | "totalDiscountKind" | "totalDiscountValue" | "totalDiscountLabel">
+  & Partial<Pick<InvoiceDto, "fuelSurchargeCents" | "fuelSurchargeKind" | "fuelSurchargeValue" | "fuelSurchargeLabel">>
+  & { number: string; customerName: string };
 interface Input {
   invoice: InvoiceEmailFacts;
   company: EmailCompany & { paymentInstructions: string }; attachment: { filename: string };
@@ -57,6 +60,9 @@ export async function buildInvoiceEmail({ invoice: i, company, attachment, compl
     ...(contractName && paymentOf ? [{ label: "Contract", value: `${contractName} · ${paymentOf}` }] : []),
     ...(i.poNumber ? [{ label: "PO", value: i.poNumber }] : []),
     { label: "Subtotal", value: money(i.subtotalCents) }, ...discounts,
+    ...((i.fuelSurchargeCents ?? 0) > 0 ? [{ label: invoiceSurchargeLabel({
+      fuelSurchargeKind: i.fuelSurchargeKind ?? null, fuelSurchargeValue: i.fuelSurchargeValue ?? null,
+      fuelSurchargeLabel: i.fuelSurchargeLabel ?? null }), value: `+${money(i.fuelSurchargeCents!)}` }] : []),
     { label: "Sales tax", value: money(i.taxCents) },
   ], total: { label: "Amount due", value: values.amountDue } });
   if (company.paymentInstructions) blocks.push({ kind: "info", tone: "lime", title: "How to pay",

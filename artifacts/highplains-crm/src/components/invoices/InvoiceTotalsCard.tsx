@@ -7,7 +7,7 @@ import type { EstimateDiscountInput } from "../../../../../lib/db/src/estimateCo
 /** Totals exactly as the server computed them; the client never recalculates money. */
 export function InvoiceTotalsCard({ invoice, editable, onDiscount }: {
   invoice: InvoiceDetailDto; editable: boolean;
-  onDiscount: (scope: DiscountScope, input: EstimateDiscountInput | null) => Promise<boolean>;
+  onDiscount: (scope: DiscountScope | "fuel", input: EstimateDiscountInput | null) => Promise<boolean>;
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -30,6 +30,11 @@ export function InvoiceTotalsCard({ invoice, editable, onDiscount }: {
           textPrefix="invoiceCenter.discount" onSave={(input) => onDiscount("labor", input)} />
         <EstimateDiscountRow scope="total" version={version} totals={totals} editable={editable} lang={lang}
           textPrefix="invoiceCenter.discount" onSave={(input) => onDiscount("total", input)} />
+        <EstimateDiscountRow scope="total" variant="surcharge"
+          version={{ ...invoice, totalDiscountKind: invoice.fuelSurchargeKind, totalDiscountValue: invoice.fuelSurchargeValue,
+            totalDiscountLabel: invoice.fuelSurchargeLabel } as never}
+          totals={{ totalDiscountCents: invoice.fuelSurchargeCents ?? 0 } as never}
+          editable={editable} lang={lang} textPrefix="invoiceCenter.surcharge" onSave={(input) => onDiscount("fuel", input)} />
         <div className="border-t pt-2">
           <Row strong label={t("invoiceCenter.totals.preTax")} value={formatCents(invoice.preTaxTotalCents, lang)} testId="text-invoice-pretax" />
         </div>

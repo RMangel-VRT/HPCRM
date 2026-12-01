@@ -88,11 +88,12 @@ export function useInvoiceCenterFeature(companyId: string | null | undefined, us
   return { enabled: q.data?.enabled === true, settled: !q.isLoading };
 }
 
-export function useInvoiceList(companyId: string, userId: string, enabled = true) {
+export function useInvoiceList(companyId: string, userId: string, enabled = true, poll = false) {
   return useQuery<InvoiceListItemDto[]>({
     queryKey: invoiceKeys.list(companyId, userId),
     queryFn: ({ signal }) => invoiceGet(INVOICES_API, companyId, signal),
     enabled: enabled && !!companyId,
+    refetchInterval: poll && enabled ? 60_000 : false,
     staleTime: 15_000,
     refetchOnMount: true,
   });

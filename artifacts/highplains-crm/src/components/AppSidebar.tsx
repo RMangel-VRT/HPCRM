@@ -38,6 +38,8 @@ import { useMemo, useState } from "react";
 import { getNavForUser, navItemIsActive, type NavUser } from "@/components/nav/navConfig";
 import { useMentionsCount } from "@/lib/notifications";
 import { useQboReviewCount } from "@/lib/qboReview";
+import { useInvoiceCenterFeature } from "@/lib/invoices";
+import { useInvoicingCounts } from "@/hooks/use-invoicing-counts";
 
 const CUSTOMERS_LIST_PATH = "/dashboard/customers";
 // Mirrors the notifications route allowedRoles in App.tsx (crew_supervisor and mapping excluded).
@@ -83,16 +85,19 @@ export default function AppSidebar({
   };
 
   const showBillingEntry = showBillingSidebar({ activeRole: userRole, activeTags });
+  const invoiceFeature = useInvoiceCenterFeature(companyId, userId, showBillingEntry && !isSuperAdmin);
+  const invoicingCounts = useInvoicingCounts(companyId ?? "", userId ?? "", showBillingEntry && !isSuperAdmin && invoiceFeature.enabled, true);
   const { data: billingBadgeRows } = useQuery<PendingInvoice[]>({
     queryKey: pendingInvoicesKey(companyId, userId, "all", "waiting"),
-    queryFn: async () => (await apiRequest("GET", "/api/pending-invoices?scope=all&view=waiting")).json(),
-    enabled: showBillingEntry,
+    queryFn: async ({ signal }) => (await apiRequest("GET", "/api/pending-invoices?scope=all&view=waiting", undefined,
+      { headers: companyId ? { "X-Company-Id": companyId } : {}, signal })).json(),
+    enabled: showBillingEntry && !invoiceFeature.enabled,
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
   const { count: qboReviewCount } = useQboReviewCount({ poll: true });
   const billingTaggedAlternate = !showBillingEntry && isBillingPerson({ activeRole: userRole, activeTags });
-  const billingBadgeCount = Array.isArray(billingBadgeRows) ? billingBadgeRows.length : 0;
+  const billingBadgeCount = invoiceFeature.enabled ? invoicingCounts.total : Array.isArray(billingBadgeRows) ? billingBadgeRows.length : 0;
 
   const canSchedule = !isSuperAdmin && (accessRole(userRole) === "admin" || accessRole(userRole) === "office" || accessRole(userRole) === "field_manager");
   const { data: schedulingQueue } = useSchedulingQueue(companyId, canSchedule, { badge: true });

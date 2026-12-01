@@ -1,4 +1,5 @@
 import { calculateExtendedCents, normalizeQuantity } from "./estimateMath";
+import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
 
 export interface ChangeLine {
   id: string; sectionName: string; name: string; unit: string;
@@ -27,8 +28,8 @@ export function changeOrderLines(accepted: ChangeLine[], billed: ChangeLine[]) {
       amountCents: delta === quantity ? line.amountCents : line.rateCents == null ? null : calculateExtendedCents(text, line.rateCents) }];
   });
 }
-export function changeOrderDifference(total: number, billed: { preTaxTotalCents: number }[]) {
-  const amount = BigInt(total) - billed.reduce((sum, i) => sum + BigInt(i.preTaxTotalCents), 0n);
+export function changeOrderDifference(total: number, billed: { preTaxTotalCents: number; fuelSurchargeCents?: number }[]) {
+  const amount = BigInt(total) - billed.reduce((sum, i) => sum + BigInt(invoiceGoodsTotalCents(i)), 0n);
   if (amount > 2147483647n || amount < -2147483648n) throw new RangeError("Amount out of range");
   return Number(amount);
 }

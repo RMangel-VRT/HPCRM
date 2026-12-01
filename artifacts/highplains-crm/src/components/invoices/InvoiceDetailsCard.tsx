@@ -74,7 +74,7 @@ export function InvoiceDetailsCard({ invoice, editable, companyId, userId, onPat
             <span className={label}>{t("invoiceCenter.details.workLocation")}</span>
             <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
               <span className="font-medium" data-testid="text-work-location-label">{invoice.workLocationLabel || invoice.propertyAddress || "—"}</span>
-              {invoice.workLocationDescription && <span className="text-muted-foreground" data-testid="text-work-location-description">{invoice.workLocationDescription}</span>}
+              {invoice.workLocationDescription && <span className="text-muted-foreground" data-testid="text-work-location-description">{invoice.workLocationLabel?.trim() ? "· " : ""}{invoice.workLocationDescription}</span>}
               <span className="rounded-sm bg-muted px-1.5 py-px text-[11px] text-muted-foreground" data-testid="chip-location-from-job">{t("invoiceCenter.ic8.fromJob")}</span>
             </div>
             <p className="text-xs text-muted-foreground">{t("invoiceCenter.ic8.fromJobHint")}</p>

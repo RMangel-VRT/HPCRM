@@ -1,3 +1,4 @@
+import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
 import { and, eq, inArray, isNull, desc, asc, or, sql } from "drizzle-orm";
 import { estimates, estimateVersions, estimateLines, invoiceLines, invoices, invoiceEvents,
   tickets, ticketTypes, ticketTypeStatuses, ticketComments, users } from "@workspace/db";
@@ -74,7 +75,7 @@ export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "es
     if (kind === "estimate") {
       const a = await estimateInvoiceAccounting(tx, companyId, sourceId);
       return { invoices: a.rows.map(i => ({ id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq),
-        status: i.status, preTaxTotalCents: i.preTaxTotalCents })),
+        status: i.status, preTaxTotalCents: i.preTaxTotalCents, fuelSurchargeCents: i.fuelSurchargeCents })),
         acceptedTotalCents: a.total, invoicedTotalCents: a.total == null || a.difference == null ? 0 : a.total - a.difference,
         // Keep IC8's historical display sign; IC10's changeOrder owns the explicit new-minus-billed direction.
         differenceCents: a.difference == null ? null : a.difference === 0 ? 0 : -a.difference, changeOrder: a.changeOrder,
@@ -82,9 +83,9 @@ export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "es
     }
     const effective = new Set(rows.filter(i => i.status === "issued").map(i => i.id));
     const liveTotal = rows.filter(i => i.status === "issued" || i.status === "draft" && !effective.has(i.supersedesInvoiceId!))
-      .reduce((sum, i) => sum + BigInt(i.preTaxTotalCents), 0n);
+      .reduce((sum, i) => sum + BigInt(invoiceGoodsTotalCents(i)), 0n);
     return { invoices: rows.map(i => ({ id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq),
-      status: i.status, preTaxTotalCents: i.preTaxTotalCents })), acceptedTotalCents: total,
+      status: i.status, preTaxTotalCents: i.preTaxTotalCents, fuelSurchargeCents: i.fuelSurchargeCents })), acceptedTotalCents: total,
       differenceCents: total == null ? null : Number(liveTotal - BigInt(total)),
       acceptedEstimate: accepted ? { id: accepted.estimate.id, number: accepted.estimate.estimateNumber } : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

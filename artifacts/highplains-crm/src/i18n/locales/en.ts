@@ -15,7 +15,10 @@ const en = {
     partial: "This invoice is partially paid. Changing it alters what is still owed.",
     paid: "Paid invoices can't be revised. Ask the bookkeeper about a credit.",
     confirm: "Create a revision draft with the same invoice number. The issued invoice stays effective until the update succeeds.",
-    changed: "What changed", lineChanges: "{{added}} lines added · {{removed}} removed · {{changed}} changed",
+    changed: "What changed", notNow: "Not now",
+    linesAdded_one: "{{count}} line added", linesAdded_other: "{{count}} lines added",
+    linesRemoved_one: "{{count}} removed", linesRemoved_other: "{{count}} removed",
+    linesChanged_one: "{{count}} changed", linesChanged_other: "{{count}} changed",
     rev: "Rev {{revision}}", issued: "Issued {{date}}", storedPdf: "Stored PDF available in this revision",
     cancelDesc: "Keep this cancelled revision in history and restore the issued invoice's source claims. Nothing is deleted.",
     pushDesc: "Update the same QuickBooks invoice and number in place. Its invoice date is preserved. The old issued version stays effective until success.",
@@ -1044,7 +1047,7 @@ const en = {
     rates: { card: "Rate Card", contract: "Contract · {{season}}", contractNoSeason: "Contract", unavailable: "Rates: context unavailable", lines: "{{lines}}", loading: "Rates: loading" },
     readOnly: { historical: "You are viewing version {{n}}, a past version. It is read-only.", nonDraft: "This version is {{status}} and read-only.", void: "This estimate is void and read-only.", viewCurrent: "View current version" },
     locked: "This version was locked elsewhere (for example sent from another tab). The page now shows the latest server data and editing is off.",
-    section: { name: "Section name", lines: "{{count}} lines", remove: "Remove section", removeTitle: "Remove {{name}}?", removeBody: "Every line in this section is removed with it.", confirm: "Remove", add: "Add section", newName: "New section", lastSection: "An estimate keeps at least one section.", empty: "No lines yet." },
+    section: { name: "Section name", lines_one: "{{count}} line", lines_other: "{{count}} lines", remove: "Remove section", removeTitle: "Remove {{name}}?", removeBody: "Every line in this section is removed with it.", confirm: "Remove", add: "Add section", newName: "New section", lastSection: "An estimate keeps at least one section.", empty: "No lines yet." },
     line: {
       type: { plant: "Plant", hardscape: "Hardscape", irrigation: "Irrigation", labor: "Labor", service: "Service", equipment: "Equipment", fee: "Fee", custom: "Custom" },
       source: { catalog: "catalog", contract: "contract", rate_card: "rate card", quick_list: "quick list", manual: "manual" },
@@ -1255,6 +1258,11 @@ const en = {
     stepBackWarning: 'Invoice ticket "{{title}}" has already been completed. Stepping back past Ready to invoice will permanently delete this invoice ticket and all its data.',
   },
   invoiceCenter: {
+    surcharge: {
+      addTotal: "Add fuel surcharge", type: "Surcharge type", percentValue: "Surcharge percent", amountValue: "Surcharge amount",
+      label: "Customer-facing label", edit: "Edit {{name}}", remove: "Remove {{name}}",
+      invalidPercent: "Enter a percent from 0.01 to 100.", invalidAmount: "Enter an amount greater than $0.",
+    },
     ic10: {
       title: "Accepted change orders",
       positive: "{{number}} v{{version}} adds {{amount}} over what's been invoiced",

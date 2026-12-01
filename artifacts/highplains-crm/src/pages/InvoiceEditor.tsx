@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SupplementalContext } from "@/components/invoices/InvoiceChangeOrders";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -34,10 +34,18 @@ export default function InvoiceEditorPage() {
   const companyId = user?.activeCompanyId ?? "";
   const userId = user?.id ?? "";
   const feature = useInvoiceCenterFeature(companyId, userId, !!user);
+  const detail = useQuery<InvoiceDetailDto>({
+    queryKey: invoiceKeys.detail(companyId, userId, params.id ?? ""),
+    queryFn: ({ signal }) => invoiceGet(`${INVOICES_API}/${encodeURIComponent(params.id ?? "")}`, companyId, signal),
+    enabled: !!user && !!params.id && feature.enabled,
+  });
+  const loaded = detail.data;
+  const activeKey = !loaded || loaded.status === "draft" || loaded.status === "cancelled" ? "drafts"
+    : loaded.status === "issued" && loaded.paymentState === "paid" ? "paid" : "in_quickbooks";
   if (!user || !params.id) return null;
   if (!feature.enabled) return feature.settled ? <Redirect to={INVOICING_BASE} replace /> : <EditorSkeleton />;
   return (
-    <InvoicingLayout key={`${companyId}:${userId}`} activeKey="drafts" companyId={companyId} userId={userId}>
+    <InvoicingLayout key={`${companyId}:${userId}`} activeKey={activeKey} companyId={companyId} userId={userId}>
       <InvoiceEditor key={`${companyId}:${userId}:${params.id}`} id={params.id} companyId={companyId} userId={userId} isAdmin={user.activeRole === "admin"} canRevise={["admin", "office"].includes(user.activeRole)} />
     </InvoicingLayout>
   );
@@ -140,7 +148,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
           <ArrowLeft className="h-3.5 w-3.5" />{t("invoiceCenter.backToDrafts")}
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0 space-y-1">
+          <div className="min-w-0 flex-[1_1_36rem] space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="font-mono text-[15px] font-semibold" data-testid="text-invoice-number">{invoice.number}</span>
               {invoice.status === "draft" ? <Pill tone="muted" testId="status-invoice-draft">{t("invoiceCenter.status.draft")}</Pill> : <InvoiceStatusPill invoice={invoice} />}
@@ -210,7 +218,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
         {reviseOpen && <section role="dialog" aria-label={t("invoiceRevisions.action")} className="rounded-md border bg-card p-4 text-sm space-y-3">
           <p>{t("invoiceRevisions.confirm")}</p>
           {invoice.paymentState === "partial" && <p role="alert">{t("invoiceRevisions.partial")}</p>}
-          <Button variant="outline" size="sm" disabled={busy > 0} onClick={() => setReviseOpen(false)}>{t("invoiceCenter.cancel.keep")}</Button>{" "}
+          <Button variant="outline" size="sm" disabled={busy > 0} onClick={() => setReviseOpen(false)}>{t("invoiceRevisions.notNow")}</Button>{" "}
           <Button size="sm" disabled={busy > 0} data-testid="button-confirm-revise" onClick={async () => {
             const draft = await runRef.current("POST", `${base}/revise`, {}, { refetchOnError: true });
             if (draft) navigate(invoiceEditorPath(draft.id));
@@ -231,7 +239,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
           <InvoiceLineEditor invoice={invoice} editable={editable} companyId={companyId} base={base}
             run={(method, url, body, opts) => runRef.current(method, url, body, opts)} />
           <InvoiceTotalsCard invoice={invoice} editable={editable}
-            onDiscount={(scope, input) => patch(scope === "labor" ? { laborDiscount: input } : { totalDiscount: input } as PatchInvoiceInput)} />
+            onDiscount={(scope, input) => patch(scope === "fuel" ? { fuelSurcharge: input } : scope === "labor" ? { laborDiscount: input } : { totalDiscount: input } as PatchInvoiceInput)} />
         </div>
         <aside className="space-y-4">
           {editable && <ReadinessCard invoice={invoice} />}
@@ -281,21 +289,39 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
 function TitleField({ title, editable, onSave }: { title: string; editable: boolean; onSave: (title: string) => Promise<boolean> }) {
   const { t } = useTranslation();
   const [value, setValue] = useState(title);
+  const field = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!el) return;
+    const resize = () => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
+    resize();
+    if (typeof ResizeObserver === "undefined") return;
+    let width = el.getBoundingClientRect().width;
+    const observer = new ResizeObserver(() => {
+      const next = el.getBoundingClientRect().width;
+      if (next !== width) { width = next; resize(); }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [value, editable]);
   const focused = useRef(false);
   useEffect(() => { if (!focused.current) setValue(title); }, [title]);
   if (!editable) return <h1 className="text-xl font-semibold tracking-tight" data-testid="text-invoice-title">{title}</h1>;
   return (
-    <input value={value} aria-label={t("invoiceCenter.titleLabel")} maxLength={500}
+    <textarea ref={field} rows={1} value={value} aria-label={t("invoiceCenter.titleLabel")} maxLength={500}
       onFocus={() => { focused.current = true; }}
       onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setValue(title); e.currentTarget.blur(); } }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); }
+        if (e.key === "Escape") { e.preventDefault(); setValue(title); e.currentTarget.blur(); }
+      }}
       onBlur={async () => {
         focused.current = false;
         const next = value.trim();
         if (!next) { setValue(title); return; }
         if (next !== title && !(await onSave(next))) setValue(title);
       }}
-      className="-ml-1.5 w-full max-w-2xl rounded border border-transparent bg-transparent px-1.5 py-0.5 text-xl font-semibold tracking-tight hover:border-input focus:border-input focus:bg-background focus:outline-none focus:ring-1 focus:ring-ring"
+      className="-ml-1.5 block w-full resize-none overflow-hidden rounded border border-transparent bg-transparent px-1.5 py-0.5 text-xl font-semibold tracking-tight hover:border-input focus:border-input focus:bg-background focus:outline-none focus:ring-1 focus:ring-ring"
       data-testid="input-invoice-title" />
   );
 }

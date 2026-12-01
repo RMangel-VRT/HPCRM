@@ -1,9 +1,9 @@
 import type { InvoiceCategory, InvoicePushReadiness, InvoiceReadinessProblem, InvoiceReadinessWarning } from "@workspace/db/invoice-contracts";
 import { calculateExtendedCents } from "./estimateMath";
-import { applyDiscount, allocate, type VersionDiscounts } from "@workspace/db/estimate-math";
+import { applyDiscount, allocate, type VersionDiscounts, type DiscountSetting } from "@workspace/db/estimate-math";
 
 type MoneyLine = { id?: string; displayOrder?: number; category: InvoiceCategory; amountCents: number | null };
-export function computeInvoiceTotals(lines: readonly MoneyLine[], discounts: VersionDiscounts = {}) {
+export function computeInvoiceTotals(lines: readonly MoneyLine[], discounts: VersionDiscounts = {}, surcharge?: DiscountSetting | null) {
   const subtotalCents = computeInvoiceSubtotal(lines);
   const revenues = lines.map(l => BigInt(l.amountCents ?? 0));
   const isLabor = (l: MoneyLine) => l.category === "landscape_labor" || l.category === "irrigation_labor";
@@ -16,8 +16,14 @@ export function computeInvoiceTotals(lines: readonly MoneyLine[], discounts: Ver
   const total = applyDiscount(BigInt(subtotalCents) - labor.cents, discounts.total);
   const totalShares = allocate(total.cents, afterLabor, order);
   const hasLabor = lines.some(isLabor);
+  const goods = BigInt(subtotalCents) - labor.cents - total.cents;
+  // Reuse discount validation and half-up percent rounding, but never cap a flat surcharge.
+  if (surcharge) applyDiscount(0n, surcharge);
+  const fuel = !surcharge ? 0n : surcharge.kind === "percent"
+    ? applyDiscount(goods, surcharge).cents : BigInt(surcharge.value);
+  if (goods + fuel > 2147483647n) throw new RangeError("Invoice total exceeds supported range");
   return { subtotalCents, laborBaseCents: Number(laborBase), laborDiscountCents: Number(labor.cents),
-    totalDiscountCents: Number(total.cents), preTaxTotalCents: subtotalCents - Number(labor.cents) - Number(total.cents),
+    totalDiscountCents: Number(total.cents), fuelSurchargeCents: Number(fuel), preTaxTotalCents: Number(goods + fuel),
     laborDiscountCapped: labor.capped && hasLabor, totalDiscountCapped: total.capped,
     laborDiscountNoLaborLines: !!discounts.labor && !hasLabor,
     lineNetCents: afterLabor.map((v, i) => Number(v - totalShares[i])) };

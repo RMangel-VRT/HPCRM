@@ -882,3 +882,31 @@ mtime_ms = 1795997221754
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/5d029f39-93b2-49b8-9cc2-3fb341e41184/9097598d-7471-4d9b-80bb-ecee2de903d1"
 storage_version_token = "1795997796348940"
 content_type = "image/png"
+
+[[outputs]]
+id = "R3NEck8IrN8fKfks2NI3C"
+uri = "file://generated-artifacts/ic15/desktop-1280x900-top.png"
+type = "image"
+title = "Invoice title at 1280px"
+description = "Real CRM browser view with mocked API; the full 60-character title is visible."
+logical_id = "4584d43c-bdca-48e5-bde5-ca8ad4b7c356"
+content_hash = "sha256:a9defb799bbce631c050abadc08ec5d669660f52f7ebb4eb19de09c7141725cf"
+size = 180341
+mtime_ms = 1796101150537
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/4584d43c-bdca-48e5-bde5-ca8ad4b7c356/03ce96f9-8520-4df8-8f46-c746e0758fd6"
+storage_version_token = "1796102054695063"
+content_type = "image/png"
+
+[[outputs]]
+id = "cJ_r1vOlVsBLyPZO5F9mV"
+uri = "file://generated-artifacts/ic15/narrow-390x844-es.png"
+type = "image"
+title = "Narrow invoice layout in Spanish"
+description = "390px browser evidence: wrapped title and action buttons without horizontal overflow."
+logical_id = "c56dd3a4-affd-4310-b97b-8b4958144c13"
+content_hash = "sha256:ff65459a293afc96d62fccfe64258ac5038edb7f56d075468683a82a41e65b19"
+size = 57809
+mtime_ms = 1796101380412
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/c56dd3a4-affd-4310-b97b-8b4958144c13/dedee205-94fd-403d-8864-37aabec4ed95"
+storage_version_token = "1796102055200787"
+content_type = "image/png"

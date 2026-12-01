@@ -9,6 +9,8 @@ import { invoiceQboContext, extendInvoiceReadiness } from "./invoiceReadiness";
 import { invoiceJobContext, estimateTotalProblem, estimateInvoiceSnapshot } from "./invoiceJobSources";
 import { invoiceSourceLink } from "./invoiceChangeOrders";
 import { invoiceRevisionDiff } from "./invoiceRevisionDiff";
+import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
+import { invoiceSurchargeSetting } from "./invoiceSurcharge";
 
 type Reader = AppTransaction | typeof db;
 /** Shared by every current-invoice projection, including monthly run totals.
@@ -52,10 +54,10 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     const ids = (started?.detail as { lineIds?: Record<string, string> } | null)?.lineIds;
     if (old && ids) revisionChanges = invoiceRevisionDiff(before, lines, ids, old.preTaxTotalCents, invoice.preTaxTotalCents);
   }
-  const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice)), lines,
-    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context);
+  const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines,
+    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context, invoice.fuelSurchargeCents);
   const mismatch = invoice.supplementsInvoiceId || lines.some(l => l.sourceType === "estimate_line")
-    ? await estimateTotalProblem(tx, companyId, invoice.id, invoice.preTaxTotalCents) : null;
+    ? await estimateTotalProblem(tx, companyId, invoice.id, invoiceGoodsTotalCents(invoice)) : null;
   if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
   const [original] = invoice.supplementsInvoiceId ? await tx.select().from(invoices).where(and(
     eq(invoices.companyId, companyId), eq(invoices.id, invoice.supplementsInvoiceId))) : [];
@@ -132,14 +134,14 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId,
     sourceTotalProblem: sql<{ expectedCents: number; actualCents: number } | null>`(
       SELECT jsonb_build_object('expectedCents', (e.detail->'acceptedEstimate'->>'totalCents')::integer,
-        'actualCents', invoices.pre_tax_total_cents)
+        'actualCents', (invoices.pre_tax_total_cents - invoices.fuel_surcharge_cents))
       FROM invoice_events e WHERE e.company_id = invoices.company_id AND e.invoice_id = invoices.id
       AND e.kind = 'job_source_created' AND e.detail->'acceptedEstimate'->>'totalCents' IS NOT NULL
-      AND (e.detail->'acceptedEstimate'->>'totalCents')::integer <> invoices.pre_tax_total_cents
+      AND (e.detail->'acceptedEstimate'->>'totalCents')::integer <> (invoices.pre_tax_total_cents - invoices.fuel_surcharge_cents)
       AND NOT EXISTS (SELECT 1 FROM invoice_events a WHERE a.company_id = invoices.company_id AND a.invoice_id = invoices.id
         AND a.kind = 'estimate_total_acknowledged'
         AND a.detail->>'expectedCents' = e.detail->'acceptedEstimate'->>'totalCents'
-        AND (a.detail->>'actualCents')::integer = invoices.pre_tax_total_cents
+        AND (a.detail->>'actualCents')::integer = (invoices.pre_tax_total_cents - invoices.fuel_surcharge_cents)
         AND length(trim(a.detail->>'note')) > 0)
       ORDER BY e.created_at LIMIT 1)`,
     lastSent: sql<{ sentAt: string; to: string[] } | null>`(SELECT jsonb_build_object('sentAt', s.sent_at, 'to', s.to_addresses)
@@ -156,10 +158,10 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   }
   return Promise.all(rows.map(async ({ invoice, customerName, qboCustomerId, lastSent, sourceTotalProblem }) => {
     const members = byInvoice.get(invoice.id) ?? [];
-    const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice)), lines: members,
+    const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines: members,
       preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId });
     const mismatch = invoice.supplementsInvoiceId
-      ? await estimateTotalProblem(db, companyId, invoice.id, invoice.preTaxTotalCents)
+      ? await estimateTotalProblem(db, companyId, invoice.id, invoiceGoodsTotalCents(invoice))
       : sourceTotalProblem ? { code: "ESTIMATE_TOTAL_MISMATCH" as const, ...sourceTotalProblem } : null;
     if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
     return json<InvoiceListItemDto>({

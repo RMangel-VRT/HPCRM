@@ -2,6 +2,7 @@ import type { InvoiceDetailDto, InvoiceCategory } from "@workspace/db/invoice-co
 import { allocate, basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { InvoiceError } from "./invoiceErrors";
 import { customerSafeDetail } from "./documents/customerSafeDetail";
+import { invoiceSurchargeLabel } from "./invoiceSurcharge";
 
 /** QuickBooks' line Description limit. */
 export const QBO_DESCRIPTION_MAX = 4000;
@@ -52,6 +53,8 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
   shares.forEach((share, i) => { if (share > 0n) Line.push(sales(categories[i], label(d, "labor"), 1, centsDollars(-Number(share)), -Number(share))); });
   if (d.totalDiscountCents > 0) Line.push({ DetailType: "DiscountLineDetail", Description: label(d, "total"),
     Amount: centsDollars(d.totalDiscountCents), DiscountLineDetail: { PercentBased: false } });
+  if (d.fuelSurchargeCents > 0) Line.push(sales("fees_surcharges", invoiceSurchargeLabel(d), 1,
+    centsDollars(d.fuelSurchargeCents), d.fuelSurchargeCents));
   return { CustomerRef: { value: customerId }, DocNumber: d.number, TxnDate: d.txnDate ?? today, Line,
     ApplyTaxAfterDiscount: true,
     CustomerMemo: { value: [d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n") },

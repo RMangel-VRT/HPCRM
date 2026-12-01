@@ -23,6 +23,9 @@ import { queryClient } from "@/lib/queryClient";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import InvoiceEditorPage from "./InvoiceEditor";
 import { invoiceOrderFrom, invoicePatchBody, toEstimateLine } from "@/components/invoices/InvoiceLineEditor";
+import { RevisionBanner } from "@/components/invoices/InvoiceRevisions";
+import { InvoiceDetailsCard } from "@/components/invoices/InvoiceDetailsCard";
+import type { InvoiceDetailDto } from "@/lib/invoices";
 
 const T = "2026-11-24T22:10:00.000Z";
 const ready = { ready: true, problems: [], warnings: [] };
@@ -106,6 +109,93 @@ function mountEditor() {
     <Route path="/dashboard/invoicing/invoices/:id" component={InvoiceEditorPage} /></Router></TooltipProvider></QueryClientProvider>);
 }
 const sent = (method: string, url: string) => fx.request.mock.calls.filter((c) => c[0] === method && c[1] === url);
+describe.each(["en", "es"])("IC15 invoice screens in %s", language => {
+  beforeEach(async () => { await i18n.changeLanguage(language); });
+  it("dismisses Revise with Not now, never Keep draft", async () => {
+    detail = inv({ status: "issued", qboInvoiceId: "mock", paymentState: "unpaid" });
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-revise-invoice"));
+    const button = await screen.findByRole("button", { name: language === "en" ? "Not now" : "Ahora no" });
+    expect(screen.queryByRole("button", { name: language === "en" ? "Keep draft" : "Conservar borrador" })).toBeNull();
+    fireEvent.click(button);
+    expect(screen.queryByRole("button", { name: language === "en" ? "Not now" : "Ahora no" })).toBeNull();
+  });
+  it("pluralizes single and multiple section lines through the shared estimate component", async () => {
+    detail = inv({ lines: [line("l1", { sectionLabel: "One" }), line("l2", { sectionLabel: "Two", displayOrder: 1 }), line("l3", { sectionLabel: "Two", displayOrder: 2 })] });
+    mountEditor();
+    expect(await screen.findByText(language === "en" ? "1 line" : "1 línea")).toBeTruthy();
+    expect(await screen.findByText(language === "en" ? "2 lines" : "2 líneas")).toBeTruthy();
+  });
+  it("assembles three plural-aware revision summary parts including singular changed", () => {
+    const invoice = inv({ supersedesInvoiceId: "old", revision: 1,
+      revisionChanges: { added: 1, removed: 2, changed: 1, beforeCents: 10000, afterCents: 20000 } });
+    render(<Router><RevisionBanner invoice={invoice as unknown as InvoiceDetailDto} /></Router>);
+    expect(screen.getByTestId("revision-diff").textContent).toContain(language === "en"
+      ? "1 line added · 2 removed · 1 changed" : "1 línea añadida · 2 eliminadas · 1 modificada");
+  });
+  it.each([
+    ["draft", "unpaid", "drafts"], ["cancelled", "paid", "drafts"], ["issued", "paid", "paid"],
+    ["issued", "partial", "in_quickbooks"], ["issued", "unpaid", "in_quickbooks"],
+    ["void", "paid", "in_quickbooks"], ["superseded", "paid", "in_quickbooks"],
+  ])("selects rail %s/%s correctly", async (status, paymentState, key) => {
+    detail = inv({ status, paymentState }); mountEditor();
+    await screen.findByTestId("page-invoice-editor");
+    await waitFor(() => expect(screen.getByTestId(`rail-${key}`).getAttribute("aria-current")).toBe("page"));
+  });
+  it("lets the full long title own remaining width and uses a wrapping field", async () => {
+    const title = "A sixty character invoice title for landscaping work on site";
+    expect(title.length).toBe(60);
+    detail = inv({ title }); mountEditor();
+    const input = await screen.findByTestId("input-invoice-title");
+    expect((input as HTMLTextAreaElement).value).toBe(title);
+    expect(input.tagName).toBe("TEXTAREA");
+    expect(input.parentElement?.className).toContain("flex-[1_1_36rem]");
+    expect(input.closest("header")?.querySelector(".flex-wrap")).toBeTruthy();
+  });
+  it.each([["West gate", "Behind barn", "· Behind barn"], ["", "Behind barn", "Behind barn"], ["West gate", "", null]])(
+    "separates job work-location only when both parts exist", (label, description, expected) => {
+      const invoice = inv({ workLocationLabel: label, workLocationDescription: description, propertyAddress: "", sourceJob: { id: "job" } });
+      render(<InvoiceDetailsCard invoice={invoice as unknown as InvoiceDetailDto} editable={false} companyId="c1" userId="u1" onPatch={async () => true} />);
+      expect(screen.queryByTestId("text-work-location-description")?.textContent ?? null).toBe(expected);
+    });
+  it("adds the default positive surcharge using captured-company PATCH, edits dollars and removes it", async () => {
+    mutate = (_m, _u, body) => {
+      if ("fuelSurcharge" in body) {
+        const f = body.fuelSurcharge as { kind: string; value: string; label: string } | null;
+        detail = { ...detail, fuelSurchargeKind: f?.kind ?? null, fuelSurchargeValue: f ? 299 : null,
+          fuelSurchargeLabel: f?.label ?? null, fuelSurchargeCents: f ? 508 : 0, preTaxTotalCents: f ? 17508 : 17000 };
+      }
+      return detail;
+    };
+    mountEditor();
+    fireEvent.click(await screen.findByTestId("button-add-discount-fuel"));
+    expect((screen.getByTestId("input-discount-fuel-value") as HTMLInputElement).value).toBe("2.99");
+    expect((screen.getByTestId("input-discount-fuel-label") as HTMLInputElement).value).toBe("Fuel surcharge");
+    fireEvent.click(screen.getByTestId("button-discount-fuel-save"));
+    expect((await screen.findByTestId("text-discount-fuel-amount")).textContent).toContain("+");
+    const call = sent("PATCH", "/api/invoices/i1")[0];
+    expect(call[2]).toEqual({ fuelSurcharge: { kind: "percent", value: "2.99", label: "Fuel surcharge" } });
+    expect(call[3]).toMatchObject({ headers: { "X-Company-Id": "c1" } });
+    fireEvent.click(screen.getByTestId("button-edit-discount-fuel"));
+    fireEvent.click(screen.getByTestId("toggle-discount-fuel-amount"));
+    fireEvent.change(screen.getByTestId("input-discount-fuel-value"), { target: { value: "50" } });
+    fireEvent.change(screen.getByTestId("input-discount-fuel-label"), { target: { value: "Fuel fee" } });
+    fireEvent.click(screen.getByTestId("button-discount-fuel-save"));
+    await waitFor(() => expect(sent("PATCH", "/api/invoices/i1")).toHaveLength(2));
+    expect(sent("PATCH", "/api/invoices/i1")[1][2]).toEqual({ fuelSurcharge: { kind: "amount", value: "50", label: "Fuel fee" } });
+    fireEvent.click(await screen.findByTestId("button-remove-discount-fuel"));
+    await screen.findByTestId("button-add-discount-fuel");
+    expect(sent("PATCH", "/api/invoices/i1")[2][2]).toEqual({ fuelSurcharge: null });
+  });
+  it.each([0, 5382])("shows issued surcharge only when positive (%s) without edit controls", async cents => {
+    detail = inv({ status: "issued", fuelSurchargeKind: "percent", fuelSurchargeValue: 299, fuelSurchargeCents: cents });
+    mountEditor(); await screen.findByTestId("page-invoice-editor");
+    expect(!!screen.queryByTestId("row-discount-fuel")).toBe(cents > 0);
+    expect(screen.queryByTestId("button-add-discount-fuel")).toBeNull();
+    expect(screen.queryByTestId("button-edit-discount-fuel")).toBeNull();
+    expect(screen.queryByTestId("button-remove-discount-fuel")).toBeNull();
+  });
+});
 async function search(bar: string, q: string) {
   fireEvent.change(await screen.findByTestId(`input-section-search-${bar}`), { target: { value: q } });
   return within(await screen.findByTestId(`panel-section-search-${bar}`));

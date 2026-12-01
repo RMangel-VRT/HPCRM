@@ -8,6 +8,7 @@ import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { normalizeQuantity } from "./estimateMath";
 import { invoiceLineAmount, computeInvoiceTotals } from "./invoiceMath";
+import { invoiceSurchargeSetting } from "./invoiceSurcharge";
 import { discountColumns, versionDiscounts } from "@workspace/db/estimate-math";
 import { loadEstimateRateContext, resolveEstimateRate, isLaborRelevant } from "./estimateRates";
 import { invoicePayload } from "./invoiceReads";
@@ -58,8 +59,8 @@ export async function mutateDraft(companyId: string, id: string, work: (ctx: Con
     await work({ tx, invoice });
     const lines = await tx.select().from(invoiceLines).where(linesWhere(companyId, id));
     const [current] = await tx.select().from(invoices).where(invoiceWhere(companyId, id));
-    const { subtotalCents, laborDiscountCents, totalDiscountCents, preTaxTotalCents } = computeInvoiceTotals(lines, versionDiscounts(current));
-    const [updated] = await tx.update(invoices).set({ subtotalCents, laborDiscountCents, totalDiscountCents, preTaxTotalCents, updatedAt: new Date() }).where(invoiceWhere(companyId, id)).returning();
+    const { subtotalCents, laborDiscountCents, totalDiscountCents, fuelSurchargeCents, preTaxTotalCents } = computeInvoiceTotals(lines, versionDiscounts(current), invoiceSurchargeSetting(current));
+    const [updated] = await tx.update(invoices).set({ subtotalCents, laborDiscountCents, totalDiscountCents, fuelSurchargeCents, preTaxTotalCents, updatedAt: new Date() }).where(invoiceWhere(companyId, id)).returning();
     return invoicePayload(tx, companyId, updated);
   };
   return transaction ? mutate(transaction) : db.transaction(mutate);
@@ -119,11 +120,13 @@ export async function patchDraftInvoice(companyId: string, userId: string | null
         throw new InvoiceError(409, "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE");
       await customerLock(tx, companyId, input.customerId);
     }
-    const { laborDiscount, totalDiscount, ...header } = input;
+    const { laborDiscount, totalDiscount, fuelSurcharge, ...header } = input;
     const labor = discountColumns(laborDiscount), total = discountColumns(totalDiscount);
+    const fuel = discountColumns(fuelSurcharge);
     await tx.update(invoices).set({ ...header,
       laborDiscountKind: labor.kind, laborDiscountValue: labor.value, laborDiscountLabel: labor.label,
       totalDiscountKind: total.kind, totalDiscountValue: total.value, totalDiscountLabel: total.label,
+      fuelSurchargeKind: fuel.kind, fuelSurchargeValue: fuel.value, fuelSurchargeLabel: fuel.label,
     }).where(invoiceWhere(companyId, id));
     await event(tx, invoice, userId, "header_updated", { fields: Object.keys(input) });
   });

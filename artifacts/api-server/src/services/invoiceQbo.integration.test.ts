@@ -98,6 +98,30 @@ afterEach(() => {
   }
 });
 describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreSQL)", { timeout: 20000 }, () => {
+  it("blocks missing fuel linkage before any remote call, then reconciles the full discounted surcharge total", async () => {
+    const created = await createDraftInvoice(companyId, null, { customerId, prefix: "PR", kind: "standalone", title: "Fuel proof" });
+    await createInvoiceLine(companyId, null, created.id, { category: "landscape_labor", description: "Work", unit: "ea", quantity: "1", rateCents: 200000 });
+    const draft = await patchDraftInvoice(companyId, null, created.id, { totalDiscount: { kind: "percent", value: "10" },
+      fuelSurcharge: { kind: "percent", value: "2.99", label: "Fuel surcharge" } });
+    expect(draft.pushReadiness.problems).toContainEqual({ code: "CATEGORY_NOT_LINKED", categories: ["fees_surcharges"] });
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "CATEGORY_NOT_LINKED" });
+    expect(fx.request).not.toHaveBeenCalled();
+    try {
+      await db.insert(qboItemCache).values({ companyId, qboId: "fuel-item", name: "Fees", type: "Service", active: true, fetchedAt: new Date() });
+      await db.insert(qboUmbrellaItems).values({ companyId, key: "fees_surcharges", label: "Fees", qboItemId: "fuel-item", qboSyncedAt: new Date() });
+      const issued = await push(draft.id);
+      expect(issued).toMatchObject({ status: "issued", qboState: "reconciled", fuelSurchargeCents: 5382,
+        preTaxTotalCents: 185382, taxCents: 75, totalCents: 185457 });
+      const body = fx.request.mock.calls.find(c => c[1] === "POST")![3];
+      expect(body.Line.slice(-2)).toMatchObject([{ DetailType: "DiscountLineDetail", Amount: 200 },
+        { Description: "Fuel surcharge (2.99%)", Amount: 53.82, SalesItemLineDetail: { ItemRef: { value: "fuel-item" }, Qty: 1, UnitPrice: 53.82 } }]);
+      await ensureIssuedInvoicePdf(companyId, issued.id);
+      expect(posts).toBe(1); expect(fx.render).toHaveBeenCalledTimes(1);
+    } finally {
+      await db.delete(qboUmbrellaItems).where(and(eq(qboUmbrellaItems.companyId, companyId), eq(qboUmbrellaItems.key, "fees_surcharges")));
+      await db.delete(qboItemCache).where(and(eq(qboItemCache.companyId, companyId), eq(qboItemCache.qboId, "fuel-item")));
+    }
+  }, 60000);
   it.each([false, true])("issues discounted=%s atomically and stores the PDF once", async discount => {
     const draft = await fresh(discount);
     const issued = await push(draft.id);

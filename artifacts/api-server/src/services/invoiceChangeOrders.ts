@@ -15,7 +15,7 @@ import { changeOrderDifference, changeOrderLines, increasedDiscount } from "./in
 
 type Reader = AppTransaction | typeof db;
 export const invoiceSourceLink = (i: Invoice): InvoiceSourceLinkDto => ({
-  id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq), status: i.status, preTaxTotalCents: i.preTaxTotalCents,
+  id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq), status: i.status, preTaxTotalCents: i.preTaxTotalCents, fuelSurchargeCents: i.fuelSurchargeCents,
 });
 export async function estimateInvoiceAccounting(tx: Reader, companyId: string, estimateId: string) {
   const estimate = requireInvoice((await tx.select().from(estimates).where(and(

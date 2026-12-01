@@ -11,11 +11,12 @@ export const invoiceSourceKeys = {
   source: (companyId: string, userId: string, kind: InvoiceSourceKind, id: string) => [...invoiceKeys.all(companyId, userId), "source", kind, id] as const,
 };
 
-export function useWaitingInvoiceJobs(companyId: string, userId: string, enabled = true) {
+export function useWaitingInvoiceJobs(companyId: string, userId: string, enabled = true, poll = false) {
   return useQuery<WaitingInvoiceJobDto[]>({
     queryKey: invoiceSourceKeys.waiting(companyId, userId),
     queryFn: ({ signal }) => invoiceGet(`${INVOICES_API}/jobs/waiting`, companyId, signal),
     enabled: enabled && !!companyId && !!userId,
+    refetchInterval: poll && enabled ? 60_000 : false,
     staleTime: 15_000,
     refetchOnMount: true,
   });

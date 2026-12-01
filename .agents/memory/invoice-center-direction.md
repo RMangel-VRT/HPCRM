@@ -94,3 +94,14 @@ Decision 14 (approved November 29, 2026): invoices and estimates share one line 
 **Why:** IC2's separate invoice line UI was a design miss that the owner found during live testing.
 
 **How to apply:** Extend the estimate components with adapters or a shared module; never fork invoice-only copies. Leave estimate behavior unchanged.
+
+Decision 18: fuel surcharge is an optional, manually chosen invoice charge, not part
+of the quoted goods or accepted estimate. Contracts may permit 2.99% during high
+fuel prices; that is an Add-editor suggestion, never an automatic billing default.
+
+**Why:** The owner wants staff to decide when a contract's surcharge applies.
+Charging it must not suggest the estimate changed or reduce a later change order.
+
+**How to apply:** Keep full payable amounts separate from goods-only comparisons.
+Do not introduce estimate surcharges, customer defaults, monthly-run defaults or
+fuel-price automation without separate authorization.

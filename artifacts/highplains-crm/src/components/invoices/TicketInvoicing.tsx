@@ -1,3 +1,4 @@
+import { invoiceGoodsTotalCents } from "../../../../../lib/db/src/invoiceContracts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
@@ -171,7 +172,7 @@ export function EstimateInvoicingPanel({ estimateId }: { estimateId: string }) {
   const d = panel.data;
   if (panel.isSuccess && d && d.acceptedTotalCents == null && d.invoices.length === 0) return null;
   const invoiced = d?.invoicedTotalCents ?? (d?.invoices ?? []).filter((i) => i.status !== "cancelled" && i.status !== "void" && i.status !== "superseded")
-    .reduce((s, i) => s + i.preTaxTotalCents, 0);
+    .reduce((s, i) => s + invoiceGoodsTotalCents(i), 0);
   return (
     <section className="mt-3 rounded-md border bg-card" data-testid="card-estimate-invoicing">
       <h2 className="border-b px-4 py-2.5 text-sm font-semibold">{t("invoiceCenter.ic8.invoicing")}</h2>

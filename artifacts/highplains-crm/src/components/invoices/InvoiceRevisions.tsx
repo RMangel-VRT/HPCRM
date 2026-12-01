@@ -13,7 +13,11 @@ export function RevisionBanner({ invoice }: { invoice: InvoiceDetailDto }) {
     {invoice.paymentState === "partial" && <p role="alert">{t("invoiceRevisions.partial")}</p>}
     {diff && <div className="mt-2 border-t border-amber-200 pt-2" data-testid="revision-diff">
       <strong>{t("invoiceRevisions.changed")}</strong>{" · "}
-      {t("invoiceRevisions.lineChanges", diff)}{" · "}
+      {[
+        t("invoiceRevisions.linesAdded", { count: diff.added }),
+        t("invoiceRevisions.linesRemoved", { count: diff.removed }),
+        t("invoiceRevisions.linesChanged", { count: diff.changed }),
+      ].join(" · ")}{" · "}
       {formatCents(diff.beforeCents, i18n.language)} → {formatCents(diff.afterCents, i18n.language)}
     </div>}
   </section>;

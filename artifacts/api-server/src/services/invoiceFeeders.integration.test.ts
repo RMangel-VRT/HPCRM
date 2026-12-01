@@ -127,6 +127,22 @@ describe("job invoice feeders", { timeout: 20000 }, () => {
     expect(panel.invoices[0].id).toBe(draft.id);
     expect(panel.differenceCents).toBe(mode === "mismatch" ? 12345 : 0);
   });
+  it("excludes invoice fuel from accepted-estimate readiness, list SQL, acknowledgement and source panels", async () => {
+    const task = await job();
+    const source = await accepted(task.id, "plain");
+    let draft = await createDraftFromJob(companyId, task.id, actor);
+    draft = await patchDraftInvoice(companyId, actor, draft.id, { fuelSurcharge: { kind: "percent", value: "2.99" } });
+    expect(draft.preTaxTotalCents).toBe(12715);
+    expect(draft.fuelSurchargeCents).toBe(369);
+    expect(draft.pushReadiness.problems.some(p => p.code === "ESTIMATE_TOTAL_MISMATCH")).toBe(false);
+    expect((await listInvoices(companyId, {})).find(i => i.id === draft.id)?.pushReadiness.problems.some(p => p.code === "ESTIMATE_TOTAL_MISMATCH")).toBe(false);
+    expect((await sourceInvoicePanel(companyId, "estimate", source.estimate.id)).differenceCents).toBe(0);
+    expect((await sourceInvoicePanel(companyId, "ticket", task.id)).differenceCents).toBe(0);
+    await expect(acknowledgeEstimateTotal(companyId, actor, draft.id, { note: "There is no goods mismatch" }))
+      .rejects.toMatchObject({ error: "NO_ESTIMATE_TOTAL_MISMATCH" });
+    draft = await patchDraftInvoice(companyId, actor, draft.id, { fuelSurcharge: null });
+    expect(draft.preTaxTotalCents).toBe(12346);
+  });
   it("blocks mismatched totals until an attributed note for those exact amounts", async () => {
     const task = await job(); await accepted(task.id, "mismatch");
     let draft = await createDraftFromJob(companyId, task.id, actor);

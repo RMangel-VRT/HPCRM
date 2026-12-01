@@ -29,14 +29,17 @@ export function discountDisplayLabel(version: EstimateVersionDto, scope: Discoun
 }
 
 /** One discount row in the Totals card: Add → inline editor → amount with Edit/Remove. */
-export function EstimateDiscountRow({ scope, version, totals, editable, lang, onSave, textPrefix = "estimateBuilder.discount" }: {
+export function EstimateDiscountRow({ scope: discountScope, version, totals, editable, lang, onSave, textPrefix = "estimateBuilder.discount", variant = "discount" }: {
   scope: DiscountScope; version: EstimateVersionDto; totals: EstimateTotalsDto; editable: boolean; lang: string;
   onSave: (input: EstimateDiscountInput | null) => Promise<boolean>;
   /** Translation namespace; invoices share the row with their own wording. */
   textPrefix?: string;
+  variant?: "discount" | "surcharge";
 }) {
   const { t } = useTranslation();
-  const setting = settingOf(version, scope);
+  const positive = variant === "surcharge";
+  const scope = positive ? "fuel" : discountScope;
+  const setting = settingOf(version, discountScope);
   const [editing, setEditing] = useState(false);
   const [kind, setKind] = useState<EstimateDiscountKind>("percent");
   const [value, setValue] = useState("");
@@ -46,13 +49,14 @@ export function EstimateDiscountRow({ scope, version, totals, editable, lang, on
   const cents = scope === "labor" ? totals.laborDiscountCents : totals.totalDiscountCents;
   const capped = scope === "labor" ? totals.laborDiscountCapped : totals.totalDiscountCapped;
   const noLabor = scope === "labor" && totals.laborDiscountNoLaborLines;
-  const defaultLabel = scope === "labor" ? DEFAULT_LABOR_DISCOUNT_LABEL : DEFAULT_TOTAL_DISCOUNT_LABEL;
+  const defaultLabel = positive ? "Fuel surcharge" : scope === "labor" ? DEFAULT_LABOR_DISCOUNT_LABEL : DEFAULT_TOTAL_DISCOUNT_LABEL;
+  const displayLabel = setting ? `${setting.label || defaultLabel}${setting.kind === "percent" ? ` (${basisPointsToPercentString(setting.value)}%)` : ""}` : null;
   const id = `estimate-discount-${scope}`;
 
   function open() {
     setKind(setting?.kind ?? "percent");
-    setValue(setting ? setting.kind === "percent" ? basisPointsToPercentString(setting.value) : centsToDollars(setting.value) : "");
-    setLabel(setting?.label ?? "");
+    setValue(setting ? setting.kind === "percent" ? basisPointsToPercentString(setting.value) : centsToDollars(setting.value) : positive ? "2.99" : "");
+    setLabel(setting?.label ?? (positive ? defaultLabel : ""));
     setInvalid(false);
     setEditing(true);
   }
@@ -107,6 +111,7 @@ export function EstimateDiscountRow({ scope, version, totals, editable, lang, on
       </form>
     );
   }
+  if (!editable && positive && cents <= 0) return null;
   if (!setting) {
     if (!editable) return null;
     return (
@@ -117,19 +122,19 @@ export function EstimateDiscountRow({ scope, version, totals, editable, lang, on
       </button>
     );
   }
-  const warning = !editable ? null : noLabor ? t(`${textPrefix}.noLabor`)
+  const warning = !editable || positive ? null : noLabor ? t(`${textPrefix}.noLabor`)
     : capped ? t(scope === "labor" ? `${textPrefix}.cappedLabor` : `${textPrefix}.cappedTotal`) : null;
   return (
     <div data-testid={`row-discount-${scope}`}>
       <div className="flex items-baseline justify-between gap-2 text-sm">
-        <span className="min-w-0 break-words text-muted-foreground" data-testid={`text-discount-${scope}-label`}>{discountDisplayLabel(version, scope)}</span>
+        <span className="min-w-0 break-words text-muted-foreground" data-testid={`text-discount-${scope}-label`}>{displayLabel}</span>
         <span className="flex shrink-0 items-center gap-1">
-          <span className="tabular-nums" data-testid={`text-discount-${scope}-amount`}>−{formatCents(cents, lang)}</span>
+          <span className="tabular-nums" data-testid={`text-discount-${scope}-amount`}>{positive ? "+" : "−"}{formatCents(cents, lang)}</span>
           {editable && <>
-            <button type="button" onClick={open} aria-label={t(`${textPrefix}.edit`, { name: discountDisplayLabel(version, scope) })}
+            <button type="button" onClick={open} aria-label={t(`${textPrefix}.edit`, { name: displayLabel })}
               className="rounded-sm p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-testid={`button-edit-discount-${scope}`}><Pencil aria-hidden className="h-3 w-3" /></button>
-            <button type="button" onClick={() => void remove()} disabled={saving} aria-label={t(`${textPrefix}.remove`, { name: discountDisplayLabel(version, scope) })}
+            <button type="button" onClick={() => void remove()} disabled={saving} aria-label={t(`${textPrefix}.remove`, { name: displayLabel })}
               className="rounded-sm p-0.5 text-muted-foreground hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               data-testid={`button-remove-discount-${scope}`}><X aria-hidden className="h-3 w-3" /></button>
           </>}

@@ -1,3 +1,4 @@
+import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
 import { and, eq } from "drizzle-orm";
 import { tickets, invoiceLines, invoiceEvents, users } from "@workspace/db";
 import { acknowledgeInvoiceDriftSchema } from "@workspace/db/invoice-contracts";
@@ -27,7 +28,7 @@ export async function applyInvoiceQuote(companyId: string, actorId: string, id: 
 export async function acknowledgeEstimateTotal(companyId: string, actorId: string, id: string, raw: unknown) {
   const { note } = acknowledgeInvoiceDriftSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
-    const mismatch = await estimateTotalProblem(tx, companyId, id, invoice.preTaxTotalCents);
+    const mismatch = await estimateTotalProblem(tx, companyId, id, invoiceGoodsTotalCents(invoice));
     if (!mismatch) throw new InvoiceError(409, "NO_ESTIMATE_TOTAL_MISMATCH");
     await tx.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: invoice.revision, actorId,
       kind: "estimate_total_acknowledged", detail: { ...mismatch, note } });
