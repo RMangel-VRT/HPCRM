@@ -21,6 +21,12 @@ Inactivation must serialize with creation of new business as well as updates to 
 
 **How to apply:** Retain the coordinated writer/sweep lock protocol unless replacing it with an equally phantom-safe protocol; preserve RFP-before-agreement locking.
 
+Early ending refuses while a later draft/sent season remains unresolved in the same agreement. Resolve that pending work through its existing status operation before retrying; early ending must not strand it or acquire RFP locks after taking the company gate.
+
+**Why:** A pending renewal can otherwise still sign and can indefinitely prevent explicitly requested customer inactivation. Silently closing it would also bypass its RFP lifecycle.
+
+**How to apply:** Preserve the explicit refusal or reuse the full established pending-renewal lifecycle with the correct lock order; never set only non-renewal fields around open successor work.
+
 Active customers is a transition-month responsibility review, not a replacement for the manually maintained customer status or the operational parent-coverage policy.
 
 **Why:** The owner wants to look backward and ahead at contract starts/endings while deciding explicitly whether to change a customer's status. A historical or future report date must not silently synchronize today's stored status.

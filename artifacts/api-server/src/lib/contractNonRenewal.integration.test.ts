@@ -34,7 +34,7 @@ describe.skipIf(!enabled)("non-renewal disposable database transactions", () => 
   function app(role = "office", companyId?: string) {
     const a = express(); a.use(express.json());
     a.use((req, _res, next) => { Object.assign(req, { isAuthenticated: () => true,
-      user: { id: f.userId, activeRole: role, activeCompanyId: companyId ?? f.companyId } }); next(); });
+      user: { id: f.userId, accessRole: role, activeRole: role, activeCompanyId: companyId ?? f.companyId } }); next(); });
     registerContractCenterRoutes(a);
     return request(a);
   }

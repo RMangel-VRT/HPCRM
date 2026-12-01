@@ -8,6 +8,9 @@ import { useAuth } from "@/hooks/use-auth";
 import { useCustomerActivation, type ActivationResponse } from "@/components/customerWizard/CustomerActivationDialog";
 import { SeasonDocuments } from "@/components/contracts/SeasonDocuments";
 import { NotRenewingDialog } from "@/components/contracts/NotRenewingDialog";
+import { RestorePatternPayments } from "@/components/contracts/RestorePatternPayments";
+import { EndEarlyDialog, type EndEarlyTarget } from "@/components/contracts/EndEarlyDialog";
+import { INTEGRITY_API, findingsForTerm, useContractIntegrity } from "@/components/contracts/contractIntegrity";
 import { MergeSeparateDialog } from "@/components/contracts/MergeSeparateDialog";
 import { PastSeasonCorrectionDialog, correctionHeaders, type SeasonCorrection } from "@/components/contracts/PastSeasonCorrection";
 import { NonRenewalChip } from "@/components/contracts/NonRenewalChip";
@@ -35,10 +38,11 @@ import { RenewDialog } from "@/components/contracts/RenewDialog";
 import { ExplicitScheduleEditor, ScheduleModeToggle, monthLabel } from "@/components/contracts/ExplicitScheduleEditor";
 import { explicitFingerprint, explicitFromBilling, explicitFromLines, explicitPayload, explicitProblems } from "@/components/contracts/explicitSchedule";
 import type { ExplicitDraft } from "@/components/contracts/explicitSchedule";
-import { SNOW_LINE, lineProblems, lineSum, linesFromBilling, paymentsFingerprint, paymentsPayload, startMonthOf } from "@/components/contracts/paymentDraft";
+import { SNOW_LINE, lineProblems, lineSum, linesFromBilling, linesFromPayments, paymentsFingerprint, paymentsPayload, startMonthOf } from "@/components/contracts/paymentDraft";
 import type { PaymentLine } from "@/components/contracts/paymentDraft";
 import { coloradoToday, dateOnly, errorStatus, errorText, money } from "@/components/contracts/contractFormat";
 import { itemState, stateReasonText } from "@/components/contracts/contractAttention";
+import { invalidateContractQueries } from "@/components/contracts/AttentionWidgets";
 import { isLaterYear, termForm, termLine } from "@/components/contracts/contractTypes";
 import type { ContractDetail, DetailTerm } from "@/components/contracts/contractTypes";
 import {
@@ -106,18 +110,25 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const [moveBusy, setMoveBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [signPrompt, setSignPrompt] = useState(false);
+  const [endEarly, setEndEarly] = useState<EndEarlyTarget | null>(null);
+  const [undoEndBusy, setUndoEndBusy] = useState(false);
+  const owner = user?.activeRole === "admin" || user?.activeRole === "office";
+  const integrity = useContractIntegrity(user?.activeCompanyId, user?.id, owner);
 
   const seasonLine = termLine(term, detail.line);
   const seasonForm = termForm(term, detail.form);
   const scopeBase = useMemo(() => (term ? buildScopeRows(term.scope, seasonLine, calendar.entries ?? []) : []), [term, seasonLine, calendar.entries]);
   const ratesBase = useMemo(() => (term ? toRateRows(term.rates) : []), [term]);
-  const paymentsBase = useMemo(() => (term ? linesFromBilling(term.billingMonths) : []), [term]);
+  // CI1: pattern editor uses the stored full pattern, else ALL stored rows (legacy outside rows carry the annual pattern).
+  // Only the explicit editor drops excluded outside-season rows.
+  const billableMonths = useMemo(() => (term ? term.billingMonths.filter(b => !b.excludedFromBilling) : []), [term]);
+  const paymentsBase = useMemo(() => (term ? (term.paymentPattern?.length ? linesFromPayments(term.paymentPattern) : linesFromBilling(term.billingMonths)) : []), [term]);
   const paymentRows = payments ?? paymentsBase;
   const scopeRows = scope ?? scopeBase;
   const rateRows = rates ?? ratesBase;
   const storedMode = term?.paymentSchedule ?? "pattern";
   const mode = schedMode ?? storedMode;
-  const explicitBase = useMemo(() => (term ? explicitFromBilling(term.billingMonths, term.startDate) : null), [term]);
+  const explicitBase = useMemo(() => (term ? explicitFromBilling(billableMonths, term.startDate) : null), [term, billableMonths]);
   const explicitRowsDraft = explicit ?? explicitBase;
   const tmOnly = !!term && termLine(term, detail.line) === "snow" && term.snowPricing !== "flat_rate";
   const paymentsDirty = editingPanel === "billing" && (mode !== storedMode || (mode === "pattern"
@@ -221,6 +232,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const keepEditing = () => { setPending(null); unsavedGuard.clearPending(); };
 
   const refresh = async () => { await qc.invalidateQueries({ queryKey: [LIST_KEY] }); await qc.invalidateQueries({ queryKey: ["/api/contract-center/attention"] });
+    await qc.invalidateQueries({ queryKey: [INTEGRITY_API] });
     await qc.invalidateQueries({ predicate: query => String(query.queryKey[0]).includes("revenue") }); };
   const api = async (method: string, url: string, body?: unknown) => (await apiRequest(method, url, body,
     { headers: { "X-Company-Id": user!.activeCompanyId, ...correctionHeaders(correction, user!.activeCompanyId, term?.id, method, url) } })).json();
@@ -302,7 +314,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const coveredSigned = term.coveredBy?.find(d => d.kind === "signed");
   const source = detail.terms.find(t => t.id === detail.renewalSourceId);
   const marked = detail.notRenewing || isNotRenewing(source);
-  const showRenew = !marked && (detail.renewalDue || ["expired", "active"].includes(term.displayStatus)) && term.id === (detail.currentTermId ?? term.id);
+  const showRenew = !marked && !term.endedEarlyOn && !isNotRenewing(term) && (detail.renewalDue || ["expired", "active"].includes(term.displayStatus)) && term.id === (detail.currentTermId ?? term.id);
   const undoNonRenewal = async () => {
     if (!source || undoBusy || dirty) return;
     setUndoBusy(true);
@@ -316,6 +328,23 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
     } catch (error) { toast({ title: errorText(error), variant: "destructive" }); }
     finally { setUndoBusy(false); }
   };
+  const undoEndEarly = async () => {
+    if (!term || undoEndBusy || dirty) return;
+    const captured = user!.activeCompanyId;
+    setUndoEndBusy(true);
+    try {
+      await apiRequest("DELETE", `/api/contract-center/terms/${term.id}/end-early`, undefined, { headers: { "X-Company-Id": captured } });
+      await invalidateContractQueries(qc);
+      toast({ title: translate("endEarly.undone") });
+    } catch (error) { toast({ title: errorText(error), variant: "destructive" }); }
+    finally { setUndoEndBusy(false); }
+  };
+  const showEndEarly = owner && !!term.canEndEarly && !term.endedEarlyOn;
+  const endedEarly = !!term.endedEarlyOn;
+  const outsideRows = term.billingMonths.filter(b => b.excludedFromBilling);
+  const termFindings = findingsForTerm(integrity.data, term.id);
+  const preStartConflict = termFindings.some(i => i.kind === "schedule_conflict" && i.warning);
+  const reasonLabel = (r: string | null | undefined) => r ? (NON_RENEWAL_LABELS[i18n.language?.startsWith("es") ? "es" : "en"][r as keyof typeof NON_RENEWAL_LABELS.en] ?? r) : "\u2014";
   const reviewItems = (term.reviewNote ?? "").split(/\n+/).map(s => s.replace(/^\s*[-*\u2022]\s*/, "").trim()).filter(Boolean);
   const snow = seasonLine !== "landscape";
   const f = fields ?? {};
@@ -391,6 +420,10 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
           <ContractedServicesPdfButton customerId={detail.customer.id} termId={term.id} agreementId={detail.id} />
           {detail.canRecordNonRenewal && !marked && <Button size="sm" variant="outline" disabled={dirty || saving}
             onClick={() => setNonRenewalOpen(true)} data-testid="button-not-renewing">{translate("nonRenewal.notRenewing")}</Button>}
+          {showEndEarly && <Button size="sm" variant="outline" disabled={dirty || saving} data-testid="button-end-early"
+            onClick={() => setEndEarly({ termId: term.id, seasonLabel: term.seasonLabel, startDate: term.startDate, endDate: term.endDate,
+              customerName: detail.customer.name, companyId: user!.activeCompanyId, defaultDeactivate: (detail.otherOpenLines ?? 0) === 0 })}>
+            {translate("endEarly.action")}</Button>}
           {detail.canMergeSeparate && <Button size="sm" variant="outline" disabled={dirty || saving}
             onClick={() => setMergeOpen(true)} data-testid="button-merge-separate">{translate("mergeSeparate.action")}</Button>}
           {moves.length > 0 && (
@@ -445,8 +478,13 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
             reason: NON_RENEWAL_LABELS[i18n.language?.startsWith("es") ? "es" : "en"][source.nonRenewalReason as keyof typeof NON_RENEWAL_LABELS.en] ?? source.nonRenewalReason,
             date: dateOnly(source.nonRenewalOn!), name: source.nonRenewalByName ?? "—",
           })}</span>
-          {detail.canUndoNonRenewal && <Button size="sm" variant="ghost" disabled={dirty || saving || undoBusy}
+          {detail.canUndoNonRenewal && !source.endedEarlyOn && <Button size="sm" variant="ghost" disabled={dirty || saving || undoBusy}
             onClick={() => void undoNonRenewal()} data-testid="button-undo-not-renewing">{translate("nonRenewal.undo")}</Button>}
+        </div>}
+        {endedEarly && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="text-ended-early">
+          <span>{translate("endEarly.strip", { date: dateOnly(term.endedEarlyOn!), reason: reasonLabel(term.endedEarlyReason) })}</span>
+          {owner && term.canUndoEndEarly && <Button size="sm" variant="ghost" disabled={dirty || saving || undoEndBusy}
+            onClick={() => void undoEndEarly()} data-testid="button-undo-end-early">{translate("endEarly.undo")}</Button>}
         </div>}
         {coverage && <span className="text-sm text-muted-foreground" data-testid="text-coverage-context">{coverage}</span>}
       </div>
@@ -501,6 +539,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
 
       <NotRenewingDialog target={nonRenewalOpen ? { id: detail.id, customerName: detail.customer.name } : null}
         onClose={() => setNonRenewalOpen(false)} />
+      <EndEarlyDialog target={endEarly} onClose={() => setEndEarly(null)} />
       <MergeSeparateDialog target={mergeOpen ? detail : null} onClose={() => setMergeOpen(false)} />
       <RenewDialog target={renewOpen ? { id: detail.id, customerName: detail.customer.name } : null} onClose={() => setRenewOpen(false)}
         onCreated={termId => { resetEdits(); setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); history.replaceState(null, "", `#term-${termId}`); setSelectedId(termId); }} />
@@ -536,7 +575,25 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
                     snowPricing={f.snowPricing ?? term.snowPricing} flatSnowAllowed={(f.snowPricing ?? term.snowPricing) === "flat_rate"} errors />}
               {editBar("billing", paymentsDirty || fieldsDirty)}
             </div>
-          ) : <BillingSummary term={term} snow={snow} snowLineOnly={seasonLine === "snow"} />}
+          ) : <BillingSummary term={outsideRows.length ? { ...term, billingMonths: billableMonths } : term} snow={snow} snowLineOnly={seasonLine === "snow"} />}
+          {editingPanel !== "billing" && editable && owner && storedMode === "pattern" && !!term.paymentPattern?.length && <RestorePatternPayments term={term} feesOnly={tmOnly}
+            disabled={dirty || saving} save={async payload => {
+              await api("PUT", `/api/contract-center/terms/${term.id}/payments`, payload);
+              await refresh(); await invalidateContractQueries(qc);
+              toast({ title: translate("restorePattern.done") });
+            }} />}
+          {preStartConflict && <p className="mt-2 flex items-start gap-1.5 rounded-md border p-2 text-sm" style={amberBox} role="status" data-testid="warning-prestart-conflict">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />{translate("contractIntegrity.preStartConflict")}</p>}
+          {outsideRows.length > 0 && <div className="mt-3 space-y-1" data-testid="list-outside-season">
+            <p className="text-xs font-medium text-muted-foreground">{translate("contractIntegrity.outsideTitle")}</p>
+            <ul className="divide-y rounded-md border text-sm">
+              {outsideRows.map(b => <li key={`${b.component}-${b.month}`} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-muted-foreground" data-testid={`row-outside-${b.component}-${b.month}`}>
+                <span className="line-through decoration-muted-foreground/50">{b.component} · {monthLabel(b.month, i18n.language)}</span>
+                <span className="tabular-nums">{money(b.amountCents)}</span>
+                <span className="w-full text-xs font-medium" style={{ color: "var(--ts-waiting)" }}>{translate("contractIntegrity.outside")}</span>
+              </li>)}
+            </ul>
+          </div>}
         </Panel>
 
         <Panel id="documents" title="Documents" meta={`${term.documents.length + (term.coveredBy?.length ?? 0)} file${term.documents.length + (term.coveredBy?.length ?? 0) === 1 ? "" : "s"}`}>

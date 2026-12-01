@@ -19,6 +19,9 @@ import type { BoardLine, ContractListItem } from "@/components/contracts/contrac
 import { contractCustomerLabel } from "@/components/contracts/parentContract";
 import { ContractViewSwitch } from "@/components/contracts/ContractViewSwitch";
 import { AccountingBar, MarkSignedDialog } from "@/components/contracts/AttentionWidgets";
+import { IntegrityGroup } from "@/components/contracts/IntegrityPanel";
+import { useContractIntegrity } from "@/components/contracts/contractIntegrity";
+import { useAuth } from "@/hooks/use-auth";
 import { ATTENTION_KEY, STATE_TONE, contractNeedsAction, hasMissingDoc, isAttention, itemState, stateReasonText } from "@/components/contracts/contractAttention";
 import type { AttentionResponse, ContractSegment } from "@/components/contracts/contractAttention";
 
@@ -245,6 +248,8 @@ export default function ContractCenterPage() {
   const { data, isLoading, isError, refetch } = useQuery<ContractListItem[]>({ queryKey: ["/api/contract-center/contracts"], retry: false, staleTime: 30_000, refetchOnWindowFocus: true });
   const attentionQuery = useQuery<AttentionResponse>({ queryKey: [ATTENTION_KEY], retry: false, staleTime: 30_000, refetchOnWindowFocus: true });
   const attention = isAttention(attentionQuery.data) ? attentionQuery.data : null;
+  const { user: me } = useAuth();
+  const integrityQuery = useContractIntegrity(me?.activeCompanyId, me?.id, me?.activeRole === "admin" || me?.activeRole === "office");
   const setBoard = (b: BoardLine) => { setBoardState(b); try { window.localStorage.setItem(STORAGE_KEY, b); } catch { /* storage unavailable */ } };
   const [renewTarget, setRenewTarget] = useState<{ id: string; customerName: string } | null>(null);
   const [nonRenewalTarget, setNonRenewalTarget] = useState<{ id: string; customerName: string } | null>(null);
@@ -302,6 +307,7 @@ export default function ContractCenterPage() {
               <span>{t("contractAttention.accountingError")}</span>
               <Button size="sm" variant="outline" onClick={() => attentionQuery.refetch()} data-testid="button-retry-accounting">{t("contractAttention.retry")}</Button>
             </div>}
+          <div id="billing-schedule-problems"><IntegrityGroup query={integrityQuery} /></div>
           <ContractBoard items={list} board={board} q={q} today={today} segment={segment}
             onRenew={i => setRenewTarget({ id: i.id, customerName: i.customerName })}
             onNotRenewing={i => setNonRenewalTarget({ id: i.id, customerName: i.customerName })}

@@ -16,6 +16,13 @@ const fx = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", activeCompanyId: "company", activeRole: "office" } }) }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: (...a: unknown[]) => fx.api(...a) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: fx.toast }) }));
+/** Mutations only: page-level read-only GETs (integrity, contracted-services targets, calendars) are not writes. */
+const writes = () => fx.api.mock.calls.filter(c => c[0] !== "GET");
+// CI1: the read-only integrity GET is stubbed so these suites keep asserting only the panel's own writes.
+vi.mock("@/components/contracts/contractIntegrity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/contracts/contractIntegrity")>()),
+  useContractIntegrity: () => ({ data: { companyDay: "2026-01-01", count: 0, items: [] }, isLoading: false, isError: false, isFetching: false, refetch: () => undefined }),
+}));
 import { ContractView } from "./ContractPage";
 
 afterEach(() => {
@@ -48,7 +55,8 @@ const agreement = (terms: DetailTerm[] = [season()]): ContractDetail => ({
   line: "both", form: "ours", currentTermId: terms[0]?.id, renewalDue: true, terms,
 });
 function mount(detail = agreement(), hash = "#term-current") {
-  fx.api.mockResolvedValue({ json: async () => ({}) });
+  // Read-only service calendar must be a valid (empty) reply so scope saves are not blocked by an "unavailable calendar" state.
+  fx.api.mockImplementation(async (method: string, url: string) => ({ json: async () => (method === "GET" && url === "/api/service-calendar" ? { entries: [], usage: [] } : {}) }));
   const loc = memoryLocation({ path: "/dashboard/contracts/agreement" });
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
     <Router hook={loc.hook}><ContractView detail={detail} initialHash={hash} /></Router>
@@ -245,8 +253,8 @@ describe("panel-local contract saving and guards", () => {
     else if (action === "edit another row") fireEvent.change(screen.getByTestId("input-rate-label-different"), { target: { value: "Only this label changed" } });
     else fireEvent.change(screen.getByTestId("input-rate-same"), { target: { value: "76" } });
     await userEvent.setup().click(screen.getByTestId("button-save-rates"));
-    await waitFor(() => expect(fx.api).toHaveBeenCalledTimes(1));
-    const [method, path, payload, options] = fx.api.mock.calls[0];
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    const [method, path, payload, options] = writes()[0];
     expect([method, path, options]).toEqual(["PUT", "/api/contract-center/terms/current/rates", { headers: { "X-Company-Id": "company" } }]);
     const order = action === "reorder" ? [rates[0], rates[1], rates[3], rates[2]] : rates;
     expect(payload).toEqual(order.map(r => ({
@@ -261,9 +269,9 @@ describe("panel-local contract saving and guards", () => {
     const input = within(screen.getByTestId("panel-rates")).getByTestId("input-rate-different");
     fireEvent.change(input, { target: { value: "22" } });
     await userEvent.setup().click(screen.getByTestId("button-save-rates"));
-    await waitFor(() => expect(fx.api).toHaveBeenCalledTimes(1));
-    expect(fx.api.mock.calls[0].slice(0, 2)).toEqual(["PUT", "/api/contract-center/terms/current/rates"]);
-    expect(fx.api.mock.calls[0][2].find((r: TermRateRow) => r.rateKey === "different").priceCents).toBe(2200);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].slice(0, 2)).toEqual(["PUT", "/api/contract-center/terms/current/rates"]);
+    expect(writes()[0][2].find((r: TermRateRow) => r.rateKey === "different").priceCents).toBe(2200);
     expect(screen.queryByTestId("button-save-rates")).toBeNull();
   });
   it("details writes fields only and scope writes scope only, with triggers exclusively in details", async () => {
@@ -272,7 +280,7 @@ describe("panel-local contract saving and guards", () => {
     await edit("details"); await changePO();
     fireEvent.change(screen.getByTestId("input-field-snowTriggers"), { target: { value: "Three inches" } });
     await user.click(screen.getByTestId("button-save-details"));
-    expect(fx.api.mock.calls).toEqual([["PATCH", "/api/contract-center/terms/current", { po: "New PO", snowTriggers: "Three inches" }, { headers: { "X-Company-Id": "company" } }]]);
+    expect(writes()).toEqual([["PATCH", "/api/contract-center/terms/current", { po: "New PO", snowTriggers: "Three inches" }, { headers: { "X-Company-Id": "company" } }]]);
     fx.api.mockClear();
     await edit("scope");
     expect(screen.queryByTestId("input-snow-triggers")).toBeNull();
@@ -280,8 +288,9 @@ describe("panel-local contract saving and guards", () => {
     // Make the explicit spread agree with its quantity.
     fireEvent.change(screen.getByLabelText("Service 0 month 1"), { target: { value: "2" } });
     await user.click(screen.getByTestId("button-save-scope"));
-    expect(fx.api.mock.calls[0].slice(0, 2)).toEqual(["PUT", "/api/contract-center/terms/current/scope"]);
-    expect(fx.api).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0].slice(0, 2)).toEqual(["PUT", "/api/contract-center/terms/current/scope"]);
+    expect(writes()).toHaveLength(1);
   });
   it("Cancel and explicit discard drop drafts before reopening an editor", async () => {
     const user = userEvent.setup();
@@ -290,7 +299,7 @@ describe("panel-local contract saving and guards", () => {
     await user.click(screen.getByTestId("button-discard"));
     await edit("details");
     expect((screen.getByTestId("input-field-po") as HTMLInputElement).value).toBe("Original PO");
-    expect(fx.api).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
     expect(unsavedGuard.isDirty()).toBe(false);
   });
   it("prompts on panel switches, keep editing stays put, discard opens only the target", async () => {
@@ -313,7 +322,7 @@ describe("panel-local contract saving and guards", () => {
     await edit("rates");
     await user.click(screen.getByTestId("button-save-and-continue"));
     expect(screen.getByTestId("error-panel-details").textContent).toContain("required");
-    expect(fx.api).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
     expect(screen.queryByTestId("button-save-rates")).toBeNull();
     fireEvent.change(screen.getByTestId("input-field-seasonLabel"), { target: { value: "New season" } });
     fx.api.mockRejectedValueOnce(new Error("500: Save failed"));
@@ -355,7 +364,7 @@ describe("panel-local contract saving and guards", () => {
     expect(screen.getByTestId("bar-discard")).toBeTruthy();
     await user.click(screen.getByTestId("button-keep-editing"));
     expect((screen.getByTestId("input-field-po") as HTMLInputElement).value).toBe("New PO");
-    expect(fx.api).not.toHaveBeenCalled();
+    expect(writes()).toEqual([]);
   });
 });
 

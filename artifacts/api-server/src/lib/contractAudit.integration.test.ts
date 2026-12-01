@@ -39,7 +39,7 @@ describe.skipIf(!enabled)("disposable development audit import", () => {
     const server = express(); server.use(express.json());
     server.use((req, _res, next) => {
       Object.assign(req, { isAuthenticated: () => authenticated, user: { id: fixture.userId,
-        activeRole: role, activeCompanyId: company ?? fixture.companyId, isSuperAdminBool: superAdmin } }); next();
+        accessRole: role, activeRole: role, activeCompanyId: company ?? fixture.companyId, isSuperAdminBool: superAdmin } }); next();
     });
     registerContractCenterRoutes(server); return server;
   };
@@ -56,7 +56,7 @@ describe.skipIf(!enabled)("disposable development audit import", () => {
       const [a] = await db.select().from(agreements).where(eq(agreements.companyId, f.companyId));
       const server = express(); server.use(express.json());
       server.use((req, _res, next) => {
-        Object.assign(req, { isAuthenticated: () => true, user: { id: f.userId, activeRole: "admin",
+        Object.assign(req, { isAuthenticated: () => true, user: { id: f.userId, accessRole: "admin", activeRole: "admin",
           activeCompanyId: f.companyId, isSuperAdminBool: false } });
         next();
       });
@@ -80,7 +80,7 @@ describe.skipIf(!enabled)("disposable development audit import", () => {
       // The middleware grants an authorized upload binding for each imported season.
       const bindingServer = express(); bindingServer.use(express.json());
       bindingServer.use((req, _res, next) => {
-        Object.assign(req, { isAuthenticated: () => true, user: { id: f.userId, activeRole: "admin", activeCompanyId: f.companyId },
+        Object.assign(req, { isAuthenticated: () => true, user: { id: f.userId, accessRole: "admin", activeRole: "admin", activeCompanyId: f.companyId },
           session: { contractCenterUploads: { "/objects/disposable-import-signed": { companyId: f.companyId, termId: req.path.split("/")[4] } } } });
         next();
       });
@@ -129,7 +129,10 @@ describe.skipIf(!enabled)("disposable development audit import", () => {
     expect(detail.status).toBe(200);
     expect(detail.body.terms.map((t: { annualPriceCents: number }) => t.annualPriceCents)).toEqual([1950000, 4151500]);
     expect(detail.body.terms[1].billingMonths).toHaveLength(31);
-    expect(detail.body.terms[1].rates.length).toBeGreaterThan(17);
+    const uploadedKeys = fixture.files.tables["rates.csv"]
+      .filter(r => r.values.contract_ref === "college-hills-2026-27").map(r => r.values.rate_key);
+    expect(uploadedKeys.length).toBeGreaterThan(15);
+    expect(detail.body.terms[1].rates.map((r: { rateKey: string }) => r.rateKey)).toEqual(expect.arrayContaining(uploadedKeys));
     expect(detail.body.terms[1].scope.length).toBeGreaterThan(0);
     expect(detail.body.terms[1].history[0]).toMatchObject({ changedBy: fixture.userId, note: expect.stringContaining("Imported from audit") });
     expect(detail.body.terms[1].renewedFromTermId).toBe(detail.body.terms[0].id);

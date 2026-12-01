@@ -4,7 +4,7 @@ import type { AuditData } from "./contractAuditData";
 import { prepareCsvPayments } from "./contractPaymentCsv";
 import { auditOwnsCustomer, destructiveAgreementIssues } from "./contractAuditEligibility";
 import { validateDates, validateSnow, validatePayments, paymentSummary, expandPayments, buildScope, snapshotRates,
-  termFieldsSchema, ratesSchema, scopeSchema, type Payments } from "./contractCenterService";
+  termFieldsSchema, ratesSchema, scopeSchema, assertSeasonDates, type Payments } from "./contractCenterService";
 
 type BuiltScope = ReturnType<typeof buildScope>;
 type BuiltRates = ReturnType<typeof snapshotRates>;
@@ -149,7 +149,7 @@ export function planAuditImport(files: AuditFiles, data: AuditData): ImportPlan 
       diagnostic(paymentContext, "Snow-only time-and-materials seasons must have no payment rows except fees", "contract_ref");
     children("payments.csv").forEach(r => required(r, "payment_line"));
     const prepared = attempt(paymentContext, () => prepareCsvPayments(children("payments.csv"), v.start_date, v.end_date, line, v.snow_pricing, v.allow_pre_start),
-      { rows: [], preStart: false, paymentSchedule: "pattern" as "pattern" | "explicit", annualPriceCents: null as number | null, billingType: "monthly_variable" as ReturnType<typeof paymentSummary>["billingType"] });
+      { rows: [], preStart: false, paymentSchedule: "pattern" as const, paymentPattern: [], annualPriceCents: null as number | null, billingType: "monthly_variable" as ReturnType<typeof paymentSummary>["billingType"] });
     const { rows: billing, preStart, ...summary } = prepared;
     const rateInputs = children("rates.csv").map(r => {
       const key = required(r, "rate_key");
@@ -227,6 +227,8 @@ export function planAuditImport(files: AuditFiles, data: AuditData): ImportPlan 
     for (const old of data.contracts.filter(c => auditOwnsCustomer(data, customer.id, c.customerId) && !usedLegacy.has(c.id)))
       diagnostic(row, `Old contract ${old.id} (${old.serviceType}, ${old.startDate.toISOString().slice(0, 10)} – ${old.endDate?.toISOString().slice(0, 10) ?? ""}) isn't covered by this import`, undefined, true);
     for (const agreement of customer.agreements) {
+      for (const t of agreement.terms) attempt(t.source, () => assertSeasonDates(
+        { ...t.values, id: t.contractRef }, agreement.terms.map(other => ({ ...other.values, id: other.contractRef }))), undefined, "start_date");
       agreement.terms.sort((a, b) => a.values.startDate.localeCompare(b.values.startDate));
       for (const [i, term] of agreement.terms.entries()) for (const other of agreement.terms.slice(i + 1))
         if (![term, other].some(t => ["renewed", "lost", "cancelled"].includes(t.values.status)) &&

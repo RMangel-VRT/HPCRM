@@ -12,6 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { IntegrityBanner } from "@/components/contracts/IntegrityPanel";
+import { useContractIntegrity } from "@/components/contracts/contractIntegrity";
 import { InvoicingLayout } from "@/components/invoices/InvoicingRail";
 import { Pill } from "@/components/invoices/InvoiceStatusPill";
 import { InvoiceTableSkeleton } from "@/components/invoices/InvoiceTable";
@@ -123,6 +125,8 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
     refetchOnMount: "always",
   });
   const data = run.data;
+  // CI1: read-only schedule findings; a 403 or failure simply hides the banner.
+  const integrity = useContractIntegrity(companyId, userId);
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
   const months = useMemo(() => {
     const base = nextMonthStart();
@@ -293,6 +297,8 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
           </div>
         ))}
       </div>
+
+      <IntegrityBanner data={integrity.data} isError={integrity.isError} retrying={integrity.isFetching} onRetry={() => void integrity.refetch()} />
 
       {(data.exceptions.length > 0 || data.snowTmCount > 0) && (
         <ExceptionsPanel exceptions={data.exceptions} unsorted={unsorted} snowTm={data.snowTmCount} owner={owner} companyId={companyId}

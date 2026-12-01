@@ -12,6 +12,11 @@ const fx = vi.hoisted(() => ({ api: vi.fn(), toast: vi.fn() }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", activeCompanyId: "company", activeRole: "office" } }) }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: (...a: unknown[]) => fx.api(...a) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: fx.toast }) }));
+// CI1: the read-only integrity GET is stubbed so these suites keep asserting only the panel's own writes.
+vi.mock("@/components/contracts/contractIntegrity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/contracts/contractIntegrity")>()),
+  useContractIntegrity: () => ({ data: { companyDay: "2026-01-01", count: 0, items: [] }, isLoading: false, isError: false, isFetching: false, refetch: () => undefined }),
+}));
 import { ContractView } from "./ContractPage";
 import { blankLine, lineProblems } from "@/components/contracts/paymentDraft";
 
@@ -54,7 +59,7 @@ describe("flat-rate Billing payment safety", () => {
           await user.click(screen.getByTestId(save));
           expect(screen.getByTestId("error-flat-snow-line").textContent).toContain('named "Snow"');
           expect(screen.getByTestId("button-save-payments")).toBeTruthy();
-          expect(fx.api).not.toHaveBeenCalled();
+          expect(fx.api.mock.calls.filter(c => c[0] !== "GET")).toEqual([]);
         });
       }
     }

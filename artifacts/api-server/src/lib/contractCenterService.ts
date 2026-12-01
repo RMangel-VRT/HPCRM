@@ -81,7 +81,7 @@ export function preparePayments(input: PaymentInput, start: string, end: string,
   if (Array.isArray(parsed)) {
     const summary = paymentSummary(parsed, line, snowPricing);
     return { rows: expandPayments(parsed, start, end), paymentSchedule: "pattern" as const,
-      annualPriceCents: summary.annualPriceCents, billingType: summary.billingType, preStart: false };
+      paymentPattern: parsed, annualPriceCents: summary.annualPriceCents, billingType: summary.billingType, preStart: false };
   }
   const flags = new Map<string, boolean>();
   for (const row of parsed.rows) {
@@ -99,16 +99,16 @@ export function preparePayments(input: PaymentInput, start: string, end: string,
   const annualPriceCents = line === "snow" && snowPricing === "time_and_materials" ? null :
     rows.some(r => !r.isFee) ? firstYear.filter(r => !r.isFee).reduce((n, r) => n + r.amountCents, 0) : null;
   if (annualPriceCents !== null) cents.parse(annualPriceCents);
-  return { rows, paymentSchedule: "explicit" as const, annualPriceCents,
+  return { rows, paymentSchedule: "explicit" as const, paymentPattern: null, annualPriceCents,
     billingType: summary.billingType, preStart: rows.some(r => r.month < start.slice(0, 7) + "-01") };
 }
 /** Read-only projection: never persist fee or full-term totals. Preserve unknown legacy annual values. */
 export function seasonPaymentSummary(term: { startDate: string; endDate: string; paymentSchedule?: string;
-  annualPriceCents: number | null; line: AgreementLine; snowPricing?: string | null }, rows: BillingRow[]) {
+  paymentPattern?: Payments | null; annualPriceCents: number | null; line: AgreementLine; snowPricing?: string | null }, rows: BillingRow[]) {
   const explicit = term.paymentSchedule === "explicit";
   const annualRows = explicit ? rows.filter(r => monthIndex(r.month) >= monthIndex(term.startDate) &&
     monthIndex(r.month) < monthIndex(term.startDate) + 12) : rows;
-  const annual = paymentSummary(recoverPayments(annualRows), term.line, term.snowPricing);
+  const annual = paymentSummary(!explicit && term.paymentPattern != null ? term.paymentPattern : recoverPayments(annualRows), term.line, term.snowPricing);
   const feesAnnualCents = annual.feesAnnualCents;
   const contractRows = rows.filter(r => !r.isFee);
   const contractTotalCents = term.annualPriceCents === null ? null :
@@ -162,7 +162,7 @@ export function expandPayments(input: Payments, start: string, end: string) {
   const rows: BillingRow[] = [];
   for (const p of payments) {
     const amounts = new Map(p.months.map(m => [m.month, m.amountCents]));
-    for (let offset = 0; offset < Math.max(12, inclusiveMonths(start, end)); offset++) {
+    for (let offset = 0; offset < inclusiveMonths(start, end); offset++) {
       const index = year * 12 + month - 1 + offset, m = index % 12 + 1;
       const amountCents = amounts.get(m);
       if (amountCents) rows.push({ component: p.component, month: `${Math.floor(index / 12)}-${String(m).padStart(2, "0")}-01`, amountCents, isFee: p.fee ?? false });
@@ -249,8 +249,9 @@ export function snapshotRates(card: RateCardItem[], input: z.infer<typeof ratesS
       cardPriceCents: standard?.priceCents ?? null, cardPriceText: standard?.priceText ?? null, sortOrder };
   });
 }
-type StatusTerm = Pick<AgreementTerm, "id" | "status" | "startDate" | "endDate" | "renewedFromTermId"> & { nonRenewalOn?: string | null };
+type StatusTerm = Pick<AgreementTerm, "id" | "status" | "startDate" | "endDate" | "renewedFromTermId"> & { nonRenewalOn?: string | null; endedEarlyOn?: string | null };
 export function displayStatus(term: StatusTerm, terms: StatusTerm[] = [], today = companyToday()) {
+  if (term.endedEarlyOn && ["signed", "active", "renewed"].includes(term.status)) return "ended_early";
   const signedRenewal = terms.some(t => t.renewedFromTermId === term.id && ["signed", "active", "renewed"].includes(t.status));
   if (isNotRenewing(term) && ["signed", "active", "renewed"].includes(term.status) && term.endDate < today && !signedRenewal) return "lost";
   if (["signed", "active", "renewed"].includes(term.status) && term.endDate < today && !signedRenewal) return "expired";
@@ -331,9 +332,17 @@ export function assertCorrectionDates(
   if (term.startDate === next.startDate && term.endDate === next.endDate) return;
   if (term.nonRenewalReason)
     throw new ContractCenterError(409, `Undo Not renewing on ${term.seasonLabel} before changing its dates.`);
-  const overlap = seasons.find(t => t.id !== term.id && !["lost", "cancelled"].includes(t.status)
+  assertSeasonDates({ ...next, id: term.id, status: "active" }, seasons);
+}
+export function assertSeasonDates(
+  next: { id?: string; seasonLabel: string; status: string; startDate: string; endDate: string },
+  seasons: { id: string; seasonLabel: string; status: string; startDate: string; endDate: string }[],
+) {
+  if (!["draft", "sent", ...IN_EFFECT_TERM_STATUSES].includes(next.status)) return;
+  const overlap = seasons.find(t => t.id !== next.id && ["draft", "sent", ...IN_EFFECT_TERM_STATUSES].includes(t.status)
     && next.startDate <= t.endDate && next.endDate >= t.startDate);
-  if (overlap) throw new ContractCenterError(409, `${next.seasonLabel} would overlap ${overlap.seasonLabel}.`);
+  if (overlap) throw new ContractCenterError(409,
+    `${next.seasonLabel} would overlap ${overlap.seasonLabel} (${overlap.startDate} – ${overlap.endDate}).`);
 }
 export function increasedPayments(payments: Payments, pct: number, roundTo: "dollar" | "twelve"): Payments {
   return validatePayments(payments).map(p => {

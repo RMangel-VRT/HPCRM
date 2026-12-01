@@ -56,7 +56,7 @@ function paymentExportRows(data: AuditData, term: AuditData["terms"][number]) {
   const rows = (data.billing ?? []).filter(r => r.termId === term.id);
   if (term.paymentSchedule === "explicit")
     return rows.map(r => [term.id, r.component, ...MONTHS.map(() => ""), r.isFee ? "yes" : "", r.month.slice(0, 7), dollars(r.amountCents)]);
-  return recoverPayments(rows).map(p => [term.id, p.component,
+  return (term.paymentPattern ?? recoverPayments(rows)).map(p => [term.id, p.component,
     ...MONTHS.map((_, i) => dollars(p.months.find(m => m.month === i + 1)?.amountCents ?? 0)), p.fee ? "yes" : "", "", ""]);
 }
 export function seasonCsv(data: AuditData, customerIds: string[]) {
@@ -67,7 +67,7 @@ export function seasonCsv(data: AuditData, customerIds: string[]) {
     iso(t.signedAt), dollars(t.annualPriceCents),
     (t.paymentSchedule === "explicit" ? (data.billing ?? []).filter(b => b.termId === t.id).map(r =>
       `${r.component}${r.isFee ? " [Fee]" : ""}: ${r.month.slice(0, 7)} ${dollars(r.amountCents)}`) :
-    recoverPayments((data.billing ?? []).filter(b => b.termId === t.id)).map(p => {
+    (t.paymentPattern ?? recoverPayments((data.billing ?? []).filter(b => b.termId === t.id))).map(p => {
       const amounts = new Set(p.months.map(m => m.amountCents));
       return `${p.component}${p.fee ? " [Fee]" : ""}: ${amounts.size === 1 ? `${p.months.length} x ${dollars(p.months[0].amountCents)} (${p.months.map(m => MONTHS[m.month - 1]).join(", ")})`
         : p.months.map(m => `${MONTHS[m.month - 1]} ${dollars(m.amountCents)}`).join(", ")}`;

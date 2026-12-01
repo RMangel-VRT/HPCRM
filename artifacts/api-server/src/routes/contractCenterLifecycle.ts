@@ -14,7 +14,7 @@ import {
   buildScope, snapshotRates, assertEditable, assertMove, selectRenewalSource, displayStatus,
   nonRenewalSchema, isNotRenewing,
   preparePayments, validateExplicitWindow, monthIndex,
-  renewalSet, rateChanges, correctionReason, assertCorrectable, assertCorrectionDates,
+  renewalSet, rateChanges, correctionReason, assertCorrectable, assertCorrectionDates, assertSeasonDates,
 } from "../lib/contractCenterService";
 import {
   fullDetail, getTerm, getAgreement, lockAgreement, lockTerm, writeTerm, addHistory,
@@ -38,6 +38,8 @@ import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { loadMergeCandidates, mergeSeparateAgreement } from "../lib/contractMerge";
 import { latestMatchingSeason, matchesNewContract, nextSeasonConflict } from "../../../../lib/db/src/contractNextSeason";
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
+import { loadContractIntegrity } from "../lib/contractIntegrity";
+import { endSeasonEarly, undoEndSeasonEarly, endSeasonEarlySchema } from "../lib/contractEndEarly";
 
 type Authorize = (req: Request, res: Response) => UserWithContext | null;
 type UploadSession = Session & { contractCenterUploads?: Record<string, { companyId: string; termId: string }> };
@@ -83,6 +85,10 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
   app.get("/api/contract-center/attention", handle(async (_req, res, user) => {
     res.set("Cache-Control", "private, no-store");
     res.json(await loadContractAttention(db, user.activeCompanyId));
+  }));
+  app.get("/api/contract-center/integrity", handle(async (_req, res, user) => {
+    res.set("Cache-Control", "private, no-store");
+    res.json(await loadContractIntegrity(user.activeCompanyId));
   }));
   app.get("/api/contract-center/active-customers", handle(async (req, res, user) => {
     res.set("Cache-Control", "private, no-store");
@@ -166,6 +172,7 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
          agreement = await lockAgreement(tx, companyId, body.agreementId);
          if (agreement.customerId !== body.customerId) throw new ContractCenterError(404, "Contract not found");
          const seasons = await agreementSeasons(tx, companyId, agreement.id);
+         assertSeasonDates({ ...body.term, status: "draft" }, seasons);
          source = selectRenewalSource(seasons);
          const conflict = nextSeasonConflict(source, seasons, [body.term]);
          if (conflict) throw new ContractCenterError(409, conflict.message);
@@ -196,7 +203,7 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       if (preStart) await addHistory(tx, companyId, user.id, term, `Authorized pre-start payments for start month ${body.term.startDate.slice(0, 7)}: ${billing.filter(r => r.month < body.term.startDate.slice(0, 7) + "-01").map(r => `${r.component} ${r.month}`).join(", ")}`);
       await replaceRows(tx, companyId, term.id, termScopeLines, scope);
       await replaceRows(tx, companyId, term.id, termRates, rates);
-      await replaceRows(tx, companyId, term.id, termBillingMonths, billing);
+      await replaceRows(tx, companyId, term.id, termBillingMonths, billing, { allowPreStart: preStart });
        return { ...await fullDetail(tx, companyId, agreement.id), createdTermId: term.id };
     });
     res.status(201).json(detail);
@@ -214,11 +221,13 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       const { term, agreement } = await lockTerm(tx, companyId, id);
       if (reason === undefined) assertEditable(term); else assertCorrectable(term, user, reason);
       const next = { ...term, ...updates };
+      if (term.endedEarlyOn && (next.startDate !== term.startDate || next.endDate !== term.endDate))
+        throw new ContractCenterError(409, "Undo End season early before changing this season's dates.");
       validateDates(next.startDate, next.endDate); validateSnow(term.line, next);
       if (reason !== undefined && (next.startDate !== term.startDate || next.endDate !== term.endDate))
         assertCorrectionDates(term, next, await agreementSeasons(tx, companyId, agreement.id));
       const stored = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, id));
-      const payments = recoverPayments(stored);
+      const payments = term.paymentSchedule !== "explicit" && term.paymentPattern != null ? term.paymentPattern : recoverPayments(stored);
       paymentSummary(payments, term.line, next.snowPricing);
       const datesChanged = next.startDate !== term.startDate || next.endDate !== term.endDate;
       if (term.paymentSchedule === "explicit" && datesChanged)
@@ -227,7 +236,8 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       const summary = paymentSummary(term.paymentSchedule === "explicit" ? recoverPayments(annualRows) : payments, term.line, next.snowPricing);
       const row = await writeTerm(tx, companyId, userId, term, { ...updates,
         annualPriceCents: term.paymentSchedule === "explicit" && summary.annualPriceCents === null && stored.some(r => !r.isFee) && !(term.line === "snow" && next.snowPricing === "time_and_materials") ? 0 : summary.annualPriceCents,
-        billingType: summary.billingType }, correctionNote(reason, Object.keys(updates).join(", ")),
+        billingType: summary.billingType,
+        ...(datesChanged && term.paymentSchedule !== "explicit" ? { paymentPattern: payments } : {}) }, correctionNote(reason, Object.keys(updates).join(", ")),
         reason === undefined ? "edit" : "outcome");
       if (datesChanged && term.paymentSchedule !== "explicit")
         await replaceRows(tx, companyId, id, termBillingMonths, expandPayments(payments, next.startDate, next.endDate));
@@ -256,7 +266,7 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
         if (part === "payments") {
           const { rows, preStart, ...fields } = preparePayments(req.body?.schedule === "explicit" ? req.body : input, term.startDate, term.endDate, term.line, term.snowPricing);
           summary = fields;
-          await replaceRows(tx, companyId, id, termBillingMonths, rows);
+          await replaceRows(tx, companyId, id, termBillingMonths, rows, { allowPreStart: preStart });
           if (preStart) await addHistory(tx, companyId, userId, term, `Authorized pre-start payments for start month ${term.startDate.slice(0, 7)}: ${rows.filter(r => r.month < term.startDate.slice(0, 7) + "-01").map(r => `${r.component} ${r.month}`).join(", ")}`);
         }
         return writeTerm(tx, companyId, userId, term, summary, correctionNote(reason, part),
@@ -275,6 +285,18 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
     if (!["admin", "office"].includes(user.accessRole)) throw new ContractCenterError(403, "Admin or office access required");
     const body = nonRenewalSchema.parse(req.body), { companyId, userId, id } = context(req, user);
     res.json(await db.transaction(tx => recordNonRenewal(tx, companyId, userId, id, body)));
+  }));
+  app.post("/api/contract-center/terms/:termId/end-early", handle(async (req, res, user) => {
+    if (!["admin", "office"].includes(user.accessRole)) throw new ContractCenterError(403, "Admin or office access required");
+    if (req.get("X-Company-Id") !== user.activeCompanyId) throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+    const body = endSeasonEarlySchema.parse(req.body), { companyId, userId, id } = context(req, user);
+    res.json(await db.transaction(tx => endSeasonEarly(tx, companyId, userId, id, body)));
+  }));
+  app.delete("/api/contract-center/terms/:termId/end-early", handle(async (req, res, user) => {
+    if (!["admin", "office"].includes(user.accessRole)) throw new ContractCenterError(403, "Admin or office access required");
+    if (req.get("X-Company-Id") !== user.activeCompanyId) throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+    const { companyId, userId, id } = context(req, user);
+    res.json(await db.transaction(tx => undoEndSeasonEarly(tx, companyId, userId, id)));
   }));
   app.delete("/api/contract-center/terms/:termId/non-renewal", handle(async (req, res, user) => {
     if (!["admin", "office"].includes(user.accessRole)) throw new ContractCenterError(403, "Admin or office access required");
@@ -295,7 +317,8 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       if (source.paymentSchedule === "explicit" && !body.rebuildSchedule)
         throw new ContractCenterError(400, "Rebuild the schedule confirmation is required for an exact-date season");
       const sourceRows = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, source.id));
-      const before = recoverPayments(source.paymentSchedule === "explicit" ? sourceRows.filter(r => monthIndex(r.month) >= monthIndex(source.startDate) && monthIndex(r.month) < monthIndex(source.startDate) + 12) : sourceRows);
+      const before = source.paymentSchedule !== "explicit" && source.paymentPattern != null ? source.paymentPattern :
+        recoverPayments(source.paymentSchedule === "explicit" ? sourceRows.filter(r => monthIndex(r.month) >= monthIndex(source.startDate) && monthIndex(r.month) < monthIndex(source.startDate) + 12) : sourceRows);
       const calendar = await tx.select().from(serviceCalendar).where(eq(serviceCalendar.companyId, companyId));
       const plan = planChangingRenewal(source, before, scope, oldRates, await activeCard(tx, companyId), body, calendar);
       if (body.dryRun) return plan;
@@ -303,7 +326,7 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       const range = `${plan.years[0].startDate.slice(0, 4)}–${plan.years[plan.years.length - 1].endDate.slice(0, 4)}`;
       for (const [i, year] of plan.years.entries()) {
         const { before: _before, after, payments: _payments, snowFlatPrice: _snow, ...fields } = year;
-        const term = await writeTerm(tx, companyId, userId, null, { ...fields, agreementId: id, renewedFromTermId: previous.id },
+        const term = await writeTerm(tx, companyId, userId, null, { ...fields, paymentPattern: after, agreementId: id, renewedFromTermId: previous.id },
           `Renewed from ${previous.seasonLabel} (year ${i + 1} of ${range} renewal, ${fields.renewalIncreasePct === null ? "new annual price" :
             `${Number(fields.renewalIncreasePct) >= 0 ? "+" : ""}${fields.renewalIncreasePct}%`})`);
         await replaceRows(tx, companyId, term.id, termScopeLines, plan.scope);

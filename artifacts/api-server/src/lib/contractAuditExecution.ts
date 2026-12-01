@@ -4,12 +4,14 @@ import { db } from "../db";
 import type { AuditFiles } from "./contractAuditFiles";
 import { loadAuditData } from "./contractAuditData";
 import { planAuditImport, auditReport, type ImportCustomer } from "./contractAuditPlan";
-import { writeTerm, addHistory, type Transaction } from "./contractCenterPersistence";
+import { writeTerm, addHistory, replaceRows, assertAgreementPaymentsUnbilled, type Transaction } from "./contractCenterPersistence";
 import { logger } from "./logger";
+import { ContractCenterError } from "./contractCenterService";
 
 async function writeCustomer(tx: Transaction, group: ImportCustomer, files: AuditFiles, companyId: string, userId: string, removedRefs: string[] = []) {
   let termCount = 0;
   for (const agreement of group.agreements) {
+    if (agreement.replaceId) await assertAgreementPaymentsUnbilled(tx, companyId, agreement.replaceId);
     if (agreement.replaceId) await tx.delete(agreements).where(and(eq(agreements.companyId, companyId),
       eq(agreements.customerId, group.id), eq(agreements.id, agreement.replaceId), eq(agreements.importRef, agreement.ref)));
     const [created] = await tx.insert(agreements).values({ companyId, customerId: group.id,
@@ -28,7 +30,7 @@ async function writeCustomer(tx: Transaction, group: ImportCustomer, files: Audi
       const context = { companyId, termId: row.id };
       if (term.scope.length) await tx.insert(termScopeLines).values(term.scope.map(r => ({ ...r, ...context })));
       if (term.rates.length) await tx.insert(termRates).values(term.rates.map(r => ({ ...r, ...context })));
-      if (term.billing.length) await tx.insert(termBillingMonths).values(term.billing.map(r => ({ ...r, ...context })));
+      await replaceRows(tx, companyId, row.id, termBillingMonths, term.billing, { allowPreStart: term.preStart });
       if (term.legacyIds.length) await tx.insert(termLegacySources).values(term.legacyIds.map(legacyContractId => ({ ...context, legacyContractId })));
     }
     // All identities must exist before forward coverage references are written.
@@ -67,6 +69,9 @@ export async function executeAuditImport(files: AuditFiles, companyId: string, u
         const fresh = planAuditImport(files, await loadAuditData(companyId, tx));
         if (fresh.errors.length) throw new Error("Current upload no longer validates");
         // Revalidation above occurs before any destructive write.
+        for (const removal of fresh.removals) await assertAgreementPaymentsUnbilled(tx, companyId, removal.id);
+        for (const group of fresh.customers) for (const agreement of group.agreements)
+          if (agreement.replaceId) await assertAgreementPaymentsUnbilled(tx, companyId, agreement.replaceId);
         for (const removal of fresh.removals)
           await tx.delete(agreements).where(and(eq(agreements.companyId, companyId),
             eq(agreements.id, removal.id), eq(agreements.importRef, removal.ref)));
@@ -82,10 +87,10 @@ export async function executeAuditImport(files: AuditFiles, companyId: string, u
       logger.info({ companyId, importingAdmin: userId, committedAt: new Date().toISOString(),
         removals: committed.removals }, "Imported contract removals committed");
       return { ...committed.report, successes: committed.results, failures, removed: committed.removals };
-    } catch {
+    } catch (error) {
       return { ...report, summary: { ...report.summary, removed: 0 }, successes: [], removed: [], failures: [{
         customerId: "", customerName: "Entire upload",
-        error: "Entire upload rolled back; no contracts were removed or imported. Run Preview again.",
+        error: error instanceof ContractCenterError ? error.message : "Entire upload rolled back; no contracts were removed or imported. Run Preview again.",
       }] };
     }
   }
@@ -115,10 +120,11 @@ export async function executeAuditImport(files: AuditFiles, companyId: string, u
         return writeCustomer(tx, group, files, companyId, userId);
       });
       successes.push(counts);
-    } catch {
+    } catch (error) {
       // Database/storage exceptions can contain SQL or credentials. Never echo them.
       failures.push({ customerId: customer.id, customerName: customer.name,
-        error: "Customer import rolled back because validation or a concurrent write conflicted. Run Preview again." });
+        error: error instanceof ContractCenterError ? error.message :
+          "Customer import rolled back because validation or a concurrent write conflicted. Run Preview again." });
     }
   }
   return { ...report, successes, failures };

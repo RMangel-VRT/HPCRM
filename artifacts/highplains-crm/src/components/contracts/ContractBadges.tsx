@@ -49,6 +49,7 @@ const STATUS: Record<string, { label: string; color: string }> = {
   renewed: { label: "Renewed", color: GREY },
   lost: { label: "Lost", color: RED },
   cancelled: { label: "Cancelled", color: GREY },
+  ended_early: { label: "Ended early", color: AMBER },
 };
 
 export function StatusPill({ status, className }: { status: string; className?: string }) {

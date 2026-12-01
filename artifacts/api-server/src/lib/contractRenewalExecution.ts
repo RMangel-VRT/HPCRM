@@ -8,6 +8,7 @@ import type { AuditFiles } from "./contractAuditFiles";
 import { loadAuditData } from "./contractAuditData";
 import { planRenewalImport, renewalReport } from "./contractRenewalPlan";
 import { lockAgreement, replaceRows, writeTerm, addHistory } from "./contractCenterPersistence";
+import { ContractCenterError } from "./contractCenterService";
 
 export async function executeRenewalImport(files: AuditFiles, companyId: string, userId: string,
   storage = new ObjectStorageService()) {
@@ -50,7 +51,7 @@ export async function executeRenewalImport(files: AuditFiles, companyId: string,
             agreementId: term.agreementId, renewedFromTermId: term.sourceTerm.id }, `Imported signed renewal (${files.filename})`);
           await replaceRows(tx, companyId, row.id, termScopeLines, term.scope);
           await replaceRows(tx, companyId, row.id, termRates, term.rates);
-          await replaceRows(tx, companyId, row.id, termBillingMonths, term.billing);
+          await replaceRows(tx, companyId, row.id, termBillingMonths, term.billing, { allowPreStart: term.preStart });
           if (term.preStart) await addHistory(tx, companyId, userId, row,
             `Authorized pre-start payments for start month ${row.startDate.slice(0, 7)}: ${term.billing.filter(r => r.month < row.startDate.slice(0, 7) + "-01").map(r => `${r.component} ${r.month}`).join(", ")}`);
           if (docs.length) await tx.insert(termDocuments).values(docs.map(d => ({ ...d, termId: row.id })));
@@ -62,11 +63,11 @@ export async function executeRenewalImport(files: AuditFiles, companyId: string,
       });
       successes.push({ customerId: customer.id, customerName: customer.name,
         agreements: new Set(seasons.map(s => s.agreementId)).size, terms: seasons.length, seasons });
-    } catch {
+    } catch (error) {
       const cleanup = await Promise.allSettled(uploaded.map(path => storage.deletePrivatePath(path)));
       const cleanupFailed = cleanup.some(r => r.status === "rejected");
       failures.push({ customerId: customer.id, customerName: customer.name,
-        error: `Customer database writes rolled back. Run Preview again.${cleanupFailed
+        error: `${error instanceof ContractCenterError ? error.message : "Customer database writes rolled back. Run Preview again."}${cleanupFailed
           ? " Some newly uploaded files could not be removed; ask an administrator to check renewal storage cleanup before retrying." : ""}` });
     }
   }

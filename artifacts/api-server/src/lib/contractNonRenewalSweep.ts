@@ -9,10 +9,11 @@ import { logger } from "./logger";
 
 /** One atomic transition, audit entry and consumed flag. The company contract gate
  * coordinates new/sign/date/undo/import writes without taking any RFP lock. */
-export async function runContractNonRenewalSweep(today = companyToday()) {
+export async function runContractNonRenewalSweep(today = companyToday(), onlyCompanyId?: string) {
   const candidates = await db.select({ companyId: agreementTerms.companyId, id: agreementTerms.id })
     .from(agreementTerms).where(and(eq(agreementTerms.deactivateCustomerOnEnd, true),
-      isNotNull(agreementTerms.nonRenewalOn), lt(agreementTerms.endDate, today)));
+      isNotNull(agreementTerms.nonRenewalOn), lt(agreementTerms.endDate, today),
+      onlyCompanyId ? eq(agreementTerms.companyId, onlyCompanyId) : undefined));
   let changed = 0;
   for (const candidate of candidates) {
     try {

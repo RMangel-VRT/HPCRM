@@ -1087,6 +1087,7 @@ export const insertContractMasterSchema = createInsertSchema(contractMasters).om
 export type ContractMaster = typeof contractMasters.$inferSelect;
 export type InsertContractMaster = z.infer<typeof insertContractMasterSchema>;
 
+export type AgreementTermPaymentPattern = Array<{ component: string; fee?: boolean; months: Array<{ month: number; amountCents: number }> }>;
 export const agreementTerms = pgTable("agreement_terms", {
   nonRenewalOn: date("non_renewal_on", { mode: "string" }),
   nonRenewalReason: text("non_renewal_reason"),
@@ -1094,6 +1095,11 @@ export const agreementTerms = pgTable("agreement_terms", {
   nonRenewalNote: text("non_renewal_note"),
   nonRenewalBy: varchar("non_renewal_by").references(() => users.id, { onDelete: "set null" }),
   deactivateCustomerOnEnd: boolean("deactivate_customer_on_end").notNull().default(false),
+  /** CI1: last service date when a worked season ended early; paired with endedEarlyReason. */
+  endedEarlyOn: date("ended_early_on", { mode: "string" }),
+  endedEarlyReason: text("ended_early_reason"),
+  /** CI1: the full 12-month pattern, kept so clipped short seasons still annualize correctly. */
+  paymentPattern: jsonb("payment_pattern"), // AgreementTermPaymentPattern
   bidTicketId: varchar("bid_ticket_id").references(() => tickets.id, { onDelete: "set null" }),
   line: contractCenterText("line").notNull().$type<AgreementLine>(),
   form: contractCenterText("form").notNull().default("ours").$type<AgreementForm>(),
@@ -1139,6 +1145,7 @@ export const agreementTerms = pgTable("agreement_terms", {
   agreementIdx: index("agreement_terms_agreement_idx").on(t.agreementId),
   companyStatusIdx: index("agreement_terms_company_status_idx").on(t.companyId, t.status),
   companyEndIdx: index("agreement_terms_company_end_idx").on(t.companyId, t.endDate),
+  endedEarlyPairCheck: check("agreement_terms_ended_early_pair_v1_check", sql`(${t.endedEarlyOn} IS NULL AND ${t.endedEarlyReason} IS NULL) OR (${t.endedEarlyOn} IS NOT NULL AND ${t.endedEarlyReason} IS NOT NULL)`),
 }));
 export const insertAgreementTermSchema = createInsertSchema(agreementTerms).omit({ id: true, createdAt: true, updatedAt: true }).extend({
   nonRenewalOn: contractCalendarDate.nullable().optional(),
@@ -1147,6 +1154,10 @@ export const insertAgreementTermSchema = createInsertSchema(agreementTerms).omit
   nonRenewalNote: z.string().max(1000).nullable().optional(),
   nonRenewalBy: z.string().nullable().optional(),
   deactivateCustomerOnEnd: z.boolean().default(false),
+  endedEarlyOn: contractCalendarDate.nullable().optional(),
+  endedEarlyReason: z.enum(NON_RENEWAL_REASONS).nullable().optional(),
+  paymentPattern: z.array(z.object({ component: z.string(), fee: z.boolean().optional(),
+    months: z.array(z.object({ month: z.number().int().min(1).max(12), amountCents: z.number().int() })) })).nullable().optional(),
   bidTicketId: z.string().min(1).nullable().optional(),
   line: z.enum(AGREEMENT_LINES), form: z.enum(AGREEMENT_FORMS).default("ours"),
   companyId: z.string(), agreementId: z.string(), seasonLabel: z.string(),

@@ -37,6 +37,14 @@ function total(lines: Array<{ amountCents: number }>) {
 export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: ReadonlyMap<string, ContractCategory>,
   billed: ReadonlyMap<string, string>, recipients: ReadonlyMap<string, number> = new Map()) {
   const exceptions: MonthlyException[] = [], groups = new Map<string, MonthlyRunGroup>();
+  const keys = new Map<string, Set<string>>();
+  const conflictKey = (r: ContractRevenueRow) => JSON.stringify([r.customerId, r.component, r.month]);
+  for (const row of rows) {
+    if (!["signed", "active", "renewed"].includes(row.status) ||
+      (row.snowPricing === "time_and_materials" && (row.line === "snow" || monthlyCategory(row, choices) === "snow_contract"))) continue;
+    const key = conflictKey(row), terms = keys.get(key) ?? new Set<string>();
+    terms.add(row.termId); keys.set(key, terms);
+  }
   for (const row of [...rows].sort((a, b) => a.customerName.localeCompare(b.customerName) ||
     a.seasonLabel.localeCompare(b.seasonLabel) || a.termId.localeCompare(b.termId) ||
     a.component.localeCompare(b.component) || a.paymentId.localeCompare(b.paymentId))) {
@@ -49,6 +57,7 @@ export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: Readonl
     if (billed.has(paymentId)) reasons.push("already_billed");
     else if (row.status === "sent") reasons.push("unsigned");
     else {
+      if ((keys.get(conflictKey(row))?.size ?? 0) > 1) reasons.push("schedule_conflict");
       if (!row.qboCustomerId) reasons.push("customer_unlinked");
       if (row.needsReview) reasons.push("needs_review");
       if (!category) reasons.push("category_missing");

@@ -47,6 +47,7 @@ export async function recordNonRenewal(tx: Transaction, companyId: string, userI
 }
 export async function undoNonRenewal(tx: Transaction, companyId: string, userId: string, termId: string) {
   const { term, terms, agreement } = await lockOutcome(tx, companyId, termId);
+  if (term.endedEarlyOn) throw new ContractCenterError(409, "Use Undo End season early to restore this season.");
   assertNoSignedSuccessor(termId, terms);
   const [customer] = await tx.select().from(customers).where(and(eq(customers.id, agreement.customerId), eq(customers.companyId, companyId)));
   if (isNotRenewing(term)) await writeTerm(tx, companyId, userId, term, {

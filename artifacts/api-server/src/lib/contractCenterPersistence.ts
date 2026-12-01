@@ -6,7 +6,8 @@ import {
   users, invoiceLines, invoices, type AgreementTerm, type TermStatus,
 } from "@workspace/db";
 import { db } from "../db";
-import { ContractCenterError, displayStatus, selectCurrent, selectRenewalSource, allowedMoves, renewalSet, recoverPayments, isTermEditable, seasonPaymentSummary } from "./contractCenterService";
+import { ContractCenterError, displayStatus, selectCurrent, selectRenewalSource, allowedMoves, renewalSet, recoverPayments, isTermEditable, seasonPaymentSummary, assertSeasonDates } from "./contractCenterService";
+import { assertCustomerSchedule, authorizedPreStart, outsideSeason, paymentIsBillable, inEffect } from "./contractIntegrity";
 import { addCalendarDays, calendarDaysBetween, companyToday } from "./companyDay";
 import { coverageResolver } from "./contractCoverage";
 import { hasOpenBusiness, isNotRenewing } from "../shared/contractCatalog";
@@ -269,9 +270,9 @@ export async function lockTerm(tx: Transaction, companyId: string, id: string) {
 export const termWhere = (table: { termId: AnyPgColumn; companyId: AnyPgColumn }, companyId: string, termId: string) =>
   and(eq(table.termId, termId), eq(table.companyId, companyId));
 export async function replaceRows(tx: Transaction, companyId: string, termId: string,
-  table: typeof termScopeLines | typeof termRates | typeof termBillingMonths, rows: object[]) {
+  table: typeof termScopeLines | typeof termRates | typeof termBillingMonths, rows: object[], options: { allowPreStart?: boolean } = {}) {
   if (table === termBillingMonths) {
-    await replaceBillingRows(tx, companyId, termId, rows as BillingScheduleRow[]);
+    await replaceBillingRows(tx, companyId, termId, rows as BillingScheduleRow[], options.allowPreStart);
     return;
   }
   await tx.delete(table).where(termWhere(table, companyId, termId));
@@ -279,11 +280,31 @@ export async function replaceRows(tx: Transaction, companyId: string, termId: st
 }
 
 type BillingScheduleRow = Pick<typeof termBillingMonths.$inferInsert, "component" | "month" | "amountCents" | "isFee">;
+/** Destructive import replacement is also a payment removal, not a claim reset. */
+export async function assertAgreementPaymentsUnbilled(tx: Transaction, companyId: string, agreementId: string) {
+  const claimed = await tx.select({ id: invoiceLines.id }).from(termBillingMonths)
+    .innerJoin(agreementTerms, and(eq(agreementTerms.id, termBillingMonths.termId), eq(agreementTerms.companyId, companyId)))
+    .innerJoin(invoiceLines, and(eq(invoiceLines.sourceId, termBillingMonths.id), eq(invoiceLines.companyId, companyId),
+      eq(invoiceLines.sourceType, "term_billing_month"), eq(invoiceLines.live, true)))
+    .innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId),
+      inArray(invoices.status, ["draft", "issued"])))
+    .where(and(eq(termBillingMonths.companyId, companyId), eq(agreementTerms.agreementId, agreementId))).limit(1);
+  if (claimed.length) throw new ContractCenterError(409,
+    "Billed payments cannot be changed or removed. Cancel the draft or void its QuickBooks invoice first.");
+}
 /** A payment's identity is its term/component/calendar month, not its save operation.
  * Preserve IDs used by invoice claims and never silently change a billed payment.
  * Scope/rate replacement retains its existing semantics. */
-async function replaceBillingRows(tx: Transaction, companyId: string, termId: string, rows: BillingScheduleRow[]) {
+async function replaceBillingRows(tx: Transaction, companyId: string, termId: string, rows: BillingScheduleRow[], allowPreStart = false) {
   await lockContractCompany(tx, companyId);
+  const term = await getTerm(tx, companyId, termId);
+  // Existing exact pre-start obligations retain only their specifically recorded consent.
+  if (!allowPreStart) {
+    const evidence = await tx.select().from(termStatusHistory).where(termWhere(termStatusHistory, companyId, termId));
+    const pre = rows.filter(r => r.month.slice(0, 7) < term.startDate.slice(0, 7));
+    allowPreStart = pre.length > 0 && pre.every(r => authorizedPreStart({ ...r, component: r.component ?? "Contract" }, term, evidence));
+  }
+  await assertCustomerSchedule(tx, companyId, term, rows.map(r => ({ ...r, component: r.component ?? "Contract" })), allowPreStart);
   const current = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, termId)).for("update");
   const key = (r: BillingScheduleRow) => JSON.stringify([r.component ?? "Contract", r.month]);
   const incoming = new Map(rows.map(r => [key(r), r]));
@@ -318,6 +339,19 @@ export async function writeTerm(tx: Transaction, companyId: string, userId: stri
   previous: AgreementTerm | null, values: Partial<typeof agreementTerms.$inferInsert>, note: string,
   historyMode: "edit" | "outcome" = "edit") {
   await lockContractCompany(tx, companyId);
+  const candidate = { ...previous, ...values };
+  const datesChanged = !previous || candidate.startDate !== previous.startDate || candidate.endDate !== previous.endDate;
+  const statusChanged = !previous || candidate.status !== previous.status;
+  if (datesChanged || statusChanged) {
+    assertSeasonDates(candidate as AgreementTerm, await agreementSeasons(tx, companyId, candidate.agreementId!));
+  }
+  if (previous && (statusChanged || datesChanged) && inEffect(candidate.status!)) {
+    const billing = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, previous.id));
+    const history = await tx.select().from(termStatusHistory).where(termWhere(termStatusHistory, companyId, previous.id));
+    const billable = billing.filter(r => paymentIsBillable(r, candidate as AgreementTerm, history));
+    await assertCustomerSchedule(tx, companyId, candidate as AgreementTerm, billable,
+      billable.some(r => authorizedPreStart(r, candidate as AgreementTerm, history)));
+  }
   const [row] = previous
     ? await tx.update(agreementTerms).set({ ...values, updatedAt: new Date() })
       .where(and(eq(agreementTerms.id, previous.id), eq(agreementTerms.companyId, companyId))).returning()
@@ -379,11 +413,18 @@ export async function fullDetail(reader: Reader, companyId: string, agreementId:
     const set = renewalSet(terms, term), first = set[0], year = set.findIndex(t => t.id === term.id) + 1;
     const editable = isTermEditable(term, today);
     const statusEditable = (statusEditableIds.has(term.id) || ["draft", "sent"].includes(term.status)) && !["renewed", "lost", "cancelled"].includes(term.status);
+    const hasNext = terms.some(t => t.id !== term.id && (t.renewedFromTermId === term.id || t.startDate > term.startDate));
+    const endedEvent = history.find(h => h.note?.startsWith("CI1 end early: "));
+    const inactivated = history.some(h => h.note === "Customer set inactive — contract ended, not renewing" &&
+      (!endedEvent || h.createdAt >= endedEvent.createdAt));
     return { ...term, ...seasonPaymentSummary(term, billingMonths), nonRenewalByName: term.nonRenewalBy ? names.get(term.nonRenewalBy) ?? null : null,
+      canEndEarly: !term.endedEarlyOn && inEffect(term.status) && term.startDate <= today && term.startDate < term.endDate,
+      canUndoEndEarly: !!term.endedEarlyOn && !hasNext && !inactivated,
       displayStatus: displayStatus(term, terms), editable,
       renewalSet: { firstTermId: first.id, firstSeason: first.seasonLabel, lastSeason: set[set.length - 1].seasonLabel, year, length: set.length },
       allowedMoves: year === 1 && (statusEditable || set.length > 1) ? allowedMoves(set[set.length - 1].status, !!first.renewedFromTermId, !!first.bidTicketId) : [],
-      scope, rates, billingMonths,
+      scope, rates, billingMonths: billingMonths.map(r => ({ ...r, outsideSeason: outsideSeason(r, term),
+        excludedFromBilling: outsideSeason(r, term) && !paymentIsBillable(r, term, history) })),
       documents: documents.map(d => ({ ...d, uploadedByName: d.uploadedBy ? names.get(d.uploadedBy) ?? d.uploadedBy : "System" })),
       history: history.map(h => ({ ...h, changedByName: h.changedBy ? names.get(h.changedBy) ?? h.changedBy : "System" })) };
   }));
@@ -426,6 +467,7 @@ export function listSummary(terms: AgreementTerm[], today = companyToday(), acto
     signedAt: t.signedAt, snowFlatPriceCents: t.snowFlatPriceCents,
     managingAgentName: t.managingAgentName, billingType: t.billingType,
     nonRenewalOn: t.nonRenewalOn, nonRenewalReason: t.nonRenewalReason,
+    endedEarlyOn: t.endedEarlyOn, endedEarlyReason: t.endedEarlyReason,
     nonRenewalCompetitor: t.nonRenewalCompetitor, nonRenewalNote: t.nonRenewalNote,
     nonRenewalByName: t.nonRenewalBy ? actorNames.get(t.nonRenewalBy) ?? null : null,
     deactivateCustomerOnEnd: t.deactivateCustomerOnEnd });

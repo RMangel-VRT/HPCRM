@@ -1,6 +1,6 @@
 import express from "express";
 import request from "supertest";
-import { eq } from "drizzle-orm";
+import { and, eq, like } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { agreementTerms, agreements, termRates, termScopeLines, termBillingMonths, termStatusHistory, termDocuments } from "@workspace/db";
 import { ObjectStorageService } from "../objectStorage";
@@ -28,6 +28,8 @@ describe.skipIf(!enabled)("disposable contract-changing renewals", () => {
     registerContractCenterRoutes(app); return request(app);
   }
   async function source() {
+    // Retain unrelated test contracts, but do not bill an earlier example again.
+    await db.delete(agreements).where(and(eq(agreements.companyId, fixture.companyId), like(agreements.importRef, "unchanged-%")));
     const f = await seedRenewalSource(fixture.companyId, fixture.userId, fixture.customerId);
     await db.update(agreementTerms).set({ form: "theirs" }).where(eq(agreementTerms.id, f.source.id));
     return f;

@@ -25,7 +25,8 @@ function authorize(req: Request, res: Response, allowOffice: boolean): UserWithC
   const billingReview = allowOffice && canSeeBilling(user) && req.method === "PATCH" &&
     /^\/api\/contract-center\/terms\/[^/]+$/.test(req.path) &&
     req.body?.needsReview === false && Object.keys(req.body).length === 1;
-  if (!user.isSuperAdminBool && user.accessRole !== "admin" && !(allowOffice && user.accessRole === "office") && !billingReview) {
+  const billingIntegrity = allowOffice && canSeeBilling(user) && req.method === "GET" && req.path === "/api/contract-center/integrity";
+  if (!user.isSuperAdminBool && user.accessRole !== "admin" && !(allowOffice && user.accessRole === "office") && !billingReview && !billingIntegrity) {
     res.status(403).json({ message: "Forbidden" });
     return null;
   }

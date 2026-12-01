@@ -1,4 +1,5 @@
-import { agreements, agreementTerms, customers, termBillingMonths } from "@workspace/db";
+import { agreements, agreementTerms, customers, termBillingMonths, termStatusHistory } from "@workspace/db";
+import { paymentIsBillable } from "./contractIntegrity";
 import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
 import type { Reader } from "./contractCenterPersistence";
 import { compareTermPriority, IN_EFFECT_TERM_STATUSES, isNotRenewing } from "./contractCenterService";
@@ -31,6 +32,7 @@ export async function loadContractRevenueRows(reader: Reader, companyId: string,
     form: agreementTerms.form,
     startDate: agreementTerms.startDate,
     endDate: agreementTerms.endDate,
+    paymentSchedule: agreementTerms.paymentSchedule,
     nonRenewalOn: agreementTerms.nonRenewalOn,
     component: termBillingMonths.component,
     isFee: termBillingMonths.isFee,
@@ -56,7 +58,11 @@ export async function loadContractRevenueRows(reader: Reader, companyId: string,
       ) : window,
     ));
 
-  return rows.map(({ nonRenewalOn, ...row }) => ({
+  const ids = [...new Set(rows.map(r => r.termId))];
+  const evidence = ids.length ? await reader.select().from(termStatusHistory).where(and(
+    eq(termStatusHistory.companyId, companyId), inArray(termStatusHistory.termId, ids))) : [];
+  return rows.filter(r => paymentIsBillable(r, { id: r.termId, startDate: r.startDate,
+    endDate: r.endDate, paymentSchedule: r.paymentSchedule }, evidence)).map(({ nonRenewalOn, paymentSchedule: _schedule, ...row }) => ({
     ...row,
     notRenewing: isNotRenewing({ nonRenewalOn }),
     stream: row.line === "snow" ? "snow" as const : "contract" as const,

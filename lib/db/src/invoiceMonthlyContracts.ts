@@ -9,7 +9,7 @@ export const componentCategoryInput = z.object({
   components: z.array(z.string().trim().min(1).max(150)).min(1).max(6000),
   category: z.enum(["grounds_contract", "chemical_contract", "snow_contract"]),
 }).strict();
-export type MonthlyExceptionReason = "customer_unlinked" | "needs_review" | "category_missing" | "unsigned" | "already_billed";
+export type MonthlyExceptionReason = "customer_unlinked" | "needs_review" | "category_missing" | "unsigned" | "already_billed" | "schedule_conflict";
 export interface MonthlySource {
   paymentId: string; termId: string; agreementId: string; customerId: string; customerName: string;
   seasonLabel: string; form: string; billingType: string; component: string; isFee: boolean;

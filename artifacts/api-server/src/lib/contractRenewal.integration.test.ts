@@ -1,6 +1,6 @@
 import express from "express";
 import request from "supertest";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { agreementTerms, agreements, termDocuments, termStatusHistory, termScopeLines, termRates, termBillingMonths, contracts } from "@workspace/db";
 import { db, pool } from "../db";
@@ -30,6 +30,8 @@ describe.skipIf(!enabled)("disposable renewal import database transactions", () 
     } as unknown as ObjectStorageService };
   }
   async function fresh(status = "signed") {
+    // These examples are independent business, not concurrent duplicate billers.
+    await db.delete(agreements).where(and(eq(agreements.companyId, f.companyId), eq(agreements.customerId, f.customerId)));
     const s = await seedRenewalSource(f.companyId, f.userId, f.customerId);
     const entries = renewalEntries(s.source.id, s.rateKey, status);
     return { ...s, files: await parseAuditFiles([{ name: "fresh.zip", data: await renewalZip(entries) }]) };

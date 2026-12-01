@@ -67,11 +67,11 @@ describe("production-preview copy rules", () => {
     expect(t.term).toMatchObject({ annualPriceCents: 1200000, billingType: "equal_monthly" });
     expect(t.report.flags).toEqual([]);
   });
-  it("bills all twelve months for Apr–Oct seasonal service", () => {
+  it("clips Apr–Oct seasonal service while retaining its annual pattern", () => {
     const t = first(fixture({ contracts: [contract("c1", { startDate: new Date("2026-04-01Z"), endDate: new Date("2026-10-31Z"), billingPattern: "seasonal" })], monthlyAmounts: twelve() }));
-    expect(t.billingMonths).toHaveLength(12);
+    expect(t.billingMonths).toHaveLength(7);
     expect(t.billingMonths[0].month).toBe("2026-04-01");
-    expect(t.billingMonths[11].month).toBe("2027-03-01");
+    expect(t.billingMonths[6].month).toBe("2026-10-01");
     expect(t.term).toMatchObject({ annualPriceCents: 1200000, billingType: "equal_monthly", notes: "Old billing pattern: seasonal" });
     expect(t.report.flags).toEqual([]);
   });
@@ -297,11 +297,11 @@ describe("legacy copy planner", () => {
       expect(t.term.reviewNote).toBe(t.report.flags.join("; "));
     }
   });
-  it("bills beyond short service windows and repeats amounts in longer windows", () => {
+  it("clips short service windows and repeats amounts in longer windows", () => {
     const input = fixture({ contracts: [contract("c1", { endDate: new Date("2026-03-31Z") })],
       monthlyAmounts: [amount("c1", 1, 100), amount("c1", 4, 200)] });
     expect(first(input).term.annualPriceCents).toBe(300);
-    expect(first(input).billingMonths).toHaveLength(2);
+    expect(first(input).billingMonths).toHaveLength(1);
     input.contracts[0].endDate = new Date("2027-02-01Z");
     expect(first(input).billingMonths).toHaveLength(3);
     expect(first(input).term.annualPriceCents).toBe(300);

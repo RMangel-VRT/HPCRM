@@ -66,7 +66,8 @@ export function planRenewalImport(files: AuditFiles, data: AuditData): RenewalPl
     const sourceBilling = (data.billing ?? []).filter(r => r.termId === source.id);
     const sourceFirstYear = source.paymentSchedule === "explicit" ? sourceBilling.filter(r =>
       monthIndex(r.month) >= monthIndex(source.startDate) && monthIndex(r.month) < monthIndex(source.startDate) + 12) : sourceBilling;
-    const carriedFees = recoverPayments(sourceFirstYear).filter(p => p.fee);
+    const carriedFees = (source.paymentSchedule !== "explicit" && source.paymentPattern != null ?
+      source.paymentPattern : recoverPayments(sourceFirstYear)).filter(p => p.fee);
     const paymentRows = [...suppliedPayments];
     const datedPayments = suppliedPayments.some(r => /^\d{4}-/.test(r.values.month ?? ""));
     for (const fee of carriedFees) {

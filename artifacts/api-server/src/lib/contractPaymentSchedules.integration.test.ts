@@ -52,6 +52,8 @@ describe.skipIf(!enabled)("isolated development fee and exact-schedule verificat
           const next = renew.body.terms.find((r: any) => r.id !== t.id);
           expect(next.feesAnnualCents).toBe(47940);
           expect(next.billingMonths.filter((r: any) => r.isFee).every((r: any) => r.amountCents === 3995)).toBe(true);
+          // The next exact-schedule example must not double-bill this same fixture customer.
+          await db.update(agreementTerms).set({ status: "cancelled" }).where(eq(agreementTerms.id, t.id));
         }
       }
       const rows = [

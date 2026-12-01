@@ -1102,6 +1102,9 @@ export type ContractMaster = typeof contractMasters.$inferSelect;
 export type InsertContractMaster = z.infer<typeof insertContractMasterSchema>;
 
 export const agreementTerms = pgTable("agreement_terms", {
+  endedEarlyOn: date("ended_early_on", { mode: "string" }),
+  endedEarlyReason: text("ended_early_reason"),
+  paymentPattern: jsonb("payment_pattern").$type<Array<{ component: string; fee?: boolean; months: Array<{ month: number; amountCents: number }> }>>(),
   nonRenewalOn: date("non_renewal_on", { mode: "string" }),
   nonRenewalReason: text("non_renewal_reason"),
   nonRenewalCompetitor: text("non_renewal_competitor"),
@@ -1149,6 +1152,7 @@ export const agreementTerms = pgTable("agreement_terms", {
   check("agreement_terms_snow_walks_inches_check", sql`${t.snowWalksInches} IS NULL OR (${t.snowWalksInches} >= 0 AND ${t.snowWalksInches} <= 48)`),
   check("agreement_terms_snow_drives_inches_check", sql`${t.snowDrivesInches} IS NULL OR (${t.snowDrivesInches} >= 0 AND ${t.snowDrivesInches} <= 48)`),
   check("agreement_terms_payment_schedule_check", sql`${t.paymentSchedule} IN ('pattern', 'explicit')`),
+  check("agreement_terms_ended_early_pair_v1_check", sql`(${t.endedEarlyOn} IS NULL AND ${t.endedEarlyReason} IS NULL) OR (${t.endedEarlyOn} IS NOT NULL AND ${t.endedEarlyReason} IS NOT NULL)`),
   index("agreement_terms_bid_ticket_idx").on(t.bidTicketId),
   index("agreement_terms_agreement_idx").on(t.agreementId),
   index("agreement_terms_company_status_idx").on(t.companyId, t.status),
@@ -1162,6 +1166,10 @@ export const agreementTerms = pgTable("agreement_terms", {
   foreignKey({ name: "agreement_terms_renewed_from_term_id_fkey", columns: [t.renewedFromTermId], foreignColumns: [t.id] }).onDelete("set null"),
 ]);
 export const insertAgreementTermSchema = createInsertSchema(agreementTerms).omit({ id: true, createdAt: true, updatedAt: true }).extend({
+  endedEarlyOn: contractCalendarDate.nullable().optional(),
+  endedEarlyReason: z.enum(NON_RENEWAL_REASONS).nullable().optional(),
+  paymentPattern: z.array(z.object({ component: z.string(), fee: z.boolean().optional(),
+    months: z.array(z.object({ month: z.number().int().min(1).max(12), amountCents: z.number().int().min(0) })) })).nullable().optional(),
   nonRenewalOn: contractCalendarDate.nullable().optional(),
   nonRenewalReason: z.enum(NON_RENEWAL_REASONS).nullable().optional(),
   nonRenewalCompetitor: z.string().max(120).nullable().optional(),

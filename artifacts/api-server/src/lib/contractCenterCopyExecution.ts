@@ -5,7 +5,7 @@ import {
 } from "@workspace/db";
 import { db } from "../db";
 import { summarizePlans, type CopyPlan, type CustomerPlan } from "./contractCenterCopy";
-import { lockContractCompany } from "./contractCenterPersistence";
+import { lockContractCompany, writeTerm, replaceRows } from "./contractCenterPersistence";
 
 /** No source updates, conflict-ignore, or file operations: a duplicate link must roll back its customer. */
 export async function executeLegacyCopy(plan: CopyPlan, companyId: string, adminId: string) {
@@ -22,11 +22,11 @@ export async function executeLegacyCopy(plan: CopyPlan, companyId: string, admin
           for (const [index, term] of agreement.terms.entries()) {
             const termId = termIds[index];
             const context = { termId, companyId };
-            await tx.insert(agreementTerms).values({ ...term.term, id: termId, companyId, agreementId,
-              createdBy: adminId, renewedFromTermId: term.renewedFromIndex === null ? null : termIds[term.renewedFromIndex] });
+            await writeTerm(tx, companyId, adminId, null, { ...term.term, id: termId, companyId, agreementId,
+              renewedFromTermId: term.renewedFromIndex === null ? null : termIds[term.renewedFromIndex] }, "Copied legacy season");
             if (term.scope.length) await tx.insert(termScopeLines).values(term.scope.map(row => ({ ...row, ...context })));
             if (term.rates.length) await tx.insert(termRates).values(term.rates.map(row => ({ ...row, ...context })));
-            if (term.billingMonths.length) await tx.insert(termBillingMonths).values(term.billingMonths.map(row => ({ ...row, ...context })));
+            await replaceRows(tx, companyId, termId, termBillingMonths, term.billingMonths);
             if (term.documents.length) await tx.insert(termDocuments).values(term.documents.map(row => ({ ...row, ...context })));
             if (term.history.length) await tx.insert(termStatusHistory).values(term.history.map(row => ({ ...row, ...context })));
             await tx.insert(termLegacySources).values(term.report.legacyContractIds.map(legacyContractId => ({ ...context, legacyContractId })));

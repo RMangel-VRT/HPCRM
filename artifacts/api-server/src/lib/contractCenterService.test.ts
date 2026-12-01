@@ -56,10 +56,11 @@ describe("payment placement and annual totals", () => {
     expect(recoverPayments(rows)).toEqual(pavilionPayments);
     expect(paymentSummary(recoverPayments(rows), "landscape").annualPriceCents).toBe(1415000);
   });
-  it("places seasonal equal payments April through March and skips zero amounts", () => {
+  it("clips seasonal equal payments at October and skips zero amounts", () => {
     const equal = [{ component: "Contract", months: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, amountCents: 100 })) }];
     const rows = expandPayments(equal, "2026-04-01", "2026-10-31");
-    expect(rows[0].month).toBe("2026-04-01"); expect(rows[11].month).toBe("2027-03-01");
+    expect(rows).toHaveLength(7);
+    expect(rows[0].month).toBe("2026-04-01"); expect(rows[6].month).toBe("2026-10-01");
     expect(paymentSummary(equal, "landscape").billingType).toBe("equal_monthly");
     expect(expandPayments([{ component: "Zero", months: [{ month: 1, amountCents: 0 }] }], start, end)).toEqual([]);
   });

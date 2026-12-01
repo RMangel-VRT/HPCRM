@@ -63,7 +63,12 @@ export interface TermRateRow {
   id?: string; rateKey: string; line: string; category: string; label: string; priceCents: number | null;
   priceText: string | null; unit: string; minimum: string | null; cardPriceCents: number | null; cardPriceText: string | null;
 }
-export interface TermBillingRow { component: string; month: string; amountCents: number; isFee?: boolean }
+export interface TermBillingRow {
+  component: string; month: string; amountCents: number; isFee?: boolean;
+  /** CI1: stored row outside the season window. Excluded rows are shown but never billed. */
+  outsideSeason?: boolean; excludedFromBilling?: boolean;
+}
+export type TermPaymentPattern = { component: string; fee?: boolean; months: { month: number; amountCents: number }[] }[];
 export interface TermDocument {
   id: string; kind: string; version: number; filename: string; storageObjectPath: string; mimeType: string;
   fileSize: number | null; createdAt: string; uploadedByName?: string | null;
@@ -85,6 +90,13 @@ export interface DetailTerm extends TermSummary {
   /** CC2-18: computed on read. */
   paymentSchedule?: "pattern" | "explicit";
   feesAnnualCents?: number | null;
+  /** CI1: last service date when ended early (paired with endedEarlyReason). */
+  endedEarlyOn?: string | null;
+  endedEarlyReason?: string | null;
+  canEndEarly?: boolean;
+  canUndoEndEarly?: boolean;
+  /** CI1: full 12-month pattern; billingMonths may be clipped to the season window. */
+  paymentPattern?: TermPaymentPattern | null;
   contractTotalCents?: number | null;
   durationMonths?: number;
   scope: TermScopeRow[]; rates: TermRateRow[]; billingMonths: TermBillingRow[];

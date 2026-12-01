@@ -28,7 +28,7 @@ describe("fees and exact dated payment obligations", () => {
     const p = feePattern(annual), prepared = preparePayments(p, "2026-04-01", "2026-09-30", "landscape");
     expect(prepared.annualPriceCents).toBe(annual);
     expect(prepared.billingType).toBe("equal_monthly");
-    expect(prepared.rows.filter(r => r.isFee)).toHaveLength(12);
+    expect(prepared.rows.filter(r => r.isFee)).toHaveLength(6);
     expect(seasonPaymentSummary({ ...prepared, startDate: "2026-04-01", endDate: "2026-09-30", line: "landscape" }, prepared.rows))
       .toEqual({ feesAnnualCents: 47940, contractTotalCents: annual, durationMonths: 6 });
   });

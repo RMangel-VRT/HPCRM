@@ -228,7 +228,7 @@ export function planLegacyCopy(input: CopyInput, dryRun = true): CopyPlan {
           const invalidDates = sy < 2000 || termMonths > 60;
           if (invalidDates) flag(`Contract dates look wrong (${start} – ${end}); fix them in the old system before copying`);
           if (termMonths >= 12 && termMonths % 12 !== 0) flag(`Contract runs ${termMonths} months (not whole years); check the dates`);
-          for (let offset = 0; offset < (invalidDates ? 0 : Math.max(12, termMonths)); offset++) {
+          for (let offset = 0; offset < (invalidDates ? 0 : termMonths); offset++) {
             const index = sy * 12 + sm - 1 + offset;
             const month = index % 12 + 1;
             const amountCents = totals.get(month);
@@ -322,6 +322,8 @@ export function planLegacyCopy(input: CopyInput, dryRun = true): CopyPlan {
           const termPlan: TermPlan = {
             report: termReport, renewedFromIndex: agreementPlan.terms.length ? agreementPlan.terms.length - 1 : null,
             term: { bidTicketId: null, line, form: "ours", seasonLabel: termReport.seasonLabel, startDate: start, endDate: end, status, billingType,
+              endedEarlyOn: null, endedEarlyReason: null,
+              paymentPattern: totals.size ? [{ component: "Contract", months: [...totals].map(([month, amountCents]) => ({ month, amountCents })) }] : [],
               nonRenewalOn: null, nonRenewalReason: null, nonRenewalCompetitor: null, nonRenewalNote: null, nonRenewalBy: null, deactivateCustomerOnEnd: false,
               snowPricing: line === "landscape" ? null : "time_and_materials", snowFlatPriceCents: null,
               annualPriceCents, paymentSchedule: "pattern", renewalIncreasePct: null, legalName: null, managingAgentName: manager?.name ?? customer.managementCompany ?? null,

@@ -34,3 +34,15 @@ The brief requests additive schema fields with existing rows defaulting to non-f
 **Why:** The user explicitly reserves production data repair for after publishing and with their OK.
 
 **How to apply:** Keep reference handling, implementation, schema publication and real customer-data changes separate. Read the full brief's fixtures and acceptance checks before implementation; do not silently normalize ambiguous fee or pre-start renewal semantics.
+
+The later billing-integrity brief clips generated obligations to the actual season's last month, while retaining the original full annual pattern separately. Early ending is not cancellation: preserve the worked status and annual commercial values; undo restores dates but does not recreate removed payment rows.
+
+**Why:** The user kept annual price and fee mathematics unchanged. A shortened set of dated rows cannot reconstruct the full signed annual pattern and would silently change renewals or exports.
+
+**How to apply:** Treat the annual pattern and actual dated obligations as different facts. Never infer a full pattern from a filtered billing projection, prorate annual values because of clipping, or repair existing customer schedules automatically.
+
+Retaining the full pattern must not prevent deliberate restoration of removed dated obligations after undo. An unchanged commercial pattern can still require a real schedule write, and that restoration must be explicitly confirmed rather than performed by undo.
+
+**Why:** Comparing only pattern values makes the editor appear unchanged even when obligations were removed; users then cannot restore the original amounts without inventing a commercial edit.
+
+**How to apply:** Keep dates-only undo separate from a confirmed schedule restoration path, and verify the resulting payment mutation and retained row identities, not only editor values.

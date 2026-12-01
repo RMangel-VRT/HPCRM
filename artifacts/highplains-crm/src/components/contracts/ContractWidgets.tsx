@@ -42,6 +42,7 @@ export function statusWords(t: DetailTerm): string {
     case "expired": return "Expired";
     case "lost": return "Lost";
     case "cancelled": return "Cancelled";
+    case "ended_early": return t.endedEarlyOn ? `Ended early, last service ${dateOnly(t.endedEarlyOn)}` : "Ended early";
     case "sent": return "Sent, awaiting signature";
     case "draft": return "Draft";
     default: return t.displayStatus;
