@@ -4,16 +4,12 @@ import { cn } from "@/lib/utils";
 import { useTranslation } from "react-i18next";
 import type { AgreementLine } from "./contractTypes";
 
-const tint = (color: string, pct = 14): CSSProperties => ({
-  color: `hsl(var(--foreground))`,
-  backgroundColor: `color-mix(in srgb, ${color} ${pct}%, transparent)`,
-  borderColor: `color-mix(in srgb, ${color} 40%, transparent)`,
-});
-const GREEN = "var(--ts-done)";
-const BLUE = "var(--ts-active)";
-const AMBER = "var(--ts-waiting)";
-const GREY = "var(--ts-open)";
-const RED = "var(--ts-lost)";
+import { TONE, tint } from "./contractTone";
+const GREEN = TONE.green;
+const BLUE = TONE.blue;
+const AMBER = TONE.amber;
+const GREY = TONE.grey;
+const RED = TONE.red;
 
 const base = "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap";
 

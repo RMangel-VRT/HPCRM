@@ -83,6 +83,7 @@ describe("non-renewal rendered flow", () => {
     fireEvent.click(screen.getByTestId("button-undo-not-renewing"));
     await waitFor(() => expect(fx.api).toHaveBeenCalledWith("DELETE", "/api/contract-center/terms/year3/non-renewal"));
     await waitFor(() => expect(fx.toast).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("still inactive") })));
+    fireEvent.click(screen.getByTestId("button-season-actions"));
     fireEvent.click(screen.getByTestId("button-status-menu"));
     expect(within(screen.getByTestId("menu-status")).queryByText("Mark lost")).toBeNull();
     expect(within(screen.getByTestId("menu-status")).getByText("Cancel contract")).toBeTruthy();

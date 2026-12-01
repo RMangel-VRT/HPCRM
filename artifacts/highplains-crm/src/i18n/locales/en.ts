@@ -5007,7 +5007,7 @@ const en = {
     barHint: "Click a month to jump to its bill.", monthByMonth: "Month by month", caption: "Every bill, split by line, and the invoice it went out on",
     contractYear: "Contract year", endOrChange: "End or change a charge", endLine: "End {{name}}\u2026", changeAmount: "Change an amount from a month\u2026",
     month: "Month", feeSuffix: "(fee)", total: "Total", invoice: "Invoice", yearTotal: "Year total",
-    noInvoice: "No CRM invoice", notBilled: "Not billed yet", invoiceStatus: { draft: "Draft", issued: "Issued" },
+    noInvoice: "No CRM invoice", notBilled: "Not billed yet", invoiceStatus: { draft: "Draft", issued: "In QuickBooks", paid: "Paid" },
     added: "Charge added", ended: "Charge ended", changed: "Amount changed",
     dlg: {
       addTitle: "Add a charge", endTitle: "End {{name}}", changeTitle: "Change an amount",
@@ -5194,6 +5194,26 @@ const en = {
     errors: { mailbox: "Connect the approved shared info@highplainsprop.com Gmail sender before sending.", uncertain: "Delivery may have succeeded. Sending is locked to prevent duplicates; check the sent mailbox before reconciling.", failed: "Gmail rejected the send. Nothing was sent; correct the mailbox issue and try again.", binding: "The QuickBooks connection or customer link changed. This statement cannot use invoices from the new link.", invoicePdf: "The PDF for invoice {{number}} could not be prepared. Fix or untick it, then try again.", disabled: "Invoice Center is turned off for this company.", locked: "This statement is locked.", conflict: "Something changed. Refresh and try again.",
       forbidden: "You don't have access to statements.", notFound: "That statement wasn't found.", invalid: "That request wasn't valid.",
       qbo: "QuickBooks didn't answer. Try again in a moment.", generic: "Something went wrong. Try again." },
+  },
+  ci3: {
+    season: "Season", chooseSeason: "Choose season", seasonList: "Seasons, newest first", current: "current", perYear: "{{amount}}/yr",
+    tag: { active: "Active", signed: "Signed", renewed: "Renewed", ended: "Ended", next: "Next", renewalDraft: "Renewal draft", draft: "Draft", sent: "Sent", lost: "Lost", cancelled: "Cancelled" },
+    stampPast: "PAST SEASON · {{label}}", stampNext: "NEXT SEASON · {{label}}",
+    stripReadOnly: "You're looking at the {{label}} season ({{status}}, {{when}}). It's read-only.",
+    stripEditable: "You're looking at the {{label}} season ({{status}}, {{when}}).",
+    ended: "ended {{date}}", starts: "starts {{date}}", backToCurrent: "Back to current season",
+    seasonActions: "Season", seasonActionsLabel: "Season actions", markSigned: "Mark signed",
+    menu: {
+      notRenewing: "Not renewing…", notRenewingHelp: "Record that this customer won't renew after this season.",
+      endEarly: "End season early…", endEarlyHelp: "Customer left mid-season: keep the worked months, stop billing after a date.",
+      changeStatus: "Change status…", changeStatusHelp: "Move this season to signed, sent, lost and so on.",
+      merge: "Merge or separate…", mergeHelp: "Combine this agreement with another for the same customer, or split it.",
+      noActions: "No season actions available.",
+    },
+    agent: "Managing agent: {{name}}", feesSub: "+ {{amount}} fees", nextBill: "Next bill · {{month}}",
+    kind: "Kind", ver: "Ver.", file: "File", date: "Date", actions: "Actions", uploadedBy: "Uploaded by {{name}}",
+    showMore: "Show more", showLess: "Show less", service: "Service", qty: "Qty", noWording: "No contract wording for this service.",
+    expandService: "Show contract wording for {{name}}",
   },
 };
 

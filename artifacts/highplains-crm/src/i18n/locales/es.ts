@@ -5221,7 +5221,7 @@ const es = {
     barHint: "Haga clic en un mes para ir a su factura.", monthByMonth: "Mes a mes", caption: "Cada factura, dividida por l\u00ednea, y la factura en que se envi\u00f3",
     contractYear: "A\u00f1o del contrato", endOrChange: "Terminar o cambiar un cargo", endLine: "Terminar {{name}}\u2026", changeAmount: "Cambiar un monto desde un mes\u2026",
     month: "Mes", feeSuffix: "(cargo)", total: "Total", invoice: "Factura", yearTotal: "Total del a\u00f1o",
-    noInvoice: "Sin factura en el CRM", notBilled: "A\u00fan no facturado", invoiceStatus: { draft: "Borrador", issued: "Emitida" },
+    noInvoice: "Sin factura en el CRM", notBilled: "A\u00fan no facturado", invoiceStatus: { draft: "Borrador", issued: "En QuickBooks", paid: "Pagada" },
     added: "Cargo agregado", ended: "Cargo terminado", changed: "Monto cambiado",
     dlg: {
       addTitle: "Agregar un cargo", endTitle: "Terminar {{name}}", changeTitle: "Cambiar un monto",
@@ -5408,6 +5408,26 @@ const es = {
     errors: { mailbox: "Conecte el remitente compartido autorizado info@highplainsprop.com en Gmail antes de enviar.", uncertain: "Es posible que se haya entregado. El envío está bloqueado para evitar duplicados; revise el correo enviado antes de conciliar.", failed: "Gmail rechazó el envío. No se envió nada; corrija el problema del buzón e intente de nuevo.", binding: "Cambió la conexión o el vínculo del cliente en QuickBooks. Este estado no puede usar facturas del nuevo vínculo.", invoicePdf: "No se pudo preparar el PDF de la factura {{number}}. Corríjala o desmárquela e intente de nuevo.", disabled: "El Centro de facturas está desactivado para esta empresa.", locked: "Este estado de cuenta está bloqueado.", conflict: "Algo cambió. Actualice e intente de nuevo.",
       forbidden: "No tiene acceso a los estados de cuenta.", notFound: "No se encontró ese estado de cuenta.", invalid: "La solicitud no es válida.",
       qbo: "QuickBooks no respondió. Intente de nuevo en un momento.", generic: "Algo salió mal. Intente de nuevo." },
+  },
+  ci3: {
+    season: "Temporada", chooseSeason: "Elegir temporada", seasonList: "Temporadas, más reciente primero", current: "actual", perYear: "{{amount}}/año",
+    tag: { active: "Activa", signed: "Firmada", renewed: "Renovada", ended: "Terminada", next: "Siguiente", renewalDraft: "Borrador de renovación", draft: "Borrador", sent: "Enviada", lost: "Perdida", cancelled: "Cancelada" },
+    stampPast: "TEMPORADA PASADA · {{label}}", stampNext: "PRÓXIMA TEMPORADA · {{label}}",
+    stripReadOnly: "Está viendo la temporada {{label}} ({{status}}, {{when}}). Es de solo lectura.",
+    stripEditable: "Está viendo la temporada {{label}} ({{status}}, {{when}}).",
+    ended: "terminó el {{date}}", starts: "empieza el {{date}}", backToCurrent: "Volver a la temporada actual",
+    seasonActions: "Temporada", seasonActionsLabel: "Acciones de la temporada", markSigned: "Marcar como firmado",
+    menu: {
+      notRenewing: "No renueva…", notRenewingHelp: "Registrar que este cliente no renovará después de esta temporada.",
+      endEarly: "Terminar la temporada antes…", endEarlyHelp: "El cliente se fue a mitad de temporada: conservar los meses trabajados y dejar de facturar después de una fecha.",
+      changeStatus: "Cambiar estado…", changeStatusHelp: "Pasar esta temporada a firmada, enviada, perdida, etc.",
+      merge: "Unir o separar…", mergeHelp: "Combinar este acuerdo con otro del mismo cliente, o dividirlo.",
+      noActions: "No hay acciones disponibles para la temporada.",
+    },
+    agent: "Administrador: {{name}}", feesSub: "+ {{amount}} en cargos", nextBill: "Próxima factura · {{month}}",
+    kind: "Tipo", ver: "Ver.", file: "Archivo", date: "Fecha", actions: "Acciones", uploadedBy: "Subido por {{name}}",
+    showMore: "Ver más", showLess: "Ver menos", service: "Servicio", qty: "Cant.", noWording: "No hay texto del contrato para este servicio.",
+    expandService: "Mostrar el texto del contrato de {{name}}",
   },
 };
 

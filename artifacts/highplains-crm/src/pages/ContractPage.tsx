@@ -2,7 +2,7 @@ import { SnowTriggerDepthInputs, SnowTriggerDepthDisplay } from "@/components/co
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Redirect, useLocation, useParams } from "wouter";
-import { AlertTriangle, RefreshCw } from "lucide-react";
+import { AlertTriangle, ChevronDown, RefreshCw } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/use-auth";
 import { useCustomerActivation, type ActivationResponse } from "@/components/customerWizard/CustomerActivationDialog";
@@ -14,6 +14,9 @@ import { INTEGRITY_API, findingsForTerm, useContractIntegrity } from "@/componen
 import { BillingSection, type BillingFocus } from "@/components/contracts/BillingSection";
 import { ChargeDialog, type ChargeTarget } from "@/components/contracts/ChargeDialog";
 import { projectBilling } from "@/components/contracts/billingProjection";
+import { SeasonSelector } from "@/components/contracts/SeasonSelector";
+import { BAND, BAND_ARCHIVED, BAND_ARCHIVED_EDGE, BAND_CSS, BAND_HATCH, TONE, lineEdge, lineTone } from "@/components/contracts/contractTone";
+import { cents2, monthText } from "@/components/contracts/BillingSection";
 import { MergeSeparateDialog } from "@/components/contracts/MergeSeparateDialog";
 import { PastSeasonCorrectionDialog, correctionHeaders, type SeasonCorrection } from "@/components/contracts/PastSeasonCorrection";
 import { NonRenewalChip } from "@/components/contracts/NonRenewalChip";
@@ -50,7 +53,7 @@ import { isLaterYear, termForm, termLine } from "@/components/contracts/contract
 import type { ContractDetail, DetailTerm } from "@/components/contracts/contractTypes";
 import {
   DetailsList, HistoryList, PANEL_LABEL, Panel, PanelEditBar, ContractStandardRates, RatesSummary, ScopeSummary, Tile,
-  coverageContext, daysUntil, feeSummary, monthlyOf, paymentPattern, resolveTermHash, signedInfo, statusWords,
+  coverageContext, daysUntil, feeSummary, resolveTermHash,
 } from "@/components/contracts/ContractWidgets";
 import type { EditPanel } from "@/components/contracts/ContractWidgets";
 
@@ -74,6 +77,16 @@ const priceText = (d: ContractDetail, t: DetailTerm) =>
     : t.annualPriceCents != null ? money(t.annualPriceCents) : "T&M";
 const pick = (f: FieldDraft, keys: (keyof FieldDraft)[]) =>
   Object.fromEntries(Object.entries(f).filter(([k]) => keys.includes(k as keyof FieldDraft))) as FieldDraft;
+
+function MenuItem({ label, help, onClick, disabled, testId, expanded }: { label: string; help: string; onClick: () => void; disabled?: boolean; testId: string; expanded?: boolean }) {
+  return (
+    <button type="button" role="menuitem" disabled={disabled} aria-expanded={expanded} onClick={onClick} data-testid={testId}
+      className="w-full rounded-md px-2.5 py-2 text-left outline-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-primary/50 disabled:pointer-events-none disabled:opacity-50">
+      <b className="block text-sm font-semibold">{label}</b>
+      <small className="block text-xs text-muted-foreground">{help}</small>
+    </button>
+  );
+}
 
 export function ContractView({ detail, initialHash }: { detail: ContractDetail; initialHash: string }) {
   const { user } = useAuth();
@@ -109,6 +122,8 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const [confirmMove, setConfirmMove] = useState<string | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -170,7 +185,21 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const dirty = !!editingPanel && (scopeDirty || ratesDirty || fieldsDirty || paymentsDirty);
 
   const termKey = term?.id;
+  // CI3: current season and archived/next look.
+  const currentTerm = detail.terms.find(t => t.id === detail.currentTermId);
+  const isCurrent = !!currentTerm && term?.id === currentTerm.id;
+  const upcoming = !isCurrent && !!term && (term.startDate > (detail.companyDay ?? coloradoToday()) || ["draft", "sent"].includes(term.status)
+    || (!!currentTerm && term.startDate > currentTerm.startDate));
+  const archived = !isCurrent && !upcoming;
   useEffect(() => {
+    if (!actionsOpen) return;
+    const close = (e: MouseEvent) => { if (!actionsRef.current?.contains(e.target as Node)) { setActionsOpen(false); setMenuOpen(false); } };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { setActionsOpen(false); setMenuOpen(false); } };
+    document.addEventListener("mousedown", close); document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", esc); };
+  }, [actionsOpen]);
+  useEffect(() => {
+    setActionsOpen(false);
     setCorrection(null); setCorrectionOpen(false);
     setEditingPanel(null); setFields(null); setScope(null); setRates(null); setPayments(null); setErrors({});
     setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); setCharge(null);
@@ -231,7 +260,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   function selectTerm(id: string) {
     if (id === term?.id) return;
     if (dirty) return setPending({ kind: "term", id });
-    resetEdits(); setSignPrompt(false); setConfirmMove(null); setMenuOpen(false);
+    resetEdits(); setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); setActionsOpen(false);
     window.location.hash = `term-${id}`;
     setSelectedId(id);
   }
@@ -333,7 +362,9 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const coveredSigned = term.coveredBy?.find(d => d.kind === "signed");
   const source = detail.terms.find(t => t.id === detail.renewalSourceId);
   const marked = detail.notRenewing || isNotRenewing(source);
-  const showRenew = !marked && !term.endedEarlyOn && !isNotRenewing(term) && (detail.renewalDue || ["expired", "active"].includes(term.displayStatus)) && term.id === (detail.currentTermId ?? term.id);
+  // CI3: one context primary action. Renew only when renewal is actually due on the current season.
+  const contextRenew = !marked && !term.endedEarlyOn && !isNotRenewing(term) && !!detail.renewalDue && term.id === detail.currentTermId;
+  const contextSign = !contextRenew && term.status === "sent" && moves.includes("signed");
   const undoNonRenewal = async () => {
     if (!source || undoBusy || dirty) return;
     setUndoBusy(true);
@@ -359,6 +390,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
     finally { setUndoEndBusy(false); }
   };
   const showEndEarly = owner && !!term.canEndEarly && !term.endedEarlyOn;
+  const seasonActions = (detail.canRecordNonRenewal && !marked) || showEndEarly || moves.length > 0 || !!detail.canMergeSeparate;
   const endedEarly = !!term.endedEarlyOn;
   const outsideRows = term.billingMonths.filter(b => b.excludedFromBilling);
   const termFindings = findingsForTerm(integrity.data, term.id);
@@ -376,25 +408,28 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   // At-a-glance tiles: hidden when empty.
   const later = detail.terms.filter(t => t.startDate > term.startDate).sort((a, b) => a.startDate.localeCompare(b.startDate));
   const next = later.find(t => !["lost", "cancelled"].includes(t.status));
-  const monthly = monthlyOf(term);
   const feeInfo = feeSummary(term);
   const daysLeft = daysUntil(term.endDate);
-  const signed = signedInfo(term);
   const renewalSigned = later.some(t => ["signed", "active", "renewed"].includes(t.status));
+  const renewalDueHere = !!detail.renewalDue && term.id === detail.currentTermId;
+  const nextBill = billingProjection.nextBill;
   const tiles = [
-    term.annualPriceCents != null && <Tile key="annual" id="annual-price" label="Annual price" value={<span data-testid="text-annual-price">{money(term.annualPriceCents)}</span>}
-      sub={next?.annualPriceCents != null ? `${next.seasonLabel}: ${money(next.annualPriceCents)}${term.annualPriceCents > 0 ? ` (${(((next.annualPriceCents - term.annualPriceCents) / term.annualPriceCents) * 100).toFixed(1).replace("-", "\u2212")}%)` : ""}` : undefined} />,
-    feeInfo.cents > 0 && <Tile key="fees" id="fees" label={translate("contractFees.fees")}
-      value={<span data-testid="text-header-fees">{translate("contractFees.perYear", { amount: money(feeInfo.cents) })}</span>} sub={<span data-testid="text-header-fee-names">{feeInfo.names.join(", ")}</span>} />,
-    (term.durationMonths ?? 0) > 12 && term.contractTotalCents != null && <Tile key="total" id="contract-total" label={translate("contractFees.contractTotal")}
+    term.annualPriceCents != null && <Tile key="annual" id="annual-price" label="Annual price" tone={TONE.green} value={<span data-testid="text-annual-price">{money(term.annualPriceCents)}</span>}
+      sub={(feeInfo.cents > 0 || next?.annualPriceCents != null) ? <>
+        {feeInfo.cents > 0 && <span data-testid="text-header-fees" title={feeInfo.names.join(", ")}>{translate("ci3.feesSub", { amount: money(feeInfo.cents) })}</span>}
+        {feeInfo.cents > 0 && next?.annualPriceCents != null && " \u00b7 "}
+        {next?.annualPriceCents != null && `${next.seasonLabel}: ${money(next.annualPriceCents)}${term.annualPriceCents > 0 ? ` (${(((next.annualPriceCents - term.annualPriceCents) / term.annualPriceCents) * 100).toFixed(1).replace("-", "\u2212")}%)` : ""}`}
+      </> : undefined} />,
+    (term.durationMonths ?? 0) > 12 && term.contractTotalCents != null && <Tile key="total" id="contract-total" label={translate("contractFees.contractTotal")} tone={TONE.green}
       value={<span data-testid="text-contract-total">{money(term.contractTotalCents)}</span>}
       sub={<span data-testid="text-contract-duration">{translate("contractFees.months", { count: term.durationMonths })}</span>} />,
-    monthly != null && monthly > 0 && <Tile key="monthly" id="monthly" label="Monthly" value={<span data-testid="text-monthly">{money(monthly)}</span>} sub={paymentPattern(term) ?? undefined} />,
-    term.endDate && <Tile key="ends" id="season-ends" label="Season ends" value={dateOnly(term.endDate)}
+    nextBill && nextBill.totalCents > 0 && <Tile key="next-bill" id="next-bill" label={translate("ci3.nextBill", { month: monthText(nextBill.key, i18n.language) })} tone={TONE.green}
+      value={<span data-testid="text-next-bill-tile">{cents2(nextBill.totalCents)}</span>}
+      sub={billingProjection.lines.filter(l => (nextBill.amounts[l.name] ?? 0) > 0).map(l => l.name).join(" + ")} />,
+    term.endDate && <Tile key="ends" id="season-ends" label="Season ends" tone={renewalDueHere ? TONE.amber : TONE.grey} value={dateOnly(term.endDate)}
       sub={[daysLeft >= 0 ? `${daysLeft} day${daysLeft === 1 ? "" : "s"} left` : "Ended",
-        isNotRenewing(term) ? translate("nonRenewal.notRenewing") : renewalSigned ? "renewal already signed" : detail.renewalDue && term.id === detail.currentTermId ? "up for renewal" : null].filter(Boolean).join(" \u00b7 ")} />,
-    signed && <Tile key="signed" id="signed" label="Signed" value={signed.day} sub={signed.by ?? undefined} />,
-    snow && (term.snowPricing !== "flat_rate" || term.snowFlatPriceCents != null) && <Tile key="snow" id="snow" label="Snow" value={term.snowPricing === "flat_rate" ? `Flat ${money(term.snowFlatPriceCents)}` : "T&M"} />,
+        isNotRenewing(term) ? translate("nonRenewal.notRenewing") : renewalSigned ? "renewal already signed" : renewalDueHere ? "up for renewal" : null].filter(Boolean).join(" \u00b7 ")} />,
+    snow && (term.snowPricing !== "flat_rate" || term.snowFlatPriceCents != null) && <Tile key="snow" id="snow" label="Snow" tone={TONE.blue} value={term.snowPricing === "flat_rate" ? `Flat ${money(term.snowFlatPriceCents)}` : "T&M"} />,
   ].filter(Boolean);
 
   const editProps = (p: EditPanel) => ({ editable, editing: editingPanel === p, onEdit: () => openPanel(p), editDisabled: saving });
@@ -410,60 +445,97 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         <Link href="/dashboard/contracts" className="hover:text-foreground" data-testid="link-breadcrumb-contracts">Contracts</Link>
         <span className="mx-1.5">/</span><span className="text-foreground">{detail.customer.name}</span>
       </nav>
-      <header className="flex flex-wrap items-start gap-3">
+      <style>{BAND_CSS}</style>
+      <SeasonSelector detail={detail} term={term} current={currentTerm} disabled={saving} onSelect={selectTerm}
+        priceText={t => { const p = priceText(detail, t); return t.annualPriceCents != null && termLine(t, detail.line) !== "snow" ? translate("ci3.perYear", { amount: p }) : p; }} />
+      <header className="hp-band relative flex flex-col gap-3 overflow-visible rounded-[10px] px-4 py-4 text-white sm:flex-row sm:flex-wrap sm:items-start sm:px-[18px]"
+        style={{ backgroundColor: archived || upcoming ? BAND_ARCHIVED : BAND, backgroundImage: archived ? BAND_HATCH : undefined, ["--hp-dot" as string]: `color-mix(in srgb, ${lineTone(seasonLine)} 45%, white)` }}
+        data-testid="header-contract-band" data-archived={archived ? "past" : upcoming ? "next" : "current"}>
+        <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1 rounded-b-[10px]"
+          style={{ background: archived || upcoming ? BAND_ARCHIVED_EDGE : lineEdge(seasonLine) }} data-testid="edge-contract-band" />
         <div className="min-w-0 space-y-1.5">
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight" data-testid="text-contract-customer">
-              <Link href={`/dashboard/customers/${detail.customer.id}`} onClick={guardLinkClick as never} data-testid="link-customer">{detail.customer.name}</Link>
+            <h1 className="text-xl font-semibold tracking-tight sm:text-2xl" data-testid="text-contract-customer">
+              <Link href={`/dashboard/customers/${detail.customer.id}`} onClick={guardLinkClick as never} className="text-white underline-offset-4 hover:underline" data-testid="link-customer">{detail.customer.name}</Link>
             </h1>
-            <LineBadge line={detail.line} />
-            <span className="text-sm text-muted-foreground">{detail.form === "ours" ? "Our form" : "Their form"}</span>
-            <StatusPill status={term.displayStatus} />
-            {marked ? <NonRenewalChip /> : detail.renewalDue && term.id === detail.currentTermId && <RenewalChip />}
+            <LineBadge line={seasonLine} />
+            <span className="text-sm text-white/85">{seasonForm === "ours" ? "Our form" : "Their form"}</span>
+            {(archived || upcoming) && <span className="hp-stamp inline-block rounded-md border-2 border-white/85 px-2.5 py-0.5 text-xs font-bold tracking-wider text-white"
+              data-testid="text-season-stamp">{translate(archived ? "ci3.stampPast" : "ci3.stampNext", { label: term.seasonLabel })}</span>}
           </div>
-          {detail.state !== undefined && (() => {
-            const st = itemState(detail);
-            const stTerm = detail.terms.find(t => t.id === detail.stateTermId) ?? null;
-            return <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="text-contract-state">
-              <StateChip state={st} title={detail.stateReason} />
-              <span className="text-muted-foreground" data-testid="text-contract-state-reason">
-                {stateReasonText(translate, st, stTerm, detail.stateSince, detail.companyDay ?? coloradoToday(), detail.stateReason)}</span>
-              {detail.flags?.includes("missing_document") && <span className="text-xs font-medium" style={{ color: "var(--ts-waiting)" }} data-testid="flag-contract-missing-document">{translate("contractAttention.noPdf")}</span>}
-            </p>;
-          })()}
-          <p className="text-sm text-muted-foreground" data-testid="text-contract-people">
-            {term.legalName ? `${term.legalName} \u00b7 ` : ""}Managing agent: {term.managingAgentName || "\u2014"} · Project contact: {term.projectContact || "\u2014"}
+          <p className="flex flex-wrap items-center gap-2 text-sm" data-testid="text-contract-state">
+            <StatusPill status={term.displayStatus} />
+            {isCurrent && detail.state !== undefined && (() => {
+              const st = itemState(detail);
+              const stTerm = detail.terms.find(t => t.id === detail.stateTermId) ?? null;
+              return <>
+                <span aria-hidden className="text-white/60">{"\u00b7"}</span>
+                <StateChip state={st} title={detail.stateReason} />
+                <span className="text-white/85" data-testid="text-contract-state-reason">
+                  {stateReasonText(translate, st, stTerm, detail.stateSince, detail.companyDay ?? coloradoToday(), detail.stateReason)}</span>
+              </>;
+            })()}
+            {!isCurrent && <span className="text-white/85">{translate(upcoming ? "ci3.starts" : "ci3.ended", {
+              date: dateOnly(upcoming ? term.startDate : term.endedEarlyOn ?? term.endDate),
+            })}</span>}
+            {(isCurrent ? marked : isNotRenewing(term)) ? <NonRenewalChip /> : renewalDueHere && <RenewalChip />}
+            {isCurrent && detail.flags?.includes("missing_document") && <span className="rounded-full border border-white/45 bg-white/15 px-2 py-0.5 text-xs font-medium" data-testid="flag-contract-missing-document">{translate("contractAttention.noPdf")}</span>}
+          </p>
+          <p className="text-sm text-white/85" data-testid="text-contract-people">
+            {term.legalName ? `${term.legalName} \u00b7 ` : ""}{translate("ci3.agent", { name: term.managingAgentName || "\u2014" })}
           </p>
         </div>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <ContractedServicesPdfButton customerId={detail.customer.id} termId={term.id} agreementId={detail.id} />
-          {detail.canRecordNonRenewal && !marked && <Button size="sm" variant="outline" disabled={dirty || saving}
-            onClick={() => setNonRenewalOpen(true)} data-testid="button-not-renewing">{translate("nonRenewal.notRenewing")}</Button>}
-          {showEndEarly && <Button size="sm" variant="outline" disabled={dirty || saving} data-testid="button-end-early"
-            onClick={() => setEndEarly({ termId: term.id, seasonLabel: term.seasonLabel, startDate: term.startDate, endDate: term.endDate,
-              customerName: detail.customer.name, companyId: user!.activeCompanyId, defaultDeactivate: (detail.otherOpenLines ?? 0) === 0 })}>
-            {translate("endEarly.action")}</Button>}
-          {detail.canMergeSeparate && <Button size="sm" variant="outline" disabled={dirty || saving}
-            onClick={() => setMergeOpen(true)} data-testid="button-merge-separate">{translate("mergeSeparate.action")}</Button>}
-          {moves.length > 0 && (
-            <div className="relative">
-              <Button size="sm" variant="outline" disabled={dirty} onClick={() => setMenuOpen(!menuOpen)} aria-expanded={menuOpen} data-testid="button-status-menu">Status</Button>
-              {menuOpen && (
-                <div className="absolute right-0 z-10 mt-1 flex flex-col gap-1 rounded-md border bg-popover p-2 shadow-md" data-testid="menu-status">
-                  {moves.map(m => <Button key={m} size="sm" variant="ghost" className="justify-start" onClick={() => setConfirmMove(m)} data-testid={`button-move-${m}`}>{MOVE_LABEL[m] ?? m}</Button>)}
-                </div>
-              )}
-            </div>
-          )}
-          {showRenew && (
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {contextRenew && (
             <span title={detail.renewalDraftId ? "A renewal draft already exists" : undefined}>
-              <Button size="sm" variant="outline" disabled={!!detail.renewalDraftId || saving} onClick={() => dirty ? setPending({ kind: "renew" }) : setRenewOpen(true)} data-testid="button-renew-contract">
-                <RefreshCw className="w-4 h-4 mr-1" />Renew for next season
+              <Button size="sm" className="hp-pri border" disabled={!isCurrent || !!detail.renewalDraftId || saving} onClick={() => dirty ? setPending({ kind: "renew" }) : setRenewOpen(true)} data-testid="button-renew-contract">
+                <RefreshCw className="w-4 h-4 mr-1" aria-hidden />Renew for next season
               </Button>
             </span>
           )}
+          {contextSign && <Button size="sm" className="hp-pri border" disabled={!isCurrent || dirty || moveBusy} onClick={() => setConfirmMove("signed")} data-testid="button-context-mark-signed">
+            {translate("ci3.markSigned")}</Button>}
+          <ContractedServicesPdfButton customerId={detail.customer.id} termId={term.id} agreementId={detail.id} />
+          <div className="relative" ref={actionsRef}>
+            <Button size="sm" variant="outline" className="hp-out" disabled={!isCurrent || !seasonActions || saving} aria-haspopup="menu" aria-expanded={actionsOpen}
+              aria-label={translate("ci3.seasonActionsLabel")} onClick={() => { setActionsOpen(!actionsOpen); setMenuOpen(false); }} data-testid="button-season-actions">
+              {translate("ci3.seasonActions")}<ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
+            </Button>
+            {actionsOpen && (
+              <div role="menu" className="hp-pop absolute right-0 z-30 mt-1 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-0.5 rounded-lg border bg-popover p-1 shadow-lg" data-testid="menu-season-actions">
+                {detail.canRecordNonRenewal && !marked && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.notRenewing")} help={translate("ci3.menu.notRenewingHelp")}
+                  onClick={() => { setActionsOpen(false); setNonRenewalOpen(true); }} testId="button-not-renewing" />}
+                {showEndEarly && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.endEarly")} help={translate("ci3.menu.endEarlyHelp")} testId="button-end-early"
+                  onClick={() => { setActionsOpen(false); setEndEarly({ termId: term.id, seasonLabel: term.seasonLabel, startDate: term.startDate, endDate: term.endDate,
+                    customerName: detail.customer.name, companyId: user!.activeCompanyId, defaultDeactivate: (detail.otherOpenLines ?? 0) === 0 }); }} />}
+                {moves.length > 0 && <>
+                  <MenuItem disabled={dirty} label={translate("ci3.menu.changeStatus")} help={translate("ci3.menu.changeStatusHelp")} expanded={menuOpen}
+                    onClick={() => setMenuOpen(!menuOpen)} testId="button-status-menu" />
+                  {menuOpen && (
+                    <div className="ml-3 flex flex-col gap-0.5 border-l pl-2" data-testid="menu-status">
+                      {moves.map(m => <Button key={m} size="sm" variant="ghost" role="menuitem" className="justify-start" onClick={() => { setConfirmMove(m); setActionsOpen(false); setMenuOpen(false); }} data-testid={`button-move-${m}`}>{MOVE_LABEL[m] ?? m}</Button>)}
+                    </div>
+                  )}
+                </>}
+                {detail.canMergeSeparate && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.merge")} help={translate("ci3.menu.mergeHelp")}
+                  onClick={() => { setActionsOpen(false); setMergeOpen(true); }} testId="button-merge-separate" />}
+              </div>
+            )}
+          </div>
         </div>
       </header>
+
+      {!isCurrent && currentTerm && (
+        <div className="flex flex-wrap items-center gap-2.5 rounded-lg border px-3.5 py-2.5 text-sm" style={amberBox} role="status" data-testid="strip-readonly-season">
+          <span>{translate("ci3.stripReadOnly", {
+            label: term.seasonLabel,
+            status: translate(`rfpContracts.status.${term.displayStatus}`, { defaultValue: term.displayStatus }).toLowerCase(),
+            when: term.startDate > (detail.companyDay ?? coloradoToday()) ? translate("ci3.starts", { date: dateOnly(term.startDate) }) : translate("ci3.ended", { date: dateOnly(term.endedEarlyOn ?? term.endDate) }),
+          })}</span>
+          <Button size="sm" variant="outline" className="sm:ml-auto" disabled={saving} onClick={() => selectTerm(currentTerm.id)} data-testid="button-back-to-current">
+            {translate("ci3.backToCurrent")}</Button>
+        </div>
+      )}
 
       {confirmMove && (
         <div className="flex flex-wrap items-center gap-2 rounded-md border p-3 text-sm" role="alert" data-testid="bar-confirm-status">
@@ -474,24 +546,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
       )}
       {errors.status && <p className="text-sm text-destructive" data-testid="error-status">{errors.status}</p>}
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <nav className="flex gap-2 overflow-x-auto pb-1 max-w-full" aria-label="Seasons" data-testid="timeline">
-          {detail.terms.map(t => (
-            <button key={t.id} type="button" disabled={saving} onClick={() => selectTerm(t.id)} aria-current={t.id === term.id}
-              className={`min-w-[10rem] shrink-0 rounded-md border p-2 text-left text-xs transition-colors ${t.id === term.id ? "border-primary bg-primary/10" : "bg-card hover:bg-muted/50"}`} data-testid={`chip-term-${t.id}`}>
-              <div className="font-semibold text-sm">{t.seasonLabel}</div>
-              <div className="text-muted-foreground">{dateOnly(t.startDate)} – {dateOnly(t.endDate)}</div>
-              <div className="flex items-center justify-between gap-2 mt-1"><span className="tabular-nums">{priceText(detail, t)}</span><StatusPill status={t.displayStatus} /></div>
-              <div className="mt-1 font-medium" data-testid={`text-term-status-words-${t.id}`}>{statusWords(t)}</div>
-              <div className="flex flex-wrap items-center gap-1 mt-1" data-testid={`chip-term-badges-${t.id}`}>
-                <LineBadge line={termLine(t, detail.line)} />
-                {isNotRenewing(t) && <NonRenewalChip />}
-                <span className="text-muted-foreground">{termForm(t, detail.form) === "ours" ? "Our form" : "Their form"}</span>
-                {t.renewalSet && t.renewalSet.length > 1 && <span className="text-muted-foreground">Year {t.renewalSet.year} of {t.renewalSet.length}</span>}
-              </div>
-            </button>
-          ))}
-        </nav>
+      {((source && isNotRenewing(source)) || endedEarly || coverage) && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {source && isNotRenewing(source) && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="text-not-renewing">
           <span>{translate("nonRenewal.strip", {
             reason: NON_RENEWAL_LABELS[i18n.language?.startsWith("es") ? "es" : "en"][source.nonRenewalReason as keyof typeof NON_RENEWAL_LABELS.en] ?? source.nonRenewalReason,
@@ -506,7 +561,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
             onClick={() => void undoEndEarly()} data-testid="button-undo-end-early">{translate("endEarly.undo")}</Button>}
         </div>}
         {coverage && <span className="text-sm text-muted-foreground" data-testid="text-coverage-context">{coverage}</span>}
-      </div>
+      </div>}
 
       {laterYear && set && (
         <p className="text-sm rounded-md border bg-muted/40 p-2" data-testid="note-status-follows">
@@ -519,7 +574,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         </p>
       )}
 
-      <div className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr))]" data-testid="tiles-at-a-glance">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 sm:[grid-template-columns:repeat(auto-fit,minmax(11rem,1fr))]" data-testid="tiles-at-a-glance">
         <span className="hidden" data-testid="text-season">{term.seasonLabel}</span>
         {tiles}
       </div>
@@ -628,7 +683,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         onCreated={termId => { resetEdits(); setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); history.replaceState(null, "", `#term-${termId}`); setSelectedId(termId); }} />
 
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))] items-start" data-testid="grid-panels">
-        <Panel id="documents" title="Documents" meta={`${term.documents.length + (term.coveredBy?.length ?? 0)} file${term.documents.length + (term.coveredBy?.length ?? 0) === 1 ? "" : "s"}`}>
+        <Panel id="documents" title="Documents" tone={TONE.grey} meta={`${term.documents.length + (term.coveredBy?.length ?? 0)} file${term.documents.length + (term.coveredBy?.length ?? 0) === 1 ? "" : "s"}`}>
           <div className="space-y-3 min-w-0" data-testid="tab-documents-body">
             {coveredSigned && <p className="text-sm rounded-md border bg-muted/40 p-2" data-testid="note-covered-signed">
               {translate("contractDocuments.coveredSigned", { season: coveredSigned.fromSeasonLabel })}
@@ -657,7 +712,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
           </div>
         </Panel>
 
-        <Panel id="details" title="Contract details" {...editProps("details")}>
+        <Panel id="details" title="Contract details" tone={TONE.grey} {...editProps("details")}>
           {editingPanel === "details" ? (
             <div className="space-y-3" data-testid="form-term-fields">
               <div className="grid gap-3 sm:grid-cols-2">
@@ -692,13 +747,13 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
               { key: "po", label: "PO", value: term.po },
               ...(snow ? [{ key: "snowTriggers", label: translate("cp1.snowTriggers"), value: term.snowTriggers?.trim() || translate("cp1.notStated"),
                 after: <SnowTriggerDepthDisplay {...term} /> }] : []),
-              { key: "notes", label: "Notes", value: term.notes },
+              { key: "notes", label: "Notes", value: term.notes, clamp: true },
             ]} />
           )}
           {snow && !term.snowTriggers?.trim() && <p className="text-sm text-amber-700" role="status">{translate("cp1.notStated")}</p>}
         </Panel>
 
-        <Panel id="scope" title="Scope" meta={`${scopeCount} service${scopeCount === 1 ? "" : "s"}`} {...editProps("scope")}>
+        <Panel id="scope" title="Scope" tone={lineTone(seasonLine)} meta={`${scopeCount} service${scopeCount === 1 ? "" : "s"}`} {...editProps("scope")}>
           {seasonLine !== "snow" && <ScopeCalendarState loading={!calendar.entries && !calendar.isError} error={calendar.isError}
             empty={calendar.entries?.length === 0} retry={() => void calendar.refetch()} />}
           {editingPanel === "scope" ? (
@@ -709,10 +764,10 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
               </fieldset>
               {editBar("scope", scopeDirty)}
             </div>
-          ) : <ScopeSummary key={term.id} rows={scopeBase} calendar={calendar.entries ?? []} />}
+          ) : <ScopeSummary key={term.id} rows={scopeBase} calendar={calendar.entries ?? []} tone={lineTone(seasonLine)} />}
         </Panel>
 
-        <Panel id="rates" title="Rates" meta={translate("contractRates.count", { count: term.rates.length })} {...editProps("rates")}>
+        <Panel id="rates" title="Rates" tone={TONE.grey} meta={translate("contractRates.count", { count: term.rates.length })} {...editProps("rates")}>
           {editingPanel === "rates" ? (
             <div className="space-y-3 overflow-x-auto">
               <RatesEditor line={seasonLine} rows={rateRows} editing onChange={setRates} />
@@ -726,7 +781,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
           )}
         </Panel>
 
-        <Panel id="history" title="History" meta={`${term.history.length} entr${term.history.length === 1 ? "y" : "ies"}`}>
+        <Panel id="history" title="History" tone={TONE.grey} meta={`${term.history.length} entr${term.history.length === 1 ? "y" : "ies"}`}>
           <HistoryList key={term.id} term={term} />
         </Panel>
       </div>

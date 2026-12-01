@@ -10,6 +10,7 @@ import { FeeTag } from "./PaymentEditor";
 import { feeSummary } from "./ContractWidgets";
 import type { BillingProjection, MonthKey, ProjectionMonth } from "./billingProjection";
 import type { DetailTerm } from "./contractTypes";
+import { TONE, billingLineTone, invoiceTone, wash } from "./contractTone";
 
 /** Always two decimals: bills are exact amounts. */
 export const cents2 = (c: number) =>
@@ -22,15 +23,10 @@ export function monthText(k: MonthKey, lang: string) {
     .format(new Date(Date.UTC(y, m - 1, 15))).replace(".", "");
 }
 
-const LINE_COLORS = ["#4f8524", "#2f6cad", "#8aa81f", "#a8790d", "#6b4fa0", "#2b8a83"];
-const FEE_COLOR = "#787468";
-export const lineColor = (lines: { name: string; fee: boolean }[], name: string) => {
-  const l = lines.find(x => x.name === name);
-  if (!l || l.fee) return FEE_COLOR;
-  return LINE_COLORS[lines.filter(x => !x.fee).indexOf(l) % LINE_COLORS.length];
-};
+/** CI3: line colors come from the shared contractTone source. */
+export const lineColor = billingLineTone;
 
-const FLASH_CSS = "@keyframes billing-row-flash{0%{background:rgb(79 133 36 / .32)}100%{background:transparent}}.billing-row-flash>*{animation:billing-row-flash 1.6s ease-out}@media (prefers-reduced-motion: reduce){.billing-row-flash>*{animation:none;background:rgb(79 133 36 / .18)}}";
+const FLASH_CSS = "@keyframes billing-row-flash{0%{background:color-mix(in srgb, var(--ts-done) 32%, transparent)}100%{background:transparent}}.billing-row-flash>*{animation:billing-row-flash 1.6s ease-out}@media (prefers-reduced-motion: reduce){.billing-row-flash>*{animation:none;background:color-mix(in srgb, var(--ts-done) 18%, transparent)}}";
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export interface BillingFocus { key: MonthKey; n: number }
@@ -107,21 +103,24 @@ export function BillingSection({
     if (m.invoice) {
       return <span className="flex flex-col gap-1">{m.invoices.map(invoice => {
       const st = invoice.status;
-      return <Link key={invoice.id} href={`/dashboard/invoicing/invoices/${invoice.id}`} className="inline-flex items-center gap-1.5 font-medium text-primary underline-offset-4 hover:underline"
+      const c = invoiceTone(st);
+      return <Link key={invoice.id} href={`/dashboard/invoicing/invoices/${invoice.id}`} className="inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-px text-xs font-medium underline-offset-4 hover:underline"
+        style={{ background: `color-mix(in srgb, ${c} 12%, transparent)`, borderColor: `color-mix(in srgb, ${c} 40%, transparent)` }}
         data-testid={`link-invoice-${m.key}`}>
-        <span className="h-1.5 w-1.5 rounded-full" style={{ background: st === "issued" ? "#2f6cad" : "#a8790d" }} aria-hidden />
+        <span className="h-1.5 w-1.5 rounded-full" style={{ background: c }} aria-hidden />
         {invoice.number} · {t(`billingSection.invoiceStatus.${st}`, { defaultValue: st })}
       </Link>;
       })}</span>;
     }
-    return <span className="text-muted-foreground" data-testid={`text-invoice-none-${m.key}`}>{t(m.past ? "billingSection.noInvoice" : "billingSection.notBilled")}</span>;
+    return <span className="inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-px text-xs text-muted-foreground" style={{ borderColor: `color-mix(in srgb, ${TONE.grey} 40%, transparent)` }} data-testid={`text-invoice-none-${m.key}`}>
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: TONE.grey }} aria-hidden />{t(m.past ? "billingSection.noInvoice" : "billingSection.notBilled")}</span>;
   };
 
   return (
     <section className={cn("min-w-0 rounded-lg border bg-card text-card-foreground", editing && "ring-2 ring-primary/40 border-primary/50")}
       data-testid="section-billing" aria-label={t("billingSection.title")}>
       <style>{FLASH_CSS}</style>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-lg border-b px-4 py-2.5" style={{ background: "color-mix(in srgb, #4f8524 8%, hsl(var(--card)))" }}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-t-lg border-b px-4 py-2.5" style={{ background: wash(TONE.green, 8) }}>
         <Button type="button" size="sm" variant="outline" className="h-8 gap-1 pl-2" aria-expanded={open} aria-controls={bodyId}
           onClick={() => onToggle(!open)} data-testid="button-toggle-billing">
           {open ? <ChevronDown className="h-4 w-4" aria-hidden /> : <ChevronRight className="h-4 w-4" aria-hidden />}
@@ -157,7 +156,7 @@ export function BillingSection({
                 : !p.lines.length ? <p className="text-sm text-muted-foreground" data-testid="empty-billing">{t("billingSection.empty")}</p> : (
                 <div className="grid gap-2 [grid-template-columns:repeat(auto-fill,minmax(min(100%,12rem),1fr))]">
                   {p.lines.map(l => (
-                    <div key={l.name} className="min-w-0 rounded-md border border-l-4 bg-background px-3 py-2" style={{ borderLeftColor: lineColor(p.lines, l.name) }} data-testid={`billing-line-${l.name}`}>
+                    <div key={l.name} className="min-w-0 rounded-md border border-l-4 border-t-[3px] bg-background px-3 py-2" style={{ borderLeftColor: lineColor(p.lines, l.name), borderTopColor: lineColor(p.lines, l.name) }} data-testid={`billing-line-${l.name}`}>
                       <div className="flex items-center gap-1 truncate text-xs text-muted-foreground">{l.name}{l.fee && <FeeTag testId={`tag-fee-${l.name}`} />}</div>
                       <div className="text-base font-semibold tabular-nums">{money(l.yearCents)}<span className="text-xs font-normal text-muted-foreground"> {t("billingSection.perYear")}</span></div>
                     </div>
@@ -234,9 +233,9 @@ export function BillingSection({
                   <table className="w-full text-sm tabular-nums" data-testid="table-billing-months">
                     <caption className="sr-only">{t("billingSection.caption")}</caption>
                     <thead>
-                      <tr className="text-xs" style={{ background: "color-mix(in srgb, #4f8524 8%, hsl(var(--card)))" }}>
+                      <tr className="text-xs" style={{ background: wash(TONE.green, 8) }}>
                         <th scope="col" className="px-3 py-2 text-left font-semibold">{t("billingSection.month")}</th>
-                        {p.lines.map(l => <th key={l.name} scope="col" className={cn("px-3 py-2 text-right font-semibold whitespace-nowrap", l.fee && "bg-muted/60")}>
+                        {p.lines.map(l => <th key={l.name} scope="col" className="px-3 py-2 text-right font-semibold whitespace-nowrap" style={l.fee ? { background: wash(TONE.grey, 14) } : undefined}>
                           <span className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: lineColor(p.lines, l.name) }} aria-hidden />
                           {l.name}{l.fee ? ` ${t("billingSection.feeSuffix")}` : ""}</th>)}
                         <th scope="col" className="px-3 py-2 text-right font-semibold">{t("billingSection.total")}</th>
@@ -244,20 +243,20 @@ export function BillingSection({
                       </tr>
                     </thead>
                     <tbody ref={tableRef}>
-                      {yearMonths.map(m => (
+                      {yearMonths.map((m, ri) => (
                         <tr key={m.key} id={`billing-${m.key}`} data-month={m.key} tabIndex={-1}
-                          className={cn("border-t outline-none focus-visible:ring-2 focus-visible:ring-primary/50", m.outside && "text-muted-foreground", m.current && !m.outside && "bg-primary/10", flash === m.key && "billing-row-flash")}
+                          className={cn("border-t outline-none focus-visible:ring-2 focus-visible:ring-primary/50", m.outside && "text-muted-foreground", m.current && !m.outside && "bg-primary/10", !m.current && ri % 2 === 1 && "bg-muted/40", flash === m.key && "billing-row-flash")}
                           data-testid={`row-billing-month-${m.key}`}>
                           <th scope="row" className="px-3 py-1.5 text-left font-normal whitespace-nowrap">
                             <span className={cn(m.outside && "line-through decoration-muted-foreground/50")}>{monthText(m.key, lang)}</span>
                             {m.outside && <span className="block text-xs font-medium" style={{ color: "var(--ts-waiting)" }}>{t("contractIntegrity.outside")}</span>}
                           </th>
-                          {p.lines.map(l => <td key={l.name} className={cn("px-3 py-1.5 text-right", l.fee && "bg-muted/30")}>{(m.amounts[l.name] ?? 0) ? cents2(m.amounts[l.name]) : "\u2014"}</td>)}
+                          {p.lines.map(l => <td key={l.name} className="px-3 py-1.5 text-right" style={l.fee ? { background: `color-mix(in srgb, ${TONE.grey} 7%, transparent)` } : undefined}>{(m.amounts[l.name] ?? 0) ? cents2(m.amounts[l.name]) : "\u2014"}</td>)}
                           <td className="px-3 py-1.5 text-right font-medium" data-testid={`text-month-total-${m.key}`}>{cents2(m.totalCents)}</td>
                           <td className="px-3 py-1.5 text-left whitespace-nowrap" data-testid={`cell-invoice-${m.key}`}>{invoiceCell(m)}</td>
                         </tr>
                       ))}
-                      <tr className="border-t-2 font-semibold" style={{ background: "color-mix(in srgb, #4f8524 10%, hsl(var(--card)))" }} data-testid="row-billing-year-total">
+                      <tr className="border-t-2 font-semibold" style={{ background: wash(TONE.green, 12) }} data-testid="row-billing-year-total">
                         <th scope="row" className="px-3 py-1.5 text-left">{t("billingSection.yearTotal")}</th>
                         {p.lines.map(l => <td key={l.name} className="px-3 py-1.5 text-right">{cents2(billedYear.reduce((s, m) => s + (m.amounts[l.name] ?? 0), 0))}</td>)}
                         <td className="px-3 py-1.5 text-right" data-testid="text-year-total">{cents2(billedYear.reduce((s, m) => s + m.totalCents, 0))}</td>

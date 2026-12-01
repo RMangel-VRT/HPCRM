@@ -24,3 +24,13 @@ also obscure every amount column even when horizontal scrolling works.
 **How to apply:** Give the table scroller a positioning context, let sticky
 labels wrap, and compare outer `scrollWidth` to `clientWidth` at both sidebar
 widths.
+
+Check each outer scroll container, including the workspace `main`, not only
+`html` and `body`.
+
+**Why:** The CRM can contain horizontal overflow inside its own workspace
+scroller while both document-level widths still equal the phone viewport.
+A root-only overflow assertion therefore misses the visible page scrollbar.
+
+**How to apply:** Distinguish deliberately wide table scrollers from their
+ancestors; every ancestor outside the table must fit its own `clientWidth`.

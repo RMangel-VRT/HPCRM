@@ -127,7 +127,7 @@ describe("past season correction page", () => {
     const exit = () => {
       if (action === "done") fireEvent.click(screen.getByTestId("button-correction-done"));
       else if (action === "cancel") fireEvent.click(screen.getByTestId("button-cancel-details"));
-      else fireEvent.click(screen.getByTestId("chip-term-current"));
+      else { fireEvent.click(screen.getByTestId("button-season-selector")); fireEvent.click(screen.getByTestId("chip-term-current")); }
     };
     exit();
     expect(screen.getByTestId("bar-discard")).toBeTruthy();
@@ -144,7 +144,7 @@ describe("past season correction page", () => {
     start(); fireEvent.click(screen.getByTestId("button-edit-details"));
     fireEvent.click(screen.getByTestId("button-cancel-details"));
     expect(screen.queryByTestId("strip-correcting")).toBeNull();
-    start(); fireEvent.click(screen.getByTestId("chip-term-current"));
+    start(); fireEvent.click(screen.getByTestId("button-season-selector")); fireEvent.click(screen.getByTestId("chip-term-current"));
     await waitFor(() => expect(screen.queryByTestId("strip-correcting")).toBeNull());
     fireEvent.click(screen.getByTestId("button-edit-details"));
     fireEvent.change(screen.getByTestId("input-field-notes"), { target: { value: "Ordinary" } });

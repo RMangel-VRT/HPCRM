@@ -74,10 +74,10 @@ const page = (hash: string) => renderToStaticMarkup(
   <QueryClientProvider client={new QueryClient()}><Router ssrPath="/dashboard/contracts/a1"><Route path="/dashboard/contracts/:id"><ContractPage initialHash={hash} /></Route></Router></QueryClientProvider>);
 
 describe("contract page", () => {
-  it("offers separate renewal merge independently of projection actions", () => {
+  it("offers Season actions independently of projection actions without exposing closed menu contents", () => {
     fx.q = { "/api/contract-center/contracts/a1": { data: detail({ canMergeSeparate: true, allowedActions: ["open"], renewalDue: false }) } };
-    expect(page("")).toContain('data-testid="button-merge-separate"');
-    expect(page("")).toContain("Renewed as a separate contract");
+    expect(page("")).toContain('data-testid="button-season-actions"');
+    expect(page("")).not.toContain('data-testid="button-merge-separate"');
     fx.q = { "/api/contract-center/contracts/a1": { data: detail({ canMergeSeparate: false, allowedActions: ["renew"] }) } };
     expect(page("")).not.toContain('data-testid="button-merge-separate"');
   });
@@ -113,14 +113,14 @@ describe("contract page", () => {
     expect(html).toContain("#term-y6");
     expect(html).not.toContain("card-renewal-a1");
     fx.q = { "/api/contract-center/contracts/a1": { data: detail({
-      currentTermId: "y1", renewalDraftId: "y6", terms: [...seasons, draft],
+      currentTermId: "y1", renewalDraftId: "y6", renewalDue: true, terms: [...seasons, draft],
     }) } };
     const current = page("");
     expect(current.match(/<button\b[^>]*data-testid="button-renew-contract"[^>]*>/)?.[0]).toContain("disabled");
     expect(current).not.toContain("button-edit-details");
     const pending = page("#term-y6");
     expect(pending).toContain("button-edit-details");
-    expect(pending).toContain("button-status-menu");
+    expect(pending.match(/<button\b[^>]*data-testid="button-season-actions"[^>]*>/)?.[0]).toContain("disabled");
   });
   it("shows the state chip and reason in the detail header", () => {
     fx.q = { "/api/contract-center/contracts/a1": { data: detail({ state: "ended_no_decision", stateSince: "2026-09-30", stateTermId: "t2", flags: ["missing_document"], companyDay: "2026-11-12" }) } };

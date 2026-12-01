@@ -53,7 +53,7 @@ const season = (id = "current", overrides: Partial<DetailTerm> = {}): DetailTerm
 });
 const agreement = (terms: DetailTerm[] = [season()]): ContractDetail => ({
   id: "agreement", customerId: "customer", customer: { id: "customer", name: "Summerfield fixture" },
-  line: "both", form: "ours", currentTermId: terms[0]?.id, renewalDue: true, terms,
+  line: "both", form: "ours", currentTermId: terms.find(t => t.id === "current")?.id ?? terms[0]?.id, renewalDue: true, companyDay: "2026-12-01", terms,
 });
 function mount(detail = agreement(), hash = "#term-current") {
   // Read-only service calendar must be a valid (empty) reply so scope saves are not blocked by an "unavailable calendar" state.
@@ -112,17 +112,17 @@ describe("contract widget presentation", () => {
     expect(uploaded).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("button-prompt-signed-yes")).toBeTruthy();
   });
-  it("renders all six panels in fixed order, five populated tiles, and no tabs/global editor", () => {
+  it("renders the five cards in fixed order, replacement tiles, and no tabs/global editor", () => {
     mount();
     expect(within(screen.getByTestId("grid-panels")).getAllByRole("region").map(e => e.getAttribute("data-testid")))
       .toEqual(["panel-documents", "panel-details", "panel-scope", "panel-rates", "panel-history"]);
-    expect(screen.getAllByTestId(/^tile-/)).toHaveLength(5);
+    expect(screen.getAllByTestId(/^tile-/)).toHaveLength(4);
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByTestId("button-edit-contract")).toBeNull();
-    expect(screen.getByTestId("text-term-status-words-current").textContent).toBe("In effect");
+    expect(screen.queryByTestId("timeline")).toBeNull();
     expect(screen.getByTestId("text-detail-contactEmail").textContent).toBe("—");
     expect(screen.getByTestId("text-detail-snowTriggers").textContent).toBe("Two inches");
-    expect(screen.getByTestId("text-tile-signed-sub").textContent).toBe("Office signer");
+    expect(screen.queryByTestId("tile-signed")).toBeNull();
   });
   it("omits empty tiles and Snow for landscape rather than showing price placeholders", () => {
     mount(agreement([season("current", { line: "landscape", annualPriceCents: null, billingMonths: [], signedAt: null })]));
@@ -201,16 +201,20 @@ describe("contract widget presentation", () => {
     })]), "#term-current-rates");
     expect(window.location.hash).toBe("#term-current");
     expect(screen.getByTestId("text-tile-annual-price-sub").textContent).toContain("10.0%");
+    await user.click(screen.getByTestId("button-season-selector"));
     expect(screen.getByTestId("text-term-status-words-next-season").textContent).toContain("Signed, starts");
+    await user.click(screen.getByTestId("button-season-selector"));
     await user.click(screen.getByTestId("button-history-see-all"));
     await user.click(screen.getByTestId("button-scope-show-all"));
+    await user.click(screen.getByTestId("button-season-selector"));
     await user.click(screen.getByTestId("chip-term-next-season"));
     expect(window.location.hash).toBe("#term-next-season");
-    expect(screen.getByTestId("chip-term-next-season").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("text-season-selector-label").textContent).toBe("2027–28");
     expect(screen.getByTestId("text-detail-po").textContent).toBe("Next PO");
     expect(screen.getByTestId("row-document-next-doc")).toBeTruthy();
     if (!screen.queryByTestId("empty-billing")) fireEvent.click(screen.getByTestId("button-toggle-billing"));
     for (const id of ["empty-billing", "empty-scope", "empty-rates", "empty-history"]) expect(screen.getByTestId(id)).toBeTruthy();
+    await user.click(screen.getByTestId("button-season-selector"));
     await user.click(screen.getByTestId("chip-term-current"));
     expect(screen.getAllByTestId(/^scope-row-/)).toHaveLength(8);
     expect(screen.getAllByTestId(/^history-h/)).toHaveLength(5);
@@ -226,6 +230,7 @@ describe("contract widget presentation", () => {
     expect(own.getByTestId("select-coverage-signed")).toBeTruthy();
     await user.selectOptions(own.getByTestId("select-coverage-signed"), "");
     expect(fx.api).toHaveBeenCalledWith("PATCH", "/api/contract-center/documents/signed/coverage", { coversThroughTermId: null });
+    await user.click(screen.getByTestId("button-season-selector"));
     await user.click(screen.getByTestId("chip-term-next"));
     expect(screen.getByTestId("link-source-season-signed").textContent).toContain("2026–27");
     const download = screen.getByTestId("link-download-signed");
@@ -345,6 +350,7 @@ describe("panel-local contract saving and guards", () => {
     const unload = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(unload);
     expect(unload.defaultPrevented).toBe(true);
+    await user.click(screen.getByTestId("button-season-selector"));
     await user.click(screen.getByTestId("chip-term-next"));
     expect(window.location.hash).toBe("#term-current");
     await user.click(screen.getByTestId("button-keep-editing"));
@@ -356,6 +362,7 @@ describe("panel-local contract saving and guards", () => {
     await user.click(screen.getByTestId("link-customer"));
     expect(unsavedGuard.getPending()).toBe("/dashboard/customers/customer");
     await user.click(screen.getByTestId("button-keep-editing"));
+    await user.click(screen.getByTestId("button-season-selector"));
     await user.click(screen.getByTestId("chip-term-next"));
     await user.click(screen.getByTestId("button-discard"));
     expect(window.location.hash).toBe("#term-next");

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "@/i18n";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
@@ -104,17 +104,18 @@ describe("seasonal line/form and renewal sets", () => {
       <ContractView detail={detail} initialHash={hash} />
     </Router></QueryClientProvider>);
   }
-  it("year 1 keeps its status menu and shows its own line badge", () => {
+  it("non-current year 1 disables season actions and shows its own line badge", () => {
     mountSet("#term-y1");
-    expect(screen.getByTestId("button-status-menu")).toBeTruthy();
+    expect((screen.getByTestId("button-season-actions") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId("note-status-follows")).toBeNull();
+    fireEvent.click(screen.getByTestId("button-season-selector"));
     expect(screen.getByTestId("chip-term-badges-y1").textContent).toContain("Our form");
     expect(screen.getByTestId("chip-term-badges-src").textContent).toContain("Their form");
   });
   it("year 1 retains document uploads and set status ownership after signing renews its status", async () => {
     const user = userEvent.setup();
     mountSet("#term-y1", true);
-    expect(screen.getByTestId("button-status-menu")).toBeTruthy();
+    expect((screen.getByTestId("button-season-actions") as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByTestId("button-edit-details")).toBeTruthy();
     expect(screen.getByTestId("panel-documents")).toBeTruthy();
     expect(screen.getByTestId("button-upload-signed")).toBeTruthy();
@@ -129,6 +130,6 @@ describe("seasonal line/form and renewal sets", () => {
     expect(screen.getByTestId("note-covered-signed").textContent).toContain("2027–28");
     expect(screen.getByTestId("button-upload-signed")).toBeTruthy();
     await user.click(screen.getByTestId("link-source-season-signed"));
-    expect(screen.getByTestId("button-status-menu")).toBeTruthy();
+    expect((screen.getByTestId("button-season-actions") as HTMLButtonElement).disabled).toBe(true);
   });
 });

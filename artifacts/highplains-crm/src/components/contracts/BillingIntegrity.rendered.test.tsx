@@ -95,6 +95,7 @@ describe("CI1 monthly banner failure", () => {
 describe("CI1 end season early", () => {
   it("posts end-early with the captured company and warns about removed rows", async () => {
     mount(<ContractView detail={detail(season("t1", { canEndEarly: true }))} initialHash="" />);
+    fireEvent.click(screen.getByTestId("button-season-actions"));
     fireEvent.click(screen.getByTestId("button-end-early"));
     expect(screen.getByTestId("text-end-early-warning").textContent).toMatch(/re-entered/);
     fireEvent.change(screen.getByTestId("input-end-early-date"), { target: { value: "2026-11-30" } });
