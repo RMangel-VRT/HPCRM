@@ -23,7 +23,10 @@ credential-free, sync-disabled fixture mailbox and an injected sender capability
 **Why:** Fake connected OAuth rows are discoverable by workers and can lose their
 send capability mid-test. Keeping them ineligible for real sync also prevents
 accidental provider traffic; stopping a local workflow alone is not a substitute
-for safe fixture design.
+for safe fixture design. Mailbox-unavailable failures have also reproduced on
+unchanged source with the local API stopped, so a stopped local workflow does
+not prove that a shared database's connected fixtures are isolated. Preserve
+that baseline evidence rather than relaxing production sender authorization.
 
 Persistent browser fixtures must use a complete valid seeded ticket workflow,
 not the reduced workflow used by a narrowly scoped service test.

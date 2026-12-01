@@ -82,6 +82,7 @@ export async function listConversations(scope: Scope, filter: ConversationFilter
       WHERE ${authorized(scope)}
     ), grouped AS (
       SELECT key, count(*)::int AS "messageCount", bool_or(attached) AS "hasAttachments",
+        bool_or(type = 'email' AND direction = 'inbound') AS has_customer_email,
         bool_or(routing_method = 'estimate_email') AS estimate,
         (array_agg(id ORDER BY at, id))[1] AS first_id,
         (array_agg(id ORDER BY at DESC, id DESC))[1] AS last_id,
@@ -90,8 +91,8 @@ export async function listConversations(scope: Scope, filter: ConversationFilter
         max(at) AS at
       FROM live GROUP BY key HAVING bool_or(matched)
     ), page AS (
-      SELECT * FROM grouped WHERE ${filter === "needs_reply" ? sql`direction = 'inbound'`
-        : filter === "sent" ? sql`"firstDirection" = 'outbound'` : sql`true`}
+      SELECT * FROM grouped WHERE ${filter === "needs_reply" ? sql`has_customer_email AND direction = 'inbound'`
+        : filter === "sent" ? sql`NOT has_customer_email` : sql`has_customer_email`}
       ORDER BY ${sort === "oldest" ? sql`at, last_id` : sql`at DESC, last_id DESC`}
       LIMIT ${sort === "oldest" ? 1 : PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}
     ), summaries AS (
@@ -118,8 +119,9 @@ export async function listConversations(scope: Scope, filter: ConversationFilter
       ) team ON true
     )
     SELECT coalesce((SELECT jsonb_agg(to_jsonb(s) ORDER BY s.at DESC, s.last_id DESC) FROM summaries s), '[]'::jsonb) AS items,
-      count(*)::int AS all, count(*) FILTER (WHERE direction = 'inbound')::int AS needs_reply,
-      count(*) FILTER (WHERE "firstDirection" = 'outbound')::int AS sent,
+      count(*) FILTER (WHERE has_customer_email)::int AS all,
+      count(*) FILTER (WHERE has_customer_email AND direction = 'inbound')::int AS needs_reply,
+      count(*) FILTER (WHERE NOT has_customer_email)::int AS sent,
       ${scope.customerId ? sql`0` : sql`(SELECT count(*)::int FROM unsorted_emails e
         WHERE e.company_id = ${companyId} AND e.status = 'pending' AND ${mailboxPredicate(scope, sql`e.mailbox_account_id`)}
           ${search ? sql`AND (e.subject ILIKE ${like} OR e.from_address ILIKE ${like} OR e.from_name ILIKE ${like} OR e.body_text ILIKE ${like})` : sql``})`} AS unsorted,

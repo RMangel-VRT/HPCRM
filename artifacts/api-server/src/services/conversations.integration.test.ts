@@ -66,7 +66,8 @@ it("scopes before grouping, preserves whole matching threads, pages in SQL, and 
     })));
     await tx.insert(communications).values([
       { ...sent, id: "first", sentAt: at(1), providerThreadId: "collision", providerMessageId: "<first@example.test>",
-        sentById: "other-actor", routingMethod: "estimate_email", attachmentsJson: [{ fileName: "estimate.pdf", attachmentId: "not-a-grant" }] },
+        body: "Original searchable context", sentById: "other-actor", routingMethod: "estimate_email",
+        attachmentsJson: [{ fileName: "estimate.pdf", attachmentId: "not-a-grant" }] },
       { ...sent, id: "second", sentAt: at(2), providerThreadId: "collision", providerMessageId: "<second@example.test>", sentById: "actor" },
       { ...sent, id: "external", sentAt: at(3), providerThreadId: "collision", providerMessageId: "<external@example.test>",
         sentById: null, fromName: "Shared Office" },
@@ -91,16 +92,22 @@ it("scopes before grouping, preserves whole matching threads, pages in SQL, and 
       providerMessageId: "<assignment@example.test>", attachmentsJson: [{ name: "synthetic.pdf" }] });
     const api = appFor();
     const list = (await api.get("/api/conversations").expect(200)).body;
-    expect(list.items).toHaveLength(50);
-    expect(list.counts).toEqual({ all: 54, sent: 52, needs_reply: 3, unsorted: 1 });
-    const p2 = (await api.get("/api/conversations?page=2").expect(200)).body.items;
-    expect(p2.map((r: { key: string }) => r.key)).toEqual(["c:note-03", "c:note-02", "c:note-01", "c:note-00"]);
+    expect(list.items).toHaveLength(3);
+    expect(list.counts).toEqual({ all: 3, sent: 51, needs_reply: 3, unsorted: 1 });
+    expect((await api.get("/api/conversations?page=2").expect(200)).body.items).toEqual([]);
+    const sentList = (await api.get("/api/conversations?filter=sent").expect(200)).body;
+    expect(sentList.items).toHaveLength(50);
+    expect(sentList.counts).toEqual(list.counts);
+    const p2 = (await api.get("/api/conversations?filter=sent&page=2").expect(200)).body.items;
+    expect(p2.map((r: { key: string }) => r.key)).toEqual(["c:note-00"]);
     const thread = list.items[0];
     expect(thread).toMatchObject({ subject: "Synthetic estimate", kind: "estimate", hasAttachments: true, messageCount: 4,
       lastMessage: { snippet: "Synthetic question", senderFirstName: "Synthetic" },
       team: [{ userId: "other-actor", role: "office" }, { userId: "actor", role: "admin" }], needsReply: true });
-    const match = (await api.get("/api/conversations?search=Synthetic%20question&filter=sent").expect(200)).body;
+    const match = (await api.get("/api/conversations?search=Original%20searchable%20context&filter=all").expect(200)).body;
     expect(match.items).toEqual([thread]);
+    expect(match.counts).toEqual({ all: 1, sent: 0, needs_reply: 1, unsorted: 0 });
+    expect((await api.get("/api/conversations?search=Original%20searchable%20context&filter=sent").expect(200)).body.items).toEqual([]);
     expect((await api.get("/api/conversations?filter=needs_reply").expect(200)).body.items).toHaveLength(3);
     expect((await api.get("/api/conversations?customerId=other-customer").expect(200)).body.counts).toEqual({ all: 1, sent: 0, needs_reply: 1, unsorted: 0 });
     expect((await api.get("/api/conversations?customerId=foreign-customer").expect(200)).body.items).toEqual([]);
@@ -157,12 +164,78 @@ it("lists and opens a legacy communication with no subject", async () => {
       subject: null,
     });
     const scope = await conversationScope(user);
-    const result = await listConversations(scope, "all", "", 1);
+    const result = await listConversations(scope, "sent", "", 1);
     expect(result.items[0]).toMatchObject({ key: "c:legacy-without-subject", subject: "" });
+    expect((await listConversations(scope, "all", "", 1)).items).toEqual([]);
     const detail = await readConversation(scope, "c:legacy-without-subject");
     expect(detail).toMatchObject({ subject: "", messages: [{ id: "legacy-without-subject" }] });
   });
 });
+
+it("partitions customer email conversations from Sent and moves an outbound thread when a customer replies", async () => {
+  await fixture(async tx => {
+    await tx.insert(mailboxAccounts).values([
+      { id: "shared", companyId: "company", accountType: "shared", emailAddress: "office@example.test", displayName: "Office" },
+      { id: "personal", companyId: "company", accountType: "personal", emailAddress: "personal@example.test", displayName: "Personal" },
+      { id: "inactive", companyId: "company", accountType: "shared", isActive: false, emailAddress: "inactive@example.test", displayName: "Inactive" },
+      { id: "foreign", companyId: "foreign", accountType: "shared", emailAddress: "foreign@example.test", displayName: "Foreign" },
+    ]);
+    await tx.insert(communications).values([
+      { ...sent, id: "outbound-only", providerThreadId: "same-provider-thread", sentAt: at(1), body: "Search the original email" },
+      { ...sent, id: "legacy-note", type: "note", mailboxAccountId: null, subject: null, sentAt: at(2) },
+      { ...sent, id: "legacy-inbound-sms", type: "sms", direction: "inbound", mailboxAccountId: null, sentAt: at(3) },
+      // None of these colliding inbound emails may reclassify the outbound-only customer thread.
+      { ...sent, id: "other-customer-email", customerId: "other-customer", providerThreadId: "same-provider-thread", direction: "inbound", receivedAt: at(4) },
+      { ...sent, id: "personal-email", mailboxAccountId: "personal", providerThreadId: "same-provider-thread", direction: "inbound", receivedAt: at(5) },
+      { ...sent, id: "inactive-email", mailboxAccountId: "inactive", providerThreadId: "same-provider-thread", direction: "inbound", receivedAt: at(5) },
+      { ...sent, id: "foreign-email", companyId: "foreign", mailboxAccountId: "foreign", providerThreadId: "same-provider-thread", direction: "inbound", receivedAt: at(5) },
+      { ...sent, id: "deleted-email", providerThreadId: "same-provider-thread", direction: "inbound", deletedAt: at(5) },
+      { ...sent, id: "draft-email", providerThreadId: "same-provider-thread", direction: "inbound", status: "draft" },
+    ]);
+    const api = appFor();
+    const buckets = async (customerId?: string) => {
+      const pages = await Promise.all((["all", "needs_reply", "sent"] as const).map(async filter =>
+        (await api.get("/api/conversations").query({ filter, ...(customerId ? { customerId } : {}) }).expect(200)).body));
+      const [all, needsReply, sentPage] = pages;
+      for (const [index, filter] of (["all", "needs_reply", "sent"] as const).entries()) {
+        expect(pages[index].items).toHaveLength(all.counts[filter]);
+        expect(pages[index].counts).toEqual(all.counts);
+      }
+      const allKeys = all.items.map((r: { key: string }) => r.key);
+      const sentKeys = sentPage.items.map((r: { key: string }) => r.key);
+      expect(allKeys.filter((k: string) => sentKeys.includes(k))).toEqual([]);
+      expect(new Set([...allKeys, ...sentKeys]).size).toBe(customerId ? 3 : 4);
+      expect(all.counts.all + all.counts.sent).toBe(customerId ? 3 : 4);
+      expect(needsReply.items.every((r: { key: string }) => allKeys.includes(r.key))).toBe(true);
+      return { all, needsReply, sentPage };
+    };
+    const before = await buckets();
+    expect(before.all.counts).toEqual({ all: 1, needs_reply: 1, sent: 3, unsorted: 0 });
+    const scopedBefore = await buckets("customer");
+    expect(scopedBefore.all.items).toEqual([]);
+    expect(scopedBefore.needsReply.items).toEqual([]);
+    expect(scopedBefore.sentPage.items.map((r: { kind: string }) => r.kind).sort()).toEqual(["message", "note", "sms"]);
+    const original = scopedBefore.sentPage.items.find((r: { kind: string }) => r.kind === "message");
+
+    await tx.insert(communications).values({ ...sent, id: "customer-reply", providerThreadId: "same-provider-thread",
+      direction: "inbound", receivedAt: at(6), body: "Customer response", subject: "Re: Synthetic estimate" });
+    const after = await buckets();
+    expect(after.all.counts).toEqual({ all: 2, needs_reply: 2, sent: 2, unsorted: 0 });
+    const scopedAfter = await buckets("customer");
+    expect(scopedAfter.all.items).toMatchObject([{ key: original.key, messageCount: 2, needsReply: true }]);
+    expect(scopedAfter.needsReply.items).toEqual(scopedAfter.all.items);
+    expect(scopedAfter.sentPage.items.map((r: { key: string }) => r.key).sort())
+      .toEqual(["c:legacy-inbound-sms", "c:legacy-note"]);
+    const search = (await api.get("/api/conversations").query({ customerId: "customer", search: "Search the original" }).expect(200)).body;
+    expect(search.items).toEqual(scopedAfter.all.items);
+    expect(search.counts).toEqual({ all: 1, needs_reply: 1, sent: 0, unsorted: 0 });
+
+    // An answered customer conversation stays in All, not Sent, but no longer needs a reply.
+    await tx.insert(communications).values({ ...sent, id: "staff-answer", providerThreadId: "same-provider-thread", sentAt: at(7) });
+    expect((await buckets("customer")).all.counts).toEqual({ all: 1, needs_reply: 0, sent: 2, unsorted: 0 });
+    expect((await buckets()).all.counts).toEqual({ all: 2, needs_reply: 1, sent: 2, unsorted: 0 });
+  });
+}, 30_000);
 
 it("only deletes the ten exact reviewed samples, preserves near matches and detects changes", async () => {
   await fixture(async tx => {
