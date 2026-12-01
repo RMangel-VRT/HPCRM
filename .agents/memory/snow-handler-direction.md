@@ -43,3 +43,14 @@ with previously generated text alone cannot prove that wording was untouched.
 **How to apply:** Distinguish the original default, automatically generated
 wording, and manually edited wording. Do not infer numeric depths from text or
 mockup examples, and never regenerate wording on their form or an existing term.
+
+Owned truck names are crew-facing identifiers chosen by the owner, not labels
+that must be reconstructed from year/make/model. Do not add a nickname field or
+automatically rename existing units.
+
+**Why:** The owner identifies trucks by custom names and numbers ahead of snow
+planning; manufacturer details do not identify them the way crews do.
+
+**How to apply:** Keep the existing name primary, with the unit's own vehicle
+details secondary where space allows. Preserve name-only compact chips and
+leave equipment-ticket naming unchanged.
