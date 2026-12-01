@@ -1,5 +1,6 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { equipmentDescription } from "@/lib/equipmentPresentation";
 import { Plus, Search, Truck, AlertCircle, CheckCircle, WrenchIcon, XCircle, Trash2, ClipboardPlus, Scissors, Package, Hammer, Bike, Settings2, Car } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
@@ -413,8 +414,8 @@ export default function EquipmentList() {
                           >
                             {item.name}
                           </Link>
-                          {item.licensePlate && (
-                            <div className="text-sm text-muted-foreground">{item.licensePlate}</div>
+                          {equipmentDescription(item) && (
+                            <div className="text-sm text-muted-foreground">{equipmentDescription(item)}</div>
                           )}
                         </div>
                       </div>

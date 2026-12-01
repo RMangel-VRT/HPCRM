@@ -29,6 +29,7 @@ export interface SnowSeasonEquipmentRow {
 }
 export interface SnowEquipmentItem {
   id: string; name: string; equipmentType: string; status: string; make?: string | null; model?: string | null; snowRole?: SnowRole | null;
+  year?: number | null; licensePlate?: string | null;
 }
 
 /** Same convention as qboJson: requests carry the initiating company so a switch mid-flight is rejected server-side. */
@@ -158,6 +159,7 @@ export type TeamEquipmentOwnership = "owned" | "rental" | "subcontractor";
 export interface SnowTeamEquipment {
   id: string; equipmentId: string | null; seasonEquipmentId: string | null; name: string; snowRole: SnowRole | null; status: string;
   ownership: TeamEquipmentOwnership; rentalTo: string | null;
+  year?: number | null; make?: string | null; model?: string | null; licensePlate?: string | null;
 }
 export const TEAM_WARNING_CODES = [
   "missing_plow_truck", "missing_skid_loader", "missing_atv", "equipment_in_repair", "equipment_out_of_service", "rental_ends_early",

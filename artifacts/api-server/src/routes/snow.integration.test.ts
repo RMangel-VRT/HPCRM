@@ -9,6 +9,7 @@ import { db, pool } from "../db";
 import { registerSnowRoutes } from "./snow";
 import { validateEquipmentSnowRole } from "../lib/snowEquipmentValidation";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { pickProvided } from "../lib/patchBody";
 
 const a = `sn1-${randomUUID()}`, b = `sn1-${randomUUID()}`;
 const early = randomUUID(), latest = randomUUID(), other = randomUUID(), undated = randomUUID();
@@ -28,17 +29,19 @@ function app(role = "admin", companyId: string | null = a, authenticated = true)
   const start = source.indexOf('  app.post("/api/equipment",');
   const end = source.indexOf("  // Delete equipment", start);
   const register = new Function("app", "storage", "validateEquipmentSnowRole", "canEditEquipment",
-    "canRetireOrDeleteEquipment", "insertEquipmentSchema", "assertNotParentCustomer",
+    "canRetireOrDeleteEquipment", "insertEquipmentSchema", "assertNotParentCustomer", "pickProvided",
     source.slice(start, end).replaceAll(" as UserWithContext", ""));
   const store = {
     createEquipment: async (data: typeof equipment.$inferInsert) => (await db.insert(equipment).values(data).returning())[0],
+    getEquipmentById: async (id: string, company: string) =>
+      (await db.select().from(equipment).where(and(eq(equipment.id, id), eq(equipment.companyId, company))))[0],
     updateEquipment: async (id: string, company: string, data: Partial<typeof equipment.$inferInsert>) =>
       (await db.update(equipment).set(data).where(and(eq(equipment.id, id), eq(equipment.companyId, company))).returning())[0],
   };
   register(instance, store, validateEquipmentSnowRole,
     (r: string) => ["admin", "office", "shop_manager"].includes(accessRole(r)),
     (r: string) => ["admin", "office", "shop_manager"].includes(accessRole(r)),
-    insertEquipmentSchema, async () => false);
+    insertEquipmentSchema, async () => false, pickProvided);
   return instance;
 }
 const body = { name: "Disposable rental", snowRole: "skid_loader", ownership: "rental",

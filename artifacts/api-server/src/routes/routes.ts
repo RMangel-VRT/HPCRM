@@ -8281,16 +8281,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Insufficient permissions");
     }
     
+    const parsed = insertEquipmentSchema.omit({ companyId: true }).partial().safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.message });
+    }
+    // Insert defaults must never turn a sparse photo/snow-role edit into a
+    // status change. Identity and company ownership are never client-editable.
+    const updates = pickProvided(parsed.data, req.body);
+
     // Office cannot change status to retired
-    if (req.body.status === "retired" && !canRetireOrDeleteEquipment(user.activeRole)) {
+    if (updates.status === "retired" && !canRetireOrDeleteEquipment(user.activeRole)) {
       return res.status(403).send("Only Admin and Shop Manager can retire equipment");
     }
     
     // If profilePhotoPath is being set to a new value, apply company-scoped ACL
-    if (req.body.profilePhotoPath && typeof req.body.profilePhotoPath === "string") {
+    if (updates.profilePhotoPath && typeof updates.profilePhotoPath === "string") {
       try {
         const objectStorageService = new ObjectStorageService();
-        const objectFile = await objectStorageService.getObjectEntityFile(req.body.profilePhotoPath);
+        const objectFile = await objectStorageService.getObjectEntityFile(updates.profilePhotoPath);
         await setObjectAclPolicy(objectFile, {
           owner: user.id,
           visibility: "private",
@@ -8307,7 +8315,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
     }
 
-    const equipmentItem = await storage.updateEquipment(String(req.params.id), user.activeCompanyId, req.body);
+    const equipmentItem = Object.keys(updates).length
+      ? await storage.updateEquipment(String(req.params.id), user.activeCompanyId, updates)
+      : await storage.getEquipmentById(String(req.params.id), user.activeCompanyId);
     if (!equipmentItem) {
       return res.status(404).send("Equipment not found");
     }

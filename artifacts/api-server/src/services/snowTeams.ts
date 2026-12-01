@@ -8,6 +8,7 @@ type Connection = typeof db | AppTransaction;
 type ProjectedEquipment = {
   id: string; companyId: string; teamId: string; equipmentId: string | null; seasonEquipmentId: string | null;
   name: string; snowRole: string | null; status: string; ownership: string; rentalTo: string | null;
+  year?: number | null; make?: string | null; model?: string | null; licensePlate?: string | null;
 };
 export class SnowError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -34,7 +35,8 @@ export async function listSnowTeams(companyId: string, seasonId: string, connect
     connection.select().from(snowTeamMembers).where(and(eq(snowTeamMembers.companyId, companyId), inArray(snowTeamMembers.teamId, teamIds))),
     connection.select().from(snowTeamEquipment).where(and(eq(snowTeamEquipment.companyId, companyId), inArray(snowTeamEquipment.teamId, teamIds))),
     connection.select().from(snowPeople).where(eq(snowPeople.companyId, companyId)),
-    connection.select({ id: equipment.id, name: equipment.name, snowRole: equipment.snowRole, status: equipment.status }).from(equipment).where(eq(equipment.companyId, companyId)),
+    connection.select({ id: equipment.id, name: equipment.name, snowRole: equipment.snowRole, status: equipment.status,
+      year: equipment.year, make: equipment.make, model: equipment.model, licensePlate: equipment.licensePlate }).from(equipment).where(eq(equipment.companyId, companyId)),
     connection.select().from(snowSeasonEquipment).where(and(eq(snowSeasonEquipment.companyId, companyId), eq(snowSeasonEquipment.seasonId, seasonId))),
     connection.select({ id: subcontractors.id, name: subcontractors.name, hasAppLogin: subcontractors.hasAppLogin,
       coiFilePath: subcontractors.coiFilePath, coiExpiresOn: subcontractors.coiExpiresOn }).from(subcontractors).where(eq(subcontractors.companyId, companyId)),
@@ -45,7 +47,7 @@ export async function listSnowTeams(companyId: string, seasonId: string, connect
     const items = links.filter(l => l.teamId === team.id).flatMap<ProjectedEquipment>(link => {
       if (link.equipmentId) {
         const item = owned.find(e => e.id === link.equipmentId);
-        return item ? [{ ...link, name: item.name, snowRole: item.snowRole, status: item.status, ownership: "owned", rentalTo: null }] : [];
+        return item ? [{ ...link, ...item, id: link.id, ownership: "owned", rentalTo: null }] : [];
       }
       const item = seasonal.find(e => e.id === link.seasonEquipmentId);
       return item ? [{ ...link, name: item.name, snowRole: item.snowRole, status: "active", ownership: item.ownership, rentalTo: item.rentalTo }] : [];

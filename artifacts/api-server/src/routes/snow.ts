@@ -62,6 +62,7 @@ export function registerSnowRoutes(app: Express, dependencies: { insuranceObject
     res.json(await db.select({
       id: equipment.id, name: equipment.name, equipmentType: equipment.equipmentType,
       snowRole: equipment.snowRole, make: equipment.make, model: equipment.model, status: equipment.status,
+      year: equipment.year, licensePlate: equipment.licensePlate,
     }).from(equipment).where(eq(equipment.companyId, (req.user as UserWithContext).activeCompanyId)).orderBy(equipment.name));
   });
   router.use("/season-equipment", async (req, res, next): Promise<void> => {

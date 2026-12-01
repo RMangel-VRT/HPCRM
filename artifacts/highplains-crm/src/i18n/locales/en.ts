@@ -3206,6 +3206,8 @@ const en = {
     },
   },
   equipment: {
+    nameTruckId: "Name / truck ID",
+    nameTruckIdHelp: "What your crews call it — e.g. Plow 3 or Truck 14. Year, make and model have their own fields.",
     snowRole: "Snow role", snowTeam: "Snow team", notUsedForSnow: "Not used for snow",
     snowRoleHelp: "Plow truck means the blade is mounted on this truck; a spreader on a truck counts too. Items with a snow role show on Snow \u2192 Equipment and can go on a snow team.",
     snowFilter: { all: "All equipment", snow: "Snow equipment", none: "No snow role" },

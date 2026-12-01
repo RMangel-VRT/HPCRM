@@ -1,3 +1,4 @@
+import { equipmentDescription } from "@/lib/equipmentPresentation";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
@@ -299,7 +300,10 @@ export default function SnowTeams() {
                       const bad = e.ownership === "owned" && e.status !== "active";
                       return (
                         <div key={e.id} className="flex justify-between gap-2 text-[13px] py-1 border-b border-dashed last:border-0">
-                          <span className="flex items-center gap-1.5 flex-wrap">{e.name} {ownTag(e.ownership, e.rentalTo, extras.find(x => x.id === e.seasonEquipmentId)?.subcontractorId ?? tm.subcontractorId)}</span>
+                          <div>
+                            <span className="flex items-center gap-1.5 flex-wrap">{e.name} {ownTag(e.ownership, e.rentalTo, extras.find(x => x.id === e.seasonEquipmentId)?.subcontractorId ?? tm.subcontractorId)}</span>
+                            {e.ownership === "owned" && equipmentDescription(e) && <div className="text-xs text-muted-foreground">{equipmentDescription(e)}</div>}
+                          </div>
                           <span className={`text-xs ${bad ? "text-destructive font-semibold" : "text-muted-foreground"}`}>
                             {roleLabel(e.snowRole)}{bad ? ` · ${t(`snow.equip.statusOther.${e.status}`, { defaultValue: e.status })}` : ""}
                           </span>
@@ -342,7 +346,7 @@ export default function SnowTeams() {
                 <div className="flex items-center gap-3 text-sm"><span className="text-destructive">{t("snow.equip.loadFailed")}</span><Button size="sm" variant="outline" onClick={() => { void eqQ.refetch(); void seQ.refetch(); }}>{t("snow.shell.retry")}</Button></div>
               ) : poolOurs.length + poolExtras.length === 0 ? <p className="text-sm text-muted-foreground">{t("snow.teams.everyVehicle")}</p> : (
                 <div data-testid="pool-equipment">
-                  {poolOurs.map(e => <div key={e.id} className="flex justify-between text-[13px] py-1 border-b border-dashed last:border-0"><span>{e.name}</span><span className="text-xs text-muted-foreground">{roleLabel(e.snowRole)}</span></div>)}
+                  {poolOurs.map(e => <div key={e.id} className="flex justify-between text-[13px] py-1 border-b border-dashed last:border-0"><div>{e.name}{equipmentDescription(e) && <div className="text-xs text-muted-foreground">{equipmentDescription(e)}</div>}</div><span className="text-xs text-muted-foreground">{roleLabel(e.snowRole)}</span></div>)}
                   {poolExtras.map(e => <div key={e.id} className="flex justify-between text-[13px] py-1 border-b border-dashed last:border-0"><span>{e.name}</span><span className="text-xs text-muted-foreground">{roleLabel(e.snowRole)}</span></div>)}
                 </div>
               )}
@@ -443,7 +447,7 @@ export default function SnowTeams() {
                       <label key={e.id} className="flex items-center gap-1.5 text-sm py-0.5 flex-wrap">
                         <Checkbox checked={draft.equipmentIds.includes(e.id)} disabled={!e.snowRole && !draft.equipmentIds.includes(e.id)}
                           onCheckedChange={v => toggle("equipmentIds", e.id, v === true)} data-testid={`check-team-equipment-${e.id}`} />
-                        {e.name}
+                        <span>{e.name}{equipmentDescription(e) && <span className="block text-xs text-muted-foreground">{equipmentDescription(e)}</span>}</span>
                         <span className="text-xs text-muted-foreground">
                           {roleLabel(e.snowRole)}{e.status !== "active" ? ` · ${t(`snow.equip.statusOther.${e.status}`, { defaultValue: e.status })}` : ""}{onOther(assigned.byEquipment.get(e.id)) ? ` · ${onOther(assigned.byEquipment.get(e.id))}` : ""}
                         </span>

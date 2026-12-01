@@ -3209,6 +3209,8 @@ const es = {
     },
   },
   equipment: {
+    nameTruckId: "Nombre / ID del camión",
+    nameTruckIdHelp: "Como lo llaman sus cuadrillas — p. ej., Quitanieves 3 o Camión 14. El año, la marca y el modelo tienen sus propios campos.",
     snowRole: "Rol de nieve", snowTeam: "Equipo de nieve", notUsedForSnow: "No se usa para nieve",
     snowRoleHelp: "Cami\u00f3n con pala significa que la pala est\u00e1 montada en este cami\u00f3n; un esparcidor en un cami\u00f3n tambi\u00e9n cuenta. Los art\u00edculos con rol de nieve aparecen en Nieve \u2192 Equipo y pueden ir en un equipo de nieve.",
     snowFilter: { all: "Todo el equipo", snow: "Equipo de nieve", none: "Sin rol de nieve" },

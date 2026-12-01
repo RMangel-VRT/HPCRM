@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { format } from "date-fns";
+import { equipmentDescription, equipmentDateInput, equipmentDateLabel } from "@/lib/equipmentPresentation";
 import { DatePickerField } from "@/components/DatePickerField";
 import { ArrowLeft, Save, Edit2, X, CheckCircle, WrenchIcon, XCircle, Loader2, Upload, FileText, Trash2, Download, Plus, Clock, AlertTriangle, CircleDot, Truck, Scissors, Package, Hammer, Bike, Settings2, Car, Image as ImageIcon } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -97,13 +98,11 @@ const equipmentFormSchema = z.object({
 type EquipmentFormData = z.infer<typeof equipmentFormSchema>;
 
 function formatDate(date: string | Date | null | undefined) {
-  if (!date) return "-";
-  return format(new Date(date), "MMM d, yyyy");
+  return equipmentDateLabel(date);
 }
 
 function formatDateForInput(date: string | Date | null | undefined) {
-  if (!date) return "";
-  return format(new Date(date), "yyyy-MM-dd");
+  return equipmentDateInput(date);
 }
 
 function getEquipmentTypeIcon(equipmentType: string): React.ComponentType<{ className?: string }> {
@@ -582,7 +581,7 @@ export default function EquipmentDetail() {
               <h1 className="text-2xl font-bold" data-testid="text-equipment-name">{equipment.name}</h1>
               {getStatusBadge(equipment.status)}
             </div>
-            <p className="text-muted-foreground">{getEquipmentTypeLabel(equipment.equipmentType)}</p>
+            <p className="text-muted-foreground">{equipmentDescription(equipment) || getEquipmentTypeLabel(equipment.equipmentType)}</p>
           </div>
         </div>
         {canEdit && !isEditing && (
@@ -628,10 +627,11 @@ export default function EquipmentDetail() {
                         name="name"
                         render={({ field }) => (
                           <FormItem>
-                            <FormLabel>{t("common.name")}</FormLabel>
+                            <FormLabel>{t("equipment.nameTruckId")}</FormLabel>
                             <FormControl>
                               <Input {...field} data-testid="input-name" />
                             </FormControl>
+                            <p className="text-xs text-muted-foreground">{t("equipment.nameTruckIdHelp")}</p>
                             <FormMessage />
                           </FormItem>
                         )}
@@ -1336,7 +1336,7 @@ export default function EquipmentDetail() {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">{t("equipment.serviceHistory")}</span>
-                    <span>{formatDate(equipment.lastServiceDate)}</span>
+                    <span>{equipment.lastServiceDate ? format(new Date(equipment.lastServiceDate), "MMM d, yyyy") : "-"}</span>
                   </div>
                 </CardContent>
               </Card>

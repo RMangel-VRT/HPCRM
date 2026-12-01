@@ -1,3 +1,4 @@
+import { equipmentDescription } from "@/lib/equipmentPresentation";
 import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "wouter";
@@ -393,9 +394,11 @@ export default function SnowPlan() {
           <div className="flex flex-wrap gap-1">{tm.methods.map(m => <Chip key={m} method={m} />)}</div>
           {tm.equipment.length > 0 && (
             <div className="text-[11.5px] text-muted-foreground">
-              {tm.equipment.map((e, i) => (
-                <span key={e.id}>{i > 0 ? " \u00b7 " : ""}{e.ownership === "owned" && e.status !== "active"
-                  ? <span className="text-destructive font-semibold">{e.name} ({t(`snow.equip.statusOther.${e.status}`, { defaultValue: e.status })})</span> : e.name}</span>
+              {tm.equipment.map(e => (
+                <div key={e.id}>{e.ownership === "owned" && e.status !== "active"
+                  ? <span className="text-destructive font-semibold">{e.name} ({t(`snow.equip.statusOther.${e.status}`, { defaultValue: e.status })})</span> : e.name}
+                  {e.ownership === "owned" && equipmentDescription(e) && <div className="text-xs text-muted-foreground">{equipmentDescription(e)}</div>}
+                </div>
               ))}
             </div>
           )}

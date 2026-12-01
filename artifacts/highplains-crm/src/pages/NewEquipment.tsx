@@ -189,10 +189,11 @@ export default function NewEquipment() {
                   name="name"
                   render={({ field }) => (
                     <FormItem>
-                      <FormLabel>{t("common.name")} *</FormLabel>
+                      <FormLabel>{t("equipment.nameTruckId")} *</FormLabel>
                       <FormControl>
                         <Input {...field} placeholder='e.g., "Truck 12", "Wright Stand-On #3"' data-testid="input-name" />
                       </FormControl>
+                       <p className="text-xs text-muted-foreground">{t("equipment.nameTruckIdHelp")}</p>
                       <FormMessage />
                     </FormItem>
                   )}

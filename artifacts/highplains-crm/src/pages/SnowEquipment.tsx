@@ -1,3 +1,4 @@
+import { equipmentDescription } from "@/lib/equipmentPresentation";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
@@ -191,7 +192,7 @@ export default function SnowEquipment() {
                   <SelectValue placeholder={t("snow.equip.useAnother")} />
                 </SelectTrigger>
                 <SelectContent>
-                  {notSnow.map(e => <SelectItem key={e.id} value={e.id}>{e.name} · {typeLabel(e.equipmentType)}</SelectItem>)}
+                  {notSnow.map(e => <SelectItem key={e.id} value={e.id}>{[e.name, typeLabel(e.equipmentType), equipmentDescription(e)].filter(Boolean).join(" · ")}</SelectItem>)}
                 </SelectContent>
               </Select>
               {pickItem && (
@@ -240,7 +241,7 @@ export default function SnowEquipment() {
                     <TableRow><TableCell colSpan={6} className="text-muted-foreground">{t("snow.equip.noOurs")}</TableCell></TableRow>
                   ) : ours.map(e => (
                     <TableRow key={e.id} data-testid={`row-our-${e.id}`}>
-                      <TableCell className="font-semibold">{e.name}</TableCell>
+                      <TableCell className="font-semibold">{e.name}{equipmentDescription(e) && <div className="text-xs font-normal text-muted-foreground">{equipmentDescription(e)}</div>}</TableCell>
                       <TableCell>
                         {canEdit ? (
                           <Select value={e.snowRole ?? NONE} onValueChange={v => setRole(e.id, v === NONE ? null : (v as SnowRole))}>

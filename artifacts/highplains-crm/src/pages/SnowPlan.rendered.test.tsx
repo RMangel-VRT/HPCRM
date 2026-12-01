@@ -39,6 +39,19 @@ beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addE
 afterEach(() => { cleanup(); planSaveQueues.clear(); snowJson.mockReset(); toast.mockReset(); vi.unstubAllGlobals(); });
 
 describe("SnowPlan read-after-write barrier", () => {
+  it("shows owned equipment's vehicle details beneath its crew-facing name", async () => {
+    const data = snapshot([baseNeed]);
+    Object.assign(data.teams[0], { equipment: [{ id: "assignment", equipmentId: "truck", name: "Plow 3",
+      ownership: "owned", status: "active", year: 2017, make: "Chevrolet", model: "2500", licensePlate: "ABC-123" }] });
+    snowJson.mockResolvedValue(data);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+    render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><SnowPlan /></Router></QueryClientProvider>);
+    expect(await screen.findByText("Plow 3")).toBeTruthy();
+    expect(screen.getByText("2017 Chevrolet 2500 · ABC-123")).toBeTruthy();
+    qc.clear();
+  });
+
   it.each([false, true])("blocks stale drawer/card writes through delayed refresh (failed refresh: %s)", async failRefresh => {
     let persisted = [structuredClone(baseNeed)];
     let finishGet!: (v: unknown) => void;
