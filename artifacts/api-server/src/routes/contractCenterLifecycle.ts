@@ -40,6 +40,7 @@ import { latestMatchingSeason, matchesNewContract, nextSeasonConflict } from "..
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { loadContractIntegrity } from "../lib/contractIntegrity";
 import { endSeasonEarly, undoEndSeasonEarly, endSeasonEarlySchema } from "../lib/contractEndEarly";
+import { addChargeSchema, endChargeSchema, changeChargeSchema, mutateCharge } from "../lib/contractCharges";
 
 type Authorize = (req: Request, res: Response) => UserWithContext | null;
 type UploadSession = Session & { contractCenterUploads?: Record<string, { companyId: string; termId: string }> };
@@ -82,7 +83,13 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
         res.status(500).json({ message: "Contract Center request failed" });
       }
     };
-  app.get("/api/contract-center/attention", handle(async (_req, res, user) => {
+   app.get("/api/contract-center/charge-components", handle(async (_req, res, user) => {
+     res.set("Cache-Control", "private, no-store");
+     const rows = await db.selectDistinct({ component: termBillingMonths.component }).from(termBillingMonths)
+       .where(eq(termBillingMonths.companyId, user.activeCompanyId)).orderBy(termBillingMonths.component);
+     res.json(rows.map(r => r.component));
+   }));
+   app.get("/api/contract-center/attention", handle(async (_req, res, user) => {
     res.set("Cache-Control", "private, no-store");
     res.json(await loadContractAttention(db, user.activeCompanyId));
   }));
@@ -235,7 +242,9 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       const annualRows = term.paymentSchedule === "explicit" ? stored.filter(r => monthIndex(r.month) >= monthIndex(next.startDate) && monthIndex(r.month) < monthIndex(next.startDate) + 12) : stored;
       const summary = paymentSummary(term.paymentSchedule === "explicit" ? recoverPayments(annualRows) : payments, term.line, next.snowPricing);
       const row = await writeTerm(tx, companyId, userId, term, { ...updates,
-        annualPriceCents: term.paymentSchedule === "explicit" && summary.annualPriceCents === null && stored.some(r => !r.isFee) && !(term.line === "snow" && next.snowPricing === "time_and_materials") ? 0 : summary.annualPriceCents,
+        annualPriceCents: term.paymentSchedule === "explicit" && !datesChanged && next.snowPricing === term.snowPricing
+          ? term.annualPriceCents
+          : term.paymentSchedule === "explicit" && summary.annualPriceCents === null && stored.some(r => !r.isFee) && !(term.line === "snow" && next.snowPricing === "time_and_materials") ? 0 : summary.annualPriceCents,
         billingType: summary.billingType,
         ...(datesChanged && term.paymentSchedule !== "explicit" ? { paymentPattern: payments } : {}) }, correctionNote(reason, Object.keys(updates).join(", ")),
         reason === undefined ? "edit" : "outcome");
@@ -273,6 +282,19 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
           reason === undefined ? "edit" : "outcome");
       });
       res.json(result);
+    }));
+  }
+  for (const operation of ["add", "end", "change"] as const) {
+    const path = operation === "add" ? "" : `/${operation}`;
+    app.post(`/api/contract-center/terms/:termId/charges${path}`, handle(async (req, res, user) => {
+      if (req.get("X-Company-Id") !== user.activeCompanyId)
+        throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+      const reason = correctionContext(req, user);
+      const schema = operation === "add" ? addChargeSchema : operation === "end" ? endChargeSchema : changeChargeSchema;
+      const body = schema.parse(req.body);
+      const { companyId, userId, id } = context(req, user);
+      const result = await db.transaction(tx => mutateCharge(tx, companyId, userId, id, operation, body, user, reason));
+      res.status(operation === "add" ? 201 : 200).json(result);
     }));
   }
   app.post("/api/contract-center/terms/:termId/status", handle(async (req, res, user) => {

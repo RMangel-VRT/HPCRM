@@ -26,6 +26,7 @@ vi.mock("@/components/contracts/contractIntegrity", async (importOriginal) => ({
 import { ContractView } from "./ContractPage";
 
 afterEach(() => {
+  try { window.localStorage.clear(); } catch { /* none */ }
   vi.restoreAllMocks();
   cleanup(); fx.api.mockReset(); fx.toast.mockReset(); unsavedGuard.setDirty(false); vi.useRealTimers();
   window.history.replaceState(null, "", "/");
@@ -114,7 +115,7 @@ describe("contract widget presentation", () => {
   it("renders all six panels in fixed order, five populated tiles, and no tabs/global editor", () => {
     mount();
     expect(within(screen.getByTestId("grid-panels")).getAllByRole("region").map(e => e.getAttribute("data-testid")))
-      .toEqual(["panel-billing", "panel-documents", "panel-details", "panel-scope", "panel-rates", "panel-history"]);
+      .toEqual(["panel-documents", "panel-details", "panel-scope", "panel-rates", "panel-history"]);
     expect(screen.getAllByTestId(/^tile-/)).toHaveLength(5);
     expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryByTestId("button-edit-contract")).toBeNull();
@@ -141,12 +142,15 @@ describe("contract widget presentation", () => {
   it("renders snow-only T&M per event without a billing month strip", () => {
     mount(agreement([season("current", { line: "snow", annualPriceCents: null, billingMonths: [] })]));
     expect(screen.getByTestId("text-tile-snow").textContent).toBe("T&M");
-    expect(screen.getByTestId("text-snow-billing").textContent).toBe("Billed per event (time and materials)");
+    expect(screen.getByTestId("text-next-bill").textContent).toBe("Billed per storm (time and materials)");
+    fireEvent.click(screen.getByTestId("button-toggle-billing"));
+    expect(screen.getByTestId("text-snow-billing").textContent).toBe("Billed per storm (time and materials)");
     expect(screen.queryByTestId("strip-billing-months")).toBeNull();
   });
   it("orders billing Mar–Feb, scope Jan–Dec, and expands scope/history in place", async () => {
     const user = userEvent.setup();
     mount();
+    await user.click(screen.getByTestId("button-toggle-billing"));
     const bars = screen.getByTestId("strip-billing-months");
     expect(bars.firstElementChild?.textContent).toBe("Mar");
     expect(bars.lastElementChild?.textContent).toBe("Feb");
@@ -205,6 +209,7 @@ describe("contract widget presentation", () => {
     expect(screen.getByTestId("chip-term-next-season").getAttribute("aria-current")).toBe("true");
     expect(screen.getByTestId("text-detail-po").textContent).toBe("Next PO");
     expect(screen.getByTestId("row-document-next-doc")).toBeTruthy();
+    if (!screen.queryByTestId("empty-billing")) fireEvent.click(screen.getByTestId("button-toggle-billing"));
     for (const id of ["empty-billing", "empty-scope", "empty-rates", "empty-history"]) expect(screen.getByTestId(id)).toBeTruthy();
     await user.click(screen.getByTestId("chip-term-current"));
     expect(screen.getAllByTestId(/^scope-row-/)).toHaveLength(8);

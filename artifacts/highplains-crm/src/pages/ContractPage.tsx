@@ -11,6 +11,9 @@ import { NotRenewingDialog } from "@/components/contracts/NotRenewingDialog";
 import { RestorePatternPayments } from "@/components/contracts/RestorePatternPayments";
 import { EndEarlyDialog, type EndEarlyTarget } from "@/components/contracts/EndEarlyDialog";
 import { INTEGRITY_API, findingsForTerm, useContractIntegrity } from "@/components/contracts/contractIntegrity";
+import { BillingSection, type BillingFocus } from "@/components/contracts/BillingSection";
+import { ChargeDialog, type ChargeTarget } from "@/components/contracts/ChargeDialog";
+import { projectBilling } from "@/components/contracts/billingProjection";
 import { MergeSeparateDialog } from "@/components/contracts/MergeSeparateDialog";
 import { PastSeasonCorrectionDialog, correctionHeaders, type SeasonCorrection } from "@/components/contracts/PastSeasonCorrection";
 import { NonRenewalChip } from "@/components/contracts/NonRenewalChip";
@@ -46,7 +49,7 @@ import { invalidateContractQueries } from "@/components/contracts/AttentionWidge
 import { isLaterYear, termForm, termLine } from "@/components/contracts/contractTypes";
 import type { ContractDetail, DetailTerm } from "@/components/contracts/contractTypes";
 import {
-  BillingSummary, DetailsList, HistoryList, PANEL_LABEL, Panel, PanelEditBar, ContractStandardRates, RatesSummary, ScopeSummary, Tile,
+  DetailsList, HistoryList, PANEL_LABEL, Panel, PanelEditBar, ContractStandardRates, RatesSummary, ScopeSummary, Tile,
   coverageContext, daysUntil, feeSummary, monthlyOf, paymentPattern, resolveTermHash, signedInfo, statusWords,
 } from "@/components/contracts/ContractWidgets";
 import type { EditPanel } from "@/components/contracts/ContractWidgets";
@@ -113,6 +116,21 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const [endEarly, setEndEarly] = useState<EndEarlyTarget | null>(null);
   const [undoEndBusy, setUndoEndBusy] = useState(false);
   const owner = user?.activeRole === "admin" || user?.activeRole === "office";
+  // CI2: Billing section open/closed, remembered per user in this browser.
+  const openKey = `hp:contract-billing-open:${user?.id ?? "anon"}`;
+  const hashMonth = (h: string) => /^#billing-(\d{4}-\d{2})/.exec(h)?.[1] ?? null;
+  const [billingOpen, setBillingOpen] = useState(() => {
+    if (hashMonth(initialHash)) return true;
+    try { return window.localStorage.getItem(openKey) === "1"; } catch { return false; }
+  });
+  const setBillingOpenStored = (v: boolean) => { setBillingOpen(v); try { window.localStorage.setItem(openKey, v ? "1" : "0"); } catch { /* storage unavailable */ } };
+  const [billingFocus, setBillingFocus] = useState<BillingFocus | null>(() => { const m = hashMonth(initialHash); return m ? { key: m, n: 0 } : null; });
+  const [charge, setCharge] = useState<ChargeTarget | null>(null);
+  useEffect(() => {
+    const onHash = () => { const m = hashMonth(window.location.hash); if (m) { setBillingOpen(true); setBillingFocus({ key: m, n: Date.now() }); } };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
   const integrity = useContractIntegrity(user?.activeCompanyId, user?.id, owner);
 
   const seasonLine = termLine(term, detail.line);
@@ -130,6 +148,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const mode = schedMode ?? storedMode;
   const explicitBase = useMemo(() => (term ? explicitFromBilling(billableMonths, term.startDate) : null), [term, billableMonths]);
   const explicitRowsDraft = explicit ?? explicitBase;
+  const billingProjection = useMemo(() => projectBilling(term ?? { startDate: "1970-01-01", endDate: "1970-01-31", billingMonths: [] }, detail.companyDay ?? coloradoToday()), [term, detail.companyDay]);
   const tmOnly = !!term && termLine(term, detail.line) === "snow" && term.snowPricing !== "flat_rate";
   const paymentsDirty = editingPanel === "billing" && (mode !== storedMode || (mode === "pattern"
     ? !!payments && paymentsFingerprint(payments) !== paymentsFingerprint(paymentsBase)
@@ -154,7 +173,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   useEffect(() => {
     setCorrection(null); setCorrectionOpen(false);
     setEditingPanel(null); setFields(null); setScope(null); setRates(null); setPayments(null); setErrors({});
-    setSignPrompt(false); setConfirmMove(null); setMenuOpen(false);
+    setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); setCharge(null);
   }, [termKey]);
   useEffect(() => {
     if (!dirty) return;
@@ -505,6 +524,70 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         {tiles}
       </div>
 
+      <BillingSection term={term} projection={billingProjection} open={billingOpen} onToggle={setBillingOpenStored} focus={billingFocus}
+        snow={snow} snowLineOnly={seasonLine === "snow"} canEdit={editable} editing={editingPanel === "billing"} editDisabled={saving}
+        chargeDisabled={dirty || saving || !editable || !owner}
+        onEditSchedule={() => { setBillingOpenStored(true); openPanel("billing"); }}
+        onAddCharge={() => setCharge({ kind: "add" })} onEndCharge={component => setCharge({ kind: "end", component })} onChangeCharge={() => setCharge({ kind: "change" })}
+        editor={editingPanel === "billing" && (
+            <div className="space-y-3 overflow-x-auto" data-testid="form-billing">
+              {snow && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="text-xs text-muted-foreground space-y-1">Snow pricing
+                    <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" data-testid="select-snow-pricing"
+                      value={f.snowPricing ?? term.snowPricing ?? "time_and_materials"} onChange={e => setF({ snowPricing: e.target.value })}>
+                      <option value="time_and_materials">Time and materials</option><option value="flat_rate">Flat rate</option>
+                    </select>
+                  </label>
+                  {(f.snowPricing ?? term.snowPricing) === "flat_rate" && (
+                    <label className="text-xs text-muted-foreground space-y-1">Flat snow price ($)
+                      <Input inputMode="decimal" data-testid="input-field-flat" value={f.flatInput ?? (term.snowFlatPriceCents != null ? centsToInput(term.snowFlatPriceCents) : "")}
+                        onChange={e => setF({ flatInput: e.target.value })} />
+                    </label>
+                  )}
+                </div>
+              )}
+              <ScheduleModeToggle mode={mode} storedMode={storedMode} onChange={m => {
+                if (m === "explicit" && !explicit && payments) setExplicit(explicitFromLines(payments, term.startDate, term.endDate));
+                setSchedMode(m);
+              }} />
+              {mode === "explicit" && explicitRowsDraft
+                ? <ExplicitScheduleEditor draft={explicitRowsDraft} onChange={setExplicit} startDate={term.startDate} endDate={term.endDate}
+                    feesOnly={seasonLine === "snow" && (f.snowPricing ?? term.snowPricing) !== "flat_rate"} />
+                : <PaymentEditor lines={paymentRows} onChange={setPayments} startMonth={startMonthOf(term.startDate)} line={seasonLine}
+                    snowPricing={f.snowPricing ?? term.snowPricing} flatSnowAllowed={(f.snowPricing ?? term.snowPricing) === "flat_rate"} errors />}
+              {editBar("billing", paymentsDirty || fieldsDirty)}
+            </div>
+        )}
+        notices={<>
+          {editingPanel !== "billing" && editable && owner && storedMode === "pattern" && !!term.paymentPattern?.length && <RestorePatternPayments term={term} feesOnly={tmOnly}
+            disabled={dirty || saving} save={async payload => {
+              await api("PUT", `/api/contract-center/terms/${term.id}/payments`, payload);
+              await refresh(); await invalidateContractQueries(qc);
+              toast({ title: translate("restorePattern.done") });
+            }} />}
+          {preStartConflict && <p className="mt-2 flex items-start gap-1.5 rounded-md border p-2 text-sm" style={amberBox} role="status" data-testid="warning-prestart-conflict">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />{translate("contractIntegrity.preStartConflict")}</p>}
+          {outsideRows.length > 0 && <div className="mt-3 space-y-1" data-testid="list-outside-season">
+            <p className="text-xs font-medium text-muted-foreground">{translate("contractIntegrity.outsideTitle")}</p>
+            <ul className="divide-y rounded-md border text-sm">
+              {outsideRows.map(b => <li key={`${b.component}-${b.month}`} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-muted-foreground" data-testid={`row-outside-${b.component}-${b.month}`}>
+                <span className="line-through decoration-muted-foreground/50">{b.component} · {monthLabel(b.month, i18n.language)}</span>
+                <span className="tabular-nums">{money(b.amountCents)}</span>
+                <span className="w-full text-xs font-medium" style={{ color: "var(--ts-waiting)" }}>{translate("contractIntegrity.outside")}</span>
+              </li>)}
+            </ul>
+          </div>}
+        </>} />
+      {charge && <ChargeDialog key={`${term.id}:${charge.kind}:${charge.component ?? ""}`} target={charge} term={term} projection={billingProjection}
+        companyId={user!.activeCompanyId} userId={user!.id} post={(url, body) => api("POST", url, body)} onClose={() => setCharge(null)}
+        onSaved={async first => {
+          const kind = charge.kind; setCharge(null);
+          await refresh(); await invalidateContractQueries(qc);
+          setBillingOpenStored(true); setBillingFocus({ key: first, n: Date.now() });
+          toast({ title: translate(kind === "add" ? "billingSection.added" : kind === "end" ? "billingSection.ended" : "billingSection.changed") });
+        }} />}
+
       {!editable && <div className="text-sm text-muted-foreground rounded-md bg-muted/50 p-2 flex flex-wrap items-center gap-2" data-testid={["lost", "cancelled"].includes(term.status) ? "note-closed-season" : "note-past-season"}>
         <span>{translate(["lost", "cancelled"].includes(term.status) ? "contractDocuments.closedSeason" : "contractDocuments.pastSeason")}</span>
         {canCorrect && <Button size="sm" variant="outline" data-testid="button-correct-season" onClick={() => setCorrectionOpen(true)}>{translate("pastSeasonCorrection.button")}</Button>}
@@ -545,57 +628,6 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         onCreated={termId => { resetEdits(); setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); history.replaceState(null, "", `#term-${termId}`); setSelectedId(termId); }} />
 
       <div className="grid gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr))] items-start" data-testid="grid-panels">
-        <Panel id="billing" title="Billing" {...editProps("billing")}>
-          {editingPanel === "billing" ? (
-            <div className="space-y-3 overflow-x-auto" data-testid="form-billing">
-              {snow && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="text-xs text-muted-foreground space-y-1">Snow pricing
-                    <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" data-testid="select-snow-pricing"
-                      value={f.snowPricing ?? term.snowPricing ?? "time_and_materials"} onChange={e => setF({ snowPricing: e.target.value })}>
-                      <option value="time_and_materials">Time and materials</option><option value="flat_rate">Flat rate</option>
-                    </select>
-                  </label>
-                  {(f.snowPricing ?? term.snowPricing) === "flat_rate" && (
-                    <label className="text-xs text-muted-foreground space-y-1">Flat snow price ($)
-                      <Input inputMode="decimal" data-testid="input-field-flat" value={f.flatInput ?? (term.snowFlatPriceCents != null ? centsToInput(term.snowFlatPriceCents) : "")}
-                        onChange={e => setF({ flatInput: e.target.value })} />
-                    </label>
-                  )}
-                </div>
-              )}
-              <ScheduleModeToggle mode={mode} storedMode={storedMode} onChange={m => {
-                if (m === "explicit" && !explicit && payments) setExplicit(explicitFromLines(payments, term.startDate, term.endDate));
-                setSchedMode(m);
-              }} />
-              {mode === "explicit" && explicitRowsDraft
-                ? <ExplicitScheduleEditor draft={explicitRowsDraft} onChange={setExplicit} startDate={term.startDate} endDate={term.endDate}
-                    feesOnly={seasonLine === "snow" && (f.snowPricing ?? term.snowPricing) !== "flat_rate"} />
-                : <PaymentEditor lines={paymentRows} onChange={setPayments} startMonth={startMonthOf(term.startDate)} line={seasonLine}
-                    snowPricing={f.snowPricing ?? term.snowPricing} flatSnowAllowed={(f.snowPricing ?? term.snowPricing) === "flat_rate"} errors />}
-              {editBar("billing", paymentsDirty || fieldsDirty)}
-            </div>
-          ) : <BillingSummary term={outsideRows.length ? { ...term, billingMonths: billableMonths } : term} snow={snow} snowLineOnly={seasonLine === "snow"} />}
-          {editingPanel !== "billing" && editable && owner && storedMode === "pattern" && !!term.paymentPattern?.length && <RestorePatternPayments term={term} feesOnly={tmOnly}
-            disabled={dirty || saving} save={async payload => {
-              await api("PUT", `/api/contract-center/terms/${term.id}/payments`, payload);
-              await refresh(); await invalidateContractQueries(qc);
-              toast({ title: translate("restorePattern.done") });
-            }} />}
-          {preStartConflict && <p className="mt-2 flex items-start gap-1.5 rounded-md border p-2 text-sm" style={amberBox} role="status" data-testid="warning-prestart-conflict">
-            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />{translate("contractIntegrity.preStartConflict")}</p>}
-          {outsideRows.length > 0 && <div className="mt-3 space-y-1" data-testid="list-outside-season">
-            <p className="text-xs font-medium text-muted-foreground">{translate("contractIntegrity.outsideTitle")}</p>
-            <ul className="divide-y rounded-md border text-sm">
-              {outsideRows.map(b => <li key={`${b.component}-${b.month}`} className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 text-muted-foreground" data-testid={`row-outside-${b.component}-${b.month}`}>
-                <span className="line-through decoration-muted-foreground/50">{b.component} · {monthLabel(b.month, i18n.language)}</span>
-                <span className="tabular-nums">{money(b.amountCents)}</span>
-                <span className="w-full text-xs font-medium" style={{ color: "var(--ts-waiting)" }}>{translate("contractIntegrity.outside")}</span>
-              </li>)}
-            </ul>
-          </div>}
-        </Panel>
-
         <Panel id="documents" title="Documents" meta={`${term.documents.length + (term.coveredBy?.length ?? 0)} file${term.documents.length + (term.coveredBy?.length ?? 0) === 1 ? "" : "s"}`}>
           <div className="space-y-3 min-w-0" data-testid="tab-documents-body">
             {coveredSigned && <p className="text-sm rounded-md border bg-muted/40 p-2" data-testid="note-covered-signed">

@@ -19,6 +19,12 @@ Fee annualization follows the same annual window as contract price: the full twe
 
 Contracts may use repeating monthly patterns or explicit dated payment rows. Explicit schedules store exactly the supplied rows and never re-expand on date changes. Validate month-first dates, nonnegative amounts, unique component/month pairs and term bounds. Up to two months before the start are allowed only with explicit `allowPreStart` authorization and history. Reject date edits that would invalidate explicit rows, listing those rows.
 
+Unrelated explicit-season edits preserve the stored annual commercial value, including after early ending and dates-only undo. Intentional schedule or charge edits still recalculate the first-twelve-month non-fee annual amount.
+
+**Why:** Early ending removes future obligations without reducing the signed annual commercial value. Recalculating from the remaining obligations during a notes or PO edit silently changes that value.
+
+**How to apply:** Distinguish commercial payment changes from unrelated term edits; never recreate deleted obligations during undo or an unrelated edit.
+
 **Why:** Multi-year contracts can contain nonrepeating schedules and legitimate payments preceding service start; shifting dates or repeating a pattern changes the signed obligations.
 
 **How to apply:** Explicit annual contract value is the non-fee sum in the first twelve months beginning with the start month; contract total is the non-fee sum over all stored rows, returned for every season. Preserve dated CSV months. Explicit-season renewal requires rebuilding the schedule, prefilled from the source's first twelve months as a pattern; never copy old dated rows forward.

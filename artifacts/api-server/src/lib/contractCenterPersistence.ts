@@ -18,6 +18,7 @@ import { projectActiveCustomers } from "@workspace/db/active-customers";
 import { logger } from "./logger";
 import { isCalendarDate } from "@workspace/db/estimate-contracts";
 import { separateMergeCandidates } from "./contractMergeEligibility";
+import { formatInvoiceNumber } from "@workspace/db/invoice-contracts";
 
 const seasonSelection = () => ({ ...getTableColumns(agreementTerms),
   createdAtExact: sql<string>`${agreementTerms.createdAt}::text`,
@@ -270,9 +271,9 @@ export async function lockTerm(tx: Transaction, companyId: string, id: string) {
 export const termWhere = (table: { termId: AnyPgColumn; companyId: AnyPgColumn }, companyId: string, termId: string) =>
   and(eq(table.termId, termId), eq(table.companyId, companyId));
 export async function replaceRows(tx: Transaction, companyId: string, termId: string,
-  table: typeof termScopeLines | typeof termRates | typeof termBillingMonths, rows: object[], options: { allowPreStart?: boolean } = {}) {
+  table: typeof termScopeLines | typeof termRates | typeof termBillingMonths, rows: object[], options: { allowPreStart?: boolean; retainExcluded?: boolean } = {}) {
   if (table === termBillingMonths) {
-    await replaceBillingRows(tx, companyId, termId, rows as BillingScheduleRow[], options.allowPreStart);
+    await replaceBillingRows(tx, companyId, termId, rows as BillingScheduleRow[], options.allowPreStart, options.retainExcluded);
     return;
   }
   await tx.delete(table).where(termWhere(table, companyId, termId));
@@ -280,6 +281,15 @@ export async function replaceRows(tx: Transaction, companyId: string, termId: st
 }
 
 type BillingScheduleRow = Pick<typeof termBillingMonths.$inferInsert, "component" | "month" | "amountCents" | "isFee">;
+/** Live CRM invoice claims are projections, never copied billing ownership. */
+export async function liveBillingClaims(reader: Reader, companyId: string, sourceIds: string[]) {
+  if (!sourceIds.length) return [];
+  return reader.select({ sourceId: invoiceLines.sourceId, id: invoices.id,
+    prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq, status: invoices.status }).from(invoiceLines)
+    .innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)))
+    .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.sourceType, "term_billing_month"),
+      eq(invoiceLines.live, true), inArray(invoiceLines.sourceId, sourceIds), inArray(invoices.status, ["draft", "issued"])));
+}
 /** Destructive import replacement is also a payment removal, not a claim reset. */
 export async function assertAgreementPaymentsUnbilled(tx: Transaction, companyId: string, agreementId: string) {
   const claimed = await tx.select({ id: invoiceLines.id }).from(termBillingMonths)
@@ -295,7 +305,7 @@ export async function assertAgreementPaymentsUnbilled(tx: Transaction, companyId
 /** A payment's identity is its term/component/calendar month, not its save operation.
  * Preserve IDs used by invoice claims and never silently change a billed payment.
  * Scope/rate replacement retains its existing semantics. */
-async function replaceBillingRows(tx: Transaction, companyId: string, termId: string, rows: BillingScheduleRow[], allowPreStart = false) {
+async function replaceBillingRows(tx: Transaction, companyId: string, termId: string, rows: BillingScheduleRow[], allowPreStart = false, retainExcluded = false) {
   await lockContractCompany(tx, companyId);
   const term = await getTerm(tx, companyId, termId);
   // Existing exact pre-start obligations retain only their specifically recorded consent.
@@ -304,16 +314,16 @@ async function replaceBillingRows(tx: Transaction, companyId: string, termId: st
     const pre = rows.filter(r => r.month.slice(0, 7) < term.startDate.slice(0, 7));
     allowPreStart = pre.length > 0 && pre.every(r => authorizedPreStart({ ...r, component: r.component ?? "Contract" }, term, evidence));
   }
-  await assertCustomerSchedule(tx, companyId, term, rows.map(r => ({ ...r, component: r.component ?? "Contract" })), allowPreStart);
   const current = await tx.select().from(termBillingMonths).where(termWhere(termBillingMonths, companyId, termId)).for("update");
+  const history = retainExcluded ? await tx.select().from(termStatusHistory).where(termWhere(termStatusHistory, companyId, termId)) : [];
+  const validated = rows.filter(r => !retainExcluded || !current.some(old =>
+    old.component === r.component && old.month === r.month && old.amountCents === r.amountCents &&
+    old.isFee === (r.isFee ?? false) && !paymentIsBillable(old, term, history)));
+  await assertCustomerSchedule(tx, companyId, term, validated.map(r => ({ ...r, component: r.component ?? "Contract" })), allowPreStart);
   const key = (r: BillingScheduleRow) => JSON.stringify([r.component ?? "Contract", r.month]);
   const incoming = new Map(rows.map(r => [key(r), r]));
   if (incoming.size !== rows.length) throw new ContractCenterError(400, "Duplicate payment component and month");
-  const claimed = current.length ? await tx.select({ sourceId: invoiceLines.sourceId }).from(invoiceLines)
-    .innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)))
-    .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.sourceType, "term_billing_month"),
-      eq(invoiceLines.live, true), inArray(invoiceLines.sourceId, current.map(r => r.id)),
-      inArray(invoices.status, ["draft", "issued"]))) : [];
+  const claimed = await liveBillingClaims(tx, companyId, current.map(r => r.id));
   const claimedIds = new Set(claimed.map(r => r.sourceId));
   for (const old of current) {
     const next = incoming.get(key(old));
@@ -402,6 +412,8 @@ export async function fullDetail(reader: Reader, companyId: string, agreementId:
       reader.select().from(termDocuments).where(termWhere(termDocuments, companyId, term.id)).orderBy(desc(termDocuments.createdAt), desc(termDocuments.version)),
       reader.select().from(termStatusHistory).where(termWhere(termStatusHistory, companyId, term.id)).orderBy(desc(termStatusHistory.createdAt), desc(termStatusHistory.id)),
     ]);
+    const claims = billingMonths.length ? await liveBillingClaims(reader, companyId, billingMonths.map(r => r.id)) : [];
+    const invoiceByRow = new Map(claims.map(r => [r.sourceId, { id: r.id, number: formatInvoiceNumber(r.prefix, r.seq), status: r.status }]));
     const actorIds = [...new Set([term.nonRenewalBy, ...documents.map(d => d.uploadedBy), ...history.map(h => h.changedBy)]
       .filter((id): id is string => id !== null))];
     // Resolve only actors referenced by this company-scoped term, not a user directory.
@@ -423,7 +435,7 @@ export async function fullDetail(reader: Reader, companyId: string, agreementId:
       displayStatus: displayStatus(term, terms), editable,
       renewalSet: { firstTermId: first.id, firstSeason: first.seasonLabel, lastSeason: set[set.length - 1].seasonLabel, year, length: set.length },
       allowedMoves: year === 1 && (statusEditable || set.length > 1) ? allowedMoves(set[set.length - 1].status, !!first.renewedFromTermId, !!first.bidTicketId) : [],
-      scope, rates, billingMonths: billingMonths.map(r => ({ ...r, outsideSeason: outsideSeason(r, term),
+      scope, rates, billingMonths: billingMonths.map(r => ({ ...r, invoice: invoiceByRow.get(r.id) ?? null, outsideSeason: outsideSeason(r, term),
         excludedFromBilling: outsideSeason(r, term) && !paymentIsBillable(r, term, history) })),
       documents: documents.map(d => ({ ...d, uploadedByName: d.uploadedBy ? names.get(d.uploadedBy) ?? d.uploadedBy : "System" })),
       history: history.map(h => ({ ...h, changedByName: h.changedBy ? names.get(h.changedBy) ?? h.changedBy : "System" })) };

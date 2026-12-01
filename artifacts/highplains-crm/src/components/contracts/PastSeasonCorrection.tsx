@@ -12,7 +12,8 @@ export function correctionHeaders(correction: SeasonCorrection | null, companyId
   if (!correction || correction.companyId !== companyId || correction.termId !== termId) return {};
   const base = `/api/contract-center/terms/${correction.termId}`;
   if (!(method === "PATCH" && url === base) &&
-    !(method === "PUT" && ["scope", "payments", "rates"].some(part => url === `${base}/${part}`))) return {};
+    !(method === "PUT" && ["scope", "payments", "rates"].some(part => url === `${base}/${part}`)) &&
+    !(method === "POST" && ["charges", "charges/end", "charges/change"].some(part => url === `${base}/${part}`))) return {};
   return { "X-Contract-Correction-Reason": encodeURIComponent(correction.reason) };
 }
 

@@ -63,8 +63,12 @@ export interface TermRateRow {
   id?: string; rateKey: string; line: string; category: string; label: string; priceCents: number | null;
   priceText: string | null; unit: string; minimum: string | null; cardPriceCents: number | null; cardPriceText: string | null;
 }
+/** CI2: live invoice (draft or issued) a dated billing row went out on. */
+export interface TermInvoiceRef { id: string; number: string; status: string }
 export interface TermBillingRow {
   component: string; month: string; amountCents: number; isFee?: boolean;
+  /** CI2: live invoice for this row, null when none. Optional for older payloads. */
+  invoice?: TermInvoiceRef | null;
   /** CI1: stored row outside the season window. Excluded rows are shown but never billed. */
   outsideSeason?: boolean; excludedFromBilling?: boolean;
 }

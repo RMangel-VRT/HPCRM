@@ -143,6 +143,27 @@ describe.skipIf(!enabled)("CI1 real development database integrity", { timeout: 
     expect(final.billingMonths.map((r: { id: string }) => r.id)).toEqual(expect.arrayContaining(retainedIds));
     expect(final).toMatchObject({ annualPriceCents: 120000, feesAnnualCents: 1476, paymentPattern: pattern });
   });
+  it("preserves explicit annual value through early end, unrelated PATCH, dates-only undo and another PATCH", async () => {
+    const rows = Array.from({ length: 12 }, (_, i) => ({ component: "Contract", month: `${i < 10 ? "2026" : "2027"}-${String((i + 2) % 12 + 1).padStart(2, "0")}-01`, amountCents: 10000 }));
+    const c = await create(undefined, { payments: { schedule: "explicit", rows } });
+    expect(c.status, JSON.stringify(c.body)).toBe(201);
+    const id = c.body.terms[0].id; await sign(id);
+    expect((await finish(id)).status).toBe(200);
+    const retained = (await request(app).get(`${base}/contracts/${c.body.id}`)).body.terms[0].billingMonths;
+    // Early end is in the past; the unrelated edit must use the existing admin correction path.
+    const edit = await request(app).patch(`${base}/terms/${id}`).set("X-Company-Id", f.companyId)
+      .set("X-Contract-Correction-Reason", "Correct the notes only").send({ notes: "Unrelated correction" });
+    expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+    expect(edit.body.annualPriceCents).toBe(120000);
+    expect((await undo(id)).status).toBe(200);
+    const after = await request(app).patch(`${base}/terms/${id}`).send({ po: "Unrelated PO" });
+    expect(after.status, JSON.stringify(after.body)).toBe(200);
+    expect(after.body.annualPriceCents).toBe(120000);
+    const read = (await request(app).get(`${base}/contracts/${c.body.id}`)).body.terms[0];
+    expect(read.endDate).toBe("2027-02-28");
+    expect(read.billingMonths.map((r: any) => r.id).sort()).toEqual(retained.map((r: any) => r.id).sort());
+    expect(read.billingMonths).toHaveLength(7);
+  });
   it("atomically refuses ending past a live billed payment and permits it after draft cancellation", async () => {
     const c = await create(), id = c.body.terms[0].id; await sign(id);
     await db.insert(settings).values({ companyId: f.companyId, companyName: "CI1 fixture", featureFlags: '{"invoiceCenter":true}' });
