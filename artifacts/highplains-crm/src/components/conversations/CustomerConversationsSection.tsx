@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { UnsortedCandidatesPanel } from "@/components/CommunicationListTab";
+import { UnsortedCandidatesPanel } from "./UnsortedCandidatesPanel";
 import ConversationsWorkspace from "./ConversationsWorkspace";
 import type { ConversationFilter } from "./api";
 

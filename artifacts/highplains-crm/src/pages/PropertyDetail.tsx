@@ -4,9 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Edit, Plus, MessageSquare, Mail, CheckCircle2 } from "lucide-react";
+import { Edit, Plus, MessageSquare, CheckCircle2 } from "lucide-react";
 import { Link, useRoute } from "wouter";
-import CommunicationListTab from "@/components/CommunicationListTab";
 import ServiceChecklistPanel from "@/components/ServiceChecklistPanel";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -102,12 +101,6 @@ export default function PropertyDetail() {
             <TabsTrigger value="service-checklist" data-testid="tab-property-service-checklist">
               <CheckCircle2 className="w-4 h-4 mr-1" />
               Service Checklist
-            </TabsTrigger>
-          )}
-          {isAdminOrOffice && (
-            <TabsTrigger value="communications" data-testid="tab-property-communications">
-              <Mail className="w-4 h-4 mr-1" />
-              Communications
             </TabsTrigger>
           )}
         </TabsList>
@@ -223,13 +216,6 @@ export default function PropertyDetail() {
           </TabsContent>
         )}
 
-        {isAdminOrOffice && (
-          <TabsContent value="communications" className="space-y-4 mt-4">
-            <CommunicationListTab
-              queryKey={["/api/properties", property.id, "communications"]}
-            />
-          </TabsContent>
-        )}
       </Tabs>
     </div>
   );

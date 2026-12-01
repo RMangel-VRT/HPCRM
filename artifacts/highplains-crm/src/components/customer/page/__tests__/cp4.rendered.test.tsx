@@ -9,7 +9,6 @@ import { SectionTitle, PageEmptyState, displayStatus, DISPLAY_STATUSES, KNOWN_MO
 import ContactsPage, { allContactEmails, managerContactCompany } from "@/components/customer/pages/ContactsPage";
 import NotesPage from "@/components/customer/pages/NotesPage";
 import CustomerTicketsPage from "@/components/customer/pages/CustomerTicketsPage";
-import CommunicationListTab, { isLoggedComm, matchesCommChip } from "@/components/CommunicationListTab";
 import { dashboardNote, sortNotes } from "@/hooks/useCustomerNotes";
 import { formatCurrency } from "@/lib/currency";
 import { paginateRows, seasonText, summaryIdsForPage } from "@/components/customers/listSummary";
@@ -108,33 +107,6 @@ describe("notes", () => {
     await waitFor(() => expect(fx.api).toHaveBeenCalledWith("PATCH", "/api/notes/n1/pin", { pinned: true }, expect.objectContaining({ headers: { "X-Company-Id": "co" } })));
     await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ["/api/customers", "cu", "notes"] }));
     expect(spy).toHaveBeenCalledWith({ queryKey: ["/api/customers", "cu", "dashboard-activity"] });
-  });
-});
-
-describe("communications", () => {
-  it("logged predicate matches the server's", () => {
-    expect(isLoggedComm({})).toBe(true);
-    expect(isLoggedComm({ providerMessageId: "m" })).toBe(false);
-    expect(isLoggedComm({ deliveryProvider: "sendgrid" })).toBe(false);
-    expect(isLoggedComm({ automationRuleId: "r" })).toBe(false);
-    expect(isLoggedComm({ mailboxAccountId: "mb" })).toBe(false);
-    const out = { direction: "outbound" } as never;
-    expect(matchesCommChip(out, "from_us")).toBe(true);
-    expect(matchesCommChip(out, "from_them")).toBe(false);
-  });
-  it("renders thread rows, scoped request, chips, no type column", async () => {
-    const comms = [
-      { id: "m1", threadId: "t1", subject: "Gate code", direction: "inbound", contactName: "Lena", bodyText: "Hi there\nmore", createdAt: "2026-03-01T10:00:00Z", type: "email", status: "sent", mailboxAccountId: "mb" },
-      { id: "m2", threadId: "t1", subject: "Gate code", direction: "outbound", sentByName: "Sam", bodyText: "Reply", createdAt: "2026-03-02T10:00:00Z", type: "email", status: "sent", mailboxAccountId: "mb" },
-    ];
-    fx.api.mockImplementation(async (_m: string, url: string) => url.startsWith("/api/mailbox-accounts") ? ok([]) : ok({ data: comms, total: 2 }));
-    wrap(<CommunicationListTab queryKey={["/api/customers", "cu", "communications"]} customerId="cu" showLogButton={false} />);
-    expect(await screen.findByTestId("badge-thread-count-t1")).toBeTruthy();
-    expect(fx.api).toHaveBeenCalledWith("GET", expect.stringContaining("/api/customers/cu/communications"), undefined, expect.objectContaining({ headers: { "X-Company-Id": "co" } }));
-    expect(screen.queryByText(/^email$/)).toBeNull();
-    expect(screen.queryByTestId("button-log-new-comm")).toBeNull();
-    fireEvent.click(screen.getByTestId("chip-comm-logged"));
-    await waitFor(() => expect(fx.api).toHaveBeenCalledWith("GET", expect.stringContaining("source=logged"), undefined, expect.anything()));
   });
 });
 

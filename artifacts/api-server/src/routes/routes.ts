@@ -9016,24 +9016,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json(rollup);
   });
 
-  // GET /api/properties/:id/communications — list communications for a property
-  // The communications table has no propertyId column; returns all company communications
-  // that would be scoped to a property (empty until property linkage is added to schema).
-  app.get("/api/properties/:id/communications", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
-    const user = req.user as UserWithContext;
-    if (user.accessRole !== "admin" && user.accessRole !== "office") {
-      return res.status(403).send("Admin or office role required");
-    }
-    const filters: { type?: string; status?: string; fromDate?: string; toDate?: string } = {};
-    filters.type = communicationListFilter(req.query.type);
-    if (req.query.status) filters.status = req.query.status as string;
-    if (req.query.fromDate) filters.fromDate = req.query.fromDate as string;
-    if (req.query.toDate) filters.toDate = req.query.toDate as string;
-    // Communications table has no propertyId column; return empty array (property-level comm is a future schema enhancement)
-    res.json([]);
-  });
-  
   // Manually send "Work Completed" email for a ticket (completion protocol final step)
   app.post("/api/tickets/:id/send-completion-email", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
