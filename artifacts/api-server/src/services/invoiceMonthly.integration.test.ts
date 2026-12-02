@@ -108,6 +108,16 @@ describe("monthly contract billing mapping", () => {
   it("rejects overflow instead of rounding or truncating", () => {
     expect(() => classifyMonthlyRows([source({ amountCents: 2147483647 }), source({ paymentId: "other" })], new Map(), new Map())).toThrow(RangeError);
   });
+  it("hides only sole already-billed exclusions claimed by this same run", () => {
+    const p = classifyMonthlyRows([
+      source({ paymentId: "same" }), source({ paymentId: "other-month" }), source({ paymentId: "non-run" }),
+      source({ paymentId: "review", needsReview: true }),
+    ], new Map(), new Map([["same", "MA-1"], ["other-month", "MA-2"], ["non-run", "PR-3"], ["review", "MA-4"]]),
+    new Map(), new Set(["same", "review"]));
+    expect(p.groups).toHaveLength(0);
+    expect(p.exceptions.map(e => e.paymentId).sort()).toEqual(["non-run", "other-month", "review"]);
+    expect(p.exceptions.find(e => e.paymentId === "review")?.reasons).toEqual(["already_billed", "needs_review"]);
+  });
 });
 
 describe("monthly run database workflow", () => {

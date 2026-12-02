@@ -1,6 +1,6 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { customers, invoices, invoiceLines, invoiceComponentCategories, qboCustomerCache } from "@workspace/db";
-import { monthlyRunInput, componentCategoryInput, formatInvoiceNumber, parseInvoiceRecipients,
+import { customers, invoices, invoiceLines, invoiceComponentCategories } from "@workspace/db";
+import { monthlyRunInput, componentCategoryInput, formatInvoiceNumber,
   type MonthlyReadyLine, type MonthlyException, type MonthlyRunGroup, type MonthlyRunDto,
   type MonthlyCreateResult, type InvoiceCategory } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
@@ -11,6 +11,7 @@ import { monthAt, monthIndex } from "../lib/contractCenterService";
 import { invoicePayload, currentInvoiceRow } from "./invoiceReads";
 import { materializeMonthlyDraft } from "./invoices";
 import { InvoiceError } from "./invoiceErrors";
+import { loadInvoiceRecipients } from "./invoiceRecipients";
 
 type Reader = AppTransaction | typeof db;
 type ContractCategory = "grounds_contract" | "chemical_contract" | "snow_contract";
@@ -35,7 +36,8 @@ function total(lines: Array<{ amountCents: number }>) {
   return Number(sum);
 }
 export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: ReadonlyMap<string, ContractCategory>,
-  billed: ReadonlyMap<string, string>, recipients: ReadonlyMap<string, number> = new Map()) {
+  billed: ReadonlyMap<string, string>, recipients: ReadonlyMap<string, number> = new Map(),
+  sameRunPaymentIds: ReadonlySet<string> = new Set()) {
   const exceptions: MonthlyException[] = [], groups = new Map<string, MonthlyRunGroup>();
   const keys = new Map<string, Set<string>>();
   const conflictKey = (r: ContractRevenueRow) => JSON.stringify([r.customerId, r.component, r.month]);
@@ -53,9 +55,9 @@ export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: Readonl
     const reasons: MonthlyException["reasons"] = [];
     const category = monthlyCategory(row, choices);
     if (row.snowPricing === "time_and_materials" && (row.line === "snow" || category === "snow_contract")) continue;
-    // Informational exclusions take precedence over remediation.
+    // Claimed sources never become groups, but keep any independent remediation reason.
     if (billed.has(paymentId)) reasons.push("already_billed");
-    else if (row.status === "sent") reasons.push("unsigned");
+    if (row.status === "sent") reasons.push("unsigned");
     else {
       if ((keys.get(conflictKey(row))?.size ?? 0) > 1) reasons.push("schedule_conflict");
       if (!row.qboCustomerId) reasons.push("customer_unlinked");
@@ -63,6 +65,7 @@ export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: Readonl
       if (!category) reasons.push("category_missing");
     }
     if (reasons.length) {
+      if (reasons.length === 1 && reasons[0] === "already_billed" && sameRunPaymentIds.has(paymentId)) continue;
       exceptions.push({ ...source, reasons, ...(billed.has(paymentId) ? { invoiceNumber: billed.get(paymentId) } : {}) });
       continue;
     }
@@ -84,26 +87,26 @@ export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: Readonl
   }
   return { groups: [...groups.values()], exceptions };
 }
-async function sourceProjection(reader: Reader, companyId: string, month: string) {
+async function sourceProjection(reader: Reader, companyId: string, month: string, hideSameRun = false) {
   // Same reader and exact month as Contract Center. Sent rows are requested only for this exception projection.
   const rows = await loadContractRevenueRows(reader, companyId, month, month, undefined, true);
   const choices = await reader.select().from(invoiceComponentCategories).where(eq(invoiceComponentCategories.companyId, companyId));
   const sourceIds = rows.map(r => r.paymentId);
-  const existing = sourceIds.length ? await reader.select({ sourceId: invoiceLines.sourceId, prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq })
+  const existing = sourceIds.length ? await reader.select({ sourceId: invoiceLines.sourceId, prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq,
+    kind: invoices.kind, month: invoices.periodMonth })
     .from(invoiceLines).innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)))
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.sourceType, "term_billing_month"),
       eq(invoiceLines.live, true), inArray(invoiceLines.sourceId, sourceIds))) : [];
-  const recipients = await reader.select({ id: customers.id, email: qboCustomerCache.email }).from(customers)
-    .leftJoin(qboCustomerCache, and(eq(qboCustomerCache.companyId, companyId), eq(qboCustomerCache.qboId, customers.qboCustomerId)))
-    .where(eq(customers.companyId, companyId));
+  const recipients = await loadInvoiceRecipients(reader, companyId);
   return classifyMonthlyRows(rows, new Map(choices.map(c => [c.component, c.category])),
     new Map(existing.map(e => [e.sourceId!, formatInvoiceNumber(e.prefix, e.seq)])),
-    new Map(recipients.map(c => [c.id, parseInvoiceRecipients(c.email).length])));
+    new Map([...recipients].map(([id, value]) => [id, value.defaultTo.length])),
+    new Set(hideSameRun ? existing.filter(e => e.kind === "monthly" && e.month === month).map(e => e.sourceId!) : []));
 }
 export async function previewMonthlyRun(companyId: string, rawMonth: string): Promise<MonthlyRunDto> {
   const { month } = monthlyRunInput.parse({ month: rawMonth });
   return db.transaction(async tx => {
-    const projection = await sourceProjection(tx, companyId, month);
+    const projection = await sourceProjection(tx, companyId, month, true);
     const records = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
       eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month), inArray(invoices.status, ["draft", "issued"]), currentInvoiceRow()));
     const details = [];

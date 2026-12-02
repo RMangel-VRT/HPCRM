@@ -5,6 +5,40 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface InvoiceTestRecipients {
+  /**
+   * @minItems 1
+   * @maxItems 5
+   */
+  to: string[];
+}
+
+export interface InvoiceTestReceipt {
+  ok: boolean;
+  number: string;
+  to: string[];
+}
+
+export interface MonthlyInvoiceSendRow {
+  id: string;
+  number: string;
+  customerId: string;
+  customerName: string;
+  amountCents: number;
+  contractName: string;
+  defaultTo: string[];
+  billingCustomerId: string;
+  billingCustomerName: string;
+  sendMonthlyStatement: boolean;
+  deliveryState: string;
+  /** @nullable */
+  lastSentAt: string | null;
+  /** @nullable */
+  blocked: string | null;
+  /** @nullable */
+  lastError: string | null;
+}
+
 export type RfpActionMessageParams = { [key: string]: string | number };
 
 export interface RfpActionMessage {
@@ -3328,6 +3362,13 @@ export interface OwnerResponseTicket {
   followUpNote?: string | null;
   [key: string]: unknown;
 }
+
+export type GetMonthlyInvoiceSendListParams = {
+  /**
+   * @pattern ^\d{4}-\d{2}-01$
+   */
+  month: string;
+};
 
 export type ListSnowStormsParams = {
   /**

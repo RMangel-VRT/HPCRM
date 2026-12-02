@@ -32,3 +32,10 @@ export interface MonthlyRunDto {
 export interface MonthlyCreateResult {
   created: number; skipped: number; waiting: number; errors: Array<{ customerId: string; error: string }>;
 }
+/** Review projection only: never composes HTML or reads/renders PDFs. */
+export interface MonthlySendListRow {
+  id: string; number: string; customerId: string; customerName: string; amountCents: number;
+  contractName: string; defaultTo: string[]; billingCustomerId: string; billingCustomerName: string;
+  sendMonthlyStatement: boolean; deliveryState: string; lastSentAt: string | null;
+  blocked: string | null; lastError: string | null;
+}

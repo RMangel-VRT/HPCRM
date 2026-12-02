@@ -5,6 +5,18 @@ description: Uploaded draft, locked business decisions, superseded invoice plans
 
 ## Current direction — November 25, 2026
 
+Monthly billing review batches remain browser-orchestrated. Do not promise that
+queued invoices continue sending after the page closes or introduce a background
+queue to make that promise true.
+
+**Why:** The approved review mockup contains an illustrative note claiming the
+batch runs on the server, but the governing brief explicitly excludes a server
+queue and requires bounded client requests plus leave/reload warnings. Individual
+accepted requests retain the existing durable send/push recovery protections.
+
+**How to apply:** Preserve the distinction between in-flight request recovery and
+not-yet-started batch work in UI warnings, reports and later billing changes.
+
 Change-order accounting and job lifecycle have different revision semantics.
 The billing difference counts the newest active composition of each invoice
 number once, including a revision draft instead of its issued predecessor.

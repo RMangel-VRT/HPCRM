@@ -7,6 +7,65 @@
  */
 import * as zod from "zod";
 
+export const getMonthlyInvoiceSendListQueryMonthRegExp = new RegExp(
+  "^\\d{4}-\\d{2}-01$",
+);
+
+export const GetMonthlyInvoiceSendListQueryParams = zod.object({
+  month: zod.coerce.string().regex(getMonthlyInvoiceSendListQueryMonthRegExp),
+});
+
+export const GetMonthlyInvoiceSendListHeader = zod.object({
+  "X-Company-Id": zod.string(),
+});
+
+export const GetMonthlyInvoiceSendListResponseItem = zod.object({
+  id: zod.string(),
+  number: zod.string(),
+  customerId: zod.string(),
+  customerName: zod.string(),
+  amountCents: zod.number(),
+  contractName: zod.string(),
+  defaultTo: zod.array(zod.string()),
+  billingCustomerId: zod.string(),
+  billingCustomerName: zod.string(),
+  sendMonthlyStatement: zod.boolean(),
+  deliveryState: zod.string(),
+  lastSentAt: zod.string().nullable(),
+  blocked: zod.string().nullable(),
+  lastError: zod.string().nullable(),
+});
+export const GetMonthlyInvoiceSendListResponse = zod.array(
+  GetMonthlyInvoiceSendListResponseItem,
+);
+
+export const sendInvoiceTestPathIdMax = 200;
+
+export const SendInvoiceTestParams = zod.object({
+  id: zod.coerce.string().min(1).max(sendInvoiceTestPathIdMax),
+});
+
+export const SendInvoiceTestHeader = zod.object({
+  "X-Company-Id": zod.string(),
+});
+
+export const sendInvoiceTestBodyToItemMax = 254;
+
+export const sendInvoiceTestBodyToMax = 5;
+
+export const SendInvoiceTestBody = zod.object({
+  to: zod
+    .array(zod.string().email().max(sendInvoiceTestBodyToItemMax))
+    .min(1)
+    .max(sendInvoiceTestBodyToMax),
+});
+
+export const SendInvoiceTestResponse = zod.object({
+  ok: zod.literal(true),
+  number: zod.string(),
+  to: zod.array(zod.string()),
+});
+
 export const GetRfpBoardHeader = zod.object({
   "X-Company-Id": zod.string(),
 });

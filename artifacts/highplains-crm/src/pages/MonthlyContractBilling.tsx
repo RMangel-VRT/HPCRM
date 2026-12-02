@@ -2,7 +2,7 @@ import { Fragment, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Redirect } from "wouter";
-import { AlertTriangle, Check, ChevronDown, ChevronRight, Info, Mail, RotateCw, Send, Upload } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronRight, Info, RotateCw, Upload } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
@@ -11,17 +11,19 @@ import { formatCents } from "@/lib/hardscapeCatalog";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { IntegrityBanner } from "@/components/contracts/IntegrityPanel";
 import { useContractIntegrity } from "@/components/contracts/contractIntegrity";
 import { InvoicingLayout } from "@/components/invoices/InvoicingRail";
 import { Pill } from "@/components/invoices/InvoiceStatusPill";
 import { InvoiceTableSkeleton } from "@/components/invoices/InvoiceTable";
+import { ReviewSend, SEND_CONCURRENCY } from "@/components/invoices/monthlySend/ReviewSend";
+import { useBatchLeaveGuard } from "@/components/invoices/monthlySend/useBatchLeaveGuard";
+import { runPool } from "@/components/invoices/monthlySend/sendModel";
 import {
   INVOICES_API, INVOICING_BASE, INVOICING_MONTHLY_RUN_PATH, MONTHLY_RUN_API, QBO_CUSTOMERS_PATH, invoiceEditorPath, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend,
   monthlyRunKeys, nextMonthStart, pushErrorText, storeInvoiceDetail, useCompanyGuard, useInvoiceCenterFeature, type InvoiceDetailDto,
 } from "@/lib/invoices";
-import type { InvoiceSendPreviewDto, MonthlyCreateResult, MonthlyException, MonthlyRunDto, MonthlyRunGroup } from "@shared/schema";
+import type { MonthlyCreateResult, MonthlyException, MonthlyRunDto, MonthlyRunGroup } from "@shared/schema";
 
 const PICKABLE = ["grounds_contract", "chemical_contract", "snow_contract"] as const;
 type Pickable = typeof PICKABLE[number];
@@ -77,12 +79,12 @@ function createErrorText(error: string, t: (k: string, o?: Record<string, unknow
   return known === t("invoiceCenter.errors.generic") ? error : known;
 }
 
+/** 1 review → 2 create drafts → 3 push → 4 send (every invoice issued). */
 export function currentStep(run: MonthlyRunDto): 1 | 2 | 3 | 4 {
   const drafts = run.invoices.filter((i) => i.status === "draft").length;
-  const unsent = run.invoices.filter((i) => i.status === "issued" && i.deliveryState !== "sent").length;
   if (run.groups.length > 0 && run.invoices.length === 0) return 1;
-  if (drafts > 0 || run.groups.length > 0) return 2;
-  if (unsent > 0) return 3;
+  if (run.groups.length > 0) return 2;
+  if (drafts > 0) return 3;
   return run.invoices.length ? 4 : 1;
 }
 
@@ -98,12 +100,12 @@ export default function MonthlyContractBillingPage() {
   }
   return (
     <InvoicingLayout key={`${companyId}:${userId}`} activeKey="monthly_run" companyId={companyId} userId={userId}>
-      <MonthlyRun companyId={companyId} userId={userId} owner={isOwner(user.activeRole)} />
+      <MonthlyRun companyId={companyId} userId={userId} owner={isOwner(user.activeRole)} userEmail={(user as { email?: string | null }).email ?? ""} />
     </InvoicingLayout>
   );
 }
 
-function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: string; owner: boolean }) {
+function MonthlyRun({ companyId, userId, owner, userEmail }: { companyId: string; userId: string; owner: boolean; userEmail: string }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
   const { toast } = useToast();
@@ -111,10 +113,12 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
   const [month, setMonth] = useState(() => nextMonthStart());
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
-  const [busy, setBusy] = useState<null | "create" | "push" | "send" | "prepare">(null);
+  const [busy, setBusy] = useState<null | "create" | "push">(null);
+  const [sendRunning, setSendRunning] = useState(false);
+  const [sendDone, setSendDone] = useState(false);
+  const leaveGuard = useBatchLeaveGuard(busy === "push" || sendRunning);
   const [notice, setNotice] = useState<string | null>(null);
   const [createErrors, setCreateErrors] = useState<MonthlyCreateResult["errors"]>([]);
-  const [sendPlan, setSendPlan] = useState<null | { items: { invoice: InvoiceDetailDto; to: string[]; skip: string | null }[] }>(null);
 
   const key = monthlyRunKeys.run(companyId, userId, month);
   const run = useQuery<MonthlyRunDto>({
@@ -142,6 +146,7 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
 
   async function createDrafts() {
     const captured = companyId;
+    if (!same(captured)) return;
     setBusy("create"); setNotice(null); setCreateErrors([]);
     try {
       const r = await invoiceSend<MonthlyCreateResult>("POST", MONTHLY_RUN_API, captured, { month });
@@ -157,6 +162,7 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
   }
 
   async function pushOne(inv: InvoiceDetailDto, captured: string): Promise<boolean> {
+    if (!same(captured)) return false;
     setOutcome(inv.id, { state: "working" });
     try {
       const d = await invoiceSend<InvoiceDetailDto>("POST", `${INVOICES_API}/${encodeURIComponent(inv.id)}/push`, captured, { acknowledgeWarnings: false });
@@ -169,67 +175,27 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
       setOpen((p) => ({ ...p, [`i:${inv.id}`]: true }));
     }
     void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(captured, userId, inv.id) });
-    await refresh();
     return true;
   }
 
   async function pushAll() {
-    if (!data) return;
+    if (!data || !same(companyId)) return;
     const captured = companyId;
     const drafts = data.invoices.filter((i) => i.status === "draft");
     setBusy("push"); setNotice(null);
-    for (const inv of drafts) { if (!(await pushOne(inv, captured))) return; }
-    if (same(captured)) setBusy(null);
+    // E: four in flight, each row updates as it lands, one refresh at the end.
+    await runPool(drafts, SEND_CONCURRENCY, async (inv) => { await pushOne(inv, captured); }, () => same(captured));
+    if (!same(captured)) return;
+    setBusy(null);
+    await refresh();
   }
   async function retry(inv: InvoiceDetailDto) {
     const captured = companyId;
     setBusy("push");
     await pushOne(inv, captured);
-    if (same(captured)) setBusy(null);
-  }
-
-  /** Reads every send preview first so the confirmation lists the real recipients. */
-  async function prepareSend() {
-    if (!data) return;
-    const captured = companyId;
-    setBusy("prepare");
-    const items: { invoice: InvoiceDetailDto; to: string[]; skip: string | null }[] = [];
-    for (const inv of data.invoices.filter((i) => i.status === "issued" && i.deliveryState !== "sent")) {
-      try {
-        const p = await invoiceGet<InvoiceSendPreviewDto>(`${INVOICES_API}/${encodeURIComponent(inv.id)}/send-preview`, captured);
-        if (!same(captured)) return;
-        const alreadySent = p.history.some((h) => h.status === "sent");
-        items.push({ invoice: inv, to: p.defaultTo, skip: p.blocked ? t(`invoiceCenter.errors.send.${p.blocked}`)
-          : alreadySent ? t("invoiceCenter.monthly.alreadySent") : p.defaultTo.length ? null : t("invoiceCenter.monthly.noRecipients") });
-      } catch (e) {
-        if (!same(captured)) return;
-        items.push({ invoice: inv, to: [], skip: invoiceErrorMessage(e, t) });
-      }
-    }
+    if (!same(captured)) return;
     setBusy(null);
-    setSendPlan({ items });
-  }
-
-  async function sendConfirmed() {
-    if (!sendPlan) return;
-    const captured = companyId;
-    const items = sendPlan.items.filter((i) => !i.skip);
-    setSendPlan(null); setBusy("send");
-    for (const { invoice, to } of items) {
-      setOutcome(invoice.id, { state: "working" });
-      try {
-        await invoiceSend("POST", `${INVOICES_API}/${encodeURIComponent(invoice.id)}/send`, captured, { to });
-        if (!same(captured)) return;
-        setOutcome(invoice.id, { state: "ok" });
-      } catch (e) {
-        if (!same(captured)) return;
-        setOutcome(invoice.id, { state: "error", message: invoiceErrorMessage(e, t, invoice.invoicePrefix) });
-        setOpen((p) => ({ ...p, [`i:${invoice.id}`]: true }));
-      }
-      void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(captured, userId, invoice.id) });
-      await refresh();
-    }
-    if (same(captured)) setBusy(null);
+    await refresh();
   }
 
   const head = (
@@ -239,7 +205,7 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
         <h1 className="mt-0.5 text-2xl font-semibold tracking-tight" data-testid="text-invoicing-title">{t("invoiceCenter.monthly.title")}</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">{t("invoiceCenter.monthly.sub")}</p>
       </div>
-      <Select value={month} onValueChange={(v) => { setMonth(v); setOutcomes({}); setCreateErrors([]); setOpen({}); setNotice(null); }} disabled={!!busy}>
+      <Select value={month} onValueChange={(v) => { setMonth(v); setOutcomes({}); setCreateErrors([]); setOpen({}); setNotice(null); }} disabled={!!busy || sendRunning}>
         <SelectTrigger className="h-8 w-48 text-sm" aria-label={t("invoiceCenter.monthly.month")} data-testid="select-run-month"><SelectValue /></SelectTrigger>
         <SelectContent>{months.map((m) => <SelectItem key={m} value={m} data-testid={`option-month-${m}`}>{monthLabel(m, lang)}</SelectItem>)}</SelectContent>
       </Select>
@@ -257,11 +223,13 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
   );
 
   const step = currentStep(data);
+  // H is owned by the server projection; render its exceptions as given.
+  const exceptions = data.exceptions;
+  const anyIssued = data.invoices.some((i) => i.status === "issued");
   const draftCount = data.invoices.filter((i) => i.status === "draft").length;
-  const sendable = data.invoices.filter((i) => i.status === "issued" && i.deliveryState !== "sent").length;
-  const attention = data.exceptions.filter((e) => e.reasons.some((r) => r === "customer_unlinked" || r === "needs_review" || r === "category_missing"));
-  const info = data.exceptions.length - attention.length;
-  const unsorted = data.exceptions.filter((e) => e.reasons.includes("category_missing"));
+  const attention = exceptions.filter((e) => e.reasons.some((r) => r === "customer_unlinked" || r === "needs_review" || r === "category_missing"));
+  const info = exceptions.length - attention.length;
+  const unsorted = exceptions.filter((e) => e.reasons.includes("category_missing"));
   const mon = monthLabel(month, lang);
   const steps = [t("invoiceCenter.monthly.steps.review"), t("invoiceCenter.monthly.steps.create"), t("invoiceCenter.monthly.steps.push"), t("invoiceCenter.monthly.steps.send")];
   const [yy, mm] = month.split("-").map(Number);
@@ -272,9 +240,9 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
       {head}
       <ol className="grid gap-2 sm:grid-cols-4" aria-label={t("invoiceCenter.monthly.stepsLabel")} data-testid="list-run-steps">
         {steps.map((s, i) => {
-          const n = i + 1; const done = n < step || step === 4 && n === 4; const cur = n === step && step !== 4;
+          const n = i + 1; const done = n < step || (n === 4 && step === 4 && sendDone); const cur = n === step;
           return (
-            <li key={s} aria-current={cur ? "step" : undefined} data-testid={`step-${n}`} data-state={done ? "done" : cur ? "current" : "todo"}
+            <li key={s} aria-current={cur ? "step" : undefined} data-testid={`step-${n}`} data-state={done ? "done" : cur ? "current" : "todo"} data-current={cur ? "true" : undefined}
               className={cn("flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
                 done ? "border-[hsl(var(--success)/0.3)] bg-[hsl(var(--success)/0.06)]" : cur ? "border-[hsl(var(--rail-active-icon))] bg-[hsl(var(--rail-active-icon))]/10 font-semibold" : "bg-card text-muted-foreground")}>
               <span className="tabular-nums">{done ? <Check aria-hidden className="h-3.5 w-3.5 text-[hsl(var(--success))]" /> : `${n}.`}</span>{s}
@@ -300,29 +268,24 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
 
       <IntegrityBanner data={integrity.data} isError={integrity.isError} retrying={integrity.isFetching} onRetry={() => void integrity.refetch()} />
 
-      {(data.exceptions.length > 0 || data.snowTmCount > 0) && (
-        <ExceptionsPanel exceptions={data.exceptions} unsorted={unsorted} snowTm={data.snowTmCount} owner={owner} companyId={companyId}
+      {(exceptions.length > 0 || data.snowTmCount > 0) && (
+        <ExceptionsPanel exceptions={exceptions} unsorted={unsorted} snowTm={data.snowTmCount} owner={owner} companyId={companyId}
           lang={lang} onChanged={refresh} same={same} />
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3" data-testid="run-actions">
         {data.groups.length > 0 && (
-          <Button size="sm" onClick={() => void createDrafts()} disabled={!!busy} data-testid="button-create-drafts">
+          <Button size="sm" onClick={() => void createDrafts()} disabled={!!busy || sendRunning} data-testid="button-create-drafts">
             {busy === "create" ? t("invoiceCenter.monthly.creating") : t("invoiceCenter.monthly.create", { count: data.groups.length })}
           </Button>
         )}
         {draftCount > 0 && (
-          <Button size="sm" variant={data.groups.length ? "outline" : "default"} onClick={() => void pushAll()} disabled={!!busy} data-testid="button-push-all">
+          <Button size="sm" variant={data.groups.length ? "outline" : "default"} onClick={() => void pushAll()} disabled={!!busy || sendRunning} data-testid="button-push-all">
             <Upload className="mr-1 h-3.5 w-3.5" />{busy === "push" ? t("invoiceCenter.monthly.pushing") : t("invoiceCenter.monthly.pushAll", { count: draftCount })}
           </Button>
         )}
-        {sendable > 0 && (
-          <Button size="sm" variant={draftCount ? "outline" : "default"} onClick={() => void prepareSend()} disabled={!!busy} data-testid="button-send-all">
-            <Send className="mr-1 h-3.5 w-3.5" />{busy === "prepare" ? t("invoiceCenter.monthly.checkingRecipients") : busy === "send" ? t("invoiceCenter.monthly.sending") : t("invoiceCenter.monthly.sendAll", { count: sendable })}
-          </Button>
-        )}
         <span className="text-xs text-muted-foreground" data-testid="text-run-hint">
-          {notice ?? (step === 2 ? t("invoiceCenter.monthly.pushHint") : step === 4 ? t("invoiceCenter.monthly.allSent", { month: mon }) : "")}
+          {notice ?? (step === 2 ? t("invoiceCenter.monthly.pushHint") : step === 4 && sendDone ? t("invoiceCenter.monthly.allSent", { month: mon }) : "")}
         </span>
       </div>
 
@@ -344,6 +307,11 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
         </div>
       )}
 
+      {anyIssued && (
+        <ReviewSend key={month} companyId={companyId} userId={userId} month={month} monthName={monthLabel(month, lang, "long").split(" ")[0]} lang={lang}
+          userEmail={userEmail} same={same} onRefresh={refresh} externalBusy={!!busy} onRunningChange={setSendRunning} onDoneChange={setSendDone} />
+      )}
+
       <div className="mt-3 overflow-x-auto rounded-md border bg-card">
         {rows.length === 0 ? (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground" data-testid="empty-monthly-run">{t("invoiceCenter.monthly.empty", { month: mon })}</p>
@@ -363,7 +331,7 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
             <tbody>
               {rows.map((r) => (
                 <RunRowView key={r.key} row={r} open={!!open[r.key]} onToggle={() => setOpen((p) => ({ ...p, [r.key]: !p[r.key] }))}
-                  outcome={r.invoice ? outcomes[r.invoice.id] : undefined} lang={lang} busy={!!busy} month={month}
+                  outcome={r.invoice ? outcomes[r.invoice.id] : undefined} lang={lang} busy={!!busy || sendRunning} month={month}
                   onRetry={r.invoice ? () => void retry(r.invoice) : undefined} />
               ))}
             </tbody>
@@ -371,33 +339,8 @@ function MonthlyRun({ companyId, userId, owner }: { companyId: string; userId: s
         )}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("invoiceCenter.monthly.safeNote")}</p>
+      {leaveGuard}
 
-      <Dialog open={!!sendPlan} onOpenChange={(o) => { if (!o) setSendPlan(null); }}>
-        <DialogContent className="max-w-lg" data-testid="dialog-confirm-send">
-          <DialogHeader>
-            <DialogTitle>{t("invoiceCenter.monthly.confirmTitle", { count: sendPlan?.items.filter((i) => !i.skip).length ?? 0 })}</DialogTitle>
-            <DialogDescription>{t("invoiceCenter.monthly.confirmBody")}</DialogDescription>
-          </DialogHeader>
-          <ul className="max-h-72 divide-y overflow-y-auto rounded-md border text-sm">
-            {sendPlan?.items.map(({ invoice, to, skip }) => (
-              <li key={invoice.id} className="px-3 py-2" data-testid={`confirm-send-${invoice.id}`}>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="font-medium">{invoice.number} · {invoice.customerName}</span>
-                  {skip && <span className="text-[11px] font-medium text-[hsl(var(--est-warn))]">{t("invoiceCenter.monthly.skipped")}</span>}
-                </div>
-                {skip ? <p className="text-xs text-muted-foreground">{skip}</p>
-                  : <p className="flex items-center gap-1 text-xs text-muted-foreground"><Mail aria-hidden className="h-3 w-3" />{to.join(", ")}</p>}
-              </li>
-            ))}
-          </ul>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setSendPlan(null)} data-testid="button-cancel-send">{t("qboSetup.cancel")}</Button>
-            <Button disabled={!sendPlan?.items.some((i) => !i.skip)} onClick={() => void sendConfirmed()} data-testid="button-confirm-send">
-              <Send className="mr-1 h-3.5 w-3.5" />{t("invoiceCenter.monthly.confirmSend")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

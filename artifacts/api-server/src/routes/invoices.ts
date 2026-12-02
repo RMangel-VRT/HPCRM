@@ -1,6 +1,6 @@
 import { Router, type Express, type RequestHandler } from "express";
 import { z } from "zod/v4";
-import { CreateInvoiceSupplementBody, ListInvoiceChangeOrdersResponse } from "@workspace/api-zod";
+import { CreateInvoiceSupplementBody, ListInvoiceChangeOrdersResponse, GetMonthlyInvoiceSendListResponse, SendInvoiceTestResponse } from "@workspace/api-zod";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
    reorderInvoiceLinesSchema, cancelInvoiceSchema, isInvoiceCatalogLineBody, replaceInvoiceLineSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
@@ -16,7 +16,8 @@ import { updateQboInvoice, acknowledgeInvoiceDrift } from "../services/invoiceQb
 import { paymentPullStatus, pullPayments, requestPaymentRefresh } from "../services/invoicePayments";
 import { acknowledgeInvoiceDriftSchema, refreshInvoicePaymentsSchema } from "@workspace/db/invoice-contracts";
 import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
-import { emailInvoice, previewInvoiceEmail } from "../services/invoiceEmail";
+import { emailInvoice, previewInvoiceEmail, testInvoiceEmail } from "../services/invoiceEmail";
+import { monthlySendList } from "../services/invoiceMonthlySendList";
 import { previewEstimateRates } from "../services/estimateRates";
 import { listInvoicePickerPlants } from "../services/invoicePicker";
 import { estimateQuickCatalog } from "../services/estimateQuickItems";
@@ -132,6 +133,9 @@ export function registerInvoiceRoutes(app: Express) {
   router.get("/runs/monthly", handle(async (req, res) => {
     res.json(await previewMonthlyRun((req.user as UserWithContext).activeCompanyId, monthlyRunInput.parse(req.query).month));
   }));
+  router.get("/runs/monthly/send-list", handle(async (req, res) => {
+    res.json(GetMonthlyInvoiceSendListResponse.parse(await monthlySendList((req.user as UserWithContext).activeCompanyId, monthlyRunInput.parse(req.query).month)));
+  }));
   router.post("/runs/monthly", handle(async (req, res) => {
     const u = req.user as UserWithContext;
     res.json(await createMonthlyRun(u.activeCompanyId, u.id, monthlyRunInput.parse(req.body)));
@@ -194,6 +198,9 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.post("/:id/send", handle(async (req, res) => {
     res.json(await emailInvoice(req.user as UserWithContext, path.parse(req.params).id, req.body));
+  }));
+  router.post("/:id/send-test", handle(async (req, res) => {
+    res.json(SendInvoiceTestResponse.parse(await testInvoiceEmail(req.user as UserWithContext, path.parse(req.params).id, req.body)));
   }));
   router.get("/:id/pdf", handle(async (req, res) => {
     const result = await renderInvoicePdf((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id);

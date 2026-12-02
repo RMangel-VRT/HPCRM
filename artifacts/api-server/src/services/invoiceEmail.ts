@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
-import { communications, customers, invoices, invoiceSends, invoiceEvents, invoiceQboPushes, qboCustomerCache, tickets, invoiceLines, type Invoice } from "@workspace/db";
-import { invoiceEmailInput, invoiceEmailPreviewInput, parseInvoiceRecipients, formatInvoiceNumber,
+import { communications, customers, invoices, invoiceSends, invoiceEvents, invoiceQboPushes, tickets, invoiceLines, type Invoice } from "@workspace/db";
+import { invoiceEmailInput, invoiceEmailPreviewInput, invoiceEmailTestInput, formatInvoiceNumber,
   type InvoiceSendDto, type InvoiceSendPreviewDto } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
 import { db, type AppTransaction } from "../db";
@@ -16,6 +16,8 @@ import { loadEmailCompany } from "./outgoingEmail/company";
 import { buildInvoiceEmail, invoiceEmailFilename } from "./outgoingEmail/invoiceEmail";
 import { companyDateString } from "../lib/companyDay";
 import { assertNoOpenRevision } from "./invoicePushGuard";
+import { loadInvoiceRecipients } from "./invoiceRecipients";
+import { invoiceContractNames } from "./invoiceContractNames";
 
 const dependencies = { send: sendEmail, storage: issuedInvoicePdfs, senders: visibleEstimateSenders };
 const scope = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
@@ -53,10 +55,12 @@ async function compose(tx: AppTransaction, invoice: Invoice, input: { subject?: 
     .where(and(eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoice.id),
       eq(invoiceEvents.kind, "monthly_sources_added"))).orderBy(invoiceEvents.createdAt, invoiceEvents.id) : [];
   const names = monthlyEvents.flatMap(e => {
-    const detail = e.detail as { contractNames?: unknown } | null;
+    const detail = e.detail as { contractNames?: unknown; contracts?: { seasonLabel?: string }[] } | null;
+    if (detail?.contracts?.length) return detail.contracts.flatMap(c => c.seasonLabel ? [c.seasonLabel] : []);
     return Array.isArray(detail?.contractNames) ? detail.contractNames.filter((n): n is string => typeof n === "string") : [];
   });
-  const contractName = monthlyLines.length ? [...new Set(names.length ? names : monthlyLines.map(l => l.sourceLabel).filter(Boolean))].join("; ") : undefined;
+  const contractName = monthlyLines.length ? invoiceContractNames(names.length ? names :
+    monthlyLines.flatMap(l => l.sourceLabel ? [l.sourceLabel] : [])) : undefined;
   const paymentOf = invoice.kind === "monthly" && invoice.periodMonth
     ? `your ${new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(new Date(`${invoice.periodMonth}T12:00:00Z`))} payment`
     : undefined;
@@ -74,18 +78,40 @@ export async function previewInvoiceEmail(user: UserWithContext, id: string, bod
   return db.transaction(async tx => {
     const invoice = requireInvoice((await tx.select().from(invoices).where(scope(companyId, id)))[0]);
     const job = await compose(tx, invoice, input, deps);
-    const [cached] = job.customer.qboCustomerId ? await tx.select({ email: qboCustomerCache.email }).from(qboCustomerCache)
-      .where(and(eq(qboCustomerCache.companyId, companyId), eq(qboCustomerCache.qboId, job.customer.qboCustomerId))) : [];
+    const recipients = (await loadInvoiceRecipients(tx, companyId, [invoice.customerId])).get(invoice.customerId)!;
     const history = await tx.select({ id: invoiceSends.id, toAddresses: invoiceSends.toAddresses, subject: invoiceSends.subject,
       status: invoiceSends.status, sentAt: invoiceSends.sentAt, createdAt: invoiceSends.createdAt, sentById: invoiceSends.sentById,
       communicationId: invoiceSends.communicationId }).from(invoiceSends).where(attempts(companyId, id))
       .orderBy(desc(invoiceSends.createdAt), desc(invoiceSends.id));
     const claim = history.find(h => h.status === "pending" || h.status === "uncertain");
-    return { ...job.rendered, defaultTo: parseInvoiceRecipients(cached?.email),
+    return { ...job.rendered, defaultTo: recipients.defaultTo,
       sender: (await approvedSender(user, deps))?.emailAddress ?? null, attachment: { ...job.attachment, size: job.pdf.length },
       history: JSON.parse(JSON.stringify(history)) as InvoiceSendDto[],
       blocked: claim ? claim.status === "uncertain" ? "INVOICE_EMAIL_DELIVERY_UNCERTAIN" : "INVOICE_EMAIL_IN_PROGRESS" : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
+/** Deliberately independent of delivery claims and customer communication history.
+ * The same composer, frozen PDF and approved mailbox are used, but only a test event is written. */
+export async function testInvoiceEmail(user: UserWithContext, id: string, body: unknown, deps = dependencies) {
+  const { to } = invoiceEmailTestInput.parse(body), companyId = user.activeCompanyId;
+  const mailbox = await approvedSender(user, deps);
+  if (!mailbox) throw new InvoiceError(403, "INVOICE_EMAIL_MAILBOX_UNAVAILABLE");
+  const job = await db.transaction(async tx => {
+    const invoice = requireInvoice((await tx.select().from(invoices).where(scope(companyId, id)))[0]);
+    return { ...await compose(tx, invoice, {}, deps), revision: invoice.revision,
+      number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq) };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  if (!await approvedSender(user, deps, mailbox.id)) throw new InvoiceError(403, "INVOICE_EMAIL_MAILBOX_UNAVAILABLE");
+  try {
+    await deps.send(mailbox.id, { to, subject: `[Test] ${job.rendered.subject}`,
+      bodyHtml: job.rendered.html, bodyText: job.rendered.text,
+      attachments: [{ filename: job.attachment.filename, mimeType: "application/pdf", content: job.pdf }] }, createGmailMessageId());
+  } catch {
+    throw new InvoiceError(502, "INVOICE_EMAIL_FAILED");
+  }
+  await db.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: job.revision,
+    kind: "test_sent", actorId: user.id, detail: { to } });
+  return { ok: true as const, number: job.number, to };
 }
 /** Same fixed definitive rejection list as estimate sending; arbitrary network failures are uncertain. */
 export function definitiveInvoiceEmailFailure(error: unknown) {

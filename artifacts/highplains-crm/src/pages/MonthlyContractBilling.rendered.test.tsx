@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
@@ -91,7 +91,8 @@ const calls = (m: string, u: string) => fx.request.mock.calls.filter((c) => c[0]
 describe("IC7 monthly contract billing", () => {
   it("adds a Runs rail group and labels months by calendar", () => {
     const s = invoicingRailSections((k) => k, { drafts: 0, billing: 0 });
-    expect(s.find((x) => x.label === "invoiceCenter.rail.runs")?.items.map((i) => i.href)).toEqual(["/dashboard/invoicing/runs/monthly"]);
+    // Statements also lives in Runs; this regression owns the monthly entry.
+    expect(s.find((x) => x.label === "invoiceCenter.rail.runs")?.items.map((i) => i.href)).toContain("/dashboard/invoicing/runs/monthly");
     expect(monthLabel("2026-12-01", "en")).toBe("December 2026");
   });
 
@@ -188,34 +189,6 @@ describe("IC7 monthly contract billing", () => {
     fireEvent.click(screen.getByTestId("button-retry-i:i2"));
     await waitFor(() => expect(screen.getByTestId("status-run-i:i2").textContent).toBe("In QuickBooks"));
     expect(screen.queryByTestId("error-run-i:i2")).toBeNull();
-  });
-
-  it("confirms real recipients before sending and skips uncertain or already-sent invoices", async () => {
-    const sentIds: string[] = [];
-    const preview = (over: Record<string, unknown>) => ({ subject: "s", html: "", text: "", defaultTo: ["ap@aspen.test"], sender: null,
-      attachment: { filename: "a.pdf", size: 1 }, history: [], blocked: null, ...over });
-    map = { ...base,
-      "GET /api/invoices/runs/monthly": () => run({ groups: [], exceptions: [], snowTmCount: 0, invoices: [
-        inv({ id: "i1", status: "issued", deliveryState: sentIds.includes("i1") ? "sent" : "not_sent" }),
-        inv({ id: "i2", number: "MA-1048", status: "issued" }),
-        inv({ id: "i3", number: "MA-1049", status: "issued", deliveryState: "sent" }),
-      ] }),
-      "GET /api/invoices/i1/send-preview": preview({}),
-      "GET /api/invoices/i2/send-preview": preview({ blocked: "INVOICE_EMAIL_DELIVERY_UNCERTAIN" }),
-      "POST /api/invoices/i1/send": (b: unknown) => { sentIds.push("i1"); expect(b).toEqual({ to: ["ap@aspen.test"] }); return { ok: true }; },
-    };
-    mount(<MonthlyContractBillingPage />);
-    expect((await screen.findByTestId("step-3")).dataset.state).toBe("current");
-    fireEvent.click(screen.getByTestId("button-send-all"));
-    const dialog = await screen.findByTestId("dialog-confirm-send");
-    expect(within(dialog).getByTestId("confirm-send-i1").textContent).toContain("ap@aspen.test");
-    expect(within(dialog).getByTestId("confirm-send-i2").textContent).toContain("Skipped");
-    expect(within(dialog).queryByTestId("confirm-send-i3")).toBeNull();
-    expect(calls("POST", "/api/invoices/i1/send")).toHaveLength(0);
-    fireEvent.click(within(dialog).getByTestId("button-confirm-send"));
-    await waitFor(() => expect(screen.getByTestId("status-run-i:i1").textContent).toBe("Sent"));
-    expect(calls("POST", "/api/invoices/i2/send")).toHaveLength(0);
-    expect(calls("POST", "/api/invoices/i3/send")).toHaveLength(0);
   });
 
   it("shows a load error with retry", async () => {

@@ -16,12 +16,17 @@ import { listConversations, readConversation, conversationScope } from "./conver
 import { DEFAULT_WORDING } from "./outgoingEmail/wording";
 import { listCompanyWording, saveCompanyWording } from "./outgoingEmail/wordingAdmin";
 import { renderWordingPreview } from "./outgoingEmail/wordingPreview";
+import * as invoiceReads from "./invoiceReads";
+import { monthlySendList } from "./invoiceMonthlySendList";
 
 const companyId = `ic5-${randomUUID()}`, foreign = `ic5-${randomUUID()}`, actor = randomUUID();
 const user = { id: actor, activeCompanyId: companyId, activeRole: "office", name: "IC5 test" } as UserWithContext;
 let customerId: string, mailboxId: string, seq = 11000;
 const send = vi.fn();
-const deps = { send, senders: visibleEstimateSenders, storage: { ...issuedInvoicePdfs, read: vi.fn(async () => Buffer.from("%PDF local fixture")) } };
+// Transport/claim tests inject capability so background sync can never discover fake OAuth rows.
+const fixtureSenders: typeof visibleEstimateSenders = async (_user, id) => !id || id === mailboxId
+  ? [{ id: mailboxId, displayName: "Approved info fixture", emailAddress: "info@highplainsprop.com", accountType: "shared" }] : [];
+const deps = { send, senders: fixtureSenders, storage: { ...issuedInvoicePdfs, read: vi.fn(async () => Buffer.from("%PDF local fixture")) } };
 const to = ["owner@example.test"];
 const where = (id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
 async function fresh(overrides: Partial<typeof invoices.$inferInsert> = {}) {
@@ -43,7 +48,7 @@ beforeAll(async () => {
     city: "Test", state: "CO", zip: "00000" }).returning())[0].id;
   await db.insert(qboCustomerCache).values({ companyId, qboId: "qbo-fixture", displayName: "IC5 fixture", email: "one@example.test; TWO@example.test,one@example.test;invalid" });
   mailboxId = (await db.insert(mailboxAccounts).values({ companyId, displayName: "Approved info fixture", emailAddress: "info@highplainsprop.com",
-    accountType: "shared", syncStatus: "connected", syncEnabled: true, oauthTokenJson: { fixture: true } }).returning())[0].id;
+    accountType: "shared", syncStatus: "not_connected", syncEnabled: false }).returning())[0].id;
 });
 beforeEach(() => {
   send.mockReset().mockImplementation(async (_mailbox, _message, reserved) => ({
@@ -57,6 +62,18 @@ afterAll(async () => {
   await Promise.all([pool.end(), schemaPool.end()]);
 });
 describe("invoice Gmail claims with real PostgreSQL, mocked transport only", () => {
+  it("retains successful delivery when the final response projection fails, and the send-list remains sent and blocked", async () => {
+    const i = await fresh({ kind: "monthly", periodMonth: "2038-02-01" });
+    const projection = vi.spyOn(invoiceReads, "readInvoice").mockRejectedValueOnce(new Error("Synthetic response projection failure"));
+    try {
+      await expect(emailInvoice(user, i.id, { to }, deps)).rejects.toThrow("Synthetic response projection failure");
+    } finally { projection.mockRestore(); }
+    expect(send).toHaveBeenCalledTimes(1);
+    expect((await sends(i.id))[0].status).toBe("sent");
+    expect((await db.select().from(invoices).where(where(i.id)))[0].deliveryState).toBe("sent");
+    expect((await monthlySendList(companyId, "2038-02-01")).find(row => row.id === i.id))
+      .toMatchObject({ deliveryState: "sent", blocked: "INVOICE_ALREADY_SENT" });
+  });
   it("exposes all three new wording keys in the editor, saves and previews them", async () => {
     for (const key of ["invoice_snow", "invoice_revised", "statement"] as const) {
       const saved = await saveCompanyWording(companyId, { id: actor, name: "Test" }, key, DEFAULT_WORDING[key]);
@@ -167,7 +184,7 @@ describe("invoice Gmail claims with real PostgreSQL, mocked transport only", () 
   });
   it("rechecks sender capability after reservation and releases without transport", async () => {
     const i = await fresh();
-    const senders = vi.fn().mockResolvedValueOnce(await visibleEstimateSenders(user)).mockResolvedValue([]);
+    const senders = vi.fn().mockResolvedValueOnce(await fixtureSenders(user)).mockResolvedValue([]);
     await expect(emailInvoice(user, i.id, { to }, { ...deps, senders })).rejects.toMatchObject({ error: "INVOICE_EMAIL_MAILBOX_UNAVAILABLE" });
     expect((await sends(i.id))[0]).toMatchObject({ status: "failed", communicationId: null });
     expect(send).not.toHaveBeenCalled();

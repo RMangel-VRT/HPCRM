@@ -4,6 +4,7 @@ import type { InvoiceCategory, InvoicePushReadiness } from "@workspace/db/invoic
 import { db, type AppTransaction } from "../db";
 import { isQboWriteEnabled } from "./qboClient";
 import { supportedItem } from "./qboItems";
+import { loadInvoiceRecipients } from "./invoiceRecipients";
 
 export async function invoiceQboContext(tx: AppTransaction | typeof db, companyId: string, customerId: string) {
   const [customer] = await tx.select().from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, customerId)));
@@ -18,11 +19,11 @@ export async function invoiceQboContext(tx: AppTransaction | typeof db, companyI
   }
   const reviews = await tx.select({ id: qboCustomerReviews.id }).from(qboCustomerReviews).where(and(
     eq(qboCustomerReviews.companyId, companyId), eq(qboCustomerReviews.customerId, customerId), eq(qboCustomerReviews.status, "open")));
-  const [remote] = customer?.qboCustomerId ? await tx.select({ email: qboCustomerCache.email, active: qboCustomerCache.active }).from(qboCustomerCache)
+  const [remote] = customer?.qboCustomerId ? await tx.select({ active: qboCustomerCache.active }).from(qboCustomerCache)
     .where(and(eq(qboCustomerCache.companyId, companyId), eq(qboCustomerCache.qboId, customer.qboCustomerId))) : [];
   return { customer, connection, items, writeEnabled: await isQboWriteEnabled(companyId, tx),
     customerClean: !!connection?.customerBaselineAt && customer?.qboSyncState === "in_sync" && !reviews.length && remote?.active !== false,
-    hasBillingEmail: !!remote?.email?.trim() };
+    hasBillingEmail: !!(await loadInvoiceRecipients(tx, companyId, [customerId])).get(customerId)?.defaultTo.length };
 }
 export function extendInvoiceReadiness(base: InvoicePushReadiness, categories: readonly InvoiceCategory[],
   context: Awaited<ReturnType<typeof invoiceQboContext>>, fuelSurchargeCents = 0): InvoicePushReadiness {

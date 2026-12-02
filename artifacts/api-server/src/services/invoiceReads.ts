@@ -1,6 +1,6 @@
 import { and, eq, desc, asc, or, ilike, sql, inArray } from "drizzle-orm";
-import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, invoiceSends, customers, qboCustomerCache, type Invoice } from "@workspace/db";
-import { formatInvoiceNumber, parseInvoiceRecipients, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto } from "@workspace/db/invoice-contracts";
+import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, invoiceSends, customers, type Invoice } from "@workspace/db";
+import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
 import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
@@ -11,6 +11,7 @@ import { invoiceSourceLink } from "./invoiceChangeOrders";
 import { invoiceRevisionDiff } from "./invoiceRevisionDiff";
 import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
 import { invoiceSurchargeSetting } from "./invoiceSurcharge";
+import { loadInvoiceRecipients } from "./invoiceRecipients";
 
 type Reader = AppTransaction | typeof db;
 /** Shared by every current-invoice projection, including monthly run totals.
@@ -85,11 +86,10 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
       return (detail?.contracts ?? []).filter(c => ids.has(c.termId));
     });
     const unique = [...new Map(contracts.map(c => [c.termId, c])).values()];
-    const [cached] = customer.qboCustomerId ? await tx.select({ email: qboCustomerCache.email }).from(qboCustomerCache)
-      .where(and(eq(qboCustomerCache.companyId, companyId), eq(qboCustomerCache.qboId, customer.qboCustomerId))).limit(1) : [];
+    const recipients = (await loadInvoiceRecipients(tx, companyId, [invoice.customerId])).get(invoice.customerId);
     monthlyContext = { contractName: unique.map(c => `${c.seasonLabel} · ${c.form}`).join("; "),
       contracts: unique.map(({ termId: _, ...contract }) => contract),
-      recipientCount: parseInvoiceRecipients(cached?.email).length, termsLabel: invoice.termsLabel };
+      recipientCount: recipients?.defaultTo.length ?? 0, termsLabel: invoice.termsLabel };
   }
   return json<InvoiceDetailDto>({ ...invoice, number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
     ...jobContext,

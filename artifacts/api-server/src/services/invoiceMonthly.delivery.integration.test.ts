@@ -100,7 +100,9 @@ it("creates three contracts, pushes sequentially with retry, and sends frozen mo
     expect(p.defaultTo).toEqual(["owner@example.test"]);
     expect(p.text).toContain("January 2033");
     expect(p.text).toContain("your January payment");
-    expect(p.text).toContain("2033 season · theirs");
+    expect(p.text).toContain("2033 season contract");
+    expect(p.html).not.toMatch(/·\s*(ours|theirs)/);
+    expect(p.text).not.toMatch(/·\s*(ours|theirs)/);
     // Live term edits must not change the invoice's saved wording.
     await db.update(agreementTerms).set({ seasonLabel: "MUTATED AFTER DRAFT" }).where(eq(agreementTerms.companyId, companyId));
     const sent = await emailInvoice(user, pushed.id, { to: p.defaultTo },

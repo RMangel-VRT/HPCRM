@@ -67,6 +67,7 @@ import type {
   GetConversationParams,
   GetCustomerContractedServicesPdfParams,
   GetCustomerServicesParams,
+  GetMonthlyInvoiceSendListParams,
   GetRequiredSqlObjects200,
   GetRevenueContractBillingParams,
   GetRevenueContractsByCustomerParams,
@@ -77,6 +78,8 @@ import type {
   InvoiceChangeOrder,
   InvoiceSupplementInput,
   InvoiceSupplementResult,
+  InvoiceTestReceipt,
+  InvoiceTestRecipients,
   LegacyMailboxReview,
   LegacyMailboxSummary,
   ListConversationsParams,
@@ -113,6 +116,7 @@ import type {
   MobileUser,
   MobileWeekResponse,
   MobileWorkItemPatch,
+  MonthlyInvoiceSendRow,
   OwnerResponseTicket,
   PreviewEmailWording200,
   ResolvedEstimateWorkLocation,
@@ -189,6 +193,189 @@ type AwaitedInput<T> = PromiseLike<T> | T;
 type Awaited<O> = O extends AwaitedInput<infer T> ? T : never;
 
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
+export const getGetMonthlyInvoiceSendListUrl = (
+  params: GetMonthlyInvoiceSendListParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/invoices/runs/monthly/send-list?${stringifiedParams}`
+    : `/api/invoices/runs/monthly/send-list`;
+};
+
+export const getMonthlyInvoiceSendList = async (
+  params: GetMonthlyInvoiceSendListParams,
+  options?: RequestInit,
+): Promise<MonthlyInvoiceSendRow[]> => {
+  return customFetch<MonthlyInvoiceSendRow[]>(
+    getGetMonthlyInvoiceSendListUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getGetMonthlyInvoiceSendListQueryKey = (
+  params?: GetMonthlyInvoiceSendListParams,
+) => {
+  return [
+    `/api/invoices/runs/monthly/send-list`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetMonthlyInvoiceSendListQueryOptions = <
+  TData = Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>,
+  TError = ErrorType<void>,
+>(
+  params: GetMonthlyInvoiceSendListParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetMonthlyInvoiceSendListQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>
+  > = ({ signal }) =>
+    getMonthlyInvoiceSendList(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetMonthlyInvoiceSendListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>
+>;
+export type GetMonthlyInvoiceSendListQueryError = ErrorType<void>;
+
+export function useGetMonthlyInvoiceSendList<
+  TData = Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>,
+  TError = ErrorType<void>,
+>(
+  params: GetMonthlyInvoiceSendListParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getMonthlyInvoiceSendList>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetMonthlyInvoiceSendListQueryOptions(
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getSendInvoiceTestUrl = (id: string) => {
+  return `/api/invoices/${id}/send-test`;
+};
+
+export const sendInvoiceTest = async (
+  id: string,
+  invoiceTestRecipients: InvoiceTestRecipients,
+  options?: RequestInit,
+): Promise<InvoiceTestReceipt> => {
+  return customFetch<InvoiceTestReceipt>(getSendInvoiceTestUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(invoiceTestRecipients),
+  });
+};
+
+export const getSendInvoiceTestMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendInvoiceTest>>,
+    TError,
+    { id: string; data: BodyType<InvoiceTestRecipients> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof sendInvoiceTest>>,
+  TError,
+  { id: string; data: BodyType<InvoiceTestRecipients> },
+  TContext
+> => {
+  const mutationKey = ["sendInvoiceTest"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof sendInvoiceTest>>,
+    { id: string; data: BodyType<InvoiceTestRecipients> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return sendInvoiceTest(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SendInvoiceTestMutationResult = NonNullable<
+  Awaited<ReturnType<typeof sendInvoiceTest>>
+>;
+export type SendInvoiceTestMutationBody = BodyType<InvoiceTestRecipients>;
+export type SendInvoiceTestMutationError = ErrorType<void>;
+
+export const useSendInvoiceTest = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof sendInvoiceTest>>,
+    TError,
+    { id: string; data: BodyType<InvoiceTestRecipients> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof sendInvoiceTest>>,
+  TError,
+  { id: string; data: BodyType<InvoiceTestRecipients> },
+  TContext
+> => {
+  return useMutation(getSendInvoiceTestMutationOptions(options));
+};
 
 export const getGetRfpBoardUrl = () => {
   return `/api/bids/board`;
