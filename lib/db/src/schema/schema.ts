@@ -21,7 +21,8 @@ export const snowPlanNeeds = pgTable("snow_plan_needs", {
   overrideReason: text("override_reason"), scopeNote: text("scope_note"),
   createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, t => [
-  unique("snow_plan_needs_season_customer_method_key").on(t.seasonId, t.customerId, t.method),
+  uniqueIndex("snow_plan_needs_assigned_key").on(t.seasonId, t.customerId, t.method, t.teamId).where(sql`${t.teamId} IS NOT NULL`),
+  uniqueIndex("snow_plan_needs_unassigned_key").on(t.seasonId, t.customerId, t.method).where(sql`${t.teamId} IS NULL`),
   index("snow_plan_needs_company_season_idx").on(t.companyId, t.seasonId),
   check("snow_plan_needs_method_check", sql`${t.method} IN ('hand','snowblower','atv','plow','skid','ice_melt')`),
   check("snow_plan_needs_override_check", sql`(${t.triggerOverrideInches} IS NULL AND ${t.overrideReason} IS NULL) OR (${t.triggerOverrideInches} IS NOT NULL AND ${t.overrideReason} IS NOT NULL AND length(trim(${t.overrideReason})) > 0)`),

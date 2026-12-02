@@ -15,6 +15,16 @@ Contract Center owns coverage and contract depths; wording remains authoritative
 
 **How to apply:** Preserve the complete fact-owner table and additive-only migration rules. Include company scope on new join tables too. Do not recreate the retired manual snow switch or broaden invoicing scope.
 
+The owner explicitly approved replacing the Snow plan's one-service uniqueness
+constraint to support multiple teams per property/service. This is a narrow
+exception, not permission to drop columns or rewrite existing planning data.
+
+**Why:** Multiple teams need independent assignment identities and route stops;
+the original additive-only rule would otherwise prohibit the approved feature.
+
+**How to apply:** Preserve this exception when interpreting the older shared
+pack rules. All other production, migration and scope restrictions still apply.
+
 This pack excludes mobile UI, publishing, production writes and real-customer backfills. The planning release gate is a SELECT-only counts comparison of contract coverage against the retired switch; the owner decides how to resolve gaps.
 
 **Why:** Incomplete contract coverage could omit properties from snow service, and task approval is not authorization to repair production data or release.

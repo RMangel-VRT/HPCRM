@@ -34,6 +34,7 @@ describe("SN4 contract-backed snow planning with real transactions", () => {
   beforeAll(async () => {
     const ddl = readFileSync(new URL("../../../../.migration-backup/migrations/0111_snow_plan.sql", import.meta.url), "utf8");
     await db.execute(sql.raw(ddl)); await db.execute(sql.raw(ddl));
+    await db.execute(sql.raw(readFileSync(new URL("../../../../.migration-backup/migrations/0115_snow_multiple_teams.sql", import.meta.url), "utf8")));
     await db.insert(companies).values([{ id: company, name: "Synthetic SN4", slug: company }, { id: foreign, name: "Synthetic foreign", slug: foreign }]);
     await db.insert(seasons).values([
       { id: season, companyId: company, name: "Current", startDate: "2026-01-01", endDate: "2027-12-31" },
@@ -245,4 +246,95 @@ describe("SN4 contract-backed snow planning with real transactions", () => {
       await expect(db.insert(snowPlanNeeds).values({ companyId: company, seasonId: future, customerId: site, method: "hand", ...values })).rejects.toThrow();
     }
   });
+  it("preserves synthetic SN4 rows when the migration runs twice, enforcing both partial indexes", async () => {
+    const ddl = readFileSync(new URL("../../../../.migration-backup/migrations/0115_snow_multiple_teams.sql", import.meta.url), "utf8");
+    // Transaction-local temporary table shadows the real owner; no customer rows are touched.
+    await db.transaction(async tx => {
+      await tx.execute(sql.raw(`CREATE TEMP TABLE snow_plan_needs (
+        id text PRIMARY KEY, season_id text, customer_id text, method text, team_id text,
+        scope_note text, CONSTRAINT snow_plan_needs_season_customer_method_key UNIQUE(season_id,customer_id,method)
+      ) ON COMMIT DROP`));
+      await tx.execute(sql.raw(`INSERT INTO snow_plan_needs VALUES ('sn4','s','c','plow','t','retained')`));
+      await tx.execute(sql.raw(ddl)); await tx.execute(sql.raw(ddl));
+      expect((await tx.execute(sql.raw("SELECT * FROM snow_plan_needs"))).rows).toEqual([
+        { id: "sn4", season_id: "s", customer_id: "c", method: "plow", team_id: "t", scope_note: "retained" },
+      ]);
+      await tx.execute(sql.raw(`INSERT INTO snow_plan_needs VALUES ('sn6','s','c','plow','u','back'), ('blank','s','c','hand',NULL,NULL)`));
+      // Savepoints allow verification of both uniqueness errors without aborting the fixture.
+      for (const row of ["('dup','s','c','plow','t',NULL)", "('dup','s','c','hand',NULL,NULL)"]) {
+        await tx.execute(sql.raw("SAVEPOINT duplicate_check"));
+        await expect(tx.execute(sql.raw(`INSERT INTO snow_plan_needs VALUES ${row}`))).rejects.toThrow();
+        await tx.execute(sql.raw("ROLLBACK TO SAVEPOINT duplicate_check"));
+      }
+    });
+  });
+  it("saves multiple plow teams, retains IDs through reorder/replacement and rejects chip collisions without changes", async () => {
+    const second = randomUUID(), third = randomUUID();
+    await db.insert(snowTeams).values([second, third].map(id => ({
+      id, companyId: company, seasonId: season, name: id, kind: "crew" as const, leaderPersonId: leader, methods: ["plow"],
+    })));
+    const body = { needs: [{ method: "plow", teamId: plow, scopeNote: "front" }, { method: "plow", teamId: second, scopeNote: "back" }] };
+    expect((await request(app()).put(needs()).send(body)).status).toBe(200);
+    const read = () => db.select().from(snowPlanNeeds).where(and(eq(snowPlanNeeds.companyId, company), eq(snowPlanNeeds.customerId, site), eq(snowPlanNeeds.seasonId, season))).orderBy(snowPlanNeeds.id);
+    const saved = await read();
+    const projection = (await request(app()).get(plan())).body;
+    expect(projection.properties.find((p: { id: string }) => p.id === site).needs.map((n: { id: string }) => n.id).sort()).toEqual(saved.map(n => n.id).sort());
+    for (const id of [plow, second]) expect(projection.teams.find((t: { id: string }) => t.id === id).stops.some((s: { customerId: string }) => s.customerId === site)).toBe(true);
+    expect((await request(app()).put(needs()).send({ needs: [...body.needs].reverse() })).status).toBe(200);
+    expect((await read()).map(n => [n.id, n.teamId])).toEqual(saved.map(n => [n.id, n.teamId]));
+    const before = await read();
+    const collision = await request(app()).patch(`/api/snow/plan/needs/${saved.find(n => n.teamId === second)!.id}/team`).send({ teamId: plow });
+    expect(collision.status).toBe(409);
+    expect(collision.body.message).toBe("That team already does this service here.");
+    expect(await read()).toEqual(before);
+    // Exact match reserves the second row first, before the leftover first row changes team.
+    expect((await request(app()).put(needs()).send({ needs: [{ ...body.needs[0], teamId: third }, body.needs[1]] })).status).toBe(200);
+    expect((await read()).find(n => n.teamId === third)!.id).toBe(saved.find(n => n.teamId === plow)!.id);
+    expect((await request(app()).put(needs()).send({ needs: [{ method: "plow", teamId: second }] })).status).toBe(200);
+    const sole = (await read())[0];
+    expect((await request(app()).put(needs()).send({ needs: [{ method: "plow", teamId: third }] })).status).toBe(200);
+    expect((await read())[0].id).toBe(sole.id);
+    // Team deletion removes redundant rows, but keeps the sole row as unassigned.
+    await request(app()).put(needs()).send(body);
+    expect((await request(app()).delete(`/api/snow/teams/${second}?season=${season}`)).status).toBe(204);
+    expect((await read()).map(n => n.teamId)).toEqual([plow]);
+    expect((await request(app()).delete(`/api/snow/teams/${plow}?season=${season}`)).status).toBe(204);
+    expect((await read()).map(n => n.teamId)).toEqual([null]);
+  }, 60000);
+  it("enforces the exact multi-team messages and the 30-row limit without mutating saved needs", async () => {
+    const cases = [
+      { needs: [{ method: "plow", teamId: "a" }, { method: "plow", teamId: "a" }], message: "A team can only be listed once for each service." },
+      { needs: [{ method: "plow" }, { method: "plow", teamId: null }], message: "Pick a team or remove the empty row." },
+      { needs: [{ method: "plow", teamId: "a" }, { method: "plow" }], message: "Pick a team or remove the empty row." },
+      { needs: [{ method: "plow", teamId: "a" }, { method: "plow", teamId: "b", triggerOverrideInches: 1, overrideReason: "Hill" }], message: "All teams on one service share the same trigger." },
+      { needs: [{ method: "plow", teamId: "a", triggerOverrideInches: 1, overrideReason: "Front" }, { method: "plow", teamId: "b", triggerOverrideInches: 1, overrideReason: "Back" }], message: "All teams on one service share the same trigger." },
+    ];
+    const before = await db.select().from(snowPlanNeeds).where(eq(snowPlanNeeds.companyId, company));
+    for (const { needs: rows, message } of cases) {
+      const parsed = snowNeedsInput.safeParse({ needs: rows });
+      expect(parsed.success).toBe(false);
+      if (!parsed.success) expect(parsed.error.issues.map(i => i.message)).toContain(message);
+      expect((await request(app()).put(needs()).send({ needs: rows })).status).toBe(400);
+    }
+    expect(await db.select().from(snowPlanNeeds).where(eq(snowPlanNeeds.companyId, company))).toEqual(before);
+    const thirty = Array.from({ length: 30 }, (_, i) => ({ method: "plow", teamId: String(i) }));
+    expect(snowNeedsInput.safeParse({ needs: thirty }).success).toBe(true);
+    expect(snowNeedsInput.safeParse({ needs: [...thirty, { method: "hand" }] }).success).toBe(false);
+  });
+  it("deduplicates same-name and unmapped teams on copy-forward without blank/assigned mixtures", async () => {
+    const target = randomUUID(), a = randomUUID(), b = randomUUID(), unmapped = randomUUID(), dest = randomUUID();
+    await db.insert(seasons).values({ id: target, companyId: company, name: "SN6 target", startDate: "2027-01-01", endDate: "2027-12-31" });
+    await db.insert(snowTeams).values([
+      ...[a, b].map(id => ({ id, companyId: company, seasonId: earlier, name: "Duplicate source", kind: "crew" as const, leaderPersonId: leader, methods: ["plow"] })),
+      { id: unmapped, companyId: company, seasonId: earlier, name: "Unmapped", kind: "crew", leaderPersonId: leader, methods: ["plow", "hand"] },
+      { id: dest, companyId: company, seasonId: target, name: "Duplicate source", kind: "crew", leaderPersonId: leader, methods: ["plow"] },
+    ]);
+    await request(app()).put(needs(site, earlier)).send({ needs: [
+      { method: "plow", teamId: a }, { method: "plow", teamId: b }, { method: "plow", teamId: unmapped },
+      { method: "hand", teamId: oldTeam }, { method: "hand", teamId: unmapped },
+    ] });
+    expect((await request(app()).post(`/api/snow/plan/copy-from?season=${target}&from=${earlier}`)).status).toBe(200);
+    const copied = await db.select().from(snowPlanNeeds).where(and(eq(snowPlanNeeds.seasonId, target), eq(snowPlanNeeds.customerId, site)));
+    expect(copied.map(n => [n.method, n.teamId]).sort()).toEqual([["hand", null], ["plow", dest]]);
+  }, 60000);
 });

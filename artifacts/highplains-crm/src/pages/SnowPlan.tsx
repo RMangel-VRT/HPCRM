@@ -22,7 +22,7 @@ import {
 } from "@/lib/snowPlan";
 
 type Filter = "all" | TeamMethod;
-type Drag = { customerId: string; from: string; methods: TeamMethod[]; whole: boolean; needId?: string };
+type Drag = { customerId: string; from: string; needIds: string[]; whole: boolean; needId?: string };
 const scopeId = (s: { companyId?: string | null; seasonId?: string | null }) => `${s.companyId ?? ""}|${s.seasonId ?? ""}`;
 
 /* ---------- Small pieces ---------- */
@@ -130,17 +130,17 @@ export default function SnowPlan() {
 
   /* ---------- Drag and drop (native, like the mockup) ---------- */
   const canDrag = canEdit && !busy;
-  const startChip = (p: SnowPlanProperty, m: TeamMethod, from: string) => (e: DragEvent) => {
+  const startChip = (p: SnowPlanProperty, needId: string, from: string) => (e: DragEvent) => {
     if (!canDrag || planWritesBlocked(queuePrefix, planQ.dataUpdatedAt)) { e.preventDefault(); return; }
-    const n = p.needs.find(x => x.method === m);
+    const n = p.needs.find(x => x.id === needId);
     if (!n) return;
     e.stopPropagation();
-    drag.current = { customerId: p.id, from, methods: [m], whole: false, needId: n.id };
+    drag.current = { customerId: p.id, from, needIds: [n.id], whole: false, needId: n.id };
     e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", p.id);
   };
   const startCard = (p: SnowPlanProperty, from: string) => (e: DragEvent) => {
     if (!canDrag || planWritesBlocked(queuePrefix, planQ.dataUpdatedAt)) { e.preventDefault(); return; }
-    drag.current = { customerId: p.id, from, methods: cardMethods(p, from), whole: true };
+    drag.current = { customerId: p.id, from, needIds: cardMethods(p, from), whole: true };
     e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", p.id);
   };
   const dragOver = (lane: string, before: string | null) => (e: DragEvent) => {
@@ -183,9 +183,9 @@ export default function SnowPlan() {
       chipMut.mutate({ scope, needId: d.needId, teamId: lane }, { onSuccess: () => void reorderAfterAssign(scope, lane, p.id, before) });
       return;
     }
-    const methods = wholeCardMethods(p, tm, d.from);
-    if (!methods.length) return;
-    cardMut.mutate({ scope, customerId: p.id, body: wholeCardPayload(p, methods, lane) }, { onSuccess: () => void reorderAfterAssign(scope, lane, p.id, before) });
+    const needIds = wholeCardMethods(p, tm, d.from).filter(id => d.needIds.includes(id));
+    if (!needIds.length) return;
+    cardMut.mutate({ scope, customerId: p.id, body: wholeCardPayload(p, needIds, lane) }, { onSuccess: () => void reorderAfterAssign(scope, lane, p.id, before) });
   };
 
   /* ---------- Derived board data ---------- */
@@ -299,16 +299,21 @@ export default function SnowPlan() {
                   <PriorityTag tag={p.settings.priorityTag} />
                 </TableCell>
                 {TEAM_METHODS.filter(inFilter).map(m => {
-                  const n = p.needs.find(x => x.method === m);
+                  const rows = p.needs.filter(x => x.method === m);
+                  const n = rows[0];
                   if (!n) return <TableCell key={m} className="text-muted-foreground">{"\u2014"}</TableCell>;
-                  const tm = n.teamId ? teamById.get(n.teamId) : undefined;
                   return (
                     <TableCell key={m} className="align-top">
-                      {!needsTeam(n) && tm ? <span className="text-xs inline-flex items-center gap-1.5"><Dot color={teamColor(tm.color)} />{tm.name}</span>
-                        : <span className="text-xs font-semibold text-destructive">{t("snow.plan.needsTeam")}</span>}
+                      {rows.map(row => {
+                        const tm = row.teamId ? teamById.get(row.teamId) : undefined;
+                        return <div key={row.id}>
+                          {!needsTeam(row) && tm ? <span className="text-xs inline-flex items-center gap-1.5"><Dot color={teamColor(tm.color)} />{tm.name}</span>
+                            : <span className="text-xs font-semibold text-destructive">{t("snow.plan.needsTeam")}</span>}
+                          {row.scopeNote && <div className="text-xs text-muted-foreground">{row.scopeNote}</div>}
+                        </div>;
+                      })}
                       <div className="text-xs text-muted-foreground">
                         {m === "ice_melt" ? "" : n.effectiveTrigger == null ? <span className="text-destructive">{t("snow.plan.noTrigger")}</span> : t("snow.plan.at", { depth: triggerLabel(n.effectiveTrigger, words) })}
-                        {n.scopeNote ? `${m === "ice_melt" ? "" : " \u00b7 "}${n.scopeNote}` : ""}
                       </div>
                     </TableCell>
                   );
@@ -339,12 +344,12 @@ export default function SnowPlan() {
             <div className="font-semibold">{p.name}</div>
             <div className="flex flex-wrap gap-1 mt-1">
               {sortNeeds(p.needs).filter(n => needsTeam(n) && inFilter(n.method)).map(n => (
-                <Chip key={n.method} method={n.method} miss extra={n.method === "ice_melt" ? undefined : triggerLabel(n.effectiveTrigger, words)}
-                  drag={canDrag ? { onDragStart: startChip(p, n.method, "queue") } : null} testId={`chip-queue-${p.id}-${n.method}`} />
+                <Chip key={n.id} method={n.method} miss extra={n.method === "ice_melt" ? undefined : triggerLabel(n.effectiveTrigger, words)}
+                  drag={canDrag ? { onDragStart: startChip(p, n.id, "queue") } : null} testId={`chip-queue-${p.id}-${n.method}`} />
               ))}
             </div>
             {sortNeeds(p.needs).filter(n => needsTeam(n) && n.scopeNote).map(n => (
-              <div key={n.method} className="text-[11.5px] text-muted-foreground">{t(`snow.methods.short.${n.method}`)}: {n.scopeNote}</div>
+              <div key={n.id} className="text-[11.5px] text-muted-foreground">{t(`snow.methods.short.${n.method}`)}: {n.scopeNote}</div>
             ))}
           </div>
         ))}
@@ -424,12 +429,12 @@ export default function SnowPlan() {
                 <div className="font-semibold">{p.name}</div>
                 <div className="flex flex-wrap gap-1 mt-1">
                   {mine.map(n => (
-                    <Chip key={n.method} method={n.method} miss={!n.validTeam} extra={n.method === "ice_melt" ? undefined : triggerLabel(n.effectiveTrigger, words)}
-                      drag={canDrag ? { onDragStart: startChip(p, n.method, tm.id) } : null} testId={`chip-stop-${tm.id}-${id}-${n.method}`} />
+                    <Chip key={n.id} method={n.method} miss={!n.validTeam} extra={n.method === "ice_melt" ? undefined : triggerLabel(n.effectiveTrigger, words)}
+                      drag={canDrag ? { onDragStart: startChip(p, n.id, tm.id) } : null} testId={`chip-stop-${tm.id}-${id}-${n.method}`} />
                   ))}
                   <PriorityTag tag={p.settings.priorityTag} />
                 </div>
-                {mine.filter(n => n.scopeNote).map(n => <div key={n.method} className="text-[11.5px] text-muted-foreground">{t(`snow.methods.short.${n.method}`)}: {n.scopeNote}</div>)}
+                {mine.filter(n => n.scopeNote).map(n => <div key={n.id} className="text-[11.5px] text-muted-foreground">{t(`snow.methods.short.${n.method}`)}: {n.scopeNote}</div>)}
                 {p.issues.filter(i => i.code !== "missing_team").slice(0, 2).map((i, k) => (
                   <div key={k} className="text-[11px] text-[hsl(var(--est-warn))] mt-0.5 flex gap-1 items-center"><AlertTriangle className="h-3 w-3 shrink-0" />{issueText(p, i.code, i.reason)}</div>
                 ))}

@@ -44,6 +44,7 @@ describe("SN5 storm run sheets with real transactions", () => {
   beforeAll(async () => {
     const ddl = readFileSync(new URL("../../../../.migration-backup/migrations/0112_snow_run_sheets.sql", import.meta.url), "utf8");
     await db.execute(sql.raw(ddl)); await db.execute(sql.raw(ddl));
+    await db.execute(sql.raw(readFileSync(new URL("../../../../.migration-backup/migrations/0115_snow_multiple_teams.sql", import.meta.url), "utf8")));
     await db.insert(companies).values([{ id: company, name: "Synthetic storm company", slug: company, phone: "303-555-0100" },
       { id: otherCompany, name: "Synthetic foreign company", slug: otherCompany }]);
     await db.insert(users).values([office, fieldUser, subUser, outsider].map(id => ({ id, name: "Synthetic snow user", passwordHash: "not-a-login" })));
@@ -97,6 +98,31 @@ describe("SN5 storm run sheets with real transactions", () => {
     await db.delete(companies).where(inArray(companies.id, [company, otherCompany]));
     await db.delete(users).where(inArray(users.id, [office, fieldUser, subUser, outsider]));
     await Promise.all([pool.end(), schemaPool.end()]);
+  });
+  it("builds separate stops for two plow teams at trigger depth and mirrors service union plus summed labor", async () => {
+    const second = randomUUID();
+    await db.insert(snowTeams).values({ id: second, companyId: company, seasonId: season, name: "Second plow", kind: "crew", leaderPersonId: leader, methods: ["plow"] });
+    const url = `/api/snow/plan/needs/${sites[4]}?season=${season}`;
+    expect((await request(app()).put(url).send({ needs: [
+      { method: "plow", teamId: plow, scopeNote: "Front" }, { method: "plow", teamId: second, scopeNote: "Back" },
+    ] })).status).toBe(200);
+    const created = await create(3);
+    expect(created.status).toBe(200);
+    const id = created.body.id;
+    const result = (await request(app()).get(sheets(id))).body;
+    const stops = [plow, second].map(team => result.teams.find((t: { id: string }) => t.id === team).stops.find((s: { customerId: string }) => s.customerId === sites[4]));
+    expect(stops.map(s => s.scopeNotes.plow)).toEqual(["Front", "Back"]);
+    for (const [index, stop] of stops.entries()) {
+      expect(stop.methods).toEqual(["plow"]);
+      expect((await action(stop.id, { action: "times", arrivedAt: "2026-11-30T05:00:00Z", leftAt: index ? "2026-11-30T07:00:00Z" : "2026-11-30T06:00:00Z" })).status).toBe(200);
+    }
+    const [impact] = await db.select().from(snowEventPropertyImpacts).where(and(eq(snowEventPropertyImpacts.snowEventId, id), eq(snowEventPropertyImpacts.customerId, sites[4])));
+    expect(impact.serviceTypes).toEqual(["Plow"]);
+    expect(Number(impact.laborHours)).toBe(3);
+    // Restore the shared fixture for predecessor cases.
+    await db.delete(snowEvents).where(eq(snowEvents.id, id));
+    await request(app()).put(url).send({ needs: [] });
+    await db.delete(snowTeams).where(eq(snowTeams.id, second));
   });
   it("evaluates any accumulation, unstated and override depths; ice rides along or runs alone", () => {
     expect(triggeredMethods([{ method: "hand", effectiveTrigger: 0 }, { method: "ice_melt", effectiveTrigger: null }], 0))

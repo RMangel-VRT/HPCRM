@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { and, eq } from "drizzle-orm";
-import { companyUsers, snowPeople, snowSeasonEquipment, snowTeams, subcontractors } from "@workspace/db";
+import { and, eq, sql } from "drizzle-orm";
+import { companyUsers, snowPeople, snowPlanNeeds, snowSeasonEquipment, snowTeams, subcontractors } from "@workspace/db";
 import { z } from "zod/v4";
 import { db, type AppTransaction } from "../db";
 import type { UserWithContext } from "../auth";
@@ -100,6 +100,13 @@ export function registerSnowRosterRoutes(router: Router) {
     await db.transaction(async tx => {
       await lockSnowCompany(tx, companyId);
       await requireSnowSeason(tx, companyId, seasonId);
+      await tx.delete(snowPlanNeeds).where(and(
+        eq(snowPlanNeeds.companyId, companyId), eq(snowPlanNeeds.seasonId, seasonId),
+        eq(snowPlanNeeds.teamId, String(req.params.id)),
+        sql`EXISTS (SELECT 1 FROM snow_plan_needs other WHERE other.company_id = ${snowPlanNeeds.companyId}
+          AND other.season_id = ${snowPlanNeeds.seasonId} AND other.customer_id = ${snowPlanNeeds.customerId}
+          AND other.method = ${snowPlanNeeds.method} AND other.id <> ${snowPlanNeeds.id})`,
+      ));
       const [row] = await tx.delete(snowTeams).where(and(eq(snowTeams.companyId, companyId), eq(snowTeams.seasonId, seasonId), eq(snowTeams.id, String(req.params.id)))).returning();
       if (!row) throw new SnowError(404, "Snow team not found");
     });

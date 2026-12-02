@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { companies, companyUsers, equipment, seasons, snowPeople, snowSeasonEquipment, snowTeamEquipment, snowTeamMembers, snowTeams, subcontractors, users, pool as schemaPool } from "@workspace/db";
+import { companies, companyUsers, customers, equipment, seasons, snowPlanNeeds, snowPeople, snowSeasonEquipment, snowTeamEquipment, snowTeamMembers, snowTeams, subcontractors, users, pool as schemaPool } from "@workspace/db";
 import { db, pool } from "../db";
 import { registerSnowRoutes } from "./snow";
 import { CompanyDocumentObjects } from "../services/companyDocumentObjects";
@@ -91,6 +91,22 @@ describe("SN2 real database assignment, scope, copy and insurance routes", () =>
     await db.delete(users).where(inArray(users.id, [actor, foreignUser]));
     await Promise.all([pool.end(), schemaPool.end()]);
   });
+  it("deletes redundant team needs before SET NULL, retaining an existing blank and sole-row identity", async () => {
+    const customer = randomUUID(), target = randomUUID();
+    await db.execute(sql.raw(readFileSync(new URL("../../../../.migration-backup/migrations/0115_snow_multiple_teams.sql", import.meta.url), "utf8")));
+    await db.insert(customers).values({ id: customer, companyId: a, name: "Synthetic collision", street: "1 Test", city: "Test", state: "CO", zip: "80000" });
+    await db.insert(snowTeams).values({ id: target, companyId: a, seasonId: season, name: "Synthetic delete", kind: "crew", leaderPersonId: leaderA, methods: ["plow", "hand"] });
+    const [blank, redundant, sole] = await db.insert(snowPlanNeeds).values([
+      { companyId: a, seasonId: season, customerId: customer, method: "plow", teamId: null },
+      { companyId: a, seasonId: season, customerId: customer, method: "plow", teamId: target },
+      { companyId: a, seasonId: season, customerId: customer, method: "hand", teamId: target },
+    ]).returning();
+    expect((await request(app()).delete(teamUrl(target))).status).toBe(204);
+    const after = await db.select().from(snowPlanNeeds).where(eq(snowPlanNeeds.customerId, customer));
+    expect(after.map(n => n.id).sort()).toEqual([blank.id, sole.id].sort());
+    expect(after.some(n => n.id === redundant.id)).toBe(false);
+    expect(after.every(n => n.teamId === null)).toBe(true);
+  }, 30000);
   it("permits snow viewing only for admin, office and field_manager and edits only for admin/office", async () => {
     for (const role of ["admin", "office", "field_manager"]) expect((await request(app(role)).get(teamUrl())).status).toBe(200);
     for (const role of ["field", "shop_manager", "crew_supervisor"]) expect((await request(app(role)).get(teamUrl())).status).toBe(403);

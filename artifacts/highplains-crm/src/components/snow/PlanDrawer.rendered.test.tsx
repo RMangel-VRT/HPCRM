@@ -21,12 +21,12 @@ const property = {
 } as any;
 const team = { id: "tm1", name: "HPB", methods: ["hand", "plow"], members: [], equipment: [], warnings: [], stops: [] } as any;
 
-function mount(opts: { current?: boolean; prop?: any; updatedAt?: number } = {}) {
+function mount(opts: { current?: boolean; prop?: any; updatedAt?: number; teams?: any[] } = {}) {
   const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
   const qc = new QueryClient();
   const utils = render(
     <QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}>
-      <PlanDrawer scope={{ companyId: "co", seasonId: "s1" }} property={opts.prop ?? property} teams={[team]} today="2026-11-12" canEdit
+      <PlanDrawer scope={{ companyId: "co", seasonId: "s1" }} property={opts.prop ?? property} teams={opts.teams ?? [team]} today="2026-11-12" canEdit
         isCurrent={() => opts.current ?? true} dataUpdatedAt={opts.updatedAt ?? 0} stashKey="co|s1|c1" onClose={() => {}} />
     </Router></QueryClientProvider>);
   return utils;
@@ -37,6 +37,73 @@ beforeEach(() => { vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, ad
 afterEach(() => { cleanup(); planSaveQueues.clear(); toast.mockReset(); snowJson.mockReset(); });
 
 describe("PlanDrawer autosave", () => {
+  it("edits multiple team notes with a shared trigger, adds/removes rows and rejects duplicate picks locally", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    const other = { ...team, id: "tm2", name: "Second" };
+    const rows = [{ id: "h", method: "hand", teamId: "tm1", scopeNote: "Front", triggerOverrideInches: null, overrideReason: null }];
+    snowJson.mockResolvedValue({ ok: true });
+    mount({ prop: { ...property, needs: rows }, teams: [team, other] });
+    fireEvent.click(screen.getByTestId("add-team-hand"));
+    expect(screen.getByTestId("error-need-hand").textContent).toBe("snow.plan.drawer.emptyTeam");
+    expect(snowJson).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId("select-team-hand-1"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "Second" }));
+    await flush();
+    fireEvent.change(screen.getByTestId("input-note-hand-1"), { target: { value: "Back" } });
+    fireEvent.blur(screen.getByTestId("input-note-hand-1"));
+    await flush();
+    const payload = snowJson.mock.calls.at(-1)![3] as any;
+    expect(payload.needs.map((n: any) => [n.teamId, n.scopeNote])).toEqual([["tm1", "Front"], ["tm2", "Back"]]);
+    expect(screen.queryByTestId("add-team-hand")).toBeNull();
+    fireEvent.keyDown(screen.getByTestId("select-team-hand-1"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "HPB" }));
+    expect(screen.getByTestId("error-need-hand").textContent).toBe("snow.plan.drawer.duplicateTeam");
+    fireEvent.click(screen.getByTestId("remove-team-hand-1"));
+    await flush();
+    expect(screen.queryByTestId("input-note-hand-1")).toBeNull();
+    expect((screen.getByTestId("input-note-hand") as HTMLInputElement).value).toBe("Front");
+  });
+  it("a conflict restores every saved team row and keeps typed notes by need identity", async () => {
+    const rows = [
+      { id: "h1", method: "hand", teamId: "tm1", scopeNote: "Front", triggerOverrideInches: null, overrideReason: null },
+      { id: "h2", method: "hand", teamId: "tm2", scopeNote: "Back", triggerOverrideInches: null, overrideReason: null },
+    ];
+    const second = { ...team, id: "tm2", name: "Second" };
+    snowJson.mockRejectedValue(new Error('409: {"message":"Team capability changed"}'));
+    mount({ prop: { ...property, needs: rows }, teams: [team, second] });
+    fireEvent.change(screen.getByTestId("input-note-hand-1"), { target: { value: "Typed back note" } });
+    // Removing the second row saves immediately and fails; the old second row must return.
+    fireEvent.click(screen.getByTestId("remove-team-hand-1"));
+    await flush();
+    expect(screen.getByTestId("select-team-hand").textContent).toContain("HPB");
+    expect(screen.getByTestId("select-team-hand-1").textContent).toContain("Second");
+    expect((screen.getByTestId("input-note-hand") as HTMLInputElement).value).toBe("Front");
+    expect((screen.getByTestId("input-note-hand-1") as HTMLInputElement).value).toBe("Typed back note");
+  });
+  it("restores newly saved rows by local identity before their database IDs have refetched", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    Element.prototype.hasPointerCapture = vi.fn(() => false);
+    snowJson.mockResolvedValue({ ok: true });
+    mount({ teams: [team, { ...team, id: "tm2", name: "Second" }, { ...team, id: "tm3", name: "Third" }] });
+    const pick = async (testId: string, name: string) => {
+      fireEvent.keyDown(screen.getByTestId(testId), { key: "ArrowDown" });
+      fireEvent.click(await screen.findByRole("option", { name }));
+      await flush();
+    };
+    fireEvent.click(screen.getByTestId("check-need-hand")); await flush();
+    await pick("select-team-hand", "HPB");
+    fireEvent.click(screen.getByTestId("add-team-hand"));
+    await pick("select-team-hand-1", "Second");
+    fireEvent.change(screen.getByTestId("input-note-hand-1"), { target: { value: "Back" } });
+    fireEvent.blur(screen.getByTestId("input-note-hand-1")); await flush();
+    snowJson.mockRejectedValue(new Error('409: {"message":"Team changed"}'));
+    fireEvent.change(screen.getByTestId("input-note-hand-1"), { target: { value: "Latest typed back" } });
+    await pick("select-team-hand-1", "Third");
+    expect(screen.getByTestId("select-team-hand").textContent).toContain("HPB");
+    expect(screen.getByTestId("select-team-hand-1").textContent).toContain("Second");
+    expect((screen.getByTestId("input-note-hand-1") as HTMLInputElement).value).toBe("Latest typed back");
+  });
   it("serializes saves: a second change waits and sends the latest full set", async () => {
     let release!: () => void;
     snowJson.mockImplementationOnce(() => new Promise(r => { release = () => r({ ok: true }); })).mockResolvedValue({ ok: true });
@@ -205,9 +272,9 @@ describe("PlanDrawer close and reopen", () => {
 });
 
 describe("whole card", () => {
-  it("moves every need the destination runs, else the dragged set for the 409", () => {
-    const p = { needs: [{ method: "hand", teamId: "x" }, { method: "plow", teamId: null }, { method: "atv", teamId: "x" }] } as any;
-    expect(wholeCardMethods(p, { id: "tm1", methods: ["hand", "plow"] } as any, "x")).toEqual(["hand", "plow"]);
-    expect(wholeCardMethods(p, { id: "tm1", methods: ["skid"] } as any, "x")).toEqual(["hand", "atv"]);
+  it("moves only source-lane needs the destination runs, else the dragged set for the 409", () => {
+    const p = { needs: [{ id: "h", method: "hand", teamId: "x" }, { id: "p", method: "plow", teamId: null }, { id: "a", method: "atv", teamId: "x" }] } as any;
+    expect(wholeCardMethods(p, { id: "tm1", methods: ["hand", "plow"] } as any, "x")).toEqual(["h"]);
+    expect(wholeCardMethods(p, { id: "tm1", methods: ["skid"] } as any, "x")).toEqual(["h", "a"]);
   });
 });

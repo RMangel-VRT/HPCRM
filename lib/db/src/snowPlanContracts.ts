@@ -14,8 +14,19 @@ export const snowNeedInput = z.object({
   if (v.method === "ice_melt" && v.triggerOverrideInches != null)
     ctx.addIssue({ code: "custom", message: "Ice melt runs with another method, not at a depth", path: ["triggerOverrideInches"] });
 });
-export const snowNeedsInput = z.object({ needs: z.array(snowNeedInput).max(6) }).strict().refine(
-  v => new Set(v.needs.map(n => n.method)).size === v.needs.length, "Each method may appear only once");
+export const snowNeedsInput = z.object({ needs: z.array(snowNeedInput).max(30) }).strict().superRefine(({ needs }, ctx) => {
+  for (const method of SNOW_METHODS) {
+    const rows = needs.filter(n => n.method === method);
+    const assigned = rows.filter(n => n.teamId);
+    if (new Set(assigned.map(n => n.teamId)).size !== assigned.length)
+      ctx.addIssue({ code: "custom", message: "A team can only be listed once for each service." });
+    if (rows.length > 1 && rows.some(n => !n.teamId))
+      ctx.addIssue({ code: "custom", message: "Pick a team or remove the empty row." });
+    if (rows.some(n => (n.triggerOverrideInches ?? null) !== (rows[0].triggerOverrideInches ?? null)
+      || (n.overrideReason ?? null) !== (rows[0].overrideReason ?? null)))
+      ctx.addIssue({ code: "custom", message: "All teams on one service share the same trigger." });
+  }
+});
 export const snowSitePatch = z.object({
   priorityTag: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["open_by_7am", "daytime_traffic"]).optional()),
   mapRequestedOn: snowDate, notes: blankText,

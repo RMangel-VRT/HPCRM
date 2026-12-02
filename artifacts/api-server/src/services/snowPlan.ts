@@ -38,13 +38,27 @@ export async function validateNeedTeams(tx: AppTransaction, companyId: string, s
 }
 async function replaceNeeds(tx: AppTransaction, companyId: string, seasonId: string, customerId: string, needs: SnowNeedInput[]) {
   await validateNeedTeams(tx, companyId, seasonId, needs);
-  const old = await tx.select().from(snowPlanNeeds).where(needScope(companyId, seasonId, customerId));
-  const removed = old.filter(n => !needs.some(v => v.method === n.method)).map(n => n.id);
+  const old = await tx.select().from(snowPlanNeeds).where(needScope(companyId, seasonId, customerId))
+    .orderBy(snowPlanNeeds.createdAt, snowPlanNeeds.id);
+  const remaining = new Set(old);
+  const matches = needs.map(n => {
+    const exact = [...remaining].find(o => o.method === n.method && o.teamId === (n.teamId ?? null));
+    if (exact) remaining.delete(exact);
+    return exact;
+  });
+  needs.forEach((n, i) => {
+    if (matches[i]) return;
+    const current = [...remaining].find(o => o.method === n.method);
+    if (current) { matches[i] = current; remaining.delete(current); }
+  });
+  // Exact destinations are reserved first; leftover destinations cannot collide
+  // with retained rows. Remove unmatched rows before updating or inserting.
+  const removed = [...remaining].map(n => n.id);
   if (removed.length) await tx.delete(snowPlanNeeds).where(and(needScope(companyId, seasonId, customerId), inArray(snowPlanNeeds.id, removed)));
-  for (const n of needs) {
+  for (const [i, n] of needs.entries()) {
     const values = { teamId: n.teamId ?? null, triggerOverrideInches: n.triggerOverrideInches ?? null,
       overrideReason: n.overrideReason ?? null, scopeNote: n.scopeNote ?? null, updatedAt: new Date() };
-    const current = old.find(o => o.method === n.method);
+    const current = matches[i];
     if (current) await tx.update(snowPlanNeeds).set(values).where(and(needScope(companyId, seasonId, customerId), eq(snowPlanNeeds.id, current.id)));
     else await tx.insert(snowPlanNeeds).values({ ...values, companyId, seasonId, customerId, method: n.method });
   }
@@ -64,6 +78,9 @@ export async function assignSnowNeed(companyId: string, id: string, teamId: stri
     if (!need) throw new SnowError(404, "Snow need not found");
     await requireCovered(tx, companyId, need.seasonId, need.customerId);
     await validateNeedTeams(tx, companyId, need.seasonId, [{ method: need.method, teamId }]);
+    const siblings = await tx.select().from(snowPlanNeeds).where(needScope(companyId, need.seasonId, need.customerId));
+    if (siblings.some(n => n.id !== id && n.method === need.method && (n.teamId === teamId || teamId === null)))
+      throw new SnowError(409, teamId ? "That team already does this service here." : "Pick a team or remove the empty row.");
     await tx.update(snowPlanNeeds).set({ teamId, updatedAt: new Date() }).where(and(eq(snowPlanNeeds.companyId, companyId), eq(snowPlanNeeds.id, id)));
     await reconcileTeamStops(tx, companyId, need.seasonId, need.customerId);
   });
@@ -104,7 +121,8 @@ export async function copySnowPlan(companyId: string, seasonId: string, from: st
     if ((await tx.select({ id: snowPlanNeeds.id }).from(snowPlanNeeds).where(needScope(companyId, seasonId))).length)
       throw new SnowError(409, "Copy is only available for a season without needs");
     const covered = await snowPlanCoverage(tx, companyId, seasonId);
-    const sourceNeeds = await tx.select().from(snowPlanNeeds).where(needScope(companyId, from));
+    const sourceNeeds = await tx.select().from(snowPlanNeeds).where(needScope(companyId, from))
+      .orderBy(snowPlanNeeds.createdAt, snowPlanNeeds.id);
     const teams = await tx.select().from(snowTeams).where(and(eq(snowTeams.companyId, companyId), inArray(snowTeams.seasonId, [from, seasonId])));
     const mapped = new Map<string, string>();
     for (const old of teams.filter(t => t.seasonId === from)) {
@@ -117,7 +135,15 @@ export async function copySnowPlan(companyId: string, seasonId: string, from: st
         method: n.method, teamId: n.teamId ? mapped.get(n.teamId) ?? null : null,
         triggerOverrideInches: n.triggerOverrideInches, overrideReason: n.overrideReason, scopeNote: n.scopeNote,
       }));
-      if (needs.length) await replaceNeeds(tx, companyId, seasonId, property.id, needs);
+      const seen = new Set<string>();
+      const deduped = needs.filter(n => {
+        // An assigned row supersedes any blank row for the same service.
+        if (!n.teamId && needs.some(other => other.method === n.method && other.teamId)) return false;
+        const key = JSON.stringify([n.method, n.teamId]);
+        if (seen.has(key)) return false;
+        seen.add(key); return true;
+      });
+      if (deduped.length) await replaceNeeds(tx, companyId, seasonId, property.id, deduped);
     }
     const oldStops = await tx.select().from(snowTeamStops).where(eq(snowTeamStops.companyId, companyId))
       .orderBy(snowTeamStops.sortOrder, snowTeamStops.customerId);

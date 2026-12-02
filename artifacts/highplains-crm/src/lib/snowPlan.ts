@@ -55,18 +55,26 @@ export const needToInput = (n: SnowPlanNeed): SnowNeedInput => ({
 });
 
 /** Whole-card drop: one PUT carrying the property's full need set with `methods` moved to `teamId`. */
-export function wholeCardPayload(p: Pick<SnowPlanProperty, "needs">, methods: SnowMethod[], teamId: string): { needs: SnowNeedInput[] } {
-  return { needs: sortNeeds(p.needs).map(n => ({ ...needToInput(n), teamId: methods.includes(n.method) ? teamId : n.teamId })) };
+export function wholeCardPayload(p: Pick<SnowPlanProperty, "needs">, needIds: string[], teamId: string): { needs: SnowNeedInput[] } {
+  const owned = new Set(p.needs.filter(n => n.teamId === teamId).map(n => n.method));
+  return { needs: sortNeeds(p.needs).map(n => {
+    const move = needIds.includes(n.id) && !owned.has(n.method);
+    if (move) owned.add(n.method);
+    return { ...needToInput(n), teamId: move ? teamId : n.teamId };
+  }) };
 }
 /** Methods a whole card carries: from the queue, the ones needing a team; from a lane, the ones that team does. */
 export function cardMethods(p: Pick<SnowPlanProperty, "needs">, from: string) {
-  return sortNeeds(p.needs).filter(n => (from === "queue" ? needsTeam(n) : n.teamId === from)).map(n => n.method);
+  return sortNeeds(p.needs).filter(n => (from === "queue" ? needsTeam(n) : n.teamId === from)).map(n => n.id);
 }
 /** Whole card: every need on the property the destination team runs. When none fit, the dragged
     methods are sent unchanged so the server's 409 explains why. */
 export function wholeCardMethods(p: Pick<SnowPlanProperty, "needs">, team: Pick<SnowTeam, "methods" | "id">, from: string) {
-  const fit = sortNeeds(p.needs).filter(n => team.methods.includes(n.method) && n.teamId !== team.id).map(n => n.method);
-  return fit.length ? fit : cardMethods(p, from);
+  const carried = cardMethods(p, from);
+  const available = p.needs.filter(n => carried.includes(n.id)
+    && !p.needs.some(other => other.method === n.method && other.teamId === team.id));
+  const fit = available.filter(n => team.methods.includes(n.method));
+  return (fit.length ? fit : available).map(n => n.id);
 }
 /** Keep only what the target runs; if nothing fits, keep all so the server's 409 message explains why. */
 export function methodsForTeam(methods: SnowMethod[], team: Pick<SnowTeam, "methods">) {
@@ -87,17 +95,22 @@ export function moveStop(ids: string[], id: string, beforeId: string | null): st
 export const sameOrder = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
 
 /* ---------- Drawer drafts ---------- */
-export interface NeedDraft { method: SnowMethod; needed: boolean; teamId: string; trigger: string; reason: string; note: string }
+export interface TeamDraft { needId?: string; draftKey?: string; teamId: string; note: string }
+let nextDraftKey = 0;
+export const blankTeamDraft = (): TeamDraft => ({ draftKey: `draft-${++nextDraftKey}`, teamId: "", note: "" });
+export const teamDraftKey = (method: SnowMethod, row: TeamDraft) => row.needId ?? row.draftKey ?? `${method}|${row.teamId}`;
+export interface NeedDraft { method: SnowMethod; needed: boolean; trigger: string; reason: string; teams: TeamDraft[] }
 export type NeedDrafts = Record<SnowMethod, NeedDraft>;
 
 export function draftsFromProperty(p: Pick<SnowPlanProperty, "needs">): NeedDrafts {
   const out = {} as NeedDrafts;
   for (const m of TEAM_METHODS) {
-    const n = p.needs.find(x => x.method === m);
+    const rows = p.needs.filter(x => x.method === m);
+    const n = rows[0];
     out[m] = {
-      method: m, needed: !!n, teamId: n?.teamId ?? "",
+      method: m, needed: !!n, teams: rows.length ? rows.map(row => ({ needId: row.id, teamId: row.teamId ?? "", note: row.scopeNote ?? "" })) : [blankTeamDraft()],
       trigger: n?.triggerOverrideInches != null ? String(n.triggerOverrideInches) : "",
-      reason: n?.overrideReason ?? "", note: n?.scopeNote ?? "",
+      reason: n?.overrideReason ?? "",
     };
   }
   return out;
@@ -118,6 +131,13 @@ export function draftProblem(drafts: NeedDrafts, contract: { snowWalksInches: nu
   for (const m of TEAM_METHODS) {
     const d = drafts[m];
     if (!d.needed) continue;
+    const assigned = d.teams.filter(row => row.teamId);
+    if (new Set(assigned.map(row => row.teamId)).size !== assigned.length)
+      return { method: m, key: "snow.plan.drawer.duplicateTeam" };
+    if (d.teams.length > 1 && d.teams.some(row => !row.teamId))
+      return { method: m, key: "snow.plan.drawer.emptyTeam" };
+    if (TEAM_METHODS.reduce((sum, method) => sum + (drafts[method].needed ? Math.max(1, drafts[method].teams.length) : 0), 0) > 30)
+      return { method: m, key: "snow.plan.drawer.tooManyNeeds" };
     const o = overrideOf(d, contract);
     if (o === undefined) return { method: m, key: "snow.plan.drawer.badTrigger" };
     if (o != null && !d.reason.trim()) return { method: m, key: "snow.plan.drawer.reasonRequired" };
@@ -130,7 +150,8 @@ export function needsPayload(drafts: NeedDrafts, contract: { snowWalksInches: nu
     const d = drafts[m];
     if (!d.needed) continue;
     const o = overrideOf(d, contract) ?? null;
-    needs.push({ method: m, teamId: d.teamId || null, triggerOverrideInches: o, overrideReason: o != null ? d.reason.trim() || null : null, scopeNote: d.note.trim() || null });
+    for (const row of d.teams.length ? d.teams : [{ teamId: "", note: "" }])
+      needs.push({ method: m, teamId: row.teamId || null, triggerOverrideInches: o, overrideReason: o != null ? d.reason.trim() || null : null, scopeNote: row.note.trim() || null });
   }
   return { needs };
 }

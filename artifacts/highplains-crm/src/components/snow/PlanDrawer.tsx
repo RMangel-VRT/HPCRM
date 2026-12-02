@@ -15,7 +15,7 @@ import { useToast } from "@/hooks/use-toast";
 import { contractTermHref } from "@/components/customer/CustomerContractPanels";
 import { METHOD_COLORS, TEAM_METHODS, apiErrorText, isConflict, shortDate, snowJson, type TeamMethod } from "@/lib/snow";
 import {
-  contractDepthFor, draftProblem, draftsFromProperty, needsPayload, overrideOf, snowPlanKey, triggerLabel,
+  blankTeamDraft, teamDraftKey, contractDepthFor, draftProblem, draftsFromProperty, needsPayload, overrideOf, snowPlanKey, triggerLabel,
   type NeedDraft, type NeedDrafts, type SnowPlanProperty, type SnowPlanTeam, type SnowPriorityTag,
 } from "@/lib/snowPlan";
 
@@ -24,11 +24,13 @@ const NONE = "__none__";
 
 
 /* ---------- Shared per-property save queue ---------- */
-type Job = { json: string; send: () => Promise<unknown>; onError: (e: unknown) => void; done: () => void };
+type Job = { json: string; drafts: NeedDrafts; send: () => Promise<unknown>; onError: (e: unknown) => void; done: () => void };
 export interface SaveQueue {
   inFlight: boolean; sending: string; pending: Job | null; lastSent: string; drafts: NeedDrafts; failed: boolean;
   settledAt: number; revertRev: number; subs: Set<() => void>;
   revision: number; hasUnsaved: boolean;
+  retainedNotes: Map<string, string>;
+  savedDrafts: NeedDrafts;
 }
 /** Keyed by user|company|season|customer, so scopes never share a queue. */
 export const planSaveQueues = new Map<string, SaveQueue>();
@@ -57,7 +59,7 @@ function pump(q: SaveQueue) {
   const job = q.pending;
   q.pending = null; q.inFlight = true; q.sending = job.json; notify(q);
   job.send()
-    .then(() => { q.lastSent = job.json; q.failed = false; })
+    .then(() => { q.lastSent = job.json; q.savedDrafts = job.drafts; q.failed = false; })
     .catch((e: unknown) => { q.failed = true; job.onError(e); })
     .finally(() => { q.inFlight = false; q.settledAt = Date.now(); job.done(); pump(q); });
 }
@@ -70,8 +72,9 @@ function openQueue(key: string, property: SnowPlanProperty, dataUpdatedAt: numbe
     if (busy(existing) || dirty || dataUpdatedAt <= existing.settledAt) return existing;
   }
   const drafts = draftsFromProperty(property);
-  const q: SaveQueue = existing ?? { inFlight: false, sending: "", pending: null, lastSent: "", drafts, failed: false, settledAt: 0, revertRev: 0, subs: new Set(), revision: 0, hasUnsaved: false };
-  q.drafts = drafts; q.lastSent = JSON.stringify(needsPayload(drafts, property.contract)); q.failed = false;
+  const q: SaveQueue = existing ?? { inFlight: false, sending: "", pending: null, lastSent: "", drafts, failed: false, settledAt: 0, revertRev: 0, subs: new Set(), revision: 0, hasUnsaved: false, retainedNotes: new Map(), savedDrafts: drafts };
+  q.retainedNotes.clear();
+  q.drafts = drafts; q.savedDrafts = drafts; q.lastSent = JSON.stringify(needsPayload(drafts, property.contract)); q.failed = false;
   q.hasUnsaved = false;
   planSaveQueues.set(key, q);
   return q;
@@ -126,7 +129,7 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
     const revision = queue.revision;
     const url = `/api/snow/plan/needs/${encodeURIComponent(property.id)}?season=${encodeURIComponent(scope.seasonId)}`;
     queue.pending = {
-      json,
+      json, drafts: next,
       send: () => snowJson("PUT", url, scope.companyId, body),
       onError: (e: unknown) => {
         if (isCurrent()) toast({ title: isConflict(e) ? t("snow.plan.teamRejected") : t("snow.plan.saveFailed"), description: apiErrorText(e), variant: "destructive" });
@@ -134,11 +137,16 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
         // A rejected older request does not own a newer correction or its pending payload.
         if (queue.revision !== revision) return;
         // Nothing changed server-side: put rejected team picks back to what was saved, keep typed text.
-        const saved = (JSON.parse(queue.lastSent) as ReturnType<typeof needsPayload>).needs;
         const reverted = { ...queue.drafts } as NeedDrafts;
         for (const m of TEAM_METHODS) {
-          const sv = saved.find(n => n.method === m);
-          reverted[m] = { ...reverted[m], teamId: sv?.teamId ?? "", needed: !!sv };
+          const saved = queue.savedDrafts[m];
+          const rows = saved.needed ? saved.teams : [];
+          const restored = rows.map(sv => {
+            const key = teamDraftKey(m, sv);
+            const typed = reverted[m].teams.find(row => teamDraftKey(m, row) === key);
+            return { ...sv, note: queue.retainedNotes.get(key) ?? typed?.note ?? sv.note };
+          });
+          reverted[m] = { ...reverted[m], teams: restored.length ? restored : [blankTeamDraft()], needed: saved.needed };
         }
         queue.drafts = reverted;
         queue.failed = JSON.stringify(needsPayload(reverted, contract)) !== queue.lastSent;
@@ -159,6 +167,10 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
 
   const update = (m: TeamMethod, patch: Partial<NeedDraft>, mode: "now" | "later") => {
     const next = { ...latest.current, [m]: { ...latest.current[m], ...patch } };
+    // Removed saved rows can return after a rejected write; retain their typed
+    // notes independently of the currently visible list.
+    for (const row of [...latest.current[m].teams, ...next[m].teams])
+      q.current.retainedNotes.set(teamDraftKey(m, row), row.note);
     q.current.revision++;
     q.current.hasUnsaved = true;
     q.current.drafts = next;
@@ -209,12 +221,11 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
             const depth = contractDepthFor(m, contract);
             const ov = d.needed ? overrideOf(d, contract) : null;
             const capable = teams.filter(tm => tm.methods.includes(m));
-            const strayTeam = d.teamId && !capable.some(tm => tm.id === d.teamId) ? teams.find(tm => tm.id === d.teamId) : undefined;
             const err = problem?.method === m ? t(problem.key) : null;
             return (
               <div key={m} className={`rounded-lg border border-l-4 px-3 py-2.5 mb-2.5 ${d.needed ? "" : "opacity-70"}`} style={{ borderLeftColor: d.needed ? c : undefined }} data-testid={`row-need-${m}`}>
                 <label className="flex items-center gap-2 text-sm font-semibold">
-                  <Checkbox checked={d.needed} disabled={!canEdit} onCheckedChange={v => update(m, { needed: v === true }, "now")} data-testid={`check-need-${m}`} />
+                  <Checkbox checked={d.needed} disabled={!canEdit} onCheckedChange={v => update(m, { needed: v === true, teams: [blankTeamDraft()] }, "now")} data-testid={`check-need-${m}`} />
                   {t(`snow.methods.long.${m}`)}
                   {ov != null && ov !== undefined && <Badge className="border-transparent bg-[hsl(var(--est-warn-bg))] text-[hsl(var(--est-warn))] hover:bg-[hsl(var(--est-warn-bg))] text-[10.5px] px-1.5 py-0">{t("snow.plan.drawer.differs")}</Badge>}
                 </label>
@@ -239,18 +250,36 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
                         )}
                       </>
                     )}
-                    <Label className="text-xs text-muted-foreground font-normal">{t("snow.plan.drawer.team")}</Label>
-                    <Select value={d.teamId || NONE} disabled={!canEdit} onValueChange={v => update(m, { teamId: v === NONE ? "" : v }, "now")}>
-                      <SelectTrigger className="h-8 text-[13px]" data-testid={`select-team-${m}`}><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={NONE}>{t("snow.plan.needsTeam")}</SelectItem>
-                        {strayTeam && <SelectItem value={strayTeam.id} disabled>{t("snow.plan.drawer.doesntRun", { name: strayTeam.name })}</SelectItem>}
-                        {capable.map(tm => <SelectItem key={tm.id} value={tm.id}>{tm.name}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <Label className="text-xs text-muted-foreground font-normal" htmlFor={`note-${m}`}>{t("snow.plan.drawer.scopeNote")}</Label>
-                    <Input id={`note-${m}`} className="h-8 text-[13px]" value={d.note} disabled={!canEdit} placeholder={t("snow.plan.drawer.scopeNotePh")}
-                      onChange={e => update(m, { note: e.target.value }, "later")} onBlur={flush} data-testid={`input-note-${m}`} />
+                    {d.teams.map((row, index) => {
+                      const suffix = index ? `${m}-${index}` : m;
+                      const strayTeam = row.teamId && !capable.some(tm => tm.id === row.teamId) ? teams.find(tm => tm.id === row.teamId) : undefined;
+                      const patchRow = (patch: Partial<typeof row>, mode: "now" | "later") =>
+                        update(m, { teams: d.teams.map((value, i) => i === index ? { ...value, ...patch } : value) }, mode);
+                      return (
+                        <div key={teamDraftKey(m, row)} className="col-span-2 grid grid-cols-[90px_minmax(0,1fr)] gap-2 items-center" data-testid={`team-row-${m}-${index}`}>
+                          <Label className="text-xs text-muted-foreground font-normal">{t("snow.plan.drawer.team")}</Label>
+                          <div className="flex gap-1">
+                            <Select value={row.teamId || NONE} disabled={!canEdit} onValueChange={v => patchRow({ teamId: v === NONE ? "" : v }, "now")}>
+                              <SelectTrigger className="h-8 text-[13px]" data-testid={`select-team-${suffix}`}><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value={NONE}>{t("snow.plan.needsTeam")}</SelectItem>
+                                {strayTeam && <SelectItem value={strayTeam.id} disabled>{t("snow.plan.drawer.doesntRun", { name: strayTeam.name })}</SelectItem>}
+                                {capable.map(tm => <SelectItem key={tm.id} value={tm.id}>{tm.name}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
+                            {index > 0 && <Button type="button" variant="ghost" size="icon" className="h-8 w-8 shrink-0" disabled={!canEdit}
+                              aria-label={t("snow.plan.drawer.removeTeam")} data-testid={`remove-team-${m}-${index}`}
+                              onClick={() => update(m, { teams: d.teams.filter((_, i) => i !== index) }, "now")}>×</Button>}
+                          </div>
+                          <Label className="text-xs text-muted-foreground font-normal" htmlFor={`note-${suffix}`}>{t("snow.plan.drawer.scopeNote")}</Label>
+                          <Input id={`note-${suffix}`} className="h-8 text-[13px]" value={row.note} disabled={!canEdit} placeholder={t("snow.plan.drawer.scopeNotePh")}
+                            onChange={e => patchRow({ note: e.target.value }, "later")} onBlur={flush} data-testid={`input-note-${suffix}`} />
+                        </div>
+                      );
+                    })}
+                    {canEdit && capable.some(tm => !d.teams.some(row => row.teamId === tm.id)) &&
+                      <Button type="button" variant="ghost" size="sm" className="col-span-2 justify-self-start" data-testid={`add-team-${m}`}
+                        onClick={() => update(m, { teams: [...d.teams, blankTeamDraft()] }, "now")}>{t("snow.plan.drawer.addTeam")}</Button>}
                     {err && <p className="col-span-2 text-xs text-destructive" data-testid={`error-need-${m}`}>{err}</p>}
                   </div>
                 )}

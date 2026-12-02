@@ -39,6 +39,48 @@ beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addE
 afterEach(() => { cleanup(); planSaveQueues.clear(); snowJson.mockReset(); toast.mockReset(); vi.unstubAllGlobals(); });
 
 describe("SnowPlan read-after-write barrier", () => {
+  it("drags the exact chip need ID when a property has the same method on two teams", async () => {
+    const rows = [baseNeed, { ...baseNeed, id: "n2", teamId: "new", scopeNote: "Back" }];
+    const data = snapshot(rows);
+    data.teams.push({ ...data.teams[0], id: "third", name: "third", stops: [] });
+    snowJson.mockImplementation(method => Promise.resolve(method === "GET" ? data : { ok: true }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+    render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><SnowPlan /></Router></QueryClientProvider>);
+    const chip = await screen.findByTestId("chip-stop-new-p1-hand");
+    const dt = transfer();
+    fireEvent.dragStart(chip, { dataTransfer: dt });
+    fireEvent.drop(screen.getByTestId("lane-third"), { dataTransfer: dt });
+    await waitFor(() => expect(snowJson.mock.calls.find(c => c[0] === "PATCH")?.[1]).toBe("/api/snow/plan/needs/n2/team?season=s1"));
+    fireEvent.click(screen.getByTestId("button-lens-props"));
+    const table = screen.getByTestId("table-plan-properties");
+    expect(table.textContent).toContain("old");
+    expect(table.textContent).toContain("new");
+    expect(table.textContent).toContain("Back");
+    qc.clear();
+  });
+  it.each(["queue", "old"])("whole cards move only %s source rows and skip destination-owned services", async source => {
+    const data = snapshot([
+      baseNeed, { ...baseNeed, id: "n2", teamId: "new" },
+      { ...baseNeed, id: "n3", method: "plow", teamId: source === "queue" ? null : "old", validTeam: source !== "queue" },
+      { ...baseNeed, id: "n4", method: "skid", teamId: null, validTeam: false },
+    ]);
+    data.teams.forEach(team => team.methods = ["hand", "plow", "skid"]);
+    snowJson.mockImplementation(method => Promise.resolve(method === "GET" ? data : { ok: true }));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+    render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><SnowPlan /></Router></QueryClientProvider>);
+    const card = await screen.findByTestId(source === "queue" ? "card-queue-p1" : "card-stop-old-p1");
+    const dt = transfer();
+    fireEvent.dragStart(card, { dataTransfer: dt });
+    fireEvent.drop(screen.getByTestId("lane-new"), { dataTransfer: dt });
+    await waitFor(() => expect(snowJson.mock.calls.filter(c => c[0] === "PUT")).toHaveLength(1));
+    const payload = snowJson.mock.calls.find(c => c[0] === "PUT")![3] as any;
+    expect(payload.needs.map((n: any) => [n.method, n.teamId])).toEqual([
+      ["hand", "old"], ["hand", "new"], ["plow", "new"], ["skid", source === "queue" ? "new" : null],
+    ]);
+    qc.clear();
+  });
   it("shows owned equipment's vehicle details beneath its crew-facing name", async () => {
     const data = snapshot([baseNeed]);
     Object.assign(data.teams[0], { equipment: [{ id: "assignment", equipmentId: "truck", name: "Plow 3",
