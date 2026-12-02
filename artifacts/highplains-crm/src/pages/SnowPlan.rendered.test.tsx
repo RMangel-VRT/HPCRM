@@ -9,6 +9,7 @@ const { snowJson, toast } = vi.hoisted(() => ({ snowJson: vi.fn(), toast: vi.fn(
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u", activeCompanyId: "co", activeRole: "admin", accessRole: "admin" } }) }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
+vi.mock("@/components/LayerMapViewer", () => ({ default: (p: any) => <div data-testid="layer-map-viewer" data-categories={(p.initialCategories ?? []).join(",")} /> }));
 vi.mock("@/lib/snow", async original => ({
   ...(await original<typeof import("@/lib/snow")>()),
   snowJson: (...args: unknown[]) => snowJson(...args),
@@ -37,6 +38,39 @@ function snapshot(needs: any[]) {
 const transfer = () => ({ effectAllowed: "", setData: vi.fn(), getData: () => "p1" });
 beforeEach(() => vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))));
 afterEach(() => { cleanup(); planSaveQueues.clear(); snowJson.mockReset(); toast.mockReset(); vi.unstubAllGlobals(); });
+
+describe("SnowPlan snow map buttons", () => {
+  it("renders on stop, queue and table placements without opening the drawer or starting a drag", async () => {
+    const data: any = snapshot([baseNeed, { ...baseNeed, id: "n9", method: "plow", teamId: null, validTeam: false }]);
+    data.teams.forEach((tm: any) => tm.methods = ["hand", "plow"]);
+    snowJson.mockImplementation(method => Promise.resolve(method === "GET" ? data : { ok: true }));
+    const open = vi.fn(); vi.stubGlobal("open", open);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { hook, searchHook } = memoryLocation({ path: "/dashboard/snow/plan" });
+    render(<QueryClientProvider client={qc}><Router hook={hook} searchHook={searchHook}><SnowPlan /></Router></QueryClientProvider>);
+    const card = await screen.findByTestId("card-stop-old-p1");
+    expect(screen.getAllByTestId("button-snow-map-p1")).toHaveLength(2); // stop card + queue card
+    const btn = card.querySelector('[data-testid="button-snow-map-p1"]') as HTMLElement;
+    expect(btn.getAttribute("draggable")).toBe("false");
+    const dt = transfer();
+    fireEvent.pointerDown(btn);
+    fireEvent.dragStart(btn, { dataTransfer: dt });
+    expect(dt.setData).not.toHaveBeenCalled();
+    fireEvent.click(btn);
+    expect(screen.queryByTestId("drawer-plan-property")).toBeNull();
+    expect(screen.getByTestId("layer-map-viewer").getAttribute("data-categories")).toBe("snow");
+    expect(screen.getByTestId("text-snow-map-title").textContent).toBe("Alpha");
+    fireEvent.click(screen.getByTestId("button-snow-map-close"));
+    expect(screen.queryByTestId("snow-map-viewer")).toBeNull();
+    expect(screen.queryByTestId("drawer-plan-property")).toBeNull();
+    fireEvent.click(card.querySelector('[data-testid="button-snow-pdf-p1"]') as HTMLElement);
+    expect(screen.queryByTestId("drawer-plan-property")).toBeNull();
+    fireEvent.click(screen.getByTestId("button-lens-props"));
+    expect(screen.getByText("snow.plan.snowMaps")).toBeTruthy();
+    expect(screen.getByTestId("cell-snow-maps-p1").querySelector('[data-testid="button-snow-pdf-p1"]')).toBeTruthy();
+    qc.clear();
+  });
+});
 
 describe("SnowPlan read-after-write barrier", () => {
   it("drags the exact chip need ID when a property has the same method on two teams", async () => {

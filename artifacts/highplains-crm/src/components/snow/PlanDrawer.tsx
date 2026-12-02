@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import { useQueryClient } from "@tanstack/react-query";
-import { Map as MapIcon } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
+import { SnowMapButtons, hasAnySnowMap } from "@/components/snow/SnowMapButtons";
 import { contractTermHref } from "@/components/customer/CustomerContractPanels";
 import { METHOD_COLORS, TEAM_METHODS, apiErrorText, isConflict, shortDate, snowJson, type TeamMethod } from "@/lib/snow";
 import {
@@ -197,6 +197,7 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
   const words = { any: t("snow.plan.any"), unknown: "?" };
   const tag = property.settings.priorityTag;
   const requested = property.settings.mapRequestedOn;
+  const anyMap = hasAnySnowMap(property);
 
   return (
     <Sheet open onOpenChange={o => { if (!o) close(); }}>
@@ -290,25 +291,21 @@ export function PlanDrawer({ scope, property, teams, today, canEdit, isCurrent, 
           <div className="rounded-lg border px-3 py-2.5 mb-2.5" data-testid="section-snow-map">
             <div className="flex items-center justify-between gap-2">
               <span className="text-sm font-semibold">{t("snow.plan.drawer.snowMap")}</span>
-              {property.hasSnowMap ? <Badge variant="outline">{t("snow.plan.drawer.onFile")}</Badge>
+              {anyMap ? <Badge variant="outline" data-testid="status-map-on-file">{t("snow.plan.drawer.onFile")}</Badge>
                 : <Badge className="border-transparent bg-[hsl(var(--est-warn-bg))] text-[hsl(var(--est-warn))] hover:bg-[hsl(var(--est-warn-bg))]" data-testid="status-map">
                   {requested ? t("snow.plan.requestedOn", { date: shortDate(requested) }) : t("snow.plan.drawer.missing")}</Badge>}
             </div>
             <div className="text-xs text-muted-foreground mt-1">{t("snow.plan.drawer.mapHelp")}</div>
             <div className="flex flex-wrap gap-2 mt-2">
-              <Button asChild variant="outline" size="sm" className="h-7 text-xs">
-                <Link href={`/dashboard/maps?customerId=${encodeURIComponent(property.id)}`} data-testid={!property.hasSnowMap && requested ? "button-map-received" : "link-manage-map"}>
-                  <MapIcon className="h-3.5 w-3.5 mr-1" />{property.hasSnowMap ? t("snow.plan.drawer.openMaps") : requested ? t("snow.plan.drawer.markReceived") : t("snow.plan.drawer.addMap")}
-                </Link>
-              </Button>
-              {canEdit && !property.hasSnowMap && !requested && !!today && (
+              <SnowMapButtons property={property} canEdit={canEdit} />
+              {canEdit && !anyMap && !requested && !!today && (
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => sitePatch({ mapRequestedOn: today }, t("snow.plan.drawer.markedRequested"))} data-testid="button-map-requested">{t("snow.plan.drawer.markRequested")}</Button>
               )}
-              {canEdit && property.hasSnowMap && requested && (
+              {canEdit && anyMap && requested && (
                 <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => sitePatch({ mapRequestedOn: null }, t("snow.plan.drawer.markedReceived"))} data-testid="button-clear-request">{t("snow.plan.drawer.clearRequest")}</Button>
               )}
             </div>
-            {!property.hasSnowMap && requested && <p className="text-xs text-muted-foreground mt-2" data-testid="text-map-received-hint">{t("snow.plan.drawer.receivedHint")}</p>}
+            {!anyMap && requested && <p className="text-xs text-muted-foreground mt-2" data-testid="text-map-received-hint">{t("snow.plan.drawer.receivedHint")}</p>}
           </div>
 
           <Label className="text-sm">{t("snow.plan.drawer.priority")}</Label>

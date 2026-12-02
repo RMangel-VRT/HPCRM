@@ -1818,7 +1818,7 @@ export const customerDocuments = pgTable("customer_documents", {
 }, (table: any) => ({
   companyCustomerCategory: index("customer_documents_company_customer_category_idx").on(table.companyId, table.customerId, table.category),
   noteLength: check("customer_documents_note_check", sql`length(${table.note}) <= 500`),
-  categoryCheck: check("customer_documents_category_check", sql`${table.category} IN ('map', 'site_plan', 'irrigation', 'photo', 'other')`),
+  categoryCheck: check("customer_documents_category_check_v2", sql`${table.category} IN ('map', 'site_plan', 'irrigation', 'photo', 'other', 'snow_map')`),
 }));
 
 export const insertCustomerDocumentSchema = createInsertSchema(customerDocuments).omit({
@@ -1829,7 +1829,7 @@ export const insertCustomerDocumentSchema = createInsertSchema(customerDocuments
   fileType: z.string().default("pdf"),
   fileSize: z.number().int().optional(),
   note: z.string().max(500).nullable().optional(),
-  category: z.enum(["map", "site_plan", "irrigation", "photo", "other"]).default("map"),
+  category: z.enum(["map", "site_plan", "irrigation", "photo", "other", "snow_map"]).default("map"),
 });
 
 export type InsertCustomerDocument = z.infer<typeof insertCustomerDocumentSchema>;

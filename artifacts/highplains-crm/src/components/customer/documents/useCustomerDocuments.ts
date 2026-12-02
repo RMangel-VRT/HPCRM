@@ -9,7 +9,10 @@ import type { CustomerContractDocumentDto, CustomerDocumentCategory, CustomerDoc
 export const documentsKeyPrefix = (customerId: string) => ["/api/customers", customerId, "documents"] as const;
 
 export const invalidateCustomerDocuments = (customerId: string) =>
-  queryClient.invalidateQueries({ queryKey: documentsKeyPrefix(customerId) });
+  Promise.all([
+    queryClient.invalidateQueries({ queryKey: documentsKeyPrefix(customerId) }),
+    queryClient.invalidateQueries({ queryKey: ["/api/snow/plan"] }),
+  ]);
 
 /**
  * Company + user bound scope. `assertSame(started)` throws when either changed after an await so

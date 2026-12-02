@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { SNOW_METHODS, snowDate } from "./snowRosterContracts";
+import type { CustomerDocumentDto } from "./customerDocumentContracts";
 
 export type SnowMethod = typeof SNOW_METHODS[number];
 const blankText = z.string().trim().max(10000).transform(v => v || null).nullable().optional();
@@ -58,7 +59,7 @@ export interface SnowPlanProperty {
   contract: { agreementId: string; termId: string; label: string; snowTriggers: string | null; snowWalksInches: number | null; snowDrivesInches: number | null };
   areas: string[]; needs: SnowPlanNeed[];
   settings: { priorityTag: "open_by_7am" | "daytime_traffic" | null; mapRequestedOn: string | null; notes: string | null };
-  hasSnowMap: boolean; issues: { code: SnowPlanIssueCode; reason: string | null }[];
+  hasSnowMap: boolean; snowMapDocuments: CustomerDocumentDto[]; issues: { code: SnowPlanIssueCode; reason: string | null }[];
 }
 export interface SnowPlanReadiness {
   assignedNeeds: number; totalNeeds: number; missingTeam: number; triggers: number; map: number; equipment: number;

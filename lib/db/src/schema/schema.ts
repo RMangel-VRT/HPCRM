@@ -1962,7 +1962,7 @@ export const customerDocuments = pgTable("customer_documents", {
 }, (table) => [
   index("customer_documents_company_customer_category_idx").on(table.companyId, table.customerId, table.category),
   check("customer_documents_note_check", sql`length(${table.note}) <= 500`),
-  check("customer_documents_category_check", sql`${table.category} IN ('map', 'site_plan', 'irrigation', 'photo', 'other')`),
+  check("customer_documents_category_check_v2", sql`${table.category} IN ('map', 'site_plan', 'irrigation', 'photo', 'other', 'snow_map')`),
   primaryKey({ name: "customer_map_documents_pkey", columns: [table.id] }),
   foreignKey({ name: "customer_documents_uploaded_by_fkey", columns: [table.uploadedBy], foreignColumns: [users.id] }).onDelete("set null"),
   foreignKey({ name: "customer_map_documents_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
@@ -1977,7 +1977,7 @@ export const insertCustomerDocumentSchema = createInsertSchema(customerDocuments
   fileType: z.string().default("pdf"),
   fileSize: z.number().int().optional(),
   note: z.string().max(500).nullable().optional(),
-  category: z.enum(["map", "site_plan", "irrigation", "photo", "other"]).default("map"),
+  category: z.enum(["map", "site_plan", "irrigation", "photo", "other", "snow_map"]).default("map"),
 });
 
 export type InsertCustomerDocument = z.infer<typeof insertCustomerDocumentSchema>;

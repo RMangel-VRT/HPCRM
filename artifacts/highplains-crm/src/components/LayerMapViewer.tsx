@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCustomerScope } from "@/lib/customerScope";
-import type { CustomerMapLayer } from "@shared/schema";
+import type { CustomerMapLayer, MapLayerCategory } from "@shared/schema";
 import { MapContainer, TileLayer, GeoJSON, useMap, ZoomControl, Marker } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -64,6 +64,8 @@ interface LayerMapViewerProps {
   pin?: [number, number] | null;
   /** When provided, the caller owns layer visibility (Property layer table "Show"). */
   shownLayerIds?: Set<string>;
+  /** Initial visibility only; all categories remain available in the layer panel. */
+  initialCategories?: MapLayerCategory[];
 }
 
 function FitBounds({ bounds, fitTrigger }: { bounds: L.LatLngBounds | null; fitTrigger?: number }) {
@@ -170,7 +172,13 @@ function LocateMeControl({ active }: { active: boolean }) {
   return null;
 }
 
-export default function LayerMapViewer({
+/** Reset fetched geometry and local visibility when the customer or viewer scope changes. */
+export default function LayerMapViewer(props: LayerMapViewerProps) {
+  const scope = useCustomerScope();
+  return <ScopedLayerMapViewer key={`${props.customerId}|${scope.scope.join("|")}`} {...props} />;
+}
+
+function ScopedLayerMapViewer({
   contained = false,
   customerId,
   initialCenter = [39.8283, -98.5795],
@@ -181,6 +189,7 @@ export default function LayerMapViewer({
   light = false,
   pin = null,
   shownLayerIds,
+  initialCategories,
 }: LayerMapViewerProps) {
   const [internalEnabledLayers, setEnabledLayers] = useState<Set<string>>(new Set());
   const enabledLayers = shownLayerIds ?? internalEnabledLayers;
@@ -192,6 +201,7 @@ export default function LayerMapViewer({
   const [showMyLocation, setShowMyLocation] = useState(false);
   const { toast } = useToast();
   const errorToastFiredRef = useRef(false);
+  const initializedLayers = useRef(new Set<string>());
 
   useEffect(() => {
     if (isVisible) setFitTrigger(t => t + 1);
@@ -205,12 +215,20 @@ export default function LayerMapViewer({
     enabled: scope.enabled,
   });
 
+  const layerVisibilityKey = mapLayers.map(layer => `${layer.id}:${layer.category}`).join("|");
+  const initialCategoryKey = initialCategories?.join("|");
   useEffect(() => {
-    if (mapLayers.length > 0) {
-      const newEnabledLayers = new Set(mapLayers.map((l) => l.id));
-      setEnabledLayers(newEnabledLayers);
-    }
-  }, [mapLayers]);
+    const fresh = mapLayers.filter(layer => !initializedLayers.current.has(layer.id));
+    const present = new Set(mapLayers.map(layer => layer.id));
+    setEnabledLayers(previous => {
+      const next = new Set([...previous].filter(id => present.has(id)));
+      for (const layer of fresh) {
+        if (!initialCategories || initialCategories.includes(layer.category)) next.add(layer.id);
+      }
+      return next;
+    });
+    initializedLayers.current = present;
+  }, [customerId, layerVisibilityKey, initialCategoryKey]);
 
   useEffect(() => {
     const fetchLayerData = async () => {
@@ -266,9 +284,7 @@ export default function LayerMapViewer({
         }
       }
     });
-    if (allBounds.isValid()) {
-      setBounds(allBounds);
-    }
+    setBounds(allBounds.isValid() ? allBounds : null);
   }, [layerData, enabledLayers]);
 
   const toggleLayer = (layerId: string) => {

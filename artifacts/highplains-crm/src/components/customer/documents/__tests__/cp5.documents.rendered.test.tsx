@@ -69,6 +69,7 @@ class FakeXHR {
 }
 
 beforeEach(() => {
+  window.history.replaceState({}, "", "/");
   fx.role = "admin"; fx.lang = "en"; fx.companyId = "co1"; fx.userId = "u1"; routes = {}; calls.length = 0; FakeXHR.fail.clear();
   queryClient.clear();
   window.localStorage.clear();
@@ -106,6 +107,24 @@ describe("CP5 navigation", () => {
 });
 
 describe("CP5 Documents page", () => {
+  it("keeps the upload's original category when the filter changes while its URL is pending", async () => {
+    window.history.replaceState({}, "", "/dashboard/customers/c1?tab=documents&filter=snow_map");
+    routes["GET /api/customers/c1/documents"] = () => json([]);
+    routes["GET /api/customers/c1/documents/from-contracts"] = () => json([]);
+    let release!: (r: Response) => void;
+    routes["POST /api/customers/c1/documents/upload-url"] = () => new Promise<Response>(resolve => { release = resolve; });
+    routes["POST /api/customers/c1/documents"] = (_u, i) => json(doc({ id: "captured", ...JSON.parse(i.body as string) }));
+    wrap(<DocumentsPage customerId="c1" privileged />);
+    await screen.findByTestId("documents-empty");
+    fireEvent.change(screen.getByTestId("input-document-files"), { target: { files: [file("pending.pdf", "application/pdf")] } });
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+    fireEvent.click(screen.getByTestId("chip-filter-photo"));
+    await act(async () => release(json({ uploadURL: "https://store/scoped", uploadToken: "opaque" })));
+    await screen.findByTestId("sheet-document-metadata");
+    expect(calls.find(c => c.method === "POST" && c.url === "/api/customers/c1/documents")?.body.category).toBe("snow_map");
+    expect(screen.getByTestId("chip-filter-photo").getAttribute("aria-checked")).toBe("true");
+  });
+
   it.each(["companyId", "userId"] as const)("stops upload before PUT/finalization when %s changes during the URL request", async changed => {
     routes["GET /api/customers/c1/documents"] = () => json([]);
     routes["GET /api/customers/c1/documents/from-contracts"] = () => json([]);
@@ -173,6 +192,27 @@ describe("CP5 Documents page", () => {
     const patch = calls.find(c => c.method === "PATCH")!;
     expect(patch.body).toEqual({ category: "site_plan", note: "Gate code on page 2" });
     expect(window.localStorage.getItem("hp:cp5:docCategory:co1:u1")).toBe("site_plan");
+  });
+
+  it.each(["input", "drop"])("linked Snow map filter persists and defaults %s uploads to snow_map", async entry => {
+    window.history.replaceState({}, "", "/dashboard/customers/c1?tab=documents&filter=snow_map");
+    window.localStorage.setItem("hp:cp5:docCategory:co1:u1", "irrigation");
+    routes["GET /api/customers/c1/documents"] = () => json([]);
+    routes["GET /api/customers/c1/documents/from-contracts"] = () => json([]);
+    routes["POST /api/customers/c1/documents/upload-url"] = () => json({ uploadURL: "https://store/x", uploadToken: "tok" });
+    routes["POST /api/customers/c1/documents"] = (_u, i) => json(doc({ id: "snow", ...JSON.parse(i.body as string) }));
+    let view = wrap(<DocumentsPage customerId="c1" privileged />);
+    await screen.findByTestId("documents-empty");
+    expect(screen.getByTestId("chip-filter-snow_map").getAttribute("aria-checked")).toBe("true");
+    view.unmount();
+    view = wrap(<DocumentsPage customerId="c1" privileged />);
+    expect(screen.getByTestId("chip-filter-snow_map").getAttribute("aria-checked")).toBe("true");
+    const files = [file("snow.pdf", "application/pdf")];
+    if (entry === "input") fireEvent.change(screen.getByTestId("input-document-files"), { target: { files } });
+    else fireEvent.drop(screen.getByTestId("documents-page"), { dataTransfer: { files, types: ["Files"] } });
+    await screen.findByTestId("sheet-document-metadata");
+    expect(calls.find(c => c.method === "POST" && c.url === "/api/customers/c1/documents")?.body.category).toBe("snow_map");
+    expect(window.localStorage.getItem("hp:cp5:docCategory:co1:u1")).toBe("irrigation");
   });
 
   it("later uploads reuse the stored category; storage failures are safe", async () => {

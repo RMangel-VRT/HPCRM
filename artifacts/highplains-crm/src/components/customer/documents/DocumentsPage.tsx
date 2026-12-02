@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation, useSearch } from "wouter";
 import { useTranslation } from "react-i18next";
 import { FolderOpen, Search, UploadCloud } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,8 +15,8 @@ import { UploadProgressList } from "./UploadProgressList";
 import { useContractDocuments, useCustomerDocuments } from "./useCustomerDocuments";
 import { useDocumentUploads } from "./useDocumentUploads";
 import {
-  ACCEPT_ATTR, DOCUMENT_FILTERS, documentKind, matchesSearch, sortDocuments,
-  type CustomerDocumentDto, type DocumentFilter,
+  ACCEPT_ATTR, CUSTOMER_DOCUMENT_CATEGORIES, DOCUMENT_FILTERS, documentKind, matchesSearch, sortDocuments,
+  type CustomerDocumentCategory, type CustomerDocumentDto, type DocumentFilter,
 } from "./documentModel";
 
 interface Props {
@@ -28,9 +29,16 @@ interface Props {
 
 export default function DocumentsPage({ customerId, privileged, uploadSignal = 0 }: Props) {
   const { t } = useTranslation();
+  const search = useSearch();
+  const [pathname, navigate] = useLocation();
+  const linkedFilter = (): DocumentFilter => {
+    const candidate = new URLSearchParams(search).get("filter");
+    return candidate && (DOCUMENT_FILTERS as readonly string[]).includes(candidate) && (candidate !== "contracts" || privileged)
+      ? candidate as DocumentFilter : "all";
+  };
   const docsQ = useCustomerDocuments(customerId);
   const contractsQ = useContractDocuments(customerId, privileged);
-  const [filter, setFilter] = useState<DocumentFilter>("all");
+  const [filter, setFilter] = useState<DocumentFilter>(linkedFilter);
   const [q, setQ] = useState("");
   const [sheet, setSheet] = useState<{ docs: CustomerDocumentDto[]; started: string } | null>(null);
   const [editing, setEditing] = useState<{ doc: CustomerDocumentDto; mode: EditMode } | null>(null);
@@ -42,7 +50,15 @@ export default function DocumentsPage({ customerId, privileged, uploadSignal = 0
   const uploads = useDocumentUploads(customerId, (docs, started) => setSheet({ docs, started }));
 
   // Customer switch: drop transient UI.
-  useEffect(() => { setFilter("all"); setQ(""); setSheet(null); setEditing(null); setDeleting(null); setLightbox(null); }, [customerId]);
+  useEffect(() => { setFilter(linkedFilter()); }, [customerId, search]);
+  useEffect(() => { setQ(""); setSheet(null); setEditing(null); setDeleting(null); setLightbox(null); }, [customerId]);
+  const chooseFilter = (next: DocumentFilter) => {
+    setFilter(next);
+    const params = new URLSearchParams(search);
+    if (next !== "all") params.set("filter", next);
+    else params.delete("filter");
+    navigate(`${pathname.split("?")[0]}${params.size ? `?${params}` : ""}`, { replace: true });
+  };
   const lastSignal = useRef(uploadSignal);
   useEffect(() => {
     if (uploadSignal !== lastSignal.current) { lastSignal.current = uploadSignal; if (privileged) inputRef.current?.click(); }
@@ -66,7 +82,9 @@ export default function DocumentsPage({ customerId, privileged, uploadSignal = 0
 
   const takeFiles = (list: FileList | null | undefined) => {
     const files = list ? Array.from(list) : [];
-    if (files.length && privileged) void uploads.start(files);
+    const category = (CUSTOMER_DOCUMENT_CATEGORIES as readonly string[]).includes(filter)
+      ? filter as CustomerDocumentCategory : undefined;
+    if (files.length && privileged) void uploads.start(files, category);
   };
   const dropProps = privileged ? {
     onDragEnter: (e: React.DragEvent) => { if (!Array.from(e.dataTransfer?.types ?? []).includes("Files")) return; e.preventDefault(); dragDepth.current += 1; setDragging(true); },
@@ -97,7 +115,7 @@ export default function DocumentsPage({ customerId, privileged, uploadSignal = 0
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <div role="radiogroup" aria-label={t("cp5.documents.filterLabel")} className="flex flex-wrap gap-1.5" data-testid="chips-document-filter">
           {filters.map(f => (
-            <button key={f} type="button" role="radio" aria-checked={filter === f} onClick={() => setFilter(f)}
+            <button key={f} type="button" role="radio" aria-checked={filter === f} onClick={() => chooseFilter(f)}
               className={cn("h-7 rounded-full border px-2.5 text-xs transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring",
                 filter === f ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:text-foreground")}
               data-testid={`chip-filter-${f}`}>

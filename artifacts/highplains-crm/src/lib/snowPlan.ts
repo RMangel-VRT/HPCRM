@@ -1,4 +1,5 @@
 import { TEAM_METHODS, type SnowTeam, type TeamMethod } from "@/lib/snow";
+import type { CustomerDocumentDto } from "@/components/customer/documents/documentModel";
 
 /* SN4 client contracts. These mirror lib/db/src/snowPlanContracts.ts (the server owner);
    the CRM bundle does not import @workspace/db, so the shapes are restated here. */
@@ -15,7 +16,7 @@ export interface SnowPlanProperty {
   contract: { agreementId: string; termId: string; label: string; snowTriggers: string | null; snowWalksInches: number | null; snowDrivesInches: number | null };
   areas: string[]; needs: SnowPlanNeed[];
   settings: { priorityTag: SnowPriorityTag | null; mapRequestedOn: string | null; notes: string | null };
-  hasSnowMap: boolean; issues: { code: SnowPlanIssueCode; reason: string | null }[];
+  hasSnowMap: boolean; snowMapDocuments: CustomerDocumentDto[]; issues: { code: SnowPlanIssueCode; reason: string | null }[];
 }
 export interface SnowPlanReadiness { assignedNeeds: number; totalNeeds: number; missingTeam: number; triggers: number; map: number; equipment: number }
 export type SnowPlanTeam = SnowTeam & { stops: { customerId: string; sortOrder: number }[] };

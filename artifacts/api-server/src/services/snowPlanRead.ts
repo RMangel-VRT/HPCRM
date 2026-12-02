@@ -1,9 +1,10 @@
-import { and, eq } from "drizzle-orm";
-import { customerMapLayers, snowPlanNeeds, snowSiteSettings, snowTeamStops, snowPeople } from "@workspace/db";
+import { and, desc, eq, inArray } from "drizzle-orm";
+import { customerDocuments, customerMapLayers, snowPlanNeeds, snowSiteSettings, snowTeamStops, snowPeople } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
 import { customerContractProjector, loadCustomerContractInputs, snowCoveredCustomerIds, type CustomerContractSummary } from "../lib/customerContractSummary";
 import { listSnowTeams, requireSnowSeason, SnowError } from "./snowTeams";
+import { documentDto } from "./customerDocuments";
 import { contractDepth, coverageMismatches, effectiveTrigger, type SnowPlanProperty, type SnowPlanReadiness } from "../../../../lib/db/src/snowPlanContracts";
 
 type Connection = typeof db | AppTransaction;
@@ -36,12 +37,18 @@ export async function readSnowPlan(companyId: string, seasonId: string, connecti
     connection.select().from(snowTeamStops).where(eq(snowTeamStops.companyId, companyId)).orderBy(snowTeamStops.sortOrder, snowTeamStops.customerId),
     connection.select({ id: snowPeople.id, name: snowPeople.name }).from(snowPeople).where(and(eq(snowPeople.companyId, companyId), eq(snowPeople.isActive, true))),
   ]);
+  const customerIds = coverage.properties.map(({ property }) => property.id);
+  const documents = customerIds.length ? await connection.select().from(customerDocuments).where(and(
+    eq(customerDocuments.companyId, companyId), eq(customerDocuments.category, "snow_map"),
+    inArray(customerDocuments.customerId, customerIds),
+  )).orderBy(desc(customerDocuments.createdAt), customerDocuments.id) : [];
   const properties: SnowPlanProperty[] = coverage.properties.map(({ property, term, areas }) => {
     const mine = needs.filter(n => n.customerId === property.id).map(n => ({ ...n,
       effectiveTrigger: effectiveTrigger(n, term), validTeam: !!n.teamId && teams.some(t => t.id === n.teamId && t.methods.includes(n.method)),
     }));
     const site = settings.find(s => s.customerId === property.id);
     const hasSnowMap = maps.some(m => m.customerId === property.id);
+    const snowMapDocuments = documents.filter(d => d.customerId === property.id).map(d => documentDto(d));
     const issues: SnowPlanProperty["issues"] = [];
     if (mine.some(n => !n.validTeam)) issues.push({ code: "missing_team", reason: null });
     if (!term.snowTriggers?.trim()) issues.push({ code: "triggers", reason: "missing_wording" });
@@ -50,14 +57,14 @@ export async function readSnowPlan(companyId: string, seasonId: string, connecti
       if (n.triggerOverrideInches != null) issues.push({ code: "triggers", reason: n.overrideReason });
       if (/confirm/i.test(n.scopeNote ?? "")) issues.push({ code: "triggers", reason: n.scopeNote });
     }
-    if (!hasSnowMap) issues.push({ code: "map", reason: null });
+    if (!hasSnowMap && !snowMapDocuments.length) issues.push({ code: "map", reason: null });
     const mismatch = coverageMismatches(areas, mine.map(n => n.method));
     if (mismatch.uncoveredMethods.length || mismatch.missingAreas.length) issues.push({ code: "coverage", reason: null });
     return { id: property.id, name: property.name, street: property.street, city: property.city,
       contract: { agreementId: term.agreementId, termId: term.termId, label: term.label, snowTriggers: term.snowTriggers,
         snowWalksInches: term.snowWalksInches, snowDrivesInches: term.snowDrivesInches },
       areas, needs: mine, settings: { priorityTag: site?.priorityTag ?? null, mapRequestedOn: site?.mapRequestedOn ?? null, notes: site?.notes ?? null },
-      hasSnowMap, issues };
+      hasSnowMap, snowMapDocuments, issues };
   }).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
   const count = (code: string) => properties.filter(p => p.issues.some(i => i.code === code)).length;
   const readiness: SnowPlanReadiness = {

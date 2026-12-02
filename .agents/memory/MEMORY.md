@@ -92,3 +92,4 @@
 - [Invoice picker access](invoice-picker-access.md) — invoice search uses invoice-authorized reads (billing users aren't estimate users); MA/SN Custom contract categories never save to catalogs.
 - [Editor and board write order](editor-board-write-order.md) — whole-set autosaves must not undo newer board assignments; database locking alone cannot preserve user action order.
 - [Wouter test route context](wouter-rendered-route-context.md) — Router alone does not populate useParams; a missing Route can mimic save/refetch failure.
+- [Nested modal boundaries](nested-modal-boundaries.md) — body portals can escape a drawer's modal stack; use managed dialogs and restore opener focus without a trigger.

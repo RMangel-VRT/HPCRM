@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-export const CUSTOMER_DOCUMENT_CATEGORIES = ["map", "site_plan", "irrigation", "photo", "other"] as const;
+export const CUSTOMER_DOCUMENT_CATEGORIES = ["map", "site_plan", "irrigation", "photo", "other", "snow_map"] as const;
 export type CustomerDocumentCategory = typeof CUSTOMER_DOCUMENT_CATEGORIES[number];
 export const CUSTOMER_DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
 export const customerDocumentMetadata = z.object({

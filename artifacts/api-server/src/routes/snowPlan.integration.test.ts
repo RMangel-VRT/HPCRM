@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { companies, customers, seasons, agreements, agreementTerms, termScopeLines, snowPeople, snowTeams,
-  snowPlanNeeds, snowTeamStops, customerMapLayers, pool as schemaPool } from "@workspace/db";
+  snowPlanNeeds, snowTeamStops, customerMapLayers, customerDocuments, pool as schemaPool } from "@workspace/db";
 import { db, pool } from "../db";
 import { registerSnowRoutes } from "./snow";
 import { coverageMismatches, effectiveTrigger, snowNeedsInput, snowSitePatch } from "../../../../lib/db/src/snowPlanContracts";
@@ -166,6 +166,33 @@ describe("SN4 contract-backed snow planning with real transactions", () => {
     result = await request(app()).get(plan());
     expect(result.body.readiness.map).toBe(priorMaps - 1);
     await db.update(snowTeams).set({ methods: ["hand", "ice_melt", "snowblower"] }).where(eq(snowTeams.id, team));
+  });
+  it("projects only same-company/property snow-map documents newest first and counts either map kind", async () => {
+    const ids = Array.from({ length: 5 }, () => randomUUID());
+    const baseline = (await request(app()).get(plan())).body;
+    const rows = [
+      { id: ids[0], companyId: company, customerId: inherited, category: "snow_map", name: "Older", createdAt: new Date("2026-01-01") },
+      { id: ids[1], companyId: company, customerId: inherited, category: "snow_map", name: "Newer", createdAt: new Date("2026-02-01") },
+      { id: ids[2], companyId: company, customerId: inherited, category: "map", name: "Grounds" },
+      { id: ids[3], companyId: foreign, customerId: foreignProperty, category: "snow_map", name: "Foreign" },
+      { id: ids[4], companyId: company, customerId: uncovered, category: "snow_map", name: "Not in plan" },
+    ];
+    try {
+      await db.insert(customerDocuments).values(rows.map(r => ({ ...r, filePath: "/objects/synthetic-sn7", fileType: "pdf", mimeType: "application/pdf" })));
+      const result = (await request(app()).get(plan())).body;
+      const property = result.properties.find((p: { id: string }) => p.id === inherited);
+      expect(property.hasSnowMap).toBe(false);
+      expect(property.snowMapDocuments.map((d: { id: string }) => d.id)).toEqual([ids[1], ids[0]]);
+      expect(property.issues.some((i: { code: string }) => i.code === "map")).toBe(false);
+      expect(result.readiness.map).toBe(baseline.readiness.map - 1);
+      expect(property.snowMapDocuments[0]).toMatchObject({ category: "snow_map", customerId: inherited, companyId: company });
+      expect(property.snowMapDocuments[0].openUrl).toContain("/documents/");
+      expect(property.snowMapDocuments[0].downloadUrl).toContain("download=1");
+      expect(property.snowMapDocuments[0]).not.toHaveProperty("filePath");
+      for (const p of result.properties.filter((p: { id: string }) => p.id !== inherited)) expect(p.snowMapDocuments).toEqual([]);
+    } finally {
+      await db.delete(customerDocuments).where(inArray(customerDocuments.id, ids));
+    }
   });
   it("preserves site PATCH omission, normalizes empty inputs and never marks a map received by a settings write", async () => {
     const url = `/api/snow/sites/${site}`;

@@ -9,6 +9,7 @@ import { useState } from "react";
 const { toast, snowJson } = vi.hoisted(() => ({ toast: vi.fn(), snowJson: vi.fn() }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
+vi.mock("@/components/LayerMapViewer", () => ({ default: () => <div data-testid="layer-map-viewer" /> }));
 vi.mock("@/lib/snow", async orig => ({ ...(await orig<typeof import("@/lib/snow")>()), snowJson: (...a: unknown[]) => snowJson(...a) }));
 
 import { PlanDrawer, planSaveQueues, planWritesBlocked, usePlanWritesBlocked } from "./PlanDrawer";
@@ -151,12 +152,22 @@ describe("PlanDrawer autosave", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("requested map with no map: Mark received links to Maps, never patches", () => {
+  it("requested map with no map: shared map buttons replace the Maps link and keep Mark requested hidden", () => {
     mount({ prop: { ...property, settings: { ...property.settings, mapRequestedOn: "2026-11-10" } } });
-    const a = screen.getByTestId("button-map-received");
-    expect(a.getAttribute("href")).toBe("/dashboard/maps?customerId=c1");
+    expect(screen.queryByTestId("button-map-received")).toBeNull();
+    expect(screen.queryByTestId("link-manage-map")).toBeNull();
+    expect(screen.getByTestId("button-snow-map-c1").getAttribute("aria-label")).toBe("snow.maps.mapLabel");
+    expect(screen.getByTestId("button-snow-pdf-c1").getAttribute("data-state-pdf")).toBe("missing");
     expect(screen.getByTestId("text-map-received-hint")).toBeTruthy();
+    expect(screen.queryByTestId("button-map-requested")).toBeNull();
+    expect(screen.queryByTestId("button-clear-request")).toBeNull();
     expect(screen.getByTestId("link-open-contract").getAttribute("href")).toBe("/dashboard/contracts/a1#term-t1");
+  });
+  it("clear request shows when only a snow map document exists", () => {
+    const doc = { id: "d1", name: "Plow map", mimeType: "application/pdf", fileType: "pdf", createdAt: "2026-11-01T00:00:00Z", openUrl: "/o/d1", downloadUrl: "/dl/d1" };
+    mount({ prop: { ...property, snowMapDocuments: [doc], settings: { ...property.settings, mapRequestedOn: "2026-11-10" } } });
+    expect(screen.getByTestId("button-clear-request")).toBeTruthy();
+    expect(screen.getByTestId("status-map-on-file") ?? null).toBeTruthy();
   });
 });
 

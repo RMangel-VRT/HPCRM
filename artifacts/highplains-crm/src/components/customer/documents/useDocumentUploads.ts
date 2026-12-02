@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   baseName, documentErrorText, initialCategory, precheckFile, readCategoryPref,
-  type CustomerDocumentDto,
+  type CustomerDocumentCategory, type CustomerDocumentDto,
 } from "./documentModel";
 import { invalidateCustomerDocuments, useDocumentScope } from "./useCustomerDocuments";
 
@@ -45,13 +45,15 @@ export function useDocumentUploads(customerId: string, onUploaded: (docs: Custom
   onUploadedRef.current = onUploaded;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
+  const customerRef = useRef(customerId);
+  customerRef.current = customerId;
 
   const update = (key: string, p: Partial<UploadItem>) => setItems(prev => prev.map(i => (i.key === key ? { ...i, ...p } : i)));
 
-  const start = useCallback(async (files: File[]) => {
+  const start = useCallback(async (files: File[], category?: CustomerDocumentCategory) => {
     const s = scopeRef.current;
     const started = s.snapshot();
-    const pref = readCategoryPref(s.companyId, s.userId);
+    const pref = category ?? readCategoryPref(s.companyId, s.userId);
     const base = `/api/customers/${encodeURIComponent(customerId)}/documents`;
     const batch = files.map(f => ({ file: f, key: `u${++seq}` }));
     setItems(prev => [...prev.filter(i => i.status !== "done"), ...batch.map(b => ({
@@ -82,7 +84,7 @@ export function useDocumentUploads(customerId: string, onUploaded: (docs: Custom
     const created = results.filter((d): d is CustomerDocumentDto => !!d);
     if (created.length) {
       void invalidateCustomerDocuments(customerId);
-      if (scopeRef.current.snapshot() === started) onUploadedRef.current(created, started);
+      if (scopeRef.current.snapshot() === started && customerRef.current === customerId) onUploadedRef.current(created, started);
     }
   }, [customerId, t]);
 

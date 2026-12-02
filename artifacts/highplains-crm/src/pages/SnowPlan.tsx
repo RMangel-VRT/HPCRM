@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
 import { teamColor } from "@/components/snow/teamBits";
+import { SnowMapButtons } from "@/components/snow/SnowMapButtons";
 import { PlanDrawer, planWritesBlocked, usePlanWritesBlocked, type PlanScope } from "@/components/snow/PlanDrawer";
 import { METHOD_COLORS, SNOW_QUERY_OPTIONS, TEAM_METHODS, apiErrorText, canEditSnow, isConflict, shortDate, snowJson, useSnowSeason, withSeason, type TeamMethod } from "@/lib/snow";
 import {
@@ -288,7 +289,7 @@ export default function SnowPlan() {
           <TableHeader><TableRow>
             <TableHead>{t("snow.plan.property")}</TableHead>
             {TEAM_METHODS.filter(inFilter).map(m => <TableHead key={m}>{t(`snow.methods.long.${m}`)}</TableHead>)}
-            <TableHead>{t("snow.plan.map")}</TableHead>
+            <TableHead>{t("snow.plan.snowMaps")}</TableHead>
             <TableHead>{t("snow.plan.needsAttention")}</TableHead>
           </TableRow></TableHeader>
           <TableBody>
@@ -318,8 +319,8 @@ export default function SnowPlan() {
                     </TableCell>
                   );
                 })}
-                <TableCell className="text-xs">
-                  {p.hasSnowMap ? t("snow.plan.yes") : <span className="text-[hsl(var(--est-warn))]">{p.settings.mapRequestedOn ? t("snow.plan.requested") : t("snow.plan.drawer.missing")}</span>}
+                <TableCell className="text-xs" data-testid={`cell-snow-maps-${p.id}`}>
+                  <SnowMapButtons property={p} canEdit={canEdit} />
                 </TableCell>
                 <TableCell>
                   {p.issues.length ? p.issues.map((i, k) => (
@@ -341,7 +342,7 @@ export default function SnowPlan() {
         {queue.filter(pass).map(p => (
           <div key={p.id} draggable={canDrag} onDragStart={startCard(p, "queue")} onDragEnd={endDrag} onClick={() => openProp(p.id)}
             className={`relative mb-1.5 rounded-md border border-l-[3px] border-l-input bg-card px-2 py-1.5 text-[13px] ${canDrag ? "cursor-grab" : "cursor-pointer"}`} data-testid={`card-queue-${p.id}`}>
-            <div className="font-semibold">{p.name}</div>
+            <div className="flex items-start justify-between gap-1.5"><div className="font-semibold min-w-0">{p.name}</div><SnowMapButtons property={p} canEdit={canEdit} /></div>
             <div className="flex flex-wrap gap-1 mt-1">
               {sortNeeds(p.needs).filter(n => needsTeam(n) && inFilter(n.method)).map(n => (
                 <Chip key={n.id} method={n.method} miss extra={n.method === "ice_melt" ? undefined : triggerLabel(n.effectiveTrigger, words)}
@@ -426,7 +427,7 @@ export default function SnowPlan() {
               style={{ borderLeftColor: col, boxShadow: dropHere ? `0 -2px 0 ${col}` : undefined }}>
               <span className="text-[11px] text-muted-foreground text-right pt-px tabular-nums">{num}</span>
               <div className="min-w-0">
-                <div className="font-semibold">{p.name}</div>
+                <div className="flex items-start justify-between gap-1.5"><div className="font-semibold min-w-0">{p.name}</div><SnowMapButtons property={p} canEdit={canEdit} /></div>
                 <div className="flex flex-wrap gap-1 mt-1">
                   {mine.map(n => (
                     <Chip key={n.id} method={n.method} miss={!n.validTeam} extra={n.method === "ice_melt" ? undefined : triggerLabel(n.effectiveTrigger, words)}
