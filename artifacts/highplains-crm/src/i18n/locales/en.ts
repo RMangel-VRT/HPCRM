@@ -2818,6 +2818,9 @@ const en = {
     photoFileRequirements: "Choose image files up to 10 MB each.",
     billing: "Billing",
     billingLocked: "Locked once the job reaches billing.",
+    onSite: "On site",
+    previouslyEntered: "Previously entered: {{value}}",
+    dateFarWarning: "That's {{days}} days from today. Check the year.",
     breadcrumb: "Tickets",
     tabs: {
       overview: "Overview",

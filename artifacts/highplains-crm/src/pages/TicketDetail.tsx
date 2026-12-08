@@ -105,7 +105,9 @@ import { useTicketOpenVisitGuard } from "@/hooks/use-scheduling";
 import { handleMultipleVisits } from "@/lib/multipleVisits";
 import { focusVisitsCard, fetchTicketVisits, invalidateSchedulingEverywhere, isOpenVisit } from "@/lib/scheduling";
 import { TicketSchedulingPanel, ScheduleByFact } from "@/components/TicketSchedulingPanel";
-import { invalidateTicketScheduling } from "@/lib/schedulingStatus";
+import { invalidateTicketScheduling, invalidateTicketStatusChange } from "@/lib/schedulingStatus";
+import { dateDistanceWarningDays, formatTicketDateField, parseFlexibleCalendarDate } from "@/lib/ticketDateFields";
+import { getFilteredWorkflowStatuses, TicketWorkflowStepper } from "@/components/tickets/TicketWorkflowStepper";
 import { WorkLocationFields } from "@/components/workLocation/WorkLocationFields";
 import { WorkLocationPin } from "@/components/workLocation/WorkLocationPin";
 import { refreshWorkLocation } from "@/lib/workLocation";
@@ -673,13 +675,26 @@ export default function TicketDetail() {
   });
 
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ statusId, notes, confirmDeleteInvoice }: { statusId: string; notes?: string; confirmDeleteInvoice?: boolean }) => {
+    mutationFn: async ({
+      statusId,
+      notes,
+      confirmDeleteInvoice,
+      fieldValues: stepFieldValues,
+    }: {
+      statusId: string;
+      notes?: string;
+      confirmDeleteInvoice?: boolean;
+      fieldValues?: { fieldId: string; value: string }[];
+    }) => {
       const body: Record<string, unknown> = {
         currentStatusId: statusId,
         statusChangeNotes: notes,
       };
       if (confirmDeleteInvoice) {
         body.confirmDeleteInvoice = true;
+      }
+      if (stepFieldValues && stepFieldValues.length > 0) {
+        body.fieldValues = stepFieldValues;
       }
       
       const res = await fetch(`/api/tickets/${ticketId}`, {
@@ -708,10 +723,24 @@ export default function TicketDetail() {
       
       return res;
     },
-    onSuccess: () => {
-      invalidateTicketScheduling(editQueryClient, ticketId, details?.ticket.customerId);
-      if (currentUser?.activeCompanyId && currentUser.id) invalidateInvoiceSources(currentUser.activeCompanyId, currentUser.id);
-      queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "proposals"] });
+    onSuccess: (_res, variables) => {
+      const fromKey = details?.statuses?.find(s => s.id === details.ticket.currentStatusId)?.statusKey ?? null;
+      const toKey = details?.statuses?.find(s => s.id === variables.statusId)?.statusKey ?? null;
+      const schedulingKeys = new Set(["ready_to_schedule", "scheduled"]);
+      const touchedScheduling = schedulingKeys.has(fromKey ?? "") || schedulingKeys.has(toKey ?? "");
+      const billingKeys = new Set(["ready_for_billing", "invoicing", "closed_won"]);
+      const touchedBilling = billingKeys.has(fromKey ?? "") || billingKeys.has(toKey ?? "");
+
+      invalidateTicketStatusChange(editQueryClient, ticketId, {
+        customerId: details?.ticket.customerId,
+        touchedScheduling,
+      });
+      if (touchedBilling && currentUser?.activeCompanyId && currentUser.id) {
+        invalidateInvoiceSources(currentUser.activeCompanyId, currentUser.id);
+      }
+      if (isSeededTicketType(details?.ticketType, "estimate_request")) {
+        queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "proposals"] });
+      }
       setShowStatusDialog(false);
       setPendingStatusId(null);
       setFieldInputs({});
@@ -1079,10 +1108,16 @@ export default function TicketDetail() {
 
   const openStatusDialog = (target: NonNullable<typeof currentStatus>, fixedNote = "") => {
     const existingValues: Record<string, string> = {};
-    const fields = [...(currentStatus?.fields ?? []), ...(isRfp ? fieldsOnEntry(target) : [])];
+    const fields = [...(currentStatus?.fields ?? []), ...fieldsOnEntry(target)];
     for (const field of fields) {
       const val = getFieldValue(field.id);
-      if (val) existingValues[field.id] = val;
+      if (!val) continue;
+      if (field.fieldType === "date") {
+        const parsed = parseFlexibleCalendarDate(val);
+        if (parsed) existingValues[field.id] = parsed;
+      } else {
+        existingValues[field.id] = val;
+      }
     }
     setFieldInputs(existingValues);
     setPendingStatusId(target.id);
@@ -1185,21 +1220,53 @@ export default function TicketDetail() {
       }
     }
 
-    // Save all field values
-    try {
-      for (const [fieldId, value] of Object.entries(fieldInputs)) {
-        if (value && (!isRfp || value !== getFieldValue(fieldId))) {
-          await saveFieldValueMutation.mutateAsync({ fieldId, value });
+    // Save field values: RFP keeps its individual PUT behavior, and Estimate Request
+    // decision_outcome keeps its existing PUT auto-transition. All other step fields
+    // are sent atomically with the status change in a single PATCH request.
+    if (isRfp) {
+      try {
+        for (const [fieldId, value] of Object.entries(fieldInputs)) {
+          if (value && value !== getFieldValue(fieldId)) {
+            await saveFieldValueMutation.mutateAsync({ fieldId, value });
+          }
         }
+      } catch (error) {
+        toast({ title: t("tickets.unexpectedError"), description: extractApiErrorMessage(error), variant: "destructive" });
+        return;
       }
-    } catch (error) {
-      toast({ title: t("tickets.unexpectedError"), description: extractApiErrorMessage(error), variant: "destructive" });
+
+      updateStatusMutation.mutate({
+        statusId: actualTargetStatusId,
+        notes: fixedStatusNote || statusNotes,
+      });
       return;
     }
 
-    updateStatusMutation.mutate({ 
-      statusId: actualTargetStatusId, 
+    const decisionOutcomeField = isSeededTicketType(ticketType, "estimate_request")
+      ? statuses.flatMap(s => s.fields || []).find(f => f.fieldKey === "decision_outcome")
+      : undefined;
+
+    const batchFieldValues: { fieldId: string; value: string }[] = [];
+    for (const [fieldId, value] of Object.entries(fieldInputs)) {
+      if (!value) continue;
+      if (decisionOutcomeField && fieldId === decisionOutcomeField.id) {
+        try {
+          await saveFieldValueMutation.mutateAsync({ fieldId, value });
+        } catch (error) {
+          toast({ title: t("tickets.unexpectedError"), description: extractApiErrorMessage(error), variant: "destructive" });
+          return;
+        }
+        continue;
+      }
+      if (value !== getFieldValue(fieldId)) {
+        batchFieldValues.push({ fieldId, value });
+      }
+    }
+
+    updateStatusMutation.mutate({
+      statusId: actualTargetStatusId,
       notes: fixedStatusNote || statusNotes,
+      fieldValues: batchFieldValues.length > 0 ? batchFieldValues : undefined,
     });
   };
 
@@ -1345,6 +1412,20 @@ export default function TicketDetail() {
                     </span>
                   );
                 })()}
+                {ticket.mobileStatus === "in_progress" && (
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap"
+                    style={{
+                      background: `color-mix(in srgb, ${STATUS_STATE_VAR.active} 13%, var(--background))`,
+                      color: `color-mix(in srgb, ${STATUS_STATE_VAR.active} 80%, var(--foreground))`,
+                      borderColor: `color-mix(in srgb, ${STATUS_STATE_VAR.active} 28%, transparent)`,
+                    }}
+                    data-testid="badge-on-site"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: STATUS_STATE_VAR.active }} />
+                    {t("ticketDetail.onSite")}
+                  </span>
+                )}
                 {currentStatus && !ticket.completedAt && (
                   currentStatus.actionType === "waiting" ? (
                     <Badge
@@ -1739,6 +1820,35 @@ export default function TicketDetail() {
       </div>
 
       {activeTab === "overview" && (
+        <div className="space-y-4">
+          {(() => {
+            const overviewStatuses = getFilteredWorkflowStatuses(sortedStatuses, {
+              isRfp,
+              rfpStage,
+              currentStatusId: ticket.currentStatusId,
+              statusHistory,
+            });
+            if (overviewStatuses.length === 0) return null;
+            return (
+              <div className="rounded-xl border bg-card px-4 py-3" data-testid="overview-workflow-stepper">
+                <TicketWorkflowStepper
+                  filteredStatuses={overviewStatuses}
+                  sortedStatuses={sortedStatuses}
+                  currentStatusId={ticket.currentStatusId}
+                  statusHistory={statusHistory}
+                  hue={hue}
+                  isRfp={isRfp}
+                  expanded={stepperExpanded}
+                  onExpand={() => setStepperExpanded(true)}
+                  onSelectStatus={(statusId) => {
+                    setSelectedStatusId(statusId);
+                    setActiveTab("workflow");
+                  }}
+                  testIdPrefix="overview-step"
+                />
+              </div>
+            );
+          })()}
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
           <div className="min-w-0 space-y-4">
           {/* Service Request Type for RFP tickets */}
@@ -1796,7 +1906,7 @@ export default function TicketDetail() {
                 return isNaN(num) ? value : `$${num.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
               }
               if (field.fieldType === "date") {
-                try { return format(new Date(value), "MMM d, yyyy"); } catch { return value; }
+                return formatTicketDateField(value);
               }
               return value;
             };
@@ -2614,21 +2724,20 @@ export default function TicketDetail() {
           )}
           </div>
         </div>
+        </div>
       )}
 
       {activeTab === "workflow" && (
         <div className="space-y-3">
           {(() => {
-            const filteredStatuses = isRfp ? sortedStatuses.filter(s => {
-              if (s.statusKey === "waiting_info") {
-                return s.id === ticket.currentStatusId || statusHistory.some(h => h.fromStatusId === s.id || h.toStatusId === s.id);
-              }
-              return rfpStage === "closed_lost" ? !["awarded", "onboarding", "closed_won"].includes(s.statusKey ?? "")
-                : s.statusKey !== "closed_lost";
-            }) : sortedStatuses;
+            const filteredStatuses = getFilteredWorkflowStatuses(sortedStatuses, {
+              isRfp,
+              rfpStage,
+              currentStatusId: ticket.currentStatusId,
+              statusHistory,
+            });
 
             const selectedStatus = filteredStatuses.find(s => s.id === selectedStatusId) ?? currentStatus;
-            const progressIndex = filteredStatuses.findIndex(s => s.id === ticket.currentStatusId);
 
             // Use history to determine completion instead of just displayOrder
             const visitedIds = new Set(statusHistory.map(h => h.toStatusId));
@@ -2641,122 +2750,22 @@ export default function TicketDetail() {
               return { isCurrent, isCompleted, isPending: !isCompleted && !isCurrent };
             };
 
-            const getStepColor = (status: typeof filteredStatuses[number]) => {
-              const { isCurrent, isCompleted } = getStepState(status);
-              if (isCompleted) return `color-mix(in srgb, ${hue} 78%, var(--border))`;
-              if (isCurrent) return STATUS_STATE_VAR[deriveStatusState(status)];
-              return "var(--border)";
-            };
-
-            const collapsedItems: Array<
-              { kind: "step"; index: number } | { kind: "more"; count: number; afterIndex: number }
-            > = [];
-            if (filteredStatuses.length > 8 && !stepperExpanded) {
-              const shownIndexes = Array.from(new Set([
-                0,
-                progressIndex - 1,
-                progressIndex,
-                progressIndex + 1,
-                filteredStatuses.length - 1,
-                ...(isRfp ? [filteredStatuses.findIndex(s => s.statusKey === "waiting_info")] : []),
-              ])).filter(index => index >= 0 && index < filteredStatuses.length).sort((a, b) => a - b);
-              let previousIndex = -1;
-              shownIndexes.forEach(index => {
-                if (index > previousIndex + 1) {
-                  collapsedItems.push({ kind: "more", count: index - previousIndex - 1, afterIndex: previousIndex });
-                }
-                collapsedItems.push({ kind: "step", index });
-                previousIndex = index;
-              });
-            }
-
-            const renderStepLabel = (status: typeof filteredStatuses[number], index: number, compact = false) => {
-              const { isCurrent, isCompleted } = getStepState(status);
-              const stepColor = getStepColor(status);
-              const waitingOverlay = status.actionType === "waiting"
-                ? "repeating-linear-gradient(135deg, transparent 0 3px, rgba(255,255,255,.55) 3px 6px)"
-                : undefined;
-
-              return (
-                <button
-                  type="button"
-                  key={status.id}
-                  className={`group min-w-0 text-left ${compact ? "flex flex-col items-center gap-1" : "flex-1"}`}
-                  onClick={() => setSelectedStatusId(status.id)}
-                  data-testid={`card-status-${status.id}`}
-                  aria-current={isCurrent ? "step" : undefined}
-                >
-                  {compact ? (
-                    <>
-                      <span
-                        className={`${isCurrent ? "h-[11px] w-[11px]" : "h-[9px] w-[9px]"} rounded-full transition-transform group-hover:scale-125`}
-                        style={{
-                          background: stepColor,
-                          boxShadow: isCurrent ? `0 0 0 3px color-mix(in srgb, ${stepColor} 26%, transparent)` : undefined,
-                        }}
-                      />
-                      <span className={`max-w-[5.75rem] text-center text-[10px] leading-3 line-clamp-2 ${isCurrent ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-                        {index + 1}. {status.name}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span
-                        className="block h-[5px] rounded-full transition-shadow"
-                        style={{
-                          background: waitingOverlay ? `${waitingOverlay}, ${stepColor}` : stepColor,
-                          boxShadow: isCurrent ? `0 0 0 3px color-mix(in srgb, ${stepColor} 26%, transparent)` : undefined,
-                        }}
-                      />
-                      <span className={`mt-2 block line-clamp-2 text-center text-xs leading-4 ${isCurrent ? "font-semibold text-foreground" : isCompleted ? "text-foreground/80" : "text-muted-foreground"}`}>
-                        {index + 1}. {status.name}
-                      </span>
-                    </>
-                  )}
-                </button>
-              );
-            };
-
             const selectedState = selectedStatus ? getStepState(selectedStatus) : null;
             const selectedStatusFields = selectedStatus?.fields || [];
 
             return (
               <>
-                <p className="text-[11px] font-semibold tracking-[0.12em] text-muted-foreground">
-                  PROGRESS · {progressIndex + 1} OF {filteredStatuses.length}
-                </p>
-
-                {filteredStatuses.length <= 8 || stepperExpanded ? (
-                  <div className="flex gap-2 px-1 pt-1">
-                    {filteredStatuses.map((status, index) => renderStepLabel(status, index))}
-                  </div>
-                ) : (
-                  <div className="flex items-start gap-2 overflow-x-auto px-1 py-2">
-                    {collapsedItems.map((item, itemIndex) => (
-                      <div key={item.kind === "step" ? filteredStatuses[item.index].id : `more-${item.afterIndex}`} className="flex items-center gap-2">
-                        {itemIndex > 0 && (
-                          <span
-                            className="h-[1.5px] w-5 shrink-0"
-                            style={{
-                              background: item.kind === "step" && item.index <= progressIndex
-                                ? `color-mix(in srgb, ${hue} 70%, var(--border))`
-                                : "var(--border)",
-                            }}
-                          />
-                        )}
-                        {item.kind === "step" ? renderStepLabel(filteredStatuses[item.index], item.index, true) : (
-                          <button
-                            type="button"
-                            className="rounded-full border border-dashed px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted"
-                            onClick={() => setStepperExpanded(true)}
-                          >
-                            +{item.count} more
-                          </button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+                <TicketWorkflowStepper
+                  filteredStatuses={filteredStatuses}
+                  sortedStatuses={sortedStatuses}
+                  currentStatusId={ticket.currentStatusId}
+                  statusHistory={statusHistory}
+                  hue={hue}
+                  isRfp={isRfp}
+                  expanded={stepperExpanded}
+                  onExpand={() => setStepperExpanded(true)}
+                  onSelectStatus={(statusId) => setSelectedStatusId(statusId)}
+                />
 
                 {selectedStatus && (
                   <div
@@ -2790,10 +2799,13 @@ export default function TicketDetail() {
                       <div className="mt-3 space-y-2">
                         {selectedStatusFields.map(field => {
                           const value = getFieldValue(field.id);
+                          const displayValue = value && field.fieldType === "date"
+                            ? formatTicketDateField(value)
+                            : value;
                           return (
                             <div key={field.id} className="text-sm">
                               <span className="text-muted-foreground">{workflowFieldLabel(field)}: </span>
-                              <span className="font-medium">{value || "—"}</span>
+                              <span className="font-medium">{displayValue || "—"}</span>
                             </div>
                           );
                         })}
@@ -3254,14 +3266,35 @@ export default function TicketDetail() {
                         ))}
                       </select>
                     ) : (
-                      <Input
-                        id={field.id}
-                        type={field.fieldType === "number" ? "number" : isRfp && field.fieldType === "date" ? "date" : "text"}
-                        value={fieldInputs[field.id] || ""}
-                        onChange={(e) => setFieldInputs(prev => ({ ...prev, [field.id]: e.target.value }))}
-                        placeholder={`Enter ${field.fieldLabel.toLowerCase()}`}
-                        data-testid={`input-field-${field.fieldKey}`}
-                      />
+                      <>
+                        <Input
+                          id={field.id}
+                          type={field.fieldType === "number" ? "number" : field.fieldType === "date" ? "date" : "text"}
+                          value={fieldInputs[field.id] || ""}
+                          onChange={(e) => setFieldInputs(prev => ({ ...prev, [field.id]: e.target.value }))}
+                          placeholder={`Enter ${field.fieldLabel.toLowerCase()}`}
+                          data-testid={`input-field-${field.fieldKey}`}
+                        />
+                        {field.fieldType === "date" && (() => {
+                          const storedRaw = getFieldValue(field.id);
+                          const hasUnparseableLegacy = !!storedRaw && !parseFlexibleCalendarDate(storedRaw);
+                          const farDays = dateDistanceWarningDays(fieldInputs[field.id]);
+                          return (
+                            <>
+                              {hasUnparseableLegacy && (
+                                <p className="text-xs text-muted-foreground" data-testid={`legacy-date-${field.fieldKey}`}>
+                                  {t("ticketDetail.previouslyEntered", { value: storedRaw })}
+                                </p>
+                              )}
+                              {farDays !== null && (
+                                <p className="text-xs text-amber-600 dark:text-amber-400" data-testid={`date-warning-${field.fieldKey}`}>
+                                  {t("ticketDetail.dateFarWarning", { days: farDays })}
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </>
                     )}
                   </div>
                 ))}
@@ -3304,14 +3337,35 @@ export default function TicketDetail() {
                         ))}
                       </select>
                     ) : (
-                      <Input
-                        id={field.id}
-                        type={field.fieldType === "number" ? "number" : isRfp && field.fieldType === "date" ? "date" : "text"}
-                        value={fieldInputs[field.id] || ""}
-                        onChange={(e) => setFieldInputs(prev => ({ ...prev, [field.id]: e.target.value }))}
-                        placeholder={`Enter ${field.fieldLabel.toLowerCase()}`}
-                        data-testid={`input-field-${field.fieldKey}`}
-                      />
+                      <>
+                        <Input
+                          id={field.id}
+                          type={field.fieldType === "number" ? "number" : field.fieldType === "date" ? "date" : "text"}
+                          value={fieldInputs[field.id] || ""}
+                          onChange={(e) => setFieldInputs(prev => ({ ...prev, [field.id]: e.target.value }))}
+                          placeholder={`Enter ${field.fieldLabel.toLowerCase()}`}
+                          data-testid={`input-field-${field.fieldKey}`}
+                        />
+                        {field.fieldType === "date" && (() => {
+                          const storedRaw = getFieldValue(field.id);
+                          const hasUnparseableLegacy = !!storedRaw && !parseFlexibleCalendarDate(storedRaw);
+                          const farDays = dateDistanceWarningDays(fieldInputs[field.id]);
+                          return (
+                            <>
+                              {hasUnparseableLegacy && (
+                                <p className="text-xs text-muted-foreground" data-testid={`legacy-date-${field.fieldKey}`}>
+                                  {t("ticketDetail.previouslyEntered", { value: storedRaw })}
+                                </p>
+                              )}
+                              {farDays !== null && (
+                                <p className="text-xs text-amber-600 dark:text-amber-400" data-testid={`date-warning-${field.fieldKey}`}>
+                                  {t("ticketDetail.dateFarWarning", { days: farDays })}
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
+                      </>
                     )}
                   </div>
                 ))}

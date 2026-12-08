@@ -26,10 +26,12 @@ describe("Task seeding and keyed status map", () => {
     expect(storage.createTicketType).toHaveBeenCalledWith(expect.objectContaining({
       name: "Task", typeKey: "task", ...TICKET_TYPE_CAPABILITIES.Task,
     }));
-    expect([...result!.statuses.keys()]).toEqual([...new Set(Object.values(STATUS_KEY_BACKFILL.Task))]);
+    expect([...result!.statuses.keys()]).toEqual([
+      "new", "ready_to_schedule", "scheduled", "work_completed", "ready_for_billing", "closed_won",
+    ]);
     expect(storage.createTicketTypeStatus.mock.calls.map(([value]) => [value.statusKey, value.displayOrder])).toEqual([
-      ["new", 0], ["ready_to_schedule", 1], ["scheduled", 2], ["in_progress", 3],
-      ["work_completed", 4], ["ready_for_billing", 5], ["closed_won", 6],
+      ["new", 0], ["ready_to_schedule", 1], ["scheduled", 2],
+      ["work_completed", 3], ["ready_for_billing", 4], ["closed_won", 5],
     ]);
     expect(storage.createTicketTypeField).toHaveBeenCalledWith(expect.objectContaining({
       statusId: "status-work_completed",

@@ -147,7 +147,9 @@ import { loadEstimateDocumentModel } from "../services/estimatePdf";
 import { maintainScheduleBy } from '../lib/scheduleByMaintenance';
 import { applyTicketStatus } from "../lib/ticketStatusChange";
 import { guardManualRfpStatus } from "../lib/rfpContracts";
+import type { InsertTicketFieldValue } from "@workspace/db";
 import { migrateRfpWorkflow } from "../lib/rfpWorkflowMigration";
+import { retireTaskInProgress } from "../lib/taskWorkflowCleanup";
 import { ensureRFPRequestTicketType } from "../lib/rfpWorkflowSeeder";
 import { registerRfpLost } from "./rfpLost";
 import { ContractCenterError } from "../lib/contractCenterService";
@@ -436,9 +438,7 @@ export async function ensureEstimateRequestTicketType(companyId: string): Promis
     },
     {
       statusName: "Ready to invoice",
-      fields: [
-        { fieldKey: "billing_confirmed", fieldLabel: "Work Complete & Ready for Invoice?", fieldType: "select", isRequired: "true", options: ["Yes", "No"] },
-      ]
+      fields: []
     },
     {
       statusName: "Invoicing",
@@ -568,10 +568,9 @@ export async function ensureTaskTicketType(companyId: string): Promise<{
     { name: "New", description: "Extra work request received", color: "#6366f1", order: 0, isFinal: "false" as const, actionType: "needs_action" as const },
     { name: "Needs scheduling", description: "Accepted. Waiting for a crew and date.", color: "#f472b6", order: 1, isFinal: "false" as const, actionType: "needs_action" as const },
     { name: "Scheduled", description: "On the calendar with a crew and date", color: "#3b82f6", order: 2, isFinal: "false" as const, actionType: "needs_action" as const },
-    { name: "In Progress", description: "Work is underway", color: "#3b82f6", order: 3, isFinal: "false" as const, actionType: "needs_action" as const },
-    { name: "Work Completed", description: "Field work finished - pending billing", color: "#10b981", order: 4, isFinal: "false" as const, actionType: "needs_action" as const },
-    { name: "Ready to invoice", description: "Work verified complete - create invoice", color: "#06b6d4", order: 5, isFinal: "false" as const, actionType: "needs_action" as const },
-    { name: "Done", description: "Invoice created - ticket closed", color: "#22c55e", order: 6, isFinal: "true" as const, actionType: "needs_action" as const },
+    { name: "Work Completed", description: "Field work finished - pending billing", color: "#10b981", order: 3, isFinal: "false" as const, actionType: "needs_action" as const },
+    { name: "Ready to invoice", description: "Work verified complete - create invoice", color: "#06b6d4", order: 4, isFinal: "false" as const, actionType: "needs_action" as const },
+    { name: "Done", description: "Invoice created - ticket closed", color: "#22c55e", order: 5, isFinal: "true" as const, actionType: "needs_action" as const },
   ];
   
   let existingStatuses = await storage.getTicketTypeStatuses(ebType.id);
@@ -705,9 +704,7 @@ export async function ensureProjectTicketType(companyId: string): Promise<{
     },
     {
       statusName: "Ready to invoice",
-      fields: [
-        { fieldKey: "pne_billing_confirmed", fieldLabel: "Work Complete & Ready for Invoice?", fieldType: "select", isRequired: "true", displayOrder: 0, options: ["Yes", "No"] },
-      ],
+      fields: [],
     },
     {
       statusName: "Closed - Lost",
@@ -2082,6 +2079,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // migration 0040 via post-merge `pnpm migrate`; skips cleanly if columns are absent.
   await backfillTicketTypeCapabilities();
 
+  await retireTaskInProgress();
   await migrateSchedulingStatuses();
   await backfillScheduleBy();
   await repairUnplacedScheduledTickets();
@@ -6014,6 +6012,46 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       req.body.billingBehavior = billingBehavior;
       req.body.workType = billingBehavior === "invoice_required" ? "extra_work" : "contract";
+    }
+
+    // Atomic step field saves: validate and upsert fieldValues inside the same
+    // ticket transaction before applying any status transition.
+    if (Object.hasOwn(req.body, "fieldValues") && req.body.fieldValues !== undefined) {
+      if (!Array.isArray(req.body.fieldValues)) {
+        return res.status(400).json({ message: "fieldValues must be an array" });
+      }
+      const rawFieldValues = req.body.fieldValues as unknown[];
+      delete req.body.fieldValues;
+
+      if (rawFieldValues.length > 0) {
+        const typeFields = await storage.getTicketTypeFields(existingTicket.ticketTypeId);
+        const typeFieldIds = new Set(typeFields.map(f => f.id));
+        const validatedFieldValues: InsertTicketFieldValue[] = [];
+
+        for (const entry of rawFieldValues) {
+          if (!entry || typeof entry !== "object") {
+            return res.status(400).json({ message: "Invalid field value entry" });
+          }
+          const { fieldId, value } = entry as { fieldId?: unknown; value?: unknown };
+          if (typeof fieldId !== "string" || !typeFieldIds.has(fieldId)) {
+            return res.status(400).json({ message: "Field does not belong to this ticket type" });
+          }
+          const parsedField = insertTicketFieldValueSchema.safeParse({
+            ticketId: existingTicket.id,
+            fieldId,
+            value,
+            capturedById: user.id,
+          });
+          if (!parsedField.success) {
+            return res.status(400).send(parsedField.error.message);
+          }
+          validatedFieldValues.push(parsedField.data);
+        }
+
+        for (const fieldValue of validatedFieldValues) {
+          await storage.upsertTicketFieldValue(fieldValue);
+        }
+      }
     }
 
     const schedulingStatuses = await storage.getTicketTypeStatuses(existingTicket.ticketTypeId);

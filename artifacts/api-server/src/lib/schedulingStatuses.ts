@@ -19,7 +19,7 @@ export function checkSchedulingWorkflow(typeKey: SchedulingTypeKey, statuses: re
   const ready = findSeededStatus(statuses, "ready_to_schedule");
   if (!ready) return; // Missing scheduling steps are warned/skipped by the caller.
   const scheduled = findSeededStatus(statuses, "scheduled");
-  const successor = findSeededStatus(statuses, typeKey === "task" ? "in_progress" : "work_completed");
+  const successor = findSeededStatus(statuses, "work_completed");
   if (!successor || successor.displayOrder <= ready.displayOrder) {
     throw new Error(`Scheduling migration blocked: ${typeKey} has a missing or out-of-order successor`);
   }

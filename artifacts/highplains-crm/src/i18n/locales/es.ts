@@ -2820,6 +2820,9 @@ const es = {
     photoFileRequirements: "Elige imágenes de hasta 10 MB cada una.",
     billing: "Facturación",
     billingLocked: "Se bloquea cuando el trabajo llega a facturación.",
+    onSite: "En sitio",
+    previouslyEntered: "Ingresado anteriormente: {{value}}",
+    dateFarWarning: "Eso es a {{days}} días de hoy. Verifica el año.",
     breadcrumb: "Tickets",
     tabs: {
       overview: "Resumen",

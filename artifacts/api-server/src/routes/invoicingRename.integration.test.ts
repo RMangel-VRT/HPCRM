@@ -77,10 +77,10 @@ describe("Invoicing boot label update (real PostgreSQL, rolled back)", () => {
     });
   });
   it.each([
-    ["EstimateRequest", "estimate_request", 11, "billing_confirmed"],
-    ["Task", "task", 7, "completion_date"],
-    ["Project", "project", 7, "pne_billing_confirmed"],
-  ])("seeds %s with the new label and reruns without duplicates even after a custom rename", async (name, key, count, fieldKey) => {
+    ["EstimateRequest", "estimate_request", 11, "completion_date", "billing_confirmed"],
+    ["Task", "task", 6, "completion_date", null],
+    ["Project", "project", 7, "pne_completion_date", "pne_billing_confirmed"],
+  ])("seeds %s with the new label and reruns without duplicates even after a custom rename", async (name, key, count, fieldKey, retiredFieldKey) => {
     await isolated(async () => {
       const companyId = await newCompany();
       const ensure = load(`ensure${name}TicketType`);
@@ -101,8 +101,11 @@ describe("Invoicing boot label update (real PostgreSQL, rolled back)", () => {
       expect(findSeededStatus(after, "ready_for_billing")).toMatchObject({ id: ready.id, name: "Bill it" });
       const fields = await storage.getTicketTypeFields(first.typeId);
       expect(fields.find(f => f.fieldKey === fieldKey)?.statusId).toBe(
-        key === "task" ? findSeededStatus(after, "work_completed")!.id : ready.id,
+        findSeededStatus(after, "work_completed")!.id,
       );
+      if (retiredFieldKey) {
+        expect(fields.find(f => f.fieldKey === retiredFieldKey)).toBeUndefined();
+      }
     });
   });
 });

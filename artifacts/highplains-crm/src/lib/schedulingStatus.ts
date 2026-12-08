@@ -89,3 +89,34 @@ export function invalidateTicketScheduling(
   client.invalidateQueries({ queryKey: ["/api/pending-invoices"] });
   if (customerId) client.invalidateQueries({ queryKey: ["/api/customers", customerId, "tickets"] });
 }
+
+/**
+ * Narrow refresh for status transitions initiated from the ticket detail page.
+ * Refetches only this ticket's details (and visits when scheduling was touched);
+ * marks lists, dashboards, scheduling status, and pending invoices stale without
+ * triggering immediate refetches while on the ticket page.
+ */
+export function invalidateTicketStatusChange(
+  client: QueryClient,
+  ticketId: string | undefined,
+  options: { customerId?: string | null; touchedScheduling?: boolean } = {},
+): void {
+  if (ticketId) {
+    client.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "details"] });
+    if (options.touchedScheduling) {
+      client.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "visits"] });
+    }
+  }
+  client.invalidateQueries({ queryKey: ["/api/tickets"], exact: true, refetchType: "none" });
+  client.invalidateQueries({ queryKey: ["/api/tickets/my"], refetchType: "none" });
+  client.invalidateQueries({ queryKey: ["/api/dashboard/sections"], refetchType: "none" });
+  client.invalidateQueries({ queryKey: ["/api/dashboard/pulse"], refetchType: "none" });
+  client.invalidateQueries({ queryKey: ["/api/scheduling-status"], refetchType: "none" });
+  client.invalidateQueries({ queryKey: ["/api/pending-invoices"], refetchType: "none" });
+  if (options.customerId) {
+    client.invalidateQueries({
+      queryKey: ["/api/customers", options.customerId, "tickets"],
+      refetchType: "none",
+    });
+  }
+}

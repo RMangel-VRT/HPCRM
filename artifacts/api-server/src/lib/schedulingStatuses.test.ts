@@ -75,7 +75,7 @@ beforeEach(() => {
 
 describe("scheduling status boot DML", () => {
   it("inserts once, shifts existing orders exactly once, preserves IDs/keys and leaves Project's Scheduled alone", async () => {
-    workflow("task", ["new", "ready_to_schedule", "in_progress", "work_completed", "ready_for_billing", "closed_won"]);
+    workflow("task", ["new", "ready_to_schedule", "work_completed", "ready_for_billing", "closed_won"]);
     workflow("estimate_request", ["new", "estimating", "proposal_draft", "proposal_sent", "decision_received",
       "ready_to_schedule", "work_completed", "ready_for_billing", "invoicing", "closed_lost"]);
     workflow("project", ["new", "ready_to_schedule", "scheduled", "work_completed", "ready_for_billing", "invoicing", "closed_lost"]);
@@ -103,14 +103,14 @@ describe("scheduling status boot DML", () => {
     expect(mutations).toBe(0);
   });
   it("preserves custom labels and existing Scheduled identities", async () => {
-    workflow("task", ["new", "ready_to_schedule", "scheduled", "in_progress", "work_completed"], true);
+    workflow("task", ["new", "ready_to_schedule", "scheduled", "work_completed"], true);
     const before = structuredClone(statuses);
     expect(await migrateSchedulingStatuses()).toEqual({ inserts: 0, renames: 0 });
     expect(statuses).toEqual(before);
   });
   it("does not touch nonseeded/custom workflows or other companies' rows", async () => {
     workflow("custom", ["new", "ready_to_schedule", "work_completed"]);
-    workflow("task", ["new", "ready_to_schedule", "in_progress", "work_completed"]);
+    workflow("task", ["new", "ready_to_schedule", "work_completed"]);
     const custom = structuredClone(statuses.filter(status => status.ticketTypeId === "custom-type"));
     statuses.push({ id: "outsider", ticketTypeId: "other-company-type", name: "Ready to Schedule", statusKey: "ready_to_schedule", displayOrder: 1 });
     expect(await migrateSchedulingStatuses()).toEqual({ inserts: 1, renames: 1 });
@@ -118,7 +118,7 @@ describe("scheduling status boot DML", () => {
     expect(statuses.find(status => status.id === "outsider")!.name).toBe("Ready to Schedule");
   });
   it.each(["duplicate", "custom"])("stops every workflow before any writes for %s orders", async problem => {
-    workflow("task", ["new", "ready_to_schedule", "in_progress", "work_completed"]);
+    workflow("task", ["new", "ready_to_schedule", "work_completed"]);
     workflow("estimate_request", ["new", "ready_to_schedule", "work_completed"]);
     if (problem === "duplicate") statuses.find(status => status.id === "estimate_request-work_completed").displayOrder = 1;
     else {
@@ -131,7 +131,7 @@ describe("scheduling status boot DML", () => {
     expect(mutations).toBe(0);
   });
   it("skips/warns when ready_to_schedule is absent", async () => {
-    workflow("task", ["new", "in_progress", "work_completed"]);
+    workflow("task", ["new", "work_completed"]);
     expect(await migrateSchedulingStatuses()).toEqual({ inserts: 0, renames: 0 });
     expect(mutations).toBe(0);
   });
@@ -141,7 +141,7 @@ describe("scheduling status boot DML", () => {
     expect(mocked.transaction).not.toHaveBeenCalled();
   });
   it("rolls back on a failed insert instead of leaving shifted orders", async () => {
-    workflow("task", ["new", "ready_to_schedule", "in_progress", "work_completed"]);
+    workflow("task", ["new", "ready_to_schedule", "work_completed"]);
     const before = structuredClone(statuses);
     const implementation = mocked.transaction.getMockImplementation()!;
     mocked.transaction.mockImplementation(callback => implementation(async (tx: any) => {
