@@ -10,6 +10,7 @@ import { SeasonDocuments } from "@/components/contracts/SeasonDocuments";
 import { NotRenewingDialog } from "@/components/contracts/NotRenewingDialog";
 import { RestorePatternPayments } from "@/components/contracts/RestorePatternPayments";
 import { EndEarlyDialog, type EndEarlyTarget } from "@/components/contracts/EndEarlyDialog";
+import { RestoreWorkedDialog, DeleteSeasonDialog, type SeasonLifecycleTarget } from "@/components/contracts/SeasonLifecycleDialogs";
 import { INTEGRITY_API, findingsForTerm, useContractIntegrity } from "@/components/contracts/contractIntegrity";
 import { BillingSection, type BillingFocus } from "@/components/contracts/BillingSection";
 import { ChargeDialog, type ChargeTarget } from "@/components/contracts/ChargeDialog";
@@ -130,7 +131,10 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
   const [signPrompt, setSignPrompt] = useState(false);
   const [endEarly, setEndEarly] = useState<EndEarlyTarget | null>(null);
   const [undoEndBusy, setUndoEndBusy] = useState(false);
-  const owner = user?.activeRole === "admin" || user?.activeRole === "office";
+  const [restoreWorked, setRestoreWorked] = useState<SeasonLifecycleTarget | null>(null);
+  const [deleteSeasonTarget, setDeleteSeasonTarget] = useState<SeasonLifecycleTarget | null>(null);
+  const isAdmin = user?.activeRole === "admin";
+  const owner = isAdmin || user?.activeRole === "office";
   // CI2: Billing section open/closed, remembered per user in this browser.
   const openKey = `hp:contract-billing-open:${user?.id ?? "anon"}`;
   const hashMonth = (h: string) => /^#billing-(\d{4}-\d{2})/.exec(h)?.[1] ?? null;
@@ -390,7 +394,13 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
     finally { setUndoEndBusy(false); }
   };
   const showEndEarly = owner && !!term.canEndEarly && !term.endedEarlyOn;
-  const seasonActions = (detail.canRecordNonRenewal && !marked) || showEndEarly || moves.length > 0 || !!detail.canMergeSeparate;
+  const companyDay = detail.companyDay ?? coloradoToday();
+  const showRestoreWorked = isAdmin && ["lost", "cancelled"].includes(term.status) && term.startDate <= companyDay;
+  const showDeleteSeason = isAdmin && ["draft", "sent", "lost", "cancelled"].includes(term.status);
+  const closedAdminActions = ["lost", "cancelled"].includes(term.status) && (showRestoreWorked || showDeleteSeason);
+  const seasonActions = isCurrent
+    ? ((detail.canRecordNonRenewal && !marked) || showEndEarly || moves.length > 0 || !!detail.canMergeSeparate || showRestoreWorked || showDeleteSeason)
+    : closedAdminActions;
   const endedEarly = !!term.endedEarlyOn;
   const outsideRows = term.billingMonths.filter(b => b.excludedFromBilling);
   const termFindings = findingsForTerm(integrity.data, term.id);
@@ -497,18 +507,18 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
             {translate("ci3.markSigned")}</Button>}
           <ContractedServicesPdfButton customerId={detail.customer.id} termId={term.id} agreementId={detail.id} />
           <div className="relative" ref={actionsRef}>
-            <Button size="sm" variant="outline" className="hp-out" disabled={!isCurrent || !seasonActions || saving} aria-haspopup="menu" aria-expanded={actionsOpen}
+            <Button size="sm" variant="outline" className="hp-out" disabled={(!isCurrent && !closedAdminActions) || !seasonActions || saving} aria-haspopup="menu" aria-expanded={actionsOpen}
               aria-label={translate("ci3.seasonActionsLabel")} onClick={() => { setActionsOpen(!actionsOpen); setMenuOpen(false); }} data-testid="button-season-actions">
               {translate("ci3.seasonActions")}<ChevronDown className="ml-1 h-3.5 w-3.5" aria-hidden />
             </Button>
             {actionsOpen && (
               <div role="menu" className="hp-pop absolute right-0 z-30 mt-1 flex w-[min(20rem,calc(100vw-2rem))] flex-col gap-0.5 rounded-lg border bg-popover p-1 shadow-lg" data-testid="menu-season-actions">
-                {detail.canRecordNonRenewal && !marked && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.notRenewing")} help={translate("ci3.menu.notRenewingHelp")}
+                {isCurrent && detail.canRecordNonRenewal && !marked && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.notRenewing")} help={translate("ci3.menu.notRenewingHelp")}
                   onClick={() => { setActionsOpen(false); setNonRenewalOpen(true); }} testId="button-not-renewing" />}
-                {showEndEarly && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.endEarly")} help={translate("ci3.menu.endEarlyHelp")} testId="button-end-early"
+                {isCurrent && showEndEarly && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.endEarly")} help={translate("ci3.menu.endEarlyHelp")} testId="button-end-early"
                   onClick={() => { setActionsOpen(false); setEndEarly({ termId: term.id, seasonLabel: term.seasonLabel, startDate: term.startDate, endDate: term.endDate,
                     customerName: detail.customer.name, companyId: user!.activeCompanyId, defaultDeactivate: (detail.otherOpenLines ?? 0) === 0 }); }} />}
-                {moves.length > 0 && <>
+                {isCurrent && moves.length > 0 && <>
                   <MenuItem disabled={dirty} label={translate("ci3.menu.changeStatus")} help={translate("ci3.menu.changeStatusHelp")} expanded={menuOpen}
                     onClick={() => setMenuOpen(!menuOpen)} testId="button-status-menu" />
                   {menuOpen && (
@@ -517,7 +527,11 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
                     </div>
                   )}
                 </>}
-                {detail.canMergeSeparate && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.merge")} help={translate("ci3.menu.mergeHelp")}
+                {showRestoreWorked && <MenuItem disabled={dirty || saving} label={translate("seasonLifecycle.restoreAction")} help={translate("seasonLifecycle.restoreHelp")} testId="button-restore-worked"
+                  onClick={() => { setActionsOpen(false); setRestoreWorked({ termId: term.id, seasonLabel: term.seasonLabel, companyId: user!.activeCompanyId }); }} />}
+                {showDeleteSeason && <MenuItem disabled={dirty || saving} label={translate("seasonLifecycle.deleteAction")} help={translate("seasonLifecycle.deleteHelp")} testId="button-delete-season"
+                  onClick={() => { setActionsOpen(false); setDeleteSeasonTarget({ termId: term.id, seasonLabel: term.seasonLabel, companyId: user!.activeCompanyId }); }} />}
+                {isCurrent && detail.canMergeSeparate && <MenuItem disabled={dirty || saving} label={translate("ci3.menu.merge")} help={translate("ci3.menu.mergeHelp")}
                   onClick={() => { setActionsOpen(false); setMergeOpen(true); }} testId="button-merge-separate" />}
               </div>
             )}
@@ -678,6 +692,9 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
       <NotRenewingDialog target={nonRenewalOpen ? { id: detail.id, customerName: detail.customer.name } : null}
         onClose={() => setNonRenewalOpen(false)} />
       <EndEarlyDialog target={endEarly} onClose={() => setEndEarly(null)} />
+      <RestoreWorkedDialog target={restoreWorked} onClose={() => setRestoreWorked(null)} />
+      <DeleteSeasonDialog target={deleteSeasonTarget} onClose={() => setDeleteSeasonTarget(null)}
+        onDeleted={auditTermId => { resetEdits(); history.replaceState(null, "", `#term-${auditTermId}`); setSelectedId(auditTermId); }} />
       <MergeSeparateDialog target={mergeOpen ? detail : null} onClose={() => setMergeOpen(false)} />
       <RenewDialog target={renewOpen ? { id: detail.id, customerName: detail.customer.name } : null} onClose={() => setRenewOpen(false)}
         onCreated={termId => { resetEdits(); setSignPrompt(false); setConfirmMove(null); setMenuOpen(false); history.replaceState(null, "", `#term-${termId}`); setSelectedId(termId); }} />

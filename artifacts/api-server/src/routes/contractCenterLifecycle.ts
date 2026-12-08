@@ -40,6 +40,7 @@ import { latestMatchingSeason, matchesNewContract, nextSeasonConflict } from "..
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { loadContractIntegrity } from "../lib/contractIntegrity";
 import { endSeasonEarly, undoEndSeasonEarly, endSeasonEarlySchema } from "../lib/contractEndEarly";
+import { restoreWorkedSeason, deleteSeason, seasonReasonSchema } from "../lib/contractSeasonLifecycle";
 import { addChargeSchema, endChargeSchema, changeChargeSchema, mutateCharge } from "../lib/contractCharges";
 
 type Authorize = (req: Request, res: Response) => UserWithContext | null;
@@ -324,6 +325,18 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
     if (!["admin", "office"].includes(user.accessRole)) throw new ContractCenterError(403, "Admin or office access required");
     const { companyId, userId, id } = context(req, user);
     res.json(await db.transaction(tx => undoNonRenewal(tx, companyId, userId, id)));
+  }));
+  app.post("/api/contract-center/terms/:termId/restore-worked", handle(async (req, res, user) => {
+    if (user.accessRole !== "admin") throw new ContractCenterError(403, "Only an admin can restore a worked season.");
+    if (req.get("X-Company-Id") !== user.activeCompanyId) throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+    const body = seasonReasonSchema.parse(req.body), { companyId, userId, id } = context(req, user);
+    res.json(await db.transaction(tx => restoreWorkedSeason(tx, companyId, userId, id, body.reason)));
+  }));
+  app.delete("/api/contract-center/terms/:termId", handle(async (req, res, user) => {
+    if (user.accessRole !== "admin") throw new ContractCenterError(403, "Only an admin can delete a season.");
+    if (req.get("X-Company-Id") !== user.activeCompanyId) throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+    const body = seasonReasonSchema.parse(req.body), { companyId, userId, id } = context(req, user);
+    res.json(await db.transaction(tx => deleteSeason(tx, companyId, userId, id, body.reason)));
   }));
   app.post("/api/contract-center/contracts/:agreementId/renew", handle(async (req, res, user) => {
     const body = renewSchema.parse(req.body), { companyId, userId, id } = context(req, user);

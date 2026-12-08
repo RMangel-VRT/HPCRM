@@ -96,7 +96,7 @@ export function projectContractIntegrity(input: { terms: Season[]; payments: Pay
     let previous = seasons[0];
     for (const next of seasons.slice(1)) {
       const fromDate = addCalendarDays(previous.endDate, 1);
-      if (fromDate < next.startDate) items.push({ ...base(next), id: `gap:${previous.id}:${next.id}`, kind: "gap",
+      if (fromDate < next.startDate && !(previous.line === "snow" && next.line === "snow")) items.push({ ...base(next), id: `gap:${previous.id}:${next.id}`, kind: "gap",
         fromDate, toDate: addCalendarDays(next.startDate, -1), otherTermId: previous.id, otherSeasonLabel: previous.seasonLabel });
       if (next.endDate > previous.endDate) previous = next;
     }

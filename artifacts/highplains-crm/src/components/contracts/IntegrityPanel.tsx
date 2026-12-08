@@ -20,6 +20,7 @@ export function findingDetail(i: IntegrityItem, t: (k: string, o?: Record<string
   if (i.component) parts.push(i.component);
   if (i.month) parts.push(monthText(i.month, lang));
   if (i.kind === "outside_window") parts.push(i.excluded === false ? t("contractIntegrity.stillBilled") : t("contractIntegrity.excluded"));
+  if (i.kind === "worked_excluded") parts.push(t("contractIntegrity.workedHint"));
   if (i.kind === "schedule_conflict" && i.otherSeasonLabel) parts.push(t("contractIntegrity.conflictWith", { season: i.otherSeasonLabel }));
   if (i.kind === "gap" && i.fromDate && i.toDate) parts.push(t("contractIntegrity.gapRange", { from: dateOnly(i.fromDate), to: dateOnly(i.toDate) }));
   if (i.warning) parts.push(t("contractIntegrity.warning"));
