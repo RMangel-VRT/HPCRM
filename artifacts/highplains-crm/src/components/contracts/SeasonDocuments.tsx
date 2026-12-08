@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { coloradoDay, dateOnly, errorText } from "./contractFormat";
 import { DocumentViewDialog } from "./DocumentViewDialog";
@@ -9,11 +13,13 @@ import type { DetailTerm, TermDocument } from "./contractTypes";
 const KIND_LABEL: Record<string, string> = { signed: "Signed copy", their_form: "Their form", other: "Other", review: "Review", clean: "Clean", clarifications: "Clarifications" };
 
 /** Contract Center itself is restricted to admin/office (including super admins). */
-export function SeasonDocuments({ term, terms, selectTerm, refresh }: {
+export function SeasonDocuments({ term, terms, selectTerm, refresh, canRemove = false, companyId, onRemoved }: {
   term: DetailTerm; terms: DetailTerm[]; selectTerm: (id: string) => void; refresh: () => Promise<unknown>;
+  canRemove?: boolean; companyId?: string; onRemoved?: () => Promise<unknown>;
 }) {
   const { t } = useTranslation();
   const [view, setView] = useState<TermDocument | null>(null);
+  const [removing, setRemoving] = useState<TermDocument | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rows = [...term.documents, ...(term.coveredBy ?? [])].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.version - a.version);
@@ -57,10 +63,87 @@ export function SeasonDocuments({ term, terms, selectTerm, refresh }: {
             <div className="flex flex-col items-end gap-1">
             <Button size="sm" variant="outline" className="h-7 px-2" onClick={() => setView(d)} data-testid={`button-view-${d.id}`}>{t("contractDocuments.view")}</Button>
             <Button size="sm" variant="ghost" className="h-7 px-1 text-xs" asChild><a href={d.storageObjectPath} download={d.filename} data-testid={`link-download-${d.id}`}>{t("contractDocuments.download")}</a></Button>
+            {canRemove && !d.fromTermId && (
+              <Button size="sm" variant="ghost" className="h-7 px-1 text-xs text-destructive hover:text-destructive"
+                disabled={busy !== null} onClick={() => setRemoving(d)} data-testid={`button-remove-${d.id}`}>
+                {t("contractDocuments.remove")}
+              </Button>
+            )}
             </div>
           </td>
         </tr>)}</tbody>
       </table></div>}
     <DocumentViewDialog document={view} onClose={() => setView(null)} />
+    <RemoveDocumentDialog document={removing} companyId={companyId} onClose={() => setRemoving(null)}
+      onRemoved={async () => { await (onRemoved ? onRemoved() : refresh()); }} />
   </>;
+}
+
+function RemoveDocumentDialog({ document, companyId, onClose, onRemoved }: {
+  document: TermDocument | null; companyId?: string; onClose: () => void; onRemoved: () => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog open={!!document} onOpenChange={o => { if (!o && !busy) onClose(); }}>
+      <DialogContent className="max-w-lg max-h-[90dvh] overflow-y-auto" data-testid="dialog-remove-document"
+        onEscapeKeyDown={e => { if (busy) e.preventDefault(); }} onInteractOutside={e => { if (busy) e.preventDefault(); }}>
+        {document && <RemoveDocumentBody key={document.id} document={document} companyId={companyId} onClose={onClose} onRemoved={onRemoved} onBusy={setBusy} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function RemoveDocumentBody({ document, companyId, onClose, onRemoved, onBusy }: {
+  document: TermDocument; companyId?: string; onClose: () => void; onRemoved: () => Promise<unknown>; onBusy: (b: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const trimmed = reason.trim();
+  const errReason = trimmed.length < 5 || trimmed.length > 500 ? t("seasonLifecycle.errReason") : null;
+
+  async function submit() {
+    setTried(true);
+    if (errReason || saving) return;
+    setSaving(true); onBusy(true); setError(null);
+    try {
+      await apiRequest("DELETE", `/api/contract-center/documents/${encodeURIComponent(document.id)}`,
+        { reason: trimmed }, companyId ? { headers: { "X-Company-Id": companyId } } : undefined);
+      await onRemoved();
+      toast({ title: t("contractDocuments.removed") });
+      onBusy(false); onClose();
+    } catch (e) {
+      setError(errorText(e)); setSaving(false); onBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle data-testid="text-remove-document-title">{t("contractDocuments.removeTitle")}</DialogTitle>
+        <DialogDescription data-testid="text-remove-document-description">
+          {t("contractDocuments.removeDescription", { filename: document.filename })}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="space-y-3 text-sm">
+        <label className="block space-y-1">
+          <span className="text-xs font-medium text-muted-foreground">{t("seasonLifecycle.reason")}</span>
+          <Textarea rows={3} value={reason} maxLength={500} disabled={saving} onChange={e => setReason(e.target.value)}
+            placeholder={t("seasonLifecycle.reasonPlaceholder")} aria-invalid={tried && !!errReason} data-testid="input-remove-document-reason" />
+          {tried && errReason && <span className="text-xs text-destructive" data-testid="error-remove-document-reason">{errReason}</span>}
+        </label>
+      </div>
+      {error && <div className="rounded-md border border-destructive/40 p-3 text-sm text-destructive" role="alert" data-testid="error-remove-document">{error}</div>}
+      <DialogFooter>
+        <Button variant="outline" onClick={onClose} disabled={saving} data-testid="button-cancel-remove-document">{t("seasonLifecycle.cancel")}</Button>
+        <Button variant="destructive" onClick={() => void submit()} disabled={saving || (tried && !!errReason)} data-testid="button-confirm-remove-document">
+          {saving && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}{saving ? t("contractDocuments.removing") : t("contractDocuments.removeConfirm")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
 }

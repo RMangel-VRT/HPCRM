@@ -1275,12 +1275,17 @@ const es = {
     strip: "Corrigiendo {{label}} — motivo: {{reason}}",
   },
   contractDocuments: {
-    view: "Ver", download: "Descargar", preview: "Vista previa del documento",
+    view: "Ver", download: "Descargar", remove: "Eliminar", preview: "Vista previa del documento",
     openNewTab: "Abrir en una pestaña nueva", noPreview: "No hay vista previa disponible para este tipo de archivo.",
     from: "De {{season}}", covers: "Cubre:", thisSeason: "Solo esta temporada",
     coverageFor: "Cobertura de {{filename}}", saving: "Guardando…",
     coveredSigned: "Esta temporada está cubierta por la copia firmada de {{season}}; suba una copia firmada separada solo si esta temporada tiene su propio documento.",
     pastSeason: "Temporada pasada, solo lectura", closedSeason: "Temporada cerrada, solo lectura",
+    removeTitle: "Eliminar documento",
+    removeDescription: "Elimina {{filename}} de los documentos de esta temporada. Esta acción no se puede deshacer.",
+    removeConfirm: "Eliminar documento",
+    removing: "Eliminando…",
+    removed: "Documento eliminado",
   },
   invoicing: {
     openPage: "Abrir Facturación",

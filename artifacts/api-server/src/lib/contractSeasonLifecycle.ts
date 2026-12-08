@@ -1,6 +1,8 @@
 import { z } from "zod/v4";
-import { and, eq } from "drizzle-orm";
-import { agreementTerms, invoiceLines, termBillingMonths, termDocuments, termStatusHistory, type TermStatus } from "@workspace/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { agreementTerms, customerDocuments, invoiceLines, termBillingMonths, termDocuments, termStatusHistory, type TermStatus } from "@workspace/db";
+import { db } from "../db";
+import { ObjectStorageService } from "../objectStorage";
 import { ContractCenterError, renewalSet } from "./contractCenterService";
 import { companyToday } from "./companyDay";
 import { addHistory, agreementSeasons, getTerm, lockTerm, writeTerm, type Transaction } from "./contractCenterPersistence";
@@ -83,4 +85,71 @@ export async function deleteSeason(tx: Transaction, companyId: string, userId: s
   }
 
   return { deletedTermId: term.id, agreementId: term.agreementId, auditTermId: auditTarget.id };
+}
+
+/** CI5: remove a stored contract document under the season's contract lock without touching status, activation, or versions. */
+export async function removeContractDocumentRow(tx: Transaction, companyId: string, userId: string, documentId: string, reason: string) {
+  const where = and(eq(termDocuments.id, documentId), eq(termDocuments.companyId, companyId));
+  const [initial] = await tx.select().from(termDocuments).where(where);
+  if (!initial) throw new ContractCenterError(404, "Document not found");
+  const { term } = await lockTerm(tx, companyId, initial.termId);
+  const [document] = await tx.select().from(termDocuments).where(where).for("update");
+  if (!document) throw new ContractCenterError(404, "Document not found");
+
+  await tx.delete(termDocuments).where(where);
+  await addHistory(tx, companyId, userId, term,
+    `Removed document ${document.filename} (${document.kind}, v${document.version}): ${reason}`);
+
+  return {
+    removedDocumentId: document.id,
+    termId: term.id,
+    agreementId: term.agreementId,
+    storageObjectPath: document.storageObjectPath,
+  };
+}
+
+function resolveDocumentStoragePaths(storageObjectPath: string, privateDir: string | null): { paths: string[]; relative: string | null } {
+  const dir = privateDir ? privateDir.replace(/\/$/, "") : null;
+  let relative: string | null = null;
+  let paths: string[];
+  if (storageObjectPath.startsWith("/objects/")) {
+    relative = storageObjectPath.slice("/objects/".length);
+    paths = dir ? [storageObjectPath, `${dir}/${relative}`] : [storageObjectPath];
+  } else if (dir && storageObjectPath.startsWith(`${dir}/`)) {
+    relative = storageObjectPath.slice(dir.length + 1);
+    paths = [`/objects/${relative}`, storageObjectPath];
+  } else {
+    paths = [storageObjectPath];
+  }
+  if (relative !== null && (!relative || relative.startsWith("/") || relative.split("/").some(p => !p || p === "." || p === ".."))) {
+    relative = null;
+  }
+  return { paths, relative };
+}
+
+/**
+ * CI5 post-commit cleanup: delete the underlying object only when no other
+ * term_documents or customer_documents row references it. Missing files are
+ * ignored and any storage error is logged without failing the request.
+ */
+export async function cleanupRemovedDocumentObject(
+  storageObjectPath: string,
+  log?: { warn?: (obj: Record<string, unknown>, msg: string) => void },
+): Promise<void> {
+  try {
+    const service = new ObjectStorageService();
+    let privateDir: string | null = null;
+    try { privateDir = service.getPrivateObjectDir(); } catch { privateDir = null; }
+    const { paths, relative } = resolveDocumentStoragePaths(storageObjectPath, privateDir);
+    const [otherTerm] = await db.select({ id: termDocuments.id }).from(termDocuments)
+      .where(inArray(termDocuments.storageObjectPath, paths)).limit(1);
+    if (otherTerm) return;
+    const [otherCustomer] = await db.select({ id: customerDocuments.id }).from(customerDocuments)
+      .where(inArray(customerDocuments.filePath, paths)).limit(1);
+    if (otherCustomer) return;
+    if (!relative) return;
+    await service.deletePrivatePath(relative);
+  } catch (err) {
+    log?.warn?.({ err, storageObjectPath }, "Contract Center: failed to delete removed document from object storage");
+  }
 }

@@ -1274,12 +1274,17 @@ const en = {
     strip: "Correcting {{label}} — reason: {{reason}}",
   },
   contractDocuments: {
-    view: "View", download: "Download", preview: "Document preview",
+    view: "View", download: "Download", remove: "Remove", preview: "Document preview",
     openNewTab: "Open in new tab", noPreview: "No inline preview is available for this file type.",
     from: "From {{season}}", covers: "Covers:", thisSeason: "This season only",
     coverageFor: "Coverage for {{filename}}", saving: "Saving…",
     coveredSigned: "This season is covered by the {{season}} signed copy; only upload a separate signed copy if this season has its own document.",
     pastSeason: "Past season, read only", closedSeason: "Closed season, read only",
+    removeTitle: "Remove document",
+    removeDescription: "Removes {{filename}} from this season's documents. This can't be undone.",
+    removeConfirm: "Remove document",
+    removing: "Removing…",
+    removed: "Document removed",
   },
   invoicing: {
     openPage: "Open Invoicing",

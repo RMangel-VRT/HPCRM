@@ -56,4 +56,47 @@ describe("season document viewing and coverage", () => {
     fireEvent.change(screen.getByTestId("select-coverage-pdf"), { target: { value: "later" } });
     await waitFor(() => expect(screen.getByTestId("error-document-coverage").textContent).toContain("Coverage could not save"));
   });
+  it("hides Remove unless canRemove is true and never shows Remove on covered documents", async () => {
+    await i18n.changeLanguage("en");
+    render(<SeasonDocuments term={term} terms={[term]} selectTerm={vi.fn()} refresh={vi.fn()} />);
+    expect(screen.queryByTestId("button-remove-pdf")).toBeNull();
+    cleanup();
+    render(<SeasonDocuments term={{ ...term, id: "later", documents: [], coveredBy: [{ ...document, fromTermId: "source", fromSeasonLabel: "2026" }] }}
+      terms={[term]} selectTerm={vi.fn()} refresh={vi.fn()} canRemove companyId="co-1" />);
+    expect(screen.queryByTestId("button-remove-pdf")).toBeNull();
+  });
+  it("opens Remove confirm dialog with required copy, validates reason, displays server error verbatim, and refreshes on success", async () => {
+    await i18n.changeLanguage("en");
+    const onRemoved = vi.fn().mockResolvedValue(undefined);
+    render(<SeasonDocuments term={term} terms={[term]} selectTerm={vi.fn()} refresh={vi.fn()} canRemove companyId="co-1" onRemoved={onRemoved} />);
+
+    fireEvent.click(screen.getByTestId("button-remove-pdf"));
+    expect(screen.getByTestId("text-remove-document-description").textContent)
+      .toBe("Removes signed.pdf from this season's documents. This can't be undone.");
+
+    // Short reason blocked client-side
+    fireEvent.change(screen.getByTestId("input-remove-document-reason"), { target: { value: "bad" } });
+    fireEvent.click(screen.getByTestId("button-confirm-remove-document"));
+    expect(screen.getByTestId("error-remove-document-reason")).toBeTruthy();
+    expect(mock.request).not.toHaveBeenCalled();
+
+    // Server error shown verbatim
+    mock.request.mockRejectedValueOnce(new Error("409: Active company changed. Reload and try again."));
+    fireEvent.change(screen.getByTestId("input-remove-document-reason"), { target: { value: "Uploaded to wrong season" } });
+    fireEvent.click(screen.getByTestId("button-confirm-remove-document"));
+    await waitFor(() => expect(screen.getByTestId("error-remove-document").textContent)
+      .toBe("Active company changed. Reload and try again."));
+    expect(onRemoved).not.toHaveBeenCalled();
+
+    // Success calls DELETE with X-Company-Id and refreshes
+    mock.request.mockResolvedValueOnce({ ok: true });
+    fireEvent.click(screen.getByTestId("button-confirm-remove-document"));
+    await waitFor(() => expect(onRemoved).toHaveBeenCalledTimes(1));
+    expect(mock.request).toHaveBeenLastCalledWith(
+      "DELETE",
+      "/api/contract-center/documents/pdf",
+      { reason: "Uploaded to wrong season" },
+      { headers: { "X-Company-Id": "co-1" } },
+    );
+  });
 });

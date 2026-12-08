@@ -725,7 +725,9 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
                 <Button size="sm" variant="ghost" onClick={() => setSignPrompt(false)} data-testid="button-prompt-signed-no">No</Button>
               </div>
             )}
-            <SeasonDocuments key={term.id} term={term} terms={detail.terms} selectTerm={selectTerm} refresh={refresh} />
+            <SeasonDocuments key={term.id} term={term} terms={detail.terms} selectTerm={selectTerm} refresh={refresh}
+              canRemove={owner || !!user?.isSuperAdminBool} companyId={user?.activeCompanyId}
+              onRemoved={async () => { await refresh(); await invalidateContractQueries(qc); }} />
           </div>
         </Panel>
 

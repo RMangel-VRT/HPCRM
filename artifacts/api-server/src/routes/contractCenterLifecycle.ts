@@ -40,7 +40,7 @@ import { latestMatchingSeason, matchesNewContract, nextSeasonConflict } from "..
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { loadContractIntegrity } from "../lib/contractIntegrity";
 import { endSeasonEarly, undoEndSeasonEarly, endSeasonEarlySchema } from "../lib/contractEndEarly";
-import { restoreWorkedSeason, deleteSeason, seasonReasonSchema } from "../lib/contractSeasonLifecycle";
+import { restoreWorkedSeason, deleteSeason, removeContractDocumentRow, cleanupRemovedDocumentObject, seasonReasonSchema } from "../lib/contractSeasonLifecycle";
 import { addChargeSchema, endChargeSchema, changeChargeSchema, mutateCharge } from "../lib/contractCharges";
 
 type Authorize = (req: Request, res: Response) => UserWithContext | null;
@@ -435,5 +435,17 @@ export function registerContractCenterLifecycle(app: Express, authorize: Authori
       return updated;
     });
     res.json(row);
+  }));
+  app.delete("/api/contract-center/documents/:documentId", handle(async (req, res, user) => {
+    if (!user.isSuperAdminBool && !["admin", "office"].includes(user.accessRole))
+      throw new ContractCenterError(403, "Admin or office access required");
+    if (req.get("X-Company-Id") !== user.activeCompanyId)
+      throw new ContractCenterError(409, "Active company changed. Reload and try again.");
+    const body = seasonReasonSchema.parse(req.body);
+    const documentId = String(req.params.documentId);
+    const result = await db.transaction(tx =>
+      removeContractDocumentRow(tx, user.activeCompanyId, user.id, documentId, body.reason));
+    await cleanupRemovedDocumentObject(result.storageObjectPath, req.log);
+    res.json({ removedDocumentId: result.removedDocumentId, termId: result.termId, agreementId: result.agreementId });
   }));
 }
