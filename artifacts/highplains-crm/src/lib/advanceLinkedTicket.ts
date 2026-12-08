@@ -5,7 +5,9 @@ import { denverToday } from "./estimateBuilder";
 import { addDaysYmd } from "./schedulingStatus";
 import { parseApiValidationError } from "./apiError";
 
-export type EstimateState = Pick<EstimateDetailDto, "id" | "ticketId" | "voidedAt" | "versions">;
+export type EstimateState = Pick<EstimateDetailDto, "id" | "ticketId" | "voidedAt" | "versions"> & {
+  display?: EstimateDetailDto["display"];
+};
 export interface TicketState {
   id: string; companyId: string; ticketTypeId: string; currentStatusId: string;
   followUpDate?: string | null; followUpNote?: string | null;
@@ -33,6 +35,7 @@ const enc = encodeURIComponent;
  * Superseded audit data is retained by 3.3; equal timestamps prefer decisions. */
 export function linkedTicketEvent(estimate: EstimateState): { kind: "send" | "accept" | "decline"; version: EstimateVersionSummaryDto } | null {
   if (!estimate.ticketId || estimate.voidedAt) return null;
+  if (estimate.display?.ticket?.drivesStatus === false) return null;
   const versions = [...estimate.versions].filter(v => v.status !== "void");
   const events = versions.flatMap(version => [
     ...(version.acceptedAt ? [{ kind: "accept" as const, version, at: version.acceptedAt }] : []),
@@ -107,7 +110,7 @@ export async function advanceLinkedTicket(estimate: EstimateState, request: Tick
   try {
     // Re-read the estimate too: a retry must not replay a stale decision/version.
     const authoritative = await request("GET", `/api/estimates/${enc(estimate.id)}`) as EstimateDetailDto;
-    if (authoritative.ticketId !== estimate.ticketId || !linkedTicketEvent(authoritative)) return { moved, reason: null };
+    if (authoritative.ticketId !== estimate.ticketId || authoritative.display?.ticket?.drivesStatus === false || !linkedTicketEvent(authoritative)) return { moved, reason: null };
     const state = await loadLinkedTicket(estimate.ticketId, request);
     const plan = planLinkedTicket(authoritative, state);
     if (!plan.target) return { moved, reason: plan.reason };

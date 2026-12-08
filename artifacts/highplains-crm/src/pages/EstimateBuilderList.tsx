@@ -199,9 +199,9 @@ function ListContent() {
                       <TableCell>
                         <Link href={`/dashboard/customers/${r.customerId}`} className="hover:underline" data-testid={`link-customer-${r.id}`}>{r.customerName}</Link>
                       </TableCell>
-                      <TableCell>
+                      <TableCell className="max-w-[220px]">
                         {r.ticketId
-                          ? <Link href={`/dashboard/tickets/${r.ticketId}`} className="text-xs underline-offset-2 hover:underline" data-testid={`link-ticket-${r.id}`}>{t("estimateBuilder.openTicket")}</Link>
+                          ? <Link href={`/dashboard/tickets/${r.ticketId}`} className="block truncate text-xs underline-offset-2 hover:underline" data-testid={`link-ticket-${r.id}`}>{r.ticketTitle || `#${r.ticketId.slice(0, 8)}`}</Link>
                           : <span className="text-muted-foreground">{t("estimateBuilder.noTicket")}</span>}
                       </TableCell>
                       <TableCell data-testid={`text-version-${r.id}`}>

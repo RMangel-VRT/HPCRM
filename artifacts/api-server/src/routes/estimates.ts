@@ -20,6 +20,7 @@ import { DocumentRendererUnavailable } from "../services/documents/browser";
 import { customerActivation } from "../services/customerActivation";
 import { catalogMatches } from "../services/estimateCatalogSaves";
 import { rejectDirectEstimateLocationWrite, updateEstimateWorkLocation } from "../services/estimateWorkLocation";
+import { linkEstimateTicket, linkEstimateTicketSchema, listEstimateTicketCandidates, ticketCandidatesQuerySchema } from "../services/estimateTicketLink";
 import { readEstimatePhoto, startEstimatePhotoUpload, registerEstimatePhoto, patchEstimatePhoto, removeEstimatePhoto, orderEstimatePhotos } from "../services/estimatePhotos";
 import { ObjectNotFoundError, ObjectStorageService } from "../objectStorage";
 import { canWriteCrewWorksheets } from "../lib/crewWorksheetAccess";
@@ -70,6 +71,18 @@ export function registerEstimateRoutes(app: Express) {
     if (req.body && ["workLocationLabel", "workLocationDescription", "work_location_label", "work_location_description"]
       .some(key => Object.hasOwn(req.body, key))) await rejectDirectEstimateLocationWrite(activeCompanyId, id);
     res.json(await retitleEstimate(activeCompanyId, id, patchEstimateSchema.parse(req.body).title));
+  }));
+  router.put("/:id/ticket", handle(async (req, res) => {
+    const { id } = pathSchema.parse(req.params);
+    const user = req.user as UserWithContext;
+    const { ticketId } = linkEstimateTicketSchema.parse(req.body);
+    res.json(await linkEstimateTicket(user.activeCompanyId, user.id, id, ticketId));
+  }));
+  router.get("/:id/ticket-candidates", handle(async (req, res) => {
+    const { id } = pathSchema.parse(req.params);
+    const user = req.user as UserWithContext;
+    const { q } = ticketCandidatesQuerySchema.parse(req.query);
+    res.json(await listEstimateTicketCandidates(user.activeCompanyId, id, q));
   }));
   router.put("/:id/work-location", handle(async (req, res) => {
     const { id } = pathSchema.parse(req.params);

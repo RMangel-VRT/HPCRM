@@ -9,17 +9,18 @@ import { Link, useLocation, useParams, useSearch } from "wouter";
 import {
   ArrowLeft, Ban, CheckCircle2, Download, FileText, GitBranch, HardHat, History, Lock, MoreHorizontal, Plus, Send, ThumbsDown, Trash2,
 } from "lucide-react";
-import type { EstimateTicketSummaryDto } from "@shared/schema";
+import type { EstimateTicketSummaryDto, EstimateWorkLocationConflict } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { TicketAdvanceNotice } from "@/components/estimates/TicketAdvanceNotice";
+import { TicketAdvanceNotice, RECOVERY_KEY } from "@/components/estimates/TicketAdvanceNotice";
+import { advanceLinkedTicket, ticketRequest } from "@/lib/advanceLinkedTicket";
 import { runEstimateLifecycle, estimateErrorText as errorText } from "@/lib/estimateLifecycleActions";
 import { companyHeaders, fetchJson, formatCents, HARDSCAPE_API } from "@/lib/hardscapeCatalog";
 import { apiRequest } from "@/lib/queryClient";
 import { RATES_PREVIEW_API, scopeOf, QUICK_ITEMS_API, SERVICE_CATEGORIES_API } from "@/lib/estimateSettings";
 import {
   ESTIMATES_API, ESTIMATE_BUILDER_PATH, builderPath, distinctContexts,
-   conflictOf, denverToday, errorStatus, formatCalendarDate, formatDate, isVersionLocked,
+   conflictOf, denverToday, errorStatus, formatCalendarDate, formatDate, isVersionLocked, sendEstimate,
   type EstimateDetailDto, type EstimateLineDto, type EstimateLineType, type EstimateSectionDto, type RatesPreviewWithContext,
 } from "@/lib/estimateBuilder";
 import { replayEstimateEdits, startEstimateEditRevision } from "@/lib/estimateRevision";
@@ -46,6 +47,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { AcceptDialog, DeclineDialog, DiscardDialog, SendDialog, VoidDialog } from "@/components/estimates/LifecycleDialogs";
+import { TicketLinkDialog, UnlinkTicketDialog, WorkLocationConflictDialog } from "@/components/estimates/EstimateTicketDialogs";
 import { SendEstimateDialog } from "@/components/estimates/SendEstimateDialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -215,6 +217,10 @@ function BuilderContent({ id }: { id: string }) {
   const currentKey = [...scopePrefix, "current"] as const;
   const [dialog, setDialog] = useState<LifeDialog>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
+  const [ticketDialog, setTicketDialog] = useState<"link" | "unlink" | null>(null);
+  const [ticketBusy, setTicketBusy] = useState(false);
+  const [ticketError, setTicketError] = useState<string | null>(null);
+  const [locationConflict, setLocationConflict] = useState<EstimateWorkLocationConflict | null>(null);
   const [needPrice, setNeedPrice] = useState<string[] | null>(null);
   const [emailOutcome, setEmailOutcome] = useState<"recover" | "recordUnavailable" | "uncertain" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -234,6 +240,101 @@ function BuilderContent({ id }: { id: string }) {
   };
   const closeDialog = () => { if (busyRef.current) return; setDialog(null); setDialogError(null); setNeedPrice(null); };
   const refreshScope = () => { void qc.invalidateQueries({ queryKey: [...scopePrefix] }); };
+
+  async function invalidateTicketLinkCaches(oldTicketId: string | null | undefined, newTicketId: string | null | undefined) {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: [ESTIMATES_API] }),
+      qc.invalidateQueries({ queryKey: ["/api/estimates/board"] }),
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] }),
+      qc.invalidateQueries({ queryKey: [RECOVERY_KEY] }),
+      ...(oldTicketId ? [qc.invalidateQueries({ queryKey: [ESTIMATES_API, "by-ticket", companyId, user?.id, user?.activeRole, oldTicketId] })] : []),
+      ...(newTicketId ? [qc.invalidateQueries({ queryKey: [ESTIMATES_API, "by-ticket", companyId, user?.id, user?.activeRole, newTicketId] })] : []),
+    ]);
+  }
+
+  async function linkTicket(ticketId: string | null) {
+    if (ticketBusy || !data || data.voidedAt || locked) return;
+    const oldTicketId = data.ticketId;
+    const view = viewTag;
+    setTicketBusy(true);
+    setTicketError(null);
+    try {
+      const updated = await sendEstimate("PUT", `${base}/ticket`, companyId, { ticketId });
+      if (viewRef.current !== view) return;
+      setTicketDialog(null);
+      await installCurrent(updated, view);
+      if (oldTicketId && oldTicketId !== ticketId) {
+        qc.setQueryData([ESTIMATES_API, "by-ticket", companyId, user?.id, user?.activeRole, oldTicketId], null);
+      }
+      await invalidateTicketLinkCaches(oldTicketId, ticketId);
+      if (updated.workLocationConflict) {
+        setLocationConflict(updated.workLocationConflict);
+      }
+      if (updated.suggestedStatusKey && updated.suggestedStatusName) {
+        const statusName = updated.suggestedStatusName;
+        toast({
+          title: t("estimateTicket.link.suggestedStatusTitle", { status: statusName }),
+          action: (
+            <ToastAction
+              altText={t("estimateTicket.link.suggestedStatusAction")}
+              data-testid="button-move-suggested-status"
+              onClick={() => {
+                void (async () => {
+                  const res = await advanceLinkedTicket(updated, ticketRequest(companyId, () => viewRef.current === view));
+                  if (viewRef.current !== view) return;
+                  if (res.moved && !res.reason) {
+                    toast({ title: t("estimateTicket.moved", { number: res.ticketNumber, status: res.statusName }) });
+                  } else if (res.message) {
+                    toast({ title: t("tickets.unexpectedError"), description: res.message, variant: "destructive" });
+                  }
+                  await invalidateTicketLinkCaches(oldTicketId, ticketId);
+                })();
+              }}
+            >
+              {t("estimateTicket.link.suggestedStatusAction")}
+            </ToastAction>
+          ),
+        });
+      } else {
+        toast({ title: t(ticketId ? "estimateTicket.link.linked" : "estimateTicket.link.unlinked") });
+      }
+    } catch (err) {
+      if (viewRef.current !== view) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      const m = msg.match(/^(\d{3}): ([\s\S]*)$/);
+      let friendly = t("estimateTicket.link.linkFailed");
+      if (m) {
+        try {
+          const parsed = JSON.parse(m[2]);
+          if (parsed?.error === "TICKET_HAS_ESTIMATE" && parsed.estimateNumber) {
+            friendly = t("estimateTicket.link.hasEstimateError", { number: parsed.estimateNumber });
+          }
+        } catch { /* fallback */ }
+      }
+      setTicketError(friendly);
+    } finally {
+      if (viewRef.current === view) setTicketBusy(false);
+    }
+  }
+
+  async function keepEstimateWorkLocation() {
+    if (!locationConflict || ticketBusy || !data) return;
+    const view = viewTag;
+    setTicketBusy(true);
+    try {
+      await apiRequest("PUT", `${base}/work-location`,
+        { label: locationConflict.estimate.label, details: locationConflict.estimate.details },
+        { headers: companyHeaders(companyId) });
+      if (viewRef.current !== view) return;
+      setLocationConflict(null);
+      await invalidateTicketLinkCaches(data.ticketId, data.ticketId);
+    } catch {
+      if (viewRef.current !== view) return;
+      toast({ title: t("estimateTicket.actionFailed"), variant: "destructive" });
+    } finally {
+      if (viewRef.current === view) setTicketBusy(false);
+    }
+  }
 
   /** Installs an authoritative full response (current version) without clobbering a newer cached payload. */
   async function installCurrent(d: EstimateDetailDto, view: string): Promise<boolean> {
@@ -707,8 +808,34 @@ function BuilderContent({ id }: { id: string }) {
                   </Link>
                   {ticketStatusObj ? <TicketStatusPill status={ticketStatusObj} testId="text-ticket-status" />
                     : ticketStatusName && <span className="rounded-full border bg-muted px-2 text-[11px] font-medium" aria-label={t("estimateBuilder.ticketStatus")} data-testid="text-ticket-status">{ticketStatusName}</span>}
+                  {allowed && !locked && !data.voidedAt && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label={t("estimateTicket.link.ticketActions")} data-testid="button-ticket-menu">
+                          <MoreHorizontal className="h-3.5 w-3.5" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => { setTicketError(null); setTicketDialog("link"); }} data-testid="menu-change-ticket">
+                          {t("estimateTicket.link.changeTicket")}
+                        </DropdownMenuItem>
+                        <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => { setTicketError(null); setTicketDialog("unlink"); }} data-testid="menu-unlink-ticket">
+                          {t("estimateTicket.link.unlink")}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </span>
-              ) : <span className="text-muted-foreground" data-testid="text-ticket-unlinked">{t("estimateBuilder.header.notLinked")}</span>}
+              ) : (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted-foreground" data-testid="text-ticket-unlinked">{t("estimateBuilder.header.notLinked")}</span>
+                  {allowed && !locked && !data.voidedAt && (
+                    <Button variant="outline" size="sm" className="h-6 px-2 text-xs" onClick={() => { setTicketError(null); setTicketDialog("link"); }} data-testid="button-link-ticket">
+                      {t("estimateTicket.link.linkTicket")}
+                    </Button>
+                  )}
+                </span>
+              )}
             </MetadataCell>
             <MetadataCell label={t("workLocation.title")} testId="cell-work-location">
               <EstimateWorkLocation estimate={data} companyId={companyId} canEdit={allowed && !locked} presentation="popover" />
@@ -860,6 +987,30 @@ function BuilderContent({ id }: { id: string }) {
         onSubmit={() => void lifecycle("discard", "DELETE", vBase)} />
       <VoidDialog open={dialog === "void"} busy={busy} error={dialogError} versionNumber={v.versionNumber} onClose={closeDialog}
         onSubmit={(b) => void lifecycle("void", "POST", `${base}/void`, b)} />
+      <TicketLinkDialog
+        open={ticketDialog === "link"}
+        onOpenChange={(open) => { if (!open) { setTicketDialog(null); setTicketError(null); } }}
+        estimateId={data.id}
+        companyId={companyId}
+        customerName={customerName ?? t("estimateBuilder.customer")}
+        currentTicketId={data.ticketId}
+        busy={ticketBusy}
+        error={ticketError}
+        onSelect={(tid) => void linkTicket(tid)}
+      />
+      <UnlinkTicketDialog
+        open={ticketDialog === "unlink"}
+        onOpenChange={(open) => { if (!open) { setTicketDialog(null); setTicketError(null); } }}
+        busy={ticketBusy}
+        error={ticketError}
+        onConfirm={() => void linkTicket(null)}
+      />
+      <WorkLocationConflictDialog
+        conflict={locationConflict}
+        busy={ticketBusy}
+        onUseTicket={() => setLocationConflict(null)}
+        onKeepEstimate={() => void keepEstimateWorkLocation()}
+      />
     </>
   );
 }

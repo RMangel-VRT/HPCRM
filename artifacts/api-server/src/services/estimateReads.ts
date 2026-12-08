@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, isNotNull, ilike, or, desc, asc, getTableColumns } from "drizzle-orm";
-import { estimates, estimateVersions, estimateSections, estimateLines, estimateVersionPhotos, communications, customers, estimateLineNeedsPrice, type Estimate, type EstimateVersion, type EstimateLine } from "@workspace/db";
+import { estimates, estimateVersions, estimateSections, estimateLines, estimateVersionPhotos, communications, customers, tickets, ticketTypes, estimateLineNeedsPrice, type Estimate, type EstimateVersion, type EstimateLine } from "@workspace/db";
 import type { IssuedEstimateAttachment } from "@workspace/db/estimate-contracts";
 import { db, type AppTransaction } from "../db";
 import { computeVersionTotals, displayedVersionTotal, versionDiscounts } from "./estimateMath";
@@ -89,9 +89,17 @@ export interface EstimateListFilters { customerId?: string; ticketId?: string; s
 /** At most three bounded queries irrespective of container count; no catalog/rate joins. */
 export async function listEstimates(companyId: string, filters: EstimateListFilters) {
   return db.transaction(async tx => {
-    const rows = await tx.select({ estimate: estimates, customerName: customers.name, currentVersion: versionColumns })
+    const rows = await tx.select({
+      estimate: estimates,
+      customerName: customers.name,
+      currentVersion: versionColumns,
+      ticketTitle: tickets.title,
+      ticketTypeKey: ticketTypes.typeKey,
+    })
       .from(estimates).innerJoin(customers, and(eq(customers.id, estimates.customerId), eq(customers.companyId, companyId)))
       .leftJoin(estimateVersions, and(eq(estimateVersions.id, estimates.currentVersionId), eq(estimateVersions.companyId, companyId), eq(estimateVersions.estimateId, estimates.id)))
+      .leftJoin(tickets, and(eq(tickets.id, estimates.ticketId), eq(tickets.companyId, companyId)))
+      .leftJoin(ticketTypes, and(eq(ticketTypes.id, tickets.ticketTypeId), eq(ticketTypes.companyId, companyId)))
       .where(and(eq(estimates.companyId, companyId),
         filters.status === "void" ? isNotNull(estimates.voidedAt) : filters.status === "open" || filters.includeVoid !== "true" ? isNull(estimates.voidedAt) : undefined,
         filters.status === "open" ? inArray(estimateVersions.status, ["draft", "sent"])
@@ -108,8 +116,9 @@ export async function listEstimates(companyId: string, filters: EstimateListFilt
       inArray(estimateVersions.estimateId, rows.map(r => r.estimate.id)))).orderBy(desc(estimateVersions.versionNumber)) : [];
     const histories = new Map<string, VisibleEstimateVersion[]>();
     for (const v of versions) { const history = histories.get(v.estimateId) ?? []; history.push(v); histories.set(v.estimateId, history); }
-    return rows.map(({ estimate, customerName, currentVersion }) => ({
-      ...estimate, customerName, currentVersionNumber: currentVersion?.versionNumber ?? null, currentVersionStatus: currentVersion?.status ?? null,
+    return rows.map(({ estimate, customerName, currentVersion, ticketTitle, ticketTypeKey }) => ({
+      ...estimate, customerName, ticketTitle: ticketTitle ?? null, ticketTypeKey: ticketTypeKey ?? null,
+      currentVersionNumber: currentVersion?.versionNumber ?? null, currentVersionStatus: currentVersion?.status ?? null,
       versions: histories.get(estimate.id) ?? [],
       subtotalCents: currentVersion?.status === "draft" ? computeVersionTotals(grouped.get(currentVersion.id) ?? []).subtotalCents : currentVersion?.frozenSubtotalCents ?? null,
       totalCents: currentVersion ? displayedVersionTotal(currentVersion, () => computeVersionTotals(grouped.get(currentVersion.id) ?? [], versionDiscounts(currentVersion)).totalCents) : null,

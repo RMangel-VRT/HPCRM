@@ -39,3 +39,7 @@ These now show the discounted total. For drafts that is the live total. For othe
 - **CRM:** builder header and rail, the version history row, the estimates list (the column is renamed "Total"), the ticket estimate panel, the opportunity board, the Estimates board cards and bucket sums, the action rows and the follow-up dialog.
 
 Summary DTOs keep `subtotalCents` as the gross amount and add `totalCents`.
+
+## Estimate-to-ticket linking note
+
+An estimate can now be linked to a Project or other work ticket after the fact; the per-job invoice feeder should find the estimate through `estimates.ticket_id` of the work ticket.

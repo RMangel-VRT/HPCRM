@@ -150,6 +150,18 @@ export function findSeededTicketType<T extends TicketTypeIdentity>(
     ?? ticketTypes.find(ticketType => isSeededTicketType(ticketType, typeKey));
 }
 
+const ESTIMATE_LINKABLE_TYPE_KEYS: readonly TicketTypeKey[] = ["estimate_request", "project", "task"];
+
+/** Ticket types that carry priced customer work and may hold an estimate. */
+export function canLinkEstimate(ticketType: TicketTypeIdentity | null | undefined): boolean {
+  return ESTIMATE_LINKABLE_TYPE_KEYS.some(key => isSeededTicketType(ticketType, key));
+}
+
+/** Only estimate-request tickets have automatic status transitions driven by the estimate lifecycle. */
+export function estimateDrivesStatus(ticketType: TicketTypeIdentity | null | undefined): boolean {
+  return isSeededTicketType(ticketType, "estimate_request");
+}
+
 // Stable machine keys for every seeded status: [type name][status name] -> statusKey.
 // User-created custom statuses are intentionally absent and stay NULL.
 export const STATUS_KEY_BACKFILL: Record<string, Record<string, string>> = {

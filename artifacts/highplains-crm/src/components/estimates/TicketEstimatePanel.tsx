@@ -4,15 +4,17 @@ import { Link, useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { isSeededTicketType } from "@shared/ticketVisuals";
+import { canLinkEstimate, estimateDrivesStatus } from "@shared/ticketVisuals";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { fetchJson, formatCents } from "@/lib/hardscapeCatalog";
+import { apiRequest } from "@/lib/queryClient";
+import { companyHeaders, fetchJson, formatCents } from "@/lib/hardscapeCatalog";
 import { builderPath, sendEstimate, formatCalendarDate } from "@/lib/estimateBuilder";
-import type { EstimateTicketSummaryDto } from "@shared/schema";
-import { TicketAdvanceNotice } from "./TicketAdvanceNotice";
+import type { EstimateListItemDto, EstimateTicketSummaryDto, EstimateWorkLocationConflict } from "@shared/schema";
+import { TicketAdvanceNotice, RECOVERY_KEY } from "./TicketAdvanceNotice";
 import { StatusPill } from "./StatusPill";
+import { LinkExistingEstimateDialog, WorkLocationConflictDialog } from "./EstimateTicketDialogs";
 
 interface Props {
   ticket: { id: string; customerId: string | null; title: string; currentStatusId: string };
@@ -22,19 +24,23 @@ interface Props {
 export function TicketEstimatePanel(props: Props) {
   const { user } = useAuth();
   if (!["admin", "office"].includes(user?.accessRole ?? "") || !user?.activeCompanyId
-    || !isSeededTicketType(props.ticketType, "estimate_request")) return null;
+    || !canLinkEstimate(props.ticketType)) return null;
   return <Panel key={`${user.activeCompanyId}|${user.id}|${user.activeRole}|${props.ticket.id}`} {...props} />;
 }
-function Panel({ ticket, statuses }: Props) {
+function Panel({ ticket, ticketType, statuses }: Props) {
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const [, navigate] = useLocation();
   const qc = useQueryClient();
   const company = user!.activeCompanyId!;
+  const drivesStatus = estimateDrivesStatus(ticketType);
   const active = useRef(true);
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [locationConflict, setLocationConflict] = useState<{ estimateId: string; conflict: EstimateWorkLocationConflict } | null>(null);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const url = `/api/estimates/by-ticket/${encodeURIComponent(ticket.id)}`;
   const query = useQuery<EstimateTicketSummaryDto | null>({
@@ -42,6 +48,15 @@ function Panel({ ticket, statuses }: Props) {
     queryFn: ({ signal }) => fetchJson(url, company, signal),
     staleTime: 0, refetchInterval: 30_000, refetchOnWindowFocus: true, retry: false,
   });
+  async function invalidateAfterLink(oldTicketId?: string | null) {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: ["/api/estimates"] }),
+      qc.invalidateQueries({ queryKey: ["/api/estimates/board"] }),
+      qc.invalidateQueries({ queryKey: ["/api/tickets"] }),
+      qc.invalidateQueries({ queryKey: [RECOVERY_KEY] }),
+      ...(oldTicketId ? [qc.invalidateQueries({ queryKey: ["/api/estimates", "by-ticket", company, user?.id, user?.activeRole, oldTicketId] })] : []),
+    ]);
+  }
   async function act(kind: "create" | "void") {
     if (busyRef.current || (kind === "create" && !ticket.customerId)) return;
     busyRef.current = true; setBusy(true);
@@ -65,17 +80,54 @@ function Panel({ ticket, statuses }: Props) {
       toast({ title: t("estimateTicket.actionFailed"), variant: "destructive" });
     } finally { busyRef.current = false; if (active.current) setBusy(false); }
   }
+  async function linkExisting(est: EstimateListItemDto) {
+    if (busyRef.current) return;
+    busyRef.current = true; setBusy(true); setLinkError(null);
+    try {
+      const result = await sendEstimate("PUT", `/api/estimates/${encodeURIComponent(est.id)}/ticket`, company, { ticketId: ticket.id });
+      if (!active.current) return;
+      setLinkOpen(false);
+      await invalidateAfterLink(est.ticketId);
+      if (result.workLocationConflict) {
+        setLocationConflict({ estimateId: est.id, conflict: result.workLocationConflict });
+      }
+      toast({ title: t("estimateTicket.link.linked") });
+    } catch {
+      if (!active.current) return;
+      setLinkError(t("estimateTicket.link.linkFailed"));
+    } finally { busyRef.current = false; if (active.current) setBusy(false); }
+  }
+  async function keepEstimateLocation() {
+    if (!locationConflict || busyRef.current) return;
+    busyRef.current = true; setBusy(true);
+    try {
+      await apiRequest("PUT", `/api/estimates/${encodeURIComponent(locationConflict.estimateId)}/work-location`,
+        { label: locationConflict.conflict.estimate.label, details: locationConflict.conflict.estimate.details },
+        { headers: companyHeaders(company) });
+      if (!active.current) return;
+      setLocationConflict(null);
+      await invalidateAfterLink();
+    } catch {
+      if (!active.current) return;
+      toast({ title: t("estimateTicket.actionFailed"), variant: "destructive" });
+    } finally { busyRef.current = false; if (active.current) setBusy(false); }
+  }
   const estimate = query.data;
   const accepted = estimate?.versions.find(v => v.status === "accepted");
-  const closedLost = statuses.find(s => s.id === ticket.currentStatusId)?.statusKey === "closed_lost";
+  const closedLost = drivesStatus && statuses.find(s => s.id === ticket.currentStatusId)?.statusKey === "closed_lost";
   return <Card data-testid="ticket-estimate-panel">
     <CardHeader className="pb-3"><CardTitle className="text-base">{t("estimateTicket.title")}</CardTitle></CardHeader>
     <CardContent className="space-y-3">
       {query.isLoading ? <p role="status">{t("common.loading")}</p> : query.isError ? <div role="alert">
         <p>{t("estimateTicket.loadFailed")}</p><Button variant="outline" onClick={() => void query.refetch()}>{t("estimateBuilder.retry")}</Button>
-      </div> : !estimate ? <Tooltip><TooltipTrigger asChild><span className="inline-block" tabIndex={!ticket.customerId ? 0 : undefined}>
-        <Button disabled={busy || !ticket.customerId} onClick={() => void act("create")}>{t("estimateTicket.create")}</Button>
-      </span></TooltipTrigger>{!ticket.customerId && <TooltipContent>{t("estimateTicket.noCustomer")}</TooltipContent>}</Tooltip> : <>
+      </div> : !estimate ? <div className="flex flex-wrap items-center gap-2">
+        <Tooltip><TooltipTrigger asChild><span className="inline-block" tabIndex={!ticket.customerId ? 0 : undefined}>
+          <Button disabled={busy || !ticket.customerId} onClick={() => void act("create")}>{t("estimateTicket.create")}</Button>
+        </span></TooltipTrigger>{!ticket.customerId && <TooltipContent>{t("estimateTicket.noCustomer")}</TooltipContent>}</Tooltip>
+        <Button variant="outline" disabled={busy || !ticket.customerId} onClick={() => { setLinkError(null); setLinkOpen(true); }} data-testid="button-link-existing-estimate">
+          {t("estimateTicket.link.linkExisting")}
+        </Button>
+      </div> : <>
         <div className="flex flex-wrap items-center gap-2"><strong>{estimate.estimateNumber}</strong>
           <span>v{estimate.version.versionNumber}</span><StatusPill status={estimate.version.status} label={t(`estimateBuilder.status.${estimate.version.status}`)} /></div>
         <p className="font-semibold tabular-nums">{estimate.totalCents == null ? "—" : formatCents(estimate.totalCents, i18n.language)}</p>
@@ -91,8 +143,27 @@ function Panel({ ticket, statuses }: Props) {
           <p>{t("estimateTicket.closedLost")}</p>
           <Button className="mt-2" variant="outline" disabled={busy} onClick={() => void act("void")}>{t("estimateTicket.void")}</Button>
         </div>}
-        <TicketAdvanceNotice estimate={estimate} />
+        {drivesStatus && <TicketAdvanceNotice estimate={estimate} drivesStatus={drivesStatus} />}
       </>}
     </CardContent>
+    {ticket.customerId && (
+      <LinkExistingEstimateDialog
+        open={linkOpen}
+        onOpenChange={setLinkOpen}
+        ticketId={ticket.id}
+        ticketTypeKey={ticketType.typeKey}
+        customerId={ticket.customerId}
+        companyId={company}
+        busy={busy}
+        error={linkError}
+        onSelect={(est) => void linkExisting(est)}
+      />
+    )}
+    <WorkLocationConflictDialog
+      conflict={locationConflict?.conflict ?? null}
+      busy={busy}
+      onUseTicket={() => setLocationConflict(null)}
+      onKeepEstimate={() => void keepEstimateLocation()}
+    />
   </Card>;
 }

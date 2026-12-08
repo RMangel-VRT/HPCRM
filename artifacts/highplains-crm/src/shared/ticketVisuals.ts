@@ -88,6 +88,18 @@ export function findSeededTicketType<T extends TicketTypeIdentity>(
     ?? types.find(type => isSeededTicketType(type, key));
 }
 
+const ESTIMATE_LINKABLE_TYPE_KEYS: readonly TicketTypeKey[] = ["estimate_request", "project", "task"];
+
+/** Mirrors the server's canLinkEstimate — keep in sync. */
+export function canLinkEstimate(type: TicketTypeIdentity | null | undefined): boolean {
+  return ESTIMATE_LINKABLE_TYPE_KEYS.some(key => isSeededTicketType(type, key));
+}
+
+/** Mirrors the server's estimateDrivesStatus — only estimate_request tickets have status automation. */
+export function estimateDrivesStatus(type: TicketTypeIdentity | null | undefined): boolean {
+  return isSeededTicketType(type, "estimate_request");
+}
+
 /** Task-only workflow projection; unrelated branching workflows remain unchanged. */
 export function taskWorkflowStatuses<T extends { statusKey?: string | null }>(
   statuses: readonly T[],

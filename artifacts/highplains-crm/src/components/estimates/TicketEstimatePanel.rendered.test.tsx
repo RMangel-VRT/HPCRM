@@ -41,8 +41,57 @@ describe("ticket estimate panel", () => {
     expect(screen.queryByTestId("ticket-estimate-panel")).toBeNull(); expect(mocks.api).not.toHaveBeenCalled();
   });
   it("uses stable identity, not the matching display name of a different type", () => {
-    renderPanel("admin", { ticketType: { typeKey: "project", name: "Estimate Request" } });
+    renderPanel("admin", { ticketType: { typeKey: "invoice", name: "Estimate Request" } });
     expect(mocks.api).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("ticket-estimate-panel")).toBeNull();
+  });
+  it("renders on Project tickets with discounted total, Open estimate link, and hides status-driving notices", async () => {
+    const sentEst = {
+      ...draft,
+      ticketId: "t",
+      subtotalCents: 700000,
+      totalCents: 635000,
+      version: { id: "v1", versionNumber: 1, status: "sent" },
+      versions: [{ id: "v1", versionNumber: 1, status: "sent", sentAt: "2026-12-08T12:00:00Z", sentMethod: "email" }],
+    };
+    mocks.api.mockResolvedValue({ json: async () => sentEst });
+    renderPanel("admin", { ticketType: { typeKey: "project", name: "Project" } });
+    await waitFor(() => expect(screen.getByText("$6,350.00")).toBeTruthy());
+    expect(screen.getByText("Open estimate →")).toBeTruthy();
+    // Status-driving notices and closed-lost void banner are hidden on non-estimate-request tickets
+    expect(screen.queryByTestId("ticket-advance-notice")).toBeNull();
+    expect(screen.queryByText("Void estimate")).toBeNull();
+  });
+  it("offers both + Create estimate and Link existing estimate… when empty on a Project ticket", async () => {
+    mocks.api.mockImplementation(async (_m: string, url: string) => {
+      if (url.includes("/by-ticket/")) return { json: async () => null };
+      if (url.startsWith("/api/estimates?customerId=")) {
+        return {
+          json: async () => [
+            { id: "e-free", estimateNumber: "EST-2026-0008", title: "Coloradoscape", ticketId: null, ticketTitle: null, ticketTypeKey: null, voidedAt: null, currentVersionStatus: "accepted", totalCents: 635000 },
+            { id: "e-er", estimateNumber: "EST-2026-0009", title: "ER Estimate", ticketId: "er-1", ticketTitle: "Old ER Ticket", ticketTypeKey: "estimate_request", voidedAt: null, currentVersionStatus: "sent", totalCents: 250000 },
+            { id: "e-same", estimateNumber: "EST-2026-0010", title: "Other Proj", ticketId: "proj-2", ticketTitle: "Other Project", ticketTypeKey: "project", voidedAt: null, currentVersionStatus: "draft", totalCents: 100000 },
+          ],
+        };
+      }
+      return { json: async () => ({ ...draft, id: "e-free", ticketId: "t" }) };
+    });
+    renderPanel("admin", { ticketType: { typeKey: "project", name: "Project" } });
+    const linkBtn = await screen.findByTestId("button-link-existing-estimate");
+    expect(screen.getByText("+ Create estimate")).toBeTruthy();
+    fireEvent.click(linkBtn);
+    await waitFor(() => expect(screen.getByTestId("linkable-estimate-e-free")).toBeTruthy());
+    // Different-type linked estimate appears with "Moves from …" warning; same-type linked estimate is excluded
+    expect(screen.getByTestId("moves-from-e-er").textContent).toContain("Moves from Old ER Ticket");
+    expect(screen.queryByTestId("linkable-estimate-e-same")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("linkable-estimate-e-free"));
+    await waitFor(() => expect(mocks.api).toHaveBeenCalledWith(
+      "PUT",
+      "/api/estimates/e-free/ticket",
+      { ticketId: "t" },
+      expect.anything(),
+    ));
   });
   it.each(["admin", "office"])("creates with ticket/customer/title then opens builder for %s", async role => {
     mocks.api.mockImplementation(async (method: string) => ({ json: async () => method === "POST" ? { id: "new" } : null }));

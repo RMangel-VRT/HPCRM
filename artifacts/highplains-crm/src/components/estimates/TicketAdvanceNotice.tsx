@@ -10,7 +10,7 @@ export const RECOVERY_KEY = "estimate-ticket-recovery";
 
 /** No persisted failure bit: missing status OR missing expected field values is recovery.
  * Remount by identity/company in both callers so late responses cannot affect a new scope. */
-export function TicketAdvanceNotice({ estimate }: { estimate: EstimateState & { updatedAt: string } }) {
+export function TicketAdvanceNotice({ estimate, drivesStatus }: { estimate: EstimateState & { updatedAt: string }; drivesStatus?: boolean }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const qc = useQueryClient();
@@ -21,7 +21,8 @@ export function TicketAdvanceNotice({ estimate }: { estimate: EstimateState & { 
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const companyId = user?.activeCompanyId ?? "";
   const request = ticketRequest(companyId, () => mounted.current);
-  const enabled = !!companyId && ["admin", "office"].includes(user?.accessRole ?? "") && !!linkedTicketEvent(estimate);
+  const canDrive = drivesStatus ?? (estimate.display?.ticket?.drivesStatus !== false);
+  const enabled = canDrive && !!companyId && ["admin", "office"].includes(user?.accessRole ?? "") && !!linkedTicketEvent(estimate);
   const query = useQuery({
     queryKey: [RECOVERY_KEY, companyId, user?.id, user?.activeRole, estimate.id, estimate.updatedAt],
     queryFn: async () => planLinkedTicket(estimate, await loadLinkedTicket(estimate.ticketId!, request)),

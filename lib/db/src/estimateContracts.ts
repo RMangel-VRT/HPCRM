@@ -341,24 +341,55 @@ export interface EstimatePhotoDto {
   caption: string | null; displayOrder: number; createdAt: string;
 }
 /** Every mutation and detail read uses this envelope; version is affected/current. */
+export interface EstimateWorkLocationConflictValue {
+  label: string | null;
+  details: string | null;
+  text: string | null;
+}
+export interface EstimateWorkLocationConflict {
+  estimate: EstimateWorkLocationConflictValue;
+  ticket: EstimateWorkLocationConflictValue;
+}
+export interface EstimateTicketCandidateDto {
+  id: string;
+  shortId: string;
+  title: string;
+  typeId: string;
+  typeKey: string | null;
+  typeName: string;
+  statusId: string;
+  statusKey: string | null;
+  statusName: string;
+  createdAt: string;
+  existingEstimate: { id: string; estimateNumber: string } | null;
+}
 export interface EstimateDetailDto extends EstimateContainerDto {
   versions: EstimateVersionSummaryDto[]; version: EstimateVersionDto;
   /** Present when a line mutation inserts a new row, for optimistic identity reconciliation. */
   affectedLineId?: string;
+  workLocationConflict?: EstimateWorkLocationConflict;
+  suggestedStatusKey?: "proposal_sent" | "ready_to_schedule";
+  suggestedStatusName?: string;
   display?: {
     companyName: string; customerName: string; customerAddress: string; createdByName: string | null;
     workLocation?: string | null;
     workLocationSource?: ResolvedWorkLocation["source"];
     workLocationInput?: EstimateWorkLocationInput;
     propertyAddressLines?: string;
-    ticket: { id: string; title: string; shortId: string; status: {
-      name: string; statusKey: string | null; actionType: "needs_action" | "waiting"; isFinal: "true" | "false";
-    } | null } | null;
+    ticket: {
+      id: string; title: string; shortId: string;
+      typeKey?: string | null; typeName?: string | null; drivesStatus?: boolean;
+      status: {
+        name: string; statusKey: string | null; actionType: "needs_action" | "waiting"; isFinal: "true" | "false";
+      } | null;
+    } | null;
   };
 }
 export interface EstimateListItemDto extends EstimateContainerDto {
   customerName: string; currentVersionNumber: number | null;
   currentVersionStatus: typeof ESTIMATE_STATUSES[number] | null;
+  ticketTitle?: string | null;
+  ticketTypeKey?: string | null;
   /** Gross line subtotal. Display totalCents (after discounts) to customers and staff. */
   subtotalCents: number | null; totalCents: number | null;
   versions?: EstimateVersionSummaryDto[];

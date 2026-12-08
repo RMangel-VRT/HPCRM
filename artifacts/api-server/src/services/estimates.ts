@@ -5,7 +5,7 @@ import { estimateCatalogReference, matchesEstimateCatalogReference, type Estimat
   type PatchEstimateVersionInput } from "@workspace/db/estimate-contracts";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
-import { isSeededTicketType } from "../shared/ticketCapabilities";
+import { canLinkEstimate } from "../shared/ticketCapabilities";
 import { parentCustomerError } from "../utils/parentGuard";
 import { estimatePayload } from "./estimateReads";
 import { EstimateError, requireEstimate, postgresCode } from "./estimateErrors";
@@ -22,7 +22,7 @@ export async function createEstimate(companyId: string, userId: string | null, i
     if (input.ticketId) {
       const ticket = requireEstimate((await tx.select().from(tickets).where(and(eq(tickets.companyId, companyId), eq(tickets.id, input.ticketId))).for("update"))[0]);
       const type = requireEstimate((await tx.select().from(ticketTypes).where(and(eq(ticketTypes.companyId, companyId), eq(ticketTypes.id, ticket.ticketTypeId))))[0]);
-      if (!isSeededTicketType(type, "estimate_request")) throw new EstimateError(400, "INVALID_TICKET_TYPE");
+      if (!canLinkEstimate(type)) throw new EstimateError(400, "INVALID_TICKET_TYPE");
       if (!ticket.customerId || ticket.customerId !== input.customerId) throw new EstimateError(400, "TICKET_CUSTOMER_MISMATCH");
       const existing = (await tx.select({ id: estimates.id }).from(estimates).where(and(eq(estimates.companyId, companyId), eq(estimates.ticketId, ticket.id), isNull(estimates.voidedAt))))[0];
       if (existing) throw new EstimateError(409, "ESTIMATE_EXISTS", { existingEstimateId: existing.id });
