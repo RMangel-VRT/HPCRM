@@ -62,7 +62,12 @@ function choose(id: string) {
 }
 beforeEach(() => {
   fx.api.mockImplementation(async (_method: string, url: string) => ({ json: async () =>
-    url.includes("contracted-services-targets") ? { parent: false, targets: [{ customerId: "customer", customerName: "Lake Isle fixture", agreementId: "agreement" }] } : {} }));
+    url.includes("contracted-services-targets") ? {
+      parent: false,
+      targets: [{ customerId: "customer", customerName: "Lake Isle fixture", agreementId: "agreement" }],
+      years: [{ year: 1, startDate: "2026-10-01", endDate: "2027-09-30", label: "2026–27" }],
+      defaultYear: 1,
+    } : {} }));
   history.replaceState(null, "", "/");
 });
 afterEach(() => { cleanup(); fx.api.mockReset(); localStorage.clear(); unsavedGuard.setDirty(false); });

@@ -8,7 +8,7 @@ import { customerServiceFulfillment, ServiceTermUnavailable } from "../lib/custo
 import { loadServiceFulfillmentInputs } from "../lib/customerServiceFulfillmentLoader";
 import { eq, and } from "drizzle-orm";
 import { termRates } from "@workspace/db";
-import { buildContractedServicesModel, ScopeNeedsReview } from "../services/contractedServicesDocument";
+import { buildContractedServicesModel, contractYears, ContractYearUnavailable, defaultContractYear, ScopeNeedsReview } from "../services/contractedServicesDocument";
 import { contractedServicesHtml } from "../services/documents/contractedServices";
 import { renderDocumentPdf } from "../services/documents/render";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
@@ -41,7 +41,9 @@ export function registerCustomerServices(app: Express) {
         if (term.line === "snow" && !snow || !hasServices && !snow) return [];
         return [{ customerId: c.id, customerName: c.name, agreementId: term.agreementId }];
       });
-      res.json({ parent: candidates !== undefined && (children.length > 0 || owner.isParent === "true"), targets });
+      const years = contractYears(term.startDate, term.endDate);
+      const defaultYear = defaultContractYear(years);
+      res.json({ parent: candidates !== undefined && (children.length > 0 || owner.isParent === "true"), targets, years, defaultYear });
     } catch (error) {
       if (!(error instanceof ServiceTermUnavailable)) throw error;
       res.status(404).json({ message: "Season unavailable" });
@@ -57,8 +59,15 @@ export function registerCustomerServices(app: Express) {
       res.status(409).json({ message: "Active company changed. Reload and try again." }); return;
     }
     res.set("Cache-Control", "private, no-store");
-    const parsed = z.object({ termId: z.string().trim().min(1).max(100), download: z.enum(["1", "0"]).optional() }).strict().safeParse(req.query);
-    if (!parsed.success) { res.status(400).json({ message: "Select a contract season" }); return; }
+    const parsed = z.object({
+      termId: z.string().trim().min(1).max(100),
+      download: z.enum(["1", "0"]).optional(),
+      year: z.string().regex(/^[1-9]\d?$/).optional(),
+    }).strict().safeParse(req.query);
+    if (!parsed.success) {
+      const isYearError = parsed.error.issues.some(i => i.path[0] === "year");
+      res.status(400).json({ message: isYearError ? "Select a contract year" : "Select a contract season" }); return;
+    }
     try {
       const data = await loadServiceFulfillmentInputs(db, user.activeCompanyId);
       const selected = customerServiceFulfillment(data, String(req.params.id), parsed.data.termId);
@@ -70,7 +79,8 @@ export function registerCustomerServices(app: Express) {
       // Service readers may print schedules, not contract prices. Do not even
       // load the rate owner for readers excluded from commercial projections.
       data.rates = commercial ? await db.select().from(termRates).where(and(eq(termRates.companyId, user.activeCompanyId), eq(termRates.termId, parsed.data.termId))) : [];
-      const model = buildContractedServicesModel(data, String(req.params.id), parsed.data.termId, { commercial });
+      const model = buildContractedServicesModel(data, String(req.params.id), parsed.data.termId, { commercial },
+        parsed.data.year ? Number(parsed.data.year) : undefined);
       const pdf = await renderDocumentPdf({ html: contractedServicesHtml(model), footerLabel: `Contracted Services · ${model.season}`, shortHeaderNumber: model.season });
       const filename = `Contracted Services - ${model.customerName} - ${model.season}`.replace(/[^\p{L}\p{N} ._–-]/gu, "_").slice(0, 180) + ".pdf";
       res.set("Content-Type", "application/pdf");
@@ -78,6 +88,7 @@ export function registerCustomerServices(app: Express) {
       res.send(pdf);
     } catch (error) {
       if (error instanceof ServiceTermUnavailable) { res.status(404).json({ message: "Season not available for this customer" }); return; }
+      if (error instanceof ContractYearUnavailable) { res.status(404).json({ message: "Contract year unavailable" }); return; }
       if (error instanceof ScopeNeedsReview) { res.status(409).json({ error: "SCOPE_NEEDS_REVIEW", services: error.services }); return; }
       if (error instanceof DocumentRendererUnavailable) { res.status(503).json({ error: "DOCUMENT_RENDERER_UNAVAILABLE" }); return; }
       throw error;

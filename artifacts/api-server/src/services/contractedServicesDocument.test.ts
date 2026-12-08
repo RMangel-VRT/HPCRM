@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fiveParksFixture } from "./contractedServicesFixture";
-import { buildContractedServicesModel as build, blockingServices, frequencyPhrase, ScopeNeedsReview } from "./contractedServicesDocument";
+import { buildContractedServicesModel as build, blockingServices, contractYears, ContractYearUnavailable, frequencyPhrase, ScopeNeedsReview } from "./contractedServicesDocument";
 import { contractedServicesHtml } from "./documents/contractedServices";
 import { customerServiceFulfillment } from "../lib/customerServiceFulfillment";
 
@@ -118,5 +118,110 @@ describe("SC3 pure explicit-season projection", () => {
     const row = build(data, "p", "t").rows.find(r => r.key === "broadleaf")!;
     expect(row.visits.map(v => v.completed)).toEqual(["", expected, "Skipped"]);
     expect(row.visits[1].label).toBe("Second application");
+  });
+});
+
+describe("CC2-19 contract years and multi-year Contracted Services PDF", () => {
+  it("splits seasons into 12-month contract years with labels and leap-day handling", () => {
+    expect(contractYears("2027-01-01", "2027-12-31")).toEqual([
+      { year: 1, startDate: "2027-01-01", endDate: "2027-12-31", label: "2027" },
+    ]);
+    expect(contractYears("2026-11-01", "2027-10-31")).toEqual([
+      { year: 1, startDate: "2026-11-01", endDate: "2027-10-31", label: "2026–27" },
+    ]);
+    expect(contractYears("2026-11-01", "2028-10-31")).toEqual([
+      { year: 1, startDate: "2026-11-01", endDate: "2027-10-31", label: "2026–27" },
+      { year: 2, startDate: "2027-11-01", endDate: "2028-10-31", label: "2027–28" },
+    ]);
+    expect(contractYears("2026-04-01", "2027-09-30")).toEqual([
+      { year: 1, startDate: "2026-04-01", endDate: "2027-03-31", label: "2026–27" },
+      { year: 2, startDate: "2027-04-01", endDate: "2027-09-30", label: "2027" },
+    ]);
+    expect(contractYears("2025-11-15", "2026-11-14")).toEqual([
+      { year: 1, startDate: "2025-11-15", endDate: "2026-11-14", label: "2025–26" },
+    ]);
+    expect(contractYears("2024-02-29", "2026-02-28")).toEqual([
+      { year: 1, startDate: "2024-02-29", endDate: "2025-02-28", label: "2024–25" },
+      { year: 2, startDate: "2025-03-01", endDate: "2026-02-28", label: "2025–26" },
+    ]);
+  });
+
+  it("keeps yearLine empty for single-year seasons", () => {
+    const model = build(fiveParksFixture(), "p", "t");
+    expect(model.yearLine).toBe("");
+    expect(model.season).toBe("2025–26");
+  });
+
+  it("projects Villas-style two-year season one contract year at a time", () => {
+    const data = fiveParksFixture();
+    data.terms[0].seasonLabel = "2026–28";
+    data.terms[0].startDate = "2026-11-01";
+    data.terms[0].endDate = "2028-10-31";
+    data.scope!.push({
+      ...data.scope![0], id: "s-bf", serviceKey: "backflow", quantity: 1, monthSpread: null,
+    });
+
+    const y1 = build(data, "p", "t", { commercial: false }, 1);
+    expect(y1.season).toBe("2026–27");
+    expect(y1.dateLine).toBe("Contract year Nov 1, 2026 – Oct 31, 2027");
+    expect(y1.yearLine).toBe("Year 1 of 2 · Agreement Nov 1, 2026 – Oct 31, 2028");
+    expect(contractedServicesHtml(y1)).toContain("Year 1 of 2 · Agreement Nov 1, 2026 – Oct 31, 2028");
+    const count = (m: typeof y1, key: string) => m.rows.find(r => r.key === key)?.visits.length;
+    expect(count(y1, "aeration")).toBe(1);
+    expect(count(y1, "cleanups")).toBe(3);
+    expect(count(y1, "shrub_trimming")).toBe(2);
+    expect(count(y1, "fertilization")).toBe(3);
+    expect(count(y1, "broadleaf")).toBe(3);
+    expect(count(y1, "backflow")).toBe(1);
+    expect(count(y1, "irrigation_winterization")).toBe(1);
+    expect(y1.rows.find(r => r.key === "mowing")).toMatchObject({
+      included: "26 visits",
+      visits: [{ date: "Weekly May – Sep 2027; twice a month in Apr and Oct" }],
+    });
+    expect(y1.rows.find(r => r.key === "backflow")?.visits[0].date).toBe("Nov 1 – Dec 31, 2026");
+    expect(y1.boundaryNote).toBe(
+      "This contract year ends Oct 31, 2027. The Irrigation winterization (due Nov 30, 2027) comes after that date, so it is covered in your next contract year (Nov 1, 2027 – Oct 31, 2028).",
+    );
+
+    const y2 = build(data, "p", "t", { commercial: false }, 2);
+    expect(y2.season).toBe("2027–28");
+    expect(y2.dateLine).toBe("Contract year Nov 1, 2027 – Oct 31, 2028");
+    expect(y2.yearLine).toBe("Year 2 of 2 · Agreement Nov 1, 2026 – Oct 31, 2028");
+    expect(count(y2, "aeration")).toBe(1);
+    expect(count(y2, "cleanups")).toBe(3);
+    expect(count(y2, "shrub_trimming")).toBe(2);
+    expect(count(y2, "fertilization")).toBe(3);
+    expect(count(y2, "broadleaf")).toBe(3);
+    expect(count(y2, "backflow")).toBe(1);
+    expect(count(y2, "irrigation_winterization")).toBe(1);
+    expect(y2.rows.find(r => r.key === "backflow")?.visits[0].date).toBe("Nov 1 – Dec 31, 2027");
+    expect(y2.boundaryNote).toBe(
+      "Your agreement ends Oct 31, 2028. The Irrigation winterization (due Nov 30, 2028) comes after that date, so it is not part of this contract year.",
+    );
+
+    expect(() => build(data, "p", "t", { commercial: false }, 3)).toThrow(ContractYearUnavailable);
+  });
+
+  it("prorates route owed from monthSpread in a shorter final year and allows no-spread routes without no_count", () => {
+    const data = fiveParksFixture();
+    data.terms[0].seasonLabel = "2026–27";
+    data.terms[0].startDate = "2026-04-01";
+    data.terms[0].endDate = "2027-09-30";
+    // Add a counted route without monthSpread to verify shorter final year sets owed=null with no no_count issue
+    data.scope!.push({
+      ...data.scope![0], id: "s-pet", serviceKey: "pet_station", quantity: 52, monthSpread: null,
+    });
+
+    // Year 2 is Apr 1 – Sep 30, 2027; mowing spread [0,0,0,2,5,4,4,4,5,2,0,0] over Apr–Sep = 2+5+4+4+4+5 = 24
+    const y2 = build(data, "p", "t", { commercial: false }, 2);
+    expect(y2.season).toBe("2027");
+    expect(y2.dateLine).toBe("Contract year Apr 1, 2027 – Sep 30, 2027");
+    expect(y2.rows.find(r => r.key === "mowing")?.included).toBe("24 visits");
+    expect(y2.rows.find(r => r.key === "winter_visits")).toBeUndefined();
+
+    const fulfillmentY2 = customerServiceFulfillment(data, "p", "t", "2027-06-01", { start: "2027-04-01", end: "2027-09-30" })!;
+    const pet = fulfillmentY2.rows.find(r => r.serviceKey === "pet_station")!;
+    expect(pet.owed).toBeNull();
+    expect(pet.issues).not.toContain("no_count");
   });
 });

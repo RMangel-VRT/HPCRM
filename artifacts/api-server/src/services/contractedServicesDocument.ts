@@ -1,6 +1,7 @@
 import type { ServiceFulfillmentInputs, FulfillmentRow } from "../lib/customerServiceFulfillment";
 import { customerServiceFulfillment, ServiceTermUnavailable } from "../lib/customerServiceFulfillment";
 import { calendarInstance } from "../lib/campaignDemand";
+import { addCalendarDays, companyToday } from "../lib/companyDay";
 import { SCOPE_CATALOG } from "../shared/contractCatalog";
 import { displayDate, money } from "./documents/layout";
 
@@ -29,11 +30,52 @@ export const CUSTOMER_SERVICE_WORDING: Readonly<Record<string, Wording>> = {
 export class ScopeNeedsReview extends Error {
   constructor(readonly services: string[]) { super("SCOPE_NEEDS_REVIEW"); }
 }
+export class ContractYearUnavailable extends Error {
+  constructor() { super("CONTRACT_YEAR_UNAVAILABLE"); }
+}
+export interface ContractYear {
+  year: number;
+  startDate: string;
+  endDate: string;
+  label: string;
+}
+function isLeapYear(y: number): boolean {
+  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+}
+function anniversaryDate(baseYear: number, month: number, day: number, offsetYears: number): string {
+  const y = baseYear + offsetYears;
+  if (month === 2 && day === 29 && !isLeapYear(y)) return `${String(y).padStart(4, "0")}-03-01`;
+  return `${String(y).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+export function contractYears(startDate: string, endDate: string): ContractYear[] {
+  if (startDate > endDate) return [];
+  const [sy, sm, sd] = startDate.split("-").map(Number);
+  const years: ContractYear[] = [];
+  for (let k = 0; ; k++) {
+    const start = anniversaryDate(sy, sm, sd, k);
+    if (start > endDate) break;
+    const nextStart = anniversaryDate(sy, sm, sd, k + 1);
+    const rawEnd = addCalendarDays(nextStart, -1);
+    const end = rawEnd > endDate ? endDate : rawEnd;
+    const yStart = start.slice(0, 4);
+    const yEnd = end.slice(0, 4);
+    const label = yStart === yEnd ? yStart : `${yStart}–${yEnd.slice(2)}`;
+    years.push({ year: k + 1, startDate: start, endDate: end, label });
+    if (end === endDate) break;
+  }
+  return years;
+}
+export function defaultContractYear(years: readonly ContractYear[], today = companyToday()): number {
+  const containing = years.find(y => y.startDate <= today && today <= y.endDate);
+  if (containing) return containing.year;
+  if (years.length && today < years[0].startDate) return years[0].year;
+  return years.at(-1)?.year ?? 1;
+}
 export type DocumentVisit = { date: string; label: string; completed: string };
 export type ContractedServiceRow = { key: string; name: string; description: string; included: string; visits: DocumentVisit[] };
 export interface ContractedServicesModel {
   customerName: string; address: string; managementCompany: string | null; agreement: string;
-  season: string; dateLine: string; lines: string; rows: ContractedServiceRow[];
+  season: string; yearLine: string; dateLine: string; lines: string; rows: ContractedServiceRow[];
   boundaryNote: string; sections: { title: string; entries: string[] }[];
 }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -75,11 +117,17 @@ export function blockingServices(rows: FulfillmentRow[]): string[] {
     .map(r => CUSTOMER_SERVICE_WORDING[r.serviceKey].name);
 }
 export function buildContractedServicesModel(data: ServiceFulfillmentInputs, customerId: string, termId: string,
-  access: { commercial: boolean } = { commercial: false }): ContractedServicesModel {
-  const fulfillment = customerServiceFulfillment(data, customerId, termId);
+  access: { commercial: boolean } = { commercial: false }, year?: number, today = companyToday()): ContractedServicesModel {
+  const customer = data.customers.find(c => c.id === customerId);
+  const term = data.terms.find(t => t.id === termId);
+  if (!customer || !term) throw new ServiceTermUnavailable();
+  const years = contractYears(term.startDate, term.endDate);
+  const chosen = year !== undefined
+    ? years.find(y => y.year === year)
+    : years.find(y => y.year === defaultContractYear(years, today));
+  if (!chosen) throw new ContractYearUnavailable();
+  const fulfillment = customerServiceFulfillment(data, customerId, termId, today, { start: chosen.startDate, end: chosen.endDate });
   if (!fulfillment?.selectedTerm) throw new ServiceTermUnavailable();
-  const term = data.terms.find(t => t.id === termId)!;
-  const customer = data.customers.find(c => c.id === customerId)!;
   const scope = (data.scope ?? []).filter(s => s.companyId === customer.companyId && s.termId === termId && s.included);
   // Check every issue BEFORE zero filtering: null means unknown, never zero.
   const blockers = blockingServices(fulfillment.rows);
@@ -99,21 +147,25 @@ export function buildContractedServicesModel(data: ServiceFulfillmentInputs, cus
     let visits: DocumentVisit[];
     if (row.scheduling === "route") {
       const recurring = data.calendar.find(c => c.serviceKey === service.key && c.kind === "recurring");
-      const phrase = frequencyPhrase(scope.find(s => s.serviceKey === service.key)?.monthSpread, term.startDate, term.endDate);
+      const phrase = frequencyPhrase(scope.find(s => s.serviceKey === service.key)?.monthSpread, chosen.startDate, chosen.endDate);
       const safePattern = recurring?.pattern?.trim() && !/\d/.test(recurring.pattern) ? recurring.pattern.trim() : "";
       let when = phrase;
       if (row.owed === null) included = when = phrase || safePattern || "As scheduled";
       else if (!when && recurring) {
-        const year = Number(term.startDate.slice(0, 4)) + (recurring.dueMd < term.startDate.slice(5) ? 1 : 0);
-        const window = calendarInstance(recurring, year);
+        const y = Number(chosen.startDate.slice(0, 4)) + (recurring.dueMd < chosen.startDate.slice(5) ? 1 : 0);
+        const window = calendarInstance(recurring, y);
         when = `${monthText(window.opens)}${window.opens.slice(0, 4) !== window.due.slice(0, 4) ? ` ${window.opens.slice(0, 4)}` : ""} – ${monthText(window.due)} ${window.due.slice(0, 4)}`;
       }
       visits = [{ date: when || "As scheduled", label: "", completed: row.done > 0 ? row.owed === null ? `${row.done} done` : `${row.done} of ${row.owed} done` : "" }];
-    } else visits = [...row.rounds].sort((a, b) => a.windowStart.localeCompare(b.windowStart) || a.windowEnd.localeCompare(b.windowEnd)).map(r => ({
-      date: r.dateKind === "chemical_promise" ? displayDate(r.dueDate) : dateRange(r.windowStart, r.windowEnd),
-      label: row.rounds.length > 1 ? r.customerLabel?.trim() ?? "" : "",
-      completed: r.state === "skipped" ? "Skipped" : r.completedOn ? displayDate(r.completedOn) : "",
-    }));
+    } else visits = [...row.rounds].sort((a, b) => a.windowStart.localeCompare(b.windowStart) || a.windowEnd.localeCompare(b.windowEnd)).map(r => {
+      const displayStart = r.dateKind === "round_window" && r.windowStart < chosen.startDate && chosen.startDate <= r.windowEnd
+        ? chosen.startDate : r.windowStart;
+      return {
+        date: r.dateKind === "chemical_promise" ? displayDate(r.dueDate) : dateRange(displayStart, r.windowEnd),
+        label: row.rounds.length > 1 ? r.customerLabel?.trim() ?? "" : "",
+        completed: r.state === "skipped" ? "Skipped" : r.completedOn ? displayDate(r.completedOn) : "",
+      };
+    });
     rows.push({ key: service.key, name: w.name, description: w.description, included, visits });
   }
   const snow = scope.filter(s => SCOPE_CATALOG.find(c => c.key === s.serviceKey)?.scheduling === "event");
@@ -123,12 +175,12 @@ export function buildContractedServicesModel(data: ServiceFulfillmentInputs, cus
   const after: string[] = [];
   for (const row of rows) {
     // Calendar-year documents need no off-calendar-season explanation.
-    if (term.startDate.slice(5) === "01-01" && term.endDate === `${term.startDate.slice(0, 4)}-12-31`) continue;
+    if (chosen.startDate.slice(5) === "01-01" && chosen.endDate === `${chosen.startDate.slice(0, 4)}-12-31`) continue;
     if (!fulfillment.rows.some(r => r.serviceKey === row.key && r.scheduling !== "route")) continue;
     for (const c of data.calendar.filter(c => c.serviceKey === row.key && c.kind === "round")) {
-      for (const year of [Number(term.endDate.slice(0, 4)), Number(term.endDate.slice(0, 4)) + 1]) {
-        const r = calendarInstance(c, year);
-        if (r.opens <= term.endDate && r.due > term.endDate)
+      for (const y of [Number(chosen.endDate.slice(0, 4)), Number(chosen.endDate.slice(0, 4)) + 1]) {
+        const r = calendarInstance(c, y);
+        if (r.opens <= chosen.endDate && r.due > chosen.endDate)
           after.push(`${c.customerLabel?.trim() || row.name} (due ${displayDate(r.due)})`);
       }
     }
@@ -149,9 +201,16 @@ export function buildContractedServicesModel(data: ServiceFulfillmentInputs, cus
   const lines = ["landscape", "irrigation", "winter", "snow"].filter(line => rows.some(r =>
     (r.key === "snow" ? "snow" : r.key === "winter_visits" ? "winter" : SCOPE_CATALOG.find(c => c.key === r.key)?.line) === line));
   const lineLabel = lines.map((l, i) => i === 0 ? l.replace(/^./, c => c.toUpperCase()) : l);
+  const uniqueAfter = [...new Set(after)];
+  const nextYear = chosen.year < years.length ? years[chosen.year] : null;
+  const boundaryNote = !uniqueAfter.length ? "" : nextYear
+    ? `This contract year ends ${displayDate(chosen.endDate)}. The ${uniqueAfter.join(" and ")} ${uniqueAfter.length === 1 ? "comes" : "come"} after that date, so ${uniqueAfter.length === 1 ? "it is" : "they are"} covered in your next contract year (${displayDate(nextYear.startDate)} – ${displayDate(nextYear.endDate)}).`
+    : `Your agreement ends ${displayDate(chosen.endDate)}. The ${uniqueAfter.join(" and ")} ${uniqueAfter.length === 1 ? "comes" : "come"} after that date, so ${uniqueAfter.length === 1 ? "it is" : "they are"} not part of this contract year.`;
   return { customerName: customer.name, address: term.projectAddress || [customer.street, customer.city, customer.state, customer.zip].filter(Boolean).join(", "),
     managementCompany: term.managingAgentName || customer.managementCompany, agreement: term.line === "snow" ? "Snow Maintenance Contract" : "Landscape Maintenance Contract",
-    season: term.seasonLabel, dateLine: `Contract year ${displayDate(term.startDate)} – ${displayDate(term.endDate)}`,
+    season: years.length > 1 ? chosen.label : term.seasonLabel,
+    yearLine: years.length > 1 ? `Year ${chosen.year} of ${years.length} · Agreement ${displayDate(term.startDate)} – ${displayDate(term.endDate)}` : "",
+    dateLine: `Contract year ${displayDate(chosen.startDate)} – ${displayDate(chosen.endDate)}`,
     lines: lineLabel.length > 1 ? `${lineLabel.slice(0, -1).join(", ")} and ${lineLabel.at(-1)}` : lineLabel.join(""),
-    rows, sections, boundaryNote: after.length ? `Your agreement ends ${displayDate(term.endDate)}. The ${[...new Set(after)].join(" and ")} ${after.length === 1 ? "comes" : "come"} after that date, so ${after.length === 1 ? "it is" : "they are"} not part of this contract year.` : "" };
+    rows, sections, boundaryNote };
 }

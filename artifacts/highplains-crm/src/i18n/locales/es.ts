@@ -347,7 +347,7 @@ const es = {
     mailboxUnavailable: "El buzón original no está disponible", noMailbox: "Conecte el buzón de la oficina antes de enviar.",
     templateSubjectExample: "Ejemplo: Seguimiento con {customerName}",
     templateBodyExample: "Escriba un mensaje. Use marcadores como {customerName}, {propertyName} o {serviceDate}." },
-  contractedServices: { pdf: "PDF de servicios contratados", fixScope: "Corrija primero el alcance: {{services}}", failed: "No se pudo abrir el PDF. Inténtelo de nuevo.", customerName: "Nombre para el cliente", sameName: "Igual que el nombre de la ronda" },
+  contractedServices: { pdf: "PDF de servicios contratados", fixScope: "Corrija primero el alcance: {{services}}", failed: "No se pudo abrir el PDF. Inténtelo de nuevo.", customerName: "Nombre para el cliente", sameName: "Igual que el nombre de la ronda", current: "actual" },
   quickItemCsv: {
     errors: {
       columns: "Se esperaban siete columnas", kind: "kind debe ser service, equipment o fee",

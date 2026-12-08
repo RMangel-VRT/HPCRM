@@ -17,7 +17,7 @@ export function contractedServicesHtml(model: ContractedServicesModel): string {
   .mountain-space{height:${MOUNTAIN_RESERVE}px}
   </style>${firstHeader({ title: "Contracted Services", number: "", dateLine: model.dateLine })}
   <main class="content"><div class="prepared"><div><div class="label">Prepared for</div><strong>${e(model.customerName)}</strong><br>
-  ${e(model.address)}${model.managementCompany ? ` · Managed by ${e(model.managementCompany)}` : ""}<br>${e(model.agreement)}</div>
+  ${e(model.address)}${model.managementCompany ? ` · Managed by ${e(model.managementCompany)}` : ""}<br>${e(model.agreement)}${model.yearLine ? `<br>${e(model.yearLine)}` : ""}</div>
   <div class="summary-box"><div class="label">In your agreement</div><strong>${model.rows.length} contracted services</strong><br>${e(model.lines)}</div></div>
   <p class="intro">This schedule lists each service included in your agreement for this contract year, how many times it is performed, and when it will be done.</p>
   <table class="services" data-pricing><thead><tr>${[["Service",28],["Included",12],["When",46],["Completed",14]].map(([label,width]) => `<th style="width:${width}%">${label}</th>`).join("")}</tr></thead><tbody>

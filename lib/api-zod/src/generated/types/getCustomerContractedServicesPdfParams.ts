@@ -14,4 +14,8 @@ export type GetCustomerContractedServicesPdfParams = {
    */
   termId: string;
   download?: GetCustomerContractedServicesPdfDownload;
+  /**
+   * @pattern ^[1-9][0-9]?$
+   */
+  year?: string;
 };

@@ -347,7 +347,7 @@ const en = {
     mailboxUnavailable: "Original mailbox unavailable", noMailbox: "Connect the office mailbox before sending.",
     templateSubjectExample: "e.g. Checking in with {customerName}",
     templateBodyExample: "Write a message. Insert placeholders like {customerName}, {propertyName}, or {serviceDate}." },
-  contractedServices: { pdf: "Contracted Services PDF", fixScope: "Fix the scope first: {{services}}", failed: "Unable to open the PDF. Please try again.", customerName: "Customer name", sameName: "Same as round name" },
+  contractedServices: { pdf: "Contracted Services PDF", fixScope: "Fix the scope first: {{services}}", failed: "Unable to open the PDF. Please try again.", customerName: "Customer name", sameName: "Same as round name", current: "current" },
   quickItemCsv: {
     errors: {
       columns: "Expected seven columns", kind: "Kind must be service, equipment or fee",

@@ -1259,6 +1259,7 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string } }
         - { name: termId, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 100 } }
         - { name: download, in: query, schema: { type: string, enum: ["0", "1"] } }
+        - { name: year, in: query, schema: { type: string, pattern: "^[1-9][0-9]?$" } }
         - { name: X-Company-Id, in: header, schema: { type: string } }
       responses:
         "200":
@@ -3955,7 +3956,7 @@ components:
         source: { type: string, enum: [ticket, estimate, property] }
     ContractedServicesTargets:
       type: object
-      required: [parent, targets]
+      required: [parent, targets, years, defaultYear]
       properties:
         parent: { type: boolean }
         targets:
@@ -3967,6 +3968,17 @@ components:
               customerId: { type: string }
               customerName: { type: string }
               agreementId: { type: string }
+        years:
+          type: array
+          items:
+            type: object
+            required: [year, startDate, endDate, label]
+            properties:
+              year: { type: integer, minimum: 1 }
+              startDate: { type: string }
+              endDate: { type: string }
+              label: { type: string }
+        defaultYear: { type: integer, minimum: 1 }
     CalendarEntry:
       type: object
       required: [kind, position, name, opensMd, dueMd, inStandard]

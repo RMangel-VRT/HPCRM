@@ -2026,9 +2026,20 @@ export type ContractedServicesTargetsTargetsItem = {
   agreementId: string;
 };
 
+export type ContractedServicesTargetsYearsItem = {
+  /** @minimum 1 */
+  year: number;
+  startDate: string;
+  endDate: string;
+  label: string;
+};
+
 export interface ContractedServicesTargets {
   parent: boolean;
   targets: ContractedServicesTargetsTargetsItem[];
+  years: ContractedServicesTargetsYearsItem[];
+  /** @minimum 1 */
+  defaultYear: number;
 }
 
 export type CalendarEntryKind =
@@ -3614,6 +3625,10 @@ export type GetCustomerContractedServicesPdfParams = {
    */
   termId: string;
   download?: GetCustomerContractedServicesPdfDownload;
+  /**
+   * @pattern ^[1-9][0-9]?$
+   */
+  year?: string;
 };
 
 export type GetCustomerContractedServicesPdfDownload =

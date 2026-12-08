@@ -27,12 +27,26 @@ const termRef = (term: AgreementTerm, owner: string, customerId: string) => ({
 type RoundState = FulfillmentRound["state"];
 export type { CustomerServices, FulfillmentRow, FulfillmentRound };
 
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+/** End date (inclusive) of a full 12-month contract year starting at `startDate`. */
+function fullContractYearEnd(startDate: string): string {
+  const [y, m, d] = startDate.split("-").map(Number);
+  const nextYear = y + 1;
+  const nextStart = m === 2 && d === 29 && !isLeapYear(nextYear)
+    ? `${String(nextYear).padStart(4, "0")}-03-01`
+    : `${String(nextYear).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return addCalendarDays(nextStart, -1);
+}
+
 /** One reusable pure read model. Owed campaign rounds come only from campaignDemand;
  * outcomes come only from items. Route activity comes only from route visits.
  * Inputs may be batch-loaded once and reused across customers by later reports.
  */
 export function customerServiceFulfillment(data: ServiceFulfillmentInputs, customerId: string,
-  termId?: string, today = companyToday()): CustomerServices | null {
+  termId?: string, today = companyToday(), window?: { start: string; end: string }): CustomerServices | null {
   const customer = data.customers.find(c => c.id === customerId);
   if (!customer) return null;
   const parent = data.customers.find(c => c.id === customer.parentCustomerId && c.companyId === customer.companyId);
@@ -78,10 +92,14 @@ export function customerServiceFulfillment(data: ServiceFulfillmentInputs, custo
   // Explicit historical selection stays season-bounded. Default views include
   // demand-only continuation; every round is still assigned by the common engine.
   const reportEnd = !termId && !term.nonRenewalOn ? renewalDemandThrough(term.endDate) : term.endDate;
+  const activeWindow = termId ? window : undefined;
   for (let year = Number(term.startDate.slice(0, 4)); year <= Number(reportEnd.slice(0, 4)); year++)
     reports.push(campaignDemand(inputs, year, today));
   const demand = reports.flatMap(r => r.rounds.flatMap(r => r.members
-    .filter(m => m.propertyId === customerId && m.termId === term.id && (!termId || r.due <= term.endDate)).map(member => ({ ...r, member }))));
+    .filter(m => m.propertyId === customerId && m.termId === term.id &&
+      (!termId || r.due <= term.endDate) &&
+      (!activeWindow || (r.due >= activeWindow.start && r.due <= activeWindow.end)))
+    .map(member => ({ ...r, member }))));
   const gaps = reports.flatMap(r => r.gaps).filter(g => g.termId === term.id);
   const companyCampaigns = data.campaigns.filter(c => c.companyId === customer.companyId);
   const campaigns = new Map(companyCampaigns.filter(c => c.source === "contract" && c.serviceKey && c.calendarEntryId && c.roundYear)
@@ -138,11 +156,37 @@ export function customerServiceFulfillment(data: ServiceFulfillmentInputs, custo
         kind: next.dateKind, campaignId: next.campaignId, itemId: next.itemId, visitId: null };
     } else {
       const duplicates = data.scope!.filter(s => s.termId === term.id && s.serviceKey === key).length > 1;
-      row.owed = !duplicates && scope.quantity !== null && Number.isSafeInteger(scope.quantity) && scope.quantity >= 0 ? scope.quantity : null;
-      if (duplicates) row.issues.push("duplicate_lines");
-      else if (row.owed === null) row.issues.push(scope.quantity === null ? "no_count" : "invalid_count");
+      const validQty = scope.quantity !== null && Number.isSafeInteger(scope.quantity) && scope.quantity >= 0;
+      const activityStart = activeWindow?.start ?? term.startDate;
+      const activityEnd = activeWindow?.end ?? term.endDate;
+      const shorterFinalYear = !!activeWindow && activeWindow.start > term.startDate && activeWindow.end < fullContractYearEnd(activeWindow.start);
+      if (duplicates) {
+        row.owed = null;
+        row.issues.push("duplicate_lines");
+      } else if (scope.quantity !== null && !validQty) {
+        row.owed = null;
+        row.issues.push("invalid_count");
+      } else if (shorterFinalYear) {
+        const spread = scope.monthSpread;
+        if (Array.isArray(spread) && spread.length === 12 && spread.some(n => n > 0)) {
+          let sum = 0;
+          for (let y = Number(activeWindow.start.slice(0, 4)), m = Number(activeWindow.start.slice(5, 7));
+            `${y}-${String(m).padStart(2, "0")}` <= activeWindow.end.slice(0, 7);
+            m === 12 ? (m = 1, y++) : m++) {
+            sum += spread[m - 1] ?? 0;
+          }
+          row.owed = sum;
+        } else if (scope.quantity === 0) {
+          row.owed = 0;
+        } else {
+          row.owed = null;
+        }
+      } else {
+        row.owed = validQty ? scope.quantity : null;
+        if (row.owed === null) row.issues.push("no_count");
+      }
       const activity = data.visits.filter(v => v.companyId === customer.companyId && v.customerId === customerId &&
-        v.sourceType === "route" && v.serviceKey === key && v.visitDate >= term.startDate && v.visitDate <= term.endDate);
+        v.sourceType === "route" && v.serviceKey === key && v.visitDate >= activityStart && v.visitDate <= activityEnd);
       row.done = activity.filter(v => v.status === "done").length;
       row.skipped = activity.filter(v => v.status === "skipped").length;
       row.planned = activity.filter(v => v.status === "planned").length;
@@ -161,7 +205,8 @@ export function customerServiceFulfillment(data: ServiceFulfillmentInputs, custo
     if (term.status === "sent" && row.owed !== 0) row.issues.push("waiting_on_signature");
     row.issues = [...new Set(row.issues)];
     row.remaining = row.owed === null ? null : Math.max(0, row.owed - row.done - row.skipped);
-    if (service.scheduling === "route" && row.remaining !== null && row.remaining > 0 && term.endDate < today)
+    const routeOverdueEnd = activeWindow?.end ?? term.endDate;
+    if (service.scheduling === "route" && row.remaining !== null && row.remaining > 0 && routeOverdueEnd < today)
       row.issues = [...new Set([...row.issues, "overdue"])];
     row.status = ["duplicate_lines", "invalid_count", "no_count", "needs_rounds", "waiting_on_signature",
       "overdue", "missing_item", "no_route"].find(s => row.issues.includes(s)) ??

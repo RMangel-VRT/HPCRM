@@ -6,8 +6,12 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { ContractedServicesTargetsTargetsItem } from "./contractedServicesTargetsTargetsItem";
+import type { ContractedServicesTargetsYearsItem } from "./contractedServicesTargetsYearsItem";
 
 export interface ContractedServicesTargets {
   parent: boolean;
   targets: ContractedServicesTargetsTargetsItem[];
+  years: ContractedServicesTargetsYearsItem[];
+  /** @minimum 1 */
+  defaultYear: number;
 }

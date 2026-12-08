@@ -4404,6 +4404,15 @@ export const CustomerContractedServicesTargetsResponse = zod.object({
       agreementId: zod.string(),
     }),
   ),
+  years: zod.array(
+    zod.object({
+      year: zod.number().min(1),
+      startDate: zod.string(),
+      endDate: zod.string(),
+      label: zod.string(),
+    }),
+  ),
+  defaultYear: zod.number().min(1),
 });
 
 export const readServiceCalendarResponseEntriesItemPositionMax = 24;
@@ -4521,12 +4530,20 @@ export const GetCustomerContractedServicesPdfParams = zod.object({
 
 export const getCustomerContractedServicesPdfQueryTermIdMax = 100;
 
+export const getCustomerContractedServicesPdfQueryYearRegExp = new RegExp(
+  "^[1-9][0-9]?$",
+);
+
 export const GetCustomerContractedServicesPdfQueryParams = zod.object({
   termId: zod.coerce
     .string()
     .min(1)
     .max(getCustomerContractedServicesPdfQueryTermIdMax),
   download: zod.enum(["0", "1"]).optional(),
+  year: zod.coerce
+    .string()
+    .regex(getCustomerContractedServicesPdfQueryYearRegExp)
+    .optional(),
 });
 
 export const GetCustomerContractedServicesPdfHeader = zod.object({

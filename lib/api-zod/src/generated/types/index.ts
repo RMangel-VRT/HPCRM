@@ -45,6 +45,7 @@ export * from "./composeDraftSendInput";
 export * from "./composePreviewInput";
 export * from "./contractedServicesTargets";
 export * from "./contractedServicesTargetsTargetsItem";
+export * from "./contractedServicesTargetsYearsItem";
 export * from "./conversationCustomer";
 export * from "./conversationDetail";
 export * from "./conversationMessage";

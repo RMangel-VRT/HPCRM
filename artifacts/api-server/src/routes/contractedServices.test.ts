@@ -9,7 +9,7 @@ vi.mock("../lib/customerServiceFulfillmentLoader", () => ({ loadServiceFulfillme
 vi.mock("../services/documents/render", () => ({ renderDocumentPdf: mocks.render }));
 vi.mock("../lib/customerServiceFulfillment", async importOriginal => {
   const original = await importOriginal<typeof import("../lib/customerServiceFulfillment")>();
-  return { ...original, customerServiceFulfillment: (data: any, ...args: [string, string?]) => {
+  return { ...original, customerServiceFulfillment: (data: any, ...args: [string, string?, string?, { start: string; end: string }?]) => {
     const result = original.customerServiceFulfillment(data, ...args);
     return data.testRows && result ? { ...result, rows: data.testRows } : result;
   } };
@@ -111,10 +111,48 @@ describe("SC3 protected season PDF", () => {
     data.agreements[0].customerId = "parent";
     mocks.load.mockResolvedValue(data);
     const r = await mount().get("/api/customers/parent/contracted-services-targets?termId=t").expect(200);
-    expect(r.body).toEqual({ parent: true, targets: [{ customerId: "p", customerName: data.customers[0].name, agreementId: "a" }] });
+    expect(r.body).toEqual({
+      parent: true,
+      targets: [{ customerId: "p", customerName: data.customers[0].name, agreementId: "a" }],
+      years: [{ year: 1, startDate: "2025-11-01", endDate: "2026-10-31", label: "2025–26" }],
+      defaultYear: 1,
+    });
     await mount().get("/api/customers/parent/contracted-services.pdf?termId=t").expect(404);
     data.terms[0].line = "snow"; data.scope = [];
     const empty = await mount().get("/api/customers/parent/contracted-services-targets?termId=t").expect(200);
     expect(empty.body.targets).toEqual([]);
+  });
+  it("validates year query param, returns years/defaultYear on targets, and keeps GET /services whole-season", async () => {
+    const data = fiveParksFixture();
+    data.terms[0].seasonLabel = "2026–28";
+    data.terms[0].startDate = "2026-11-01";
+    data.terms[0].endDate = "2028-10-31";
+    mocks.load.mockResolvedValue(data);
+
+    const targets = await mount().get("/api/customers/p/contracted-services-targets?termId=t").expect(200);
+    expect(targets.body.years).toEqual([
+      { year: 1, startDate: "2026-11-01", endDate: "2027-10-31", label: "2026–27" },
+      { year: 2, startDate: "2027-11-01", endDate: "2028-10-31", label: "2027–28" },
+    ]);
+    expect([1, 2]).toContain(targets.body.defaultYear);
+
+    const badAbc = await mount().get(`${url}?termId=t&year=abc`).expect(400);
+    expect(badAbc.body.message).toBe("Select a contract year");
+    const badLeadZero = await mount().get(`${url}?termId=t&year=01`).expect(400);
+    expect(badLeadZero.body.message).toBe("Select a contract year");
+    const outOfRange = await mount().get(`${url}?termId=t&year=3`).expect(404);
+    expect(outOfRange.body.message).toBe("Contract year unavailable");
+    expect(mocks.render).not.toHaveBeenCalled();
+
+    // Omitting year renders the default year
+    await mount().get(`${url}?termId=t`).expect(200);
+    expect(mocks.render).toHaveBeenCalledTimes(1);
+    const defaultLabel = targets.body.years.find((y: any) => y.year === targets.body.defaultYear).label;
+    expect(mocks.render.mock.calls[0][0]).toMatchObject({ shortHeaderNumber: defaultLabel });
+
+    // GET /api/customers/:id/services remains whole-season (no window passed)
+    const services = await mount().get("/api/customers/p/services?termId=t").expect(200);
+    expect(services.body.rows.find((r: any) => r.serviceKey === "aeration")?.owed).toBe(2);
+    expect(services.body.rows.find((r: any) => r.serviceKey === "cleanups")?.owed).toBe(6);
   });
 });
