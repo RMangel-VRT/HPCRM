@@ -1528,6 +1528,8 @@ export const tickets = pgTable("tickets", {
   quotedAt: timestamp("quoted_at"),
   estimateNumber: text("estimate_number"), // QuickBooks estimate number
   workCompletedDate: timestamp("work_completed_date"), // Date work was completed (for billing reference)
+  workLaborHours: numeric("work_labor_hours", { precision: 7, scale: 2 }), // TJ2: total labor hours recorded for the job
+  workLaborRateKey: text("work_labor_rate_key"), // TJ2: rate card / season rate key for recorded labor
   invoiceCategory: text("invoice_category").$type<"general_maintenance" | "snow">(), // Category for invoice tickets to determine which rates to display
   equipmentId: varchar("equipment_id"), // Optional link to equipment for Shop to-do tickets (FK added via migration)
   // Work completion fields (added via migration)
@@ -4563,4 +4565,74 @@ export interface IrrigationSyncRun {
   filename: string | null;
   importedById: string | null;
   skippedRows: { line: number; reason: string }[] | null;
+}
+
+export const TICKET_WORK_LINE_TYPES = [
+  "plant",
+  "hardscape",
+  "irrigation",
+  "equipment",
+  "service",
+  "fee",
+  "custom",
+] as const;
+export type TicketWorkLineType = (typeof TICKET_WORK_LINE_TYPES)[number];
+
+export const TICKET_WORK_LINE_CATEGORIES = [
+  "plants",
+  "landscape_materials",
+  "irrigation_materials",
+  "fees_surcharges",
+] as const;
+export type TicketWorkLineCategory = (typeof TICKET_WORK_LINE_CATEGORIES)[number];
+
+export const TICKET_WORK_LINE_PRICE_SOURCES = ["catalog", "custom"] as const;
+export type TicketWorkLinePriceSource = (typeof TICKET_WORK_LINE_PRICE_SOURCES)[number];
+
+export interface TicketWorkLine {
+  id: string;
+  companyId: string;
+  ticketId: string;
+  lineType: TicketWorkLineType;
+  catalogRef: string | null;
+  name: string;
+  detail: string | null;
+  quantity: string;
+  unit: string;
+  unitPriceCents: number;
+  category: TicketWorkLineCategory;
+  priceSource: TicketWorkLinePriceSource;
+  sortOrder: number;
+  createdById: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TicketWorkResolvedRate {
+  rateKey: string;
+  label: string;
+  unit: string | null;
+  rateCents: number | null;
+  priceText: string | null;
+  source: "contract" | "rate_card" | "unset";
+  termId?: string;
+  line?: string;
+}
+
+export interface TicketWorkDto {
+  ticketId: string;
+  workDate: string | null;
+  defaultWorkDate: string;
+  laborHours: string | null;
+  laborRateKey: string | null;
+  resolvedLaborRate: TicketWorkResolvedRate;
+  laborRates: TicketWorkResolvedRate[];
+  lines: TicketWorkLine[];
+  summary: string | null;
+  internalNotes: string | null;
+  photoKeys: string[];
+  recommendations: string | null;
+  materialsUsedLegacy: string | null;
+  editable: boolean;
+  editLockReason: string | null;
 }

@@ -99,6 +99,29 @@ export function invoicePickerApi(invoiceId: string, canSaveToCatalog: boolean): 
   };
 }
 
+/** TJ2 ticket work reads: same invoice-authorized catalog endpoints, without labor (labor is the hours field). */
+export function ticketPickerApi(canSaveToCatalog: boolean): PickerApi {
+  return {
+    cacheTag: "ticket-work",
+    serviceCategoriesUrl: `${INVOICE_PICKER_BASE}/service-categories`,
+    canSaveToCatalog,
+    fetch: (type, { search, category, brand }, companyId, signal) => {
+      if (type === "labor") return Promise.resolve({ items: [], governingContexts: [] });
+      const p = new URLSearchParams();
+      if (search) p.set("search", search);
+      if (category && (type === "hardscape" || type === "irrigation")) p.set("category", category);
+      if (brand && type === "irrigation") p.set("brand", brand);
+      const qs = p.toString() ? `?${p}` : "";
+      switch (type) {
+        case "plant": return fetchJson(`${INVOICE_PICKER_BASE}/plants${qs}`, companyId, signal);
+        case "hardscape": return fetchJson(`${INVOICE_PICKER_BASE}/hardscape${qs}`, companyId, signal);
+        case "irrigation": return fetchJson(`${INVOICE_PICKER_BASE}/irrigation${qs}`, companyId, signal);
+        default: return fetchJson(`${INVOICE_PICKER_BASE}/quick-items?kind=${type}`, companyId, signal);
+      }
+    },
+  };
+}
+
 /** Projects one type's response into picker rows. `withFree` appends the Free-type row (picker only). */
 export function pickerRows(type: EstimateLineType, d: unknown, o: { search: string; category: string | null; t: TFunction; lang: string; withFree?: boolean }): PickerProjection {
   const { t, lang, category } = o;

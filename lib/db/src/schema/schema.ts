@@ -1619,6 +1619,8 @@ export const tickets = pgTable("tickets", {
   quotedAt: timestamp("quoted_at"),
   estimateNumber: text("estimate_number"), // QuickBooks estimate number
   workCompletedDate: timestamp("work_completed_date"), // Date work was completed (for billing reference)
+  workLaborHours: numeric("work_labor_hours", { precision: 7, scale: 2 }), // TJ2: total labor hours recorded for the job
+  workLaborRateKey: text("work_labor_rate_key"), // TJ2: rate card / season rate key for recorded labor
   invoiceCategory: text("invoice_category").$type<"general_maintenance" | "snow">(), // Category for invoice tickets to determine which rates to display
   equipmentId: varchar("equipment_id"), // Optional link to equipment for Shop to-do tickets (FK added via migration)
   // Work completion fields (added via migration)
@@ -4782,6 +4784,61 @@ export const insertTicketWorkItemSchema = createInsertSchema(ticketWorkItems).om
 
 export type InsertTicketWorkItem = z.infer<typeof insertTicketWorkItemSchema>;
 export type TicketWorkItem = typeof ticketWorkItems.$inferSelect;
+
+export const TICKET_WORK_LINE_TYPES = [
+  "plant",
+  "hardscape",
+  "irrigation",
+  "equipment",
+  "service",
+  "fee",
+  "custom",
+] as const;
+export type TicketWorkLineType = (typeof TICKET_WORK_LINE_TYPES)[number];
+
+export const TICKET_WORK_LINE_CATEGORIES = [
+  "plants",
+  "landscape_materials",
+  "irrigation_materials",
+  "fees_surcharges",
+] as const;
+export type TicketWorkLineCategory = (typeof TICKET_WORK_LINE_CATEGORIES)[number];
+
+export const TICKET_WORK_LINE_PRICE_SOURCES = ["catalog", "custom"] as const;
+export type TicketWorkLinePriceSource = (typeof TICKET_WORK_LINE_PRICE_SOURCES)[number];
+
+// TJ2: structured items & materials recorded on a ticket (feeds TJ3 invoice drafts).
+export const ticketWorkLines = pgTable("ticket_work_lines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  ticketId: varchar("ticket_id").notNull(),
+  lineType: text("line_type").notNull().$type<TicketWorkLineType>(),
+  catalogRef: text("catalog_ref"),
+  name: text("name").notNull(),
+  detail: text("detail"),
+  quantity: numeric("quantity", { precision: 12, scale: 3 }).notNull(),
+  unit: text("unit").notNull(),
+  unitPriceCents: integer("unit_price_cents").notNull(),
+  category: text("category").notNull().$type<TicketWorkLineCategory>(),
+  priceSource: text("price_source").notNull().$type<TicketWorkLinePriceSource>(),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdById: varchar("created_by_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (table) => [
+  index("ticket_work_lines_ticket_sort_idx").on(table.ticketId, table.sortOrder),
+  foreignKey({ name: "ticket_work_lines_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "ticket_work_lines_ticket_id_fkey", columns: [table.ticketId], foreignColumns: [tickets.id] }).onDelete("cascade"),
+  foreignKey({ name: "ticket_work_lines_created_by_id_fkey", columns: [table.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+  check("ticket_work_lines_line_type_check", sql`${table.lineType} IN ('plant', 'hardscape', 'irrigation', 'equipment', 'service', 'fee', 'custom')`),
+  check("ticket_work_lines_quantity_check", sql`${table.quantity} > 0`),
+  check("ticket_work_lines_unit_price_cents_check", sql`${table.unitPriceCents} >= 0`),
+  check("ticket_work_lines_category_check", sql`${table.category} IN ('plants', 'landscape_materials', 'irrigation_materials', 'fees_surcharges')`),
+  check("ticket_work_lines_price_source_check", sql`${table.priceSource} IN ('catalog', 'custom')`),
+]);
+
+export type TicketWorkLine = typeof ticketWorkLines.$inferSelect;
+export type InsertTicketWorkLine = typeof ticketWorkLines.$inferInsert;
 
 // Mobile v1 Slice 5: tracks the last time a mobile user opened a property
 // profile so the Properties tab can show a "Recent" section ahead of search.

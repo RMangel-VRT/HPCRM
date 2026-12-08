@@ -26,11 +26,13 @@ type Opt =
  * Section-wide search: fans out to the seven catalog pickers in parallel through the
  * shared picker helpers. The caller handles add, replace, or a typed form.
  */
-export function SectionSearch({ sectionId, customerId, companyId, onOpen, preferredType, onDismiss, allowedUmbrellas }: {
+export function SectionSearch({ sectionId, customerId, companyId, onOpen, preferredType, onDismiss, allowedUmbrellas, excludeTypes }: {
   sectionId: string; customerId: string; companyId: string; onOpen: (h: SearchHandoff) => void;
   preferredType?: EstimateLineType; onDismiss?: () => void;
-  /** Invoices only: rows whose umbrella the document does not allow are not offered. */
+  /** Invoices/tickets: rows whose umbrella the document does not allow are not offered. */
   allowedUmbrellas?: readonly EstimateUmbrella[];
+  /** Optional catalog types to omit from fan-out (e.g. "labor" in Record work). */
+  excludeTypes?: readonly SearchType[];
 }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language;
@@ -50,8 +52,13 @@ export function SectionSearch({ sectionId, customerId, companyId, onOpen, prefer
   const base = `section-search-${idPart(sectionId)}`;
   const listId = `${base}-list`;
 
+  const activeSearchTypes = useMemo(
+    () => (excludeTypes?.length ? SEARCH_TYPES.filter((type) => !excludeTypes.includes(type)) : SEARCH_TYPES),
+    [excludeTypes],
+  );
+
   const results = useQueries({
-    queries: SEARCH_TYPES.map((type) => {
+    queries: activeSearchTypes.map((type) => {
       const f = { search: query, category: null, brand: null, customerId };
       return {
         queryKey: pickerKeyFor(api, pickerQueryKey(type, scopeKey, f)),
@@ -63,7 +70,7 @@ export function SectionSearch({ sectionId, customerId, companyId, onOpen, prefer
   });
 
   // Projection per type; a query result whose search differs from the current one is never shown.
-  const sections = SEARCH_TYPES.map((type, i) => {
+  const sections = activeSearchTypes.map((type, i) => {
     const r = results[i];
     const rows = r.data && query ? pickerRows(type, r.data, { search: query, category: null, t, lang }).rows.filter(row => rowAllowed(type, row, allowedUmbrellas)) : [];
     const groups: SearchGroup[] = groupSearchRows(type, rows, swapping ? Infinity : undefined);

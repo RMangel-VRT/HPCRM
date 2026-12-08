@@ -64,10 +64,12 @@ interface SchedulingPanelProps {
   scheduledStatusId?: string;
   /** Returned tickets leave the owner's scope; don't leave them on a forbidden detail page. */
   onSentBack?: () => void;
+  /** TJ2: Log completed work directly from New (beside Accept). */
+  onLogCompletedWork?: () => void;
 }
 
 export function TicketSchedulingPanel({
-  ticketId, customerId, canRespond, canWait, followUpDate, followUpNote, creatorName, scheduledStatusId, onSentBack, companyId,
+  ticketId, customerId, canRespond, canWait, followUpDate, followUpNote, creatorName, scheduledStatusId, onSentBack, onLogCompletedWork, companyId,
 }: SchedulingPanelProps & { companyId?: string }) {
   const { toast, t, onError, refresh } = useSchedulingMutation(ticketId, customerId);
   const options = companyId ? { headers: { "X-Company-Id": companyId } } : undefined;
@@ -143,6 +145,18 @@ export function TicketSchedulingPanel({
               {acceptMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
               {t("tickets.schedAccept")}
             </Button>
+            {onLogCompletedWork && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1.5"
+                onClick={onLogCompletedWork}
+                disabled={acceptMutation.isPending}
+                data-testid="button-log-completed-work-panel"
+              >
+                {t("recordWork.titleLogCompleted")}
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"

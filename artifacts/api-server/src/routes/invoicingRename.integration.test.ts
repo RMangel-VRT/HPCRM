@@ -77,10 +77,10 @@ describe("Invoicing boot label update (real PostgreSQL, rolled back)", () => {
     });
   });
   it.each([
-    ["EstimateRequest", "estimate_request", 11, "completion_date", "billing_confirmed"],
-    ["Task", "task", 6, "completion_date", null],
-    ["Project", "project", 7, "pne_completion_date", "pne_billing_confirmed"],
-  ])("seeds %s with the new label and reruns without duplicates even after a custom rename", async (name, key, count, fieldKey, retiredFieldKey) => {
+    ["EstimateRequest", "estimate_request", 11, ["completion_date", "actual_hours", "completion_notes", "billing_confirmed"]],
+    ["Task", "task", 6, ["completion_date", "actual_hours", "completion_notes"]],
+    ["Project", "project", 7, ["pne_completion_date", "pne_actual_hours", "pne_completion_notes", "pne_billing_confirmed"]],
+  ])("seeds %s with the new label and reruns without duplicates even after a custom rename", async (name, key, count, retiredFieldKeys) => {
     await isolated(async () => {
       const companyId = await newCompany();
       const ensure = load(`ensure${name}TicketType`);
@@ -92,19 +92,14 @@ describe("Invoicing boot label update (real PostgreSQL, rolled back)", () => {
       expect((await storage.getTicketTypes(companyId))[0].typeKey).toBe(key);
       await ensure(companyId);
       await db.update(ticketTypeStatuses).set({ name: "Bill it" }).where(eq(ticketTypeStatuses.id, ready.id));
-      // Field association must still resolve by key, not the stored custom label.
-      await db.delete(ticketTypeFields).where(and(eq(ticketTypeFields.ticketTypeId, first.typeId), eq(ticketTypeFields.fieldKey, fieldKey)));
       await ensure(companyId);
       const after = await storage.getTicketTypeStatuses(first.typeId);
       expect(after).toHaveLength(count);
       expect(new Set(after.map(s => s.statusKey)).size).toBe(count);
       expect(findSeededStatus(after, "ready_for_billing")).toMatchObject({ id: ready.id, name: "Bill it" });
       const fields = await storage.getTicketTypeFields(first.typeId);
-      expect(fields.find(f => f.fieldKey === fieldKey)?.statusId).toBe(
-        findSeededStatus(after, "work_completed")!.id,
-      );
-      if (retiredFieldKey) {
-        expect(fields.find(f => f.fieldKey === retiredFieldKey)).toBeUndefined();
+      for (const retiredKey of retiredFieldKeys) {
+        expect(fields.find(f => f.fieldKey === retiredKey)).toBeUndefined();
       }
     });
   });

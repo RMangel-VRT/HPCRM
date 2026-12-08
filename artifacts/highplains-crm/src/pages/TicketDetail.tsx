@@ -105,6 +105,9 @@ import { useTicketOpenVisitGuard } from "@/hooks/use-scheduling";
 import { handleMultipleVisits } from "@/lib/multipleVisits";
 import { focusVisitsCard, fetchTicketVisits, invalidateSchedulingEverywhere, isOpenVisit } from "@/lib/scheduling";
 import { TicketSchedulingPanel, ScheduleByFact } from "@/components/TicketSchedulingPanel";
+import { RecordWorkDialog, type RecordWorkMode } from "@/components/tickets/RecordWorkDialog";
+import { WorkRecordedCard } from "@/components/tickets/WorkRecordedCard";
+import type { TicketWorkDto } from "@shared/schema";
 import { invalidateTicketScheduling, invalidateTicketStatusChange } from "@/lib/schedulingStatus";
 import { dateDistanceWarningDays, formatTicketDateField, parseFlexibleCalendarDate } from "@/lib/ticketDateFields";
 import { getFilteredWorkflowStatuses, TicketWorkflowStepper } from "@/components/tickets/TicketWorkflowStepper";
@@ -279,23 +282,8 @@ export default function TicketDetail() {
   // Completion email recipient state (multi-select)
   const [selectedRecipientEmails, setSelectedRecipientEmails] = useState<Set<string>>(new Set());
 
-  // Completion form dialog state
-  const [showCompletionFormDialog, setShowCompletionFormDialog] = useState(false);
-  const [completionForm, setCompletionForm] = useState({
-    workSummaryForCustomer: '',
-    materialsUsed: '',
-    areasWorked: '',
-    recommendations: '',
-    internalCompletionNotes: '',
-    actualStartTime: '',
-    actualEndTime: '',
-    leadTechUserId: '',
-    crewMemberUserIds: [] as string[],
-    completionPhotoStorageKeys: [] as string[],
-    followUpTicketId: '',
-  });
-  const [uploadingFileNames, setUploadingFileNames] = useState<string[]>([]);
-  const newlyUploadedKeysRef = useRef<string[]>([]);
+  // Unified Record work dialog state (TJ2)
+  const [recordWorkMode, setRecordWorkMode] = useState<RecordWorkMode | null>(null);
 
   // Preview email dialog state
   const [showPreviewDialog, setShowPreviewDialog] = useState(false);
@@ -368,6 +356,7 @@ export default function TicketDetail() {
   
   const canEdit = currentUser?.accessRole === "admin" || currentUser?.isSuperAdminBool;
   const isAdminOrOffice = currentUser?.accessRole === "admin" || currentUser?.accessRole === "office" || currentUser?.isSuperAdminBool;
+  const canRecordWork = !!(isAdminOrOffice || currentUser?.activeTags?.includes("billing"));
   const rolesWithoutCustomerAccess = ["field", "irrigation_manager", "shop_manager", "landscape_supervisor", "crew_supervisor"];
   const canViewCustomer = !rolesWithoutCustomerAccess.includes(currentUser?.activeRole || "");
   const editCompanyId = currentUser?.activeCompanyId;
@@ -400,6 +389,21 @@ export default function TicketDetail() {
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: query => query.state.data?.ticketType?.typeKey === "rfp_request" ? 60_000 : false,
+  });
+
+  const { data: ticketWork } = useQuery<TicketWorkDto>({
+    queryKey: ["/api/tickets", ticketId, "work", currentUser?.activeCompanyId, currentUser?.id],
+    queryFn: async () => {
+      const companyId = currentUser?.activeCompanyId;
+      const res = await fetch(`/api/tickets/${ticketId}/work`, {
+        credentials: "include",
+        headers: companyId ? { "X-Company-Id": companyId } : undefined,
+      });
+      if (!res.ok) throw new Error("Failed to load ticket work");
+      return res.json();
+    },
+    enabled: !!ticketId && !!currentUser?.activeCompanyId && canRecordWork,
+    staleTime: 0,
   });
 
   // Scheduled-capable by stable status identity (never display name or current status).
@@ -442,27 +446,6 @@ export default function TicketDetail() {
       document.title = "High Plains Property Maintenance";
     };
   }, [details?.ticket?.title, details?.ticket?.id, details?.customer?.name]);
-
-  // Pre-populate completion form from ticket data when dialog opens
-  useEffect(() => {
-    if (!showCompletionFormDialog || !details?.ticket) return;
-    const tk = details.ticket;
-    newlyUploadedKeysRef.current = [];
-    setUploadingFileNames([]);
-    setCompletionForm({
-      workSummaryForCustomer: (tk.workSummaryForCustomer as string | null) || `${tk.title}${tk.description ? '\n\n' + tk.description : ''}`,
-      materialsUsed: (tk.materialsUsed as string | null) || '',
-      areasWorked: (tk.areasWorked as string | null) || '',
-      recommendations: (tk.recommendations as string | null) || '',
-      internalCompletionNotes: (tk.internalCompletionNotes as string | null) || '',
-      actualStartTime: tk.actualStartTime ? new Date(tk.actualStartTime as unknown as string).toISOString().slice(0, 16) : '',
-      actualEndTime: tk.actualEndTime ? new Date(tk.actualEndTime as unknown as string).toISOString().slice(0, 16) : '',
-      leadTechUserId: (tk.leadTechUserId as string | null) || (tk.assignedToId as string | null) || '',
-      crewMemberUserIds: (tk.crewMemberUserIds as string[] | null) || [],
-      completionPhotoStorageKeys: (tk.completionPhotoStorageKeys as string[] | null) || [],
-      followUpTicketId: (tk.followUpTicketId as string | null) || '',
-    });
-  }, [showCompletionFormDialog, details?.ticket]);
 
   // Fetch company users for reassignment/delegation/completion-form dropdowns
   const { data: companyUsersData = [] } = useQuery<CompanyUserWithDetails[]>({
@@ -896,20 +879,6 @@ export default function TicketDetail() {
         }
       }
       toast({ title: displayMsg, variant: "destructive" });
-    },
-  });
-
-  const saveCompletionDataMutation = useMutation({
-    mutationFn: async (data: Record<string, unknown>) => {
-      return apiRequest("PATCH", `/api/tickets/${ticketId}`, data);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "details"] });
-      setShowCompletionFormDialog(false);
-      toast({ title: t('ticketDetail.completionDataSaved') });
-    },
-    onError: (err: any) => {
-      toast({ title: err?.message || t('ticketDetail.completionDataSaveFailed'), variant: "destructive" });
     },
   });
 
@@ -1672,6 +1641,8 @@ export default function TicketDetail() {
         scheduledStatusId={statuses.find(s => isSeededStatus(s, "scheduled"))?.id}
         onSentBack={!isAdminOrOffice && ticket.createdById !== currentUser?.id
           ? () => setLocation("/dashboard/my-tickets") : undefined}
+        onLogCompletedWork={canRecordWork && isSeededStatus(currentStatus, "new") && isTaskOrProject
+          ? () => setRecordWorkMode("log_completed") : undefined}
       />
 
       {(() => {
@@ -1956,99 +1927,36 @@ export default function TicketDetail() {
             );
           })()}
 
-          {/* Job Recap Card — always shown for completed tickets; also shown when any completion data exists */}
-          {(isComplete || ticket.workSummaryForCustomer) && (
-            <Card data-testid="card-job-recap" className="overflow-hidden">
-              {/* Green Completed Banner */}
-              <div className="bg-green-600 dark:bg-green-700 px-4 py-3 flex flex-wrap items-center justify-between gap-2" data-testid="banner-completed">
-                <div className="flex flex-wrap items-center gap-3 text-white">
-                  <span className="flex items-center gap-1.5 font-semibold text-sm">
-                    <Check className="w-4 h-4" />
-                    {t('ticketDetail.jobRecapTitle')}
-                  </span>
-                  {ticket.leadTechUserId && teamMembers.find(m => m.id === ticket.leadTechUserId) && (
-                    <span className="flex items-center gap-1 text-green-100 text-xs" data-testid="banner-lead-tech">
-                      <User className="w-3.5 h-3.5" />
-                      {teamMembers.find(m => m.id === ticket.leadTechUserId)?.name}
-                    </span>
-                  )}
-                  {(() => {
-                    const start = ticket.actualStartTime ? new Date(ticket.actualStartTime as unknown as string) : null;
-                    const end = ticket.actualEndTime ? new Date(ticket.actualEndTime as unknown as string) : null;
-                    const done = ticket.completedAt ? new Date(ticket.completedAt as unknown as string) : null;
-                    const fmt = (d: Date) => d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
-                    const dur = (mins: number) => mins >= 60 ? `${Math.floor(mins / 60)}h${mins % 60 > 0 ? ` ${mins % 60}m` : ''}` : `${mins}m`;
-                    let label = '';
-                    if (start && end) {
-                      const diffMins = Math.round((end.getTime() - start.getTime()) / 60000);
-                      label = `${fmt(start)} – ${fmt(end)} (${dur(diffMins)})`;
-                    } else if (done) {
-                      label = format(done, "MMM d, yyyy");
-                    }
-                    return label ? (
-                      <span className="flex items-center gap-1 text-green-100 text-xs" data-testid="banner-time-on-site">
-                        <Clock className="w-3.5 h-3.5" />
-                        {label}
-                      </span>
-                    ) : null;
-                  })()}
-                  {completionPhotoUrls.length > 0 && (
-                    <span className="flex items-center gap-1 text-green-100 text-xs" data-testid="banner-photo-count">
-                      <Camera className="w-3.5 h-3.5" />
-                      {completionPhotoUrls.length} {completionPhotoUrls.length === 1 ? t('ticketDetail.photo') : t('ticketDetail.photos')}
-                    </span>
-                  )}
-                </div>
-                {isAdminOrOffice && (
-                  <Button variant="ghost" size="sm" onClick={() => setShowCompletionFormDialog(true)} data-testid="button-edit-job-recap" className="text-white hover:text-white">
-                    <Pencil className="w-3.5 h-3.5 mr-1" />
-                    {t('common.edit')}
-                  </Button>
-                )}
-              </div>
-              <CardContent className="pt-3 space-y-3">
-                {ticket.workSummaryForCustomer && (
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t('ticketDetail.workSummaryForCustomer')}</p>
-                    <p className="text-sm whitespace-pre-wrap">{ticket.workSummaryForCustomer as string}</p>
-                  </div>
-                )}
-                {ticket.materialsUsed && (
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t('ticketDetail.materialsUsed')}</p>
-                    <p className="text-sm whitespace-pre-wrap">{ticket.materialsUsed as string}</p>
-                  </div>
-                )}
-                {ticket.areasWorked && (
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t('ticketDetail.areasWorked')}</p>
-                    <p className="text-sm whitespace-pre-wrap">{ticket.areasWorked as string}</p>
-                  </div>
-                )}
-                {ticket.recommendations && (
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t('ticketDetail.recommendations')}</p>
-                    <p className="text-sm whitespace-pre-wrap">{ticket.recommendations as string}</p>
-                  </div>
-                )}
-                {completionPhotoUrls.length > 0 && (
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase tracking-wide mb-1">{t('ticketDetail.completionPhotos')}</p>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {completionPhotoUrls.slice(0, 6).map(p => (
-                        <a key={p.key} href={p.url} target="_blank" rel="noopener noreferrer" data-testid={`completion-photo-${p.key}`}>
-                          <img src={p.url} alt="Site photo" className="w-full h-20 object-cover rounded-md border" />
-                        </a>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {!ticket.workSummaryForCustomer && isAdminOrOffice && (
-                  <p className="text-xs text-muted-foreground italic">{t('ticketDetail.noRecapYet')}</p>
-                )}
-              </CardContent>
-            </Card>
-          )}
+          {/* Work Recorded Card (TJ2) — replaces Job Recap card and retired Work Completed custom fields */}
+          {(() => {
+            const workCompletedOrder = statuses.find(s => s.statusKey === "work_completed")?.displayOrder;
+            const atOrPastWorkCompleted =
+              workCompletedOrder != null && currentStatus != null && currentStatus.displayOrder >= workCompletedOrder;
+            const hasRecordedWork = !!(
+              ticketWork?.workDate ||
+              ticketWork?.laborHours ||
+              (ticketWork?.lines?.length ?? 0) > 0 ||
+              ticket.workSummaryForCustomer ||
+              ticket.internalCompletionNotes ||
+              ticket.materialsUsed ||
+              completionPhotoUrls.length > 0 ||
+              isComplete ||
+              atOrPastWorkCompleted
+            );
+            if (!hasRecordedWork) return null;
+            return (
+              <WorkRecordedCard
+                workData={ticketWork}
+                fallbackSummary={ticket.workSummaryForCustomer as string | null}
+                fallbackInternalNotes={ticket.internalCompletionNotes as string | null}
+                fallbackRecommendations={ticket.recommendations as string | null}
+                fallbackMaterialsUsed={ticket.materialsUsed as string | null}
+                completionPhotoUrls={completionPhotoUrls}
+                canEdit={canRecordWork}
+                onEdit={() => setRecordWorkMode("edit")}
+              />
+            );
+          })()}
 
           <MobilePhotosNotesCard ticketId={ticketId} />
 
@@ -2625,10 +2533,12 @@ export default function TicketDetail() {
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <Button variant="ghost" size="sm" onClick={() => setShowCompletionFormDialog(true)} data-testid="button-overview-edit-recap">
-                      <Pencil className="w-3.5 h-3.5 mr-1" />
-                      {t('ticketDetail.editRecap')}
-                    </Button>
+                    {canRecordWork && ticketWork?.editable !== false && (
+                      <Button variant="ghost" size="sm" onClick={() => setRecordWorkMode("edit")} data-testid="button-overview-edit-work">
+                        <Pencil className="w-3.5 h-3.5 mr-1" />
+                        {t('recordWork.titleEdit')}
+                      </Button>
+                    )}
                   </div>
                 </div>
                 {!ticket.workSummaryForCustomer && (
@@ -2890,15 +2800,17 @@ export default function TicketDetail() {
                     <p className="text-xs text-muted-foreground mt-0.5">{t('ticketDetail.workCompletedEmailHint')}</p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowCompletionFormDialog(true)}
-                      data-testid="button-edit-completion-data"
-                    >
-                      <Pencil className="w-3.5 h-3.5 mr-1" />
-                      {t('ticketDetail.editRecap')}
-                    </Button>
+                    {canRecordWork && ticketWork?.editable !== false && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setRecordWorkMode("edit")}
+                        data-testid="button-edit-completion-data"
+                      >
+                        <Pencil className="w-3.5 h-3.5 mr-1" />
+                        {t('recordWork.titleEdit')}
+                      </Button>
+                    )}
                     <Button
                       variant="outline"
                       size="sm"
@@ -3080,9 +2992,27 @@ export default function TicketDetail() {
         </div>
       )}
 
-      {schedulingFooter && !isComplete && (canViewVisits || canSkipScheduling || (isAdminOrOffice && previousStatus)) && (
+      {schedulingFooter && !isComplete && (canViewVisits || canSkipScheduling || canRecordWork || (isAdminOrOffice && previousStatus)) && (
         <div className="fixed bottom-0 left-0 right-0 z-10 border-t bg-background p-4 md:left-64" data-testid="ticket-scheduling-footer">
           <div className="flex flex-wrap items-center gap-2">
+            {canRecordWork && isSeededStatus(currentStatus, "new") && isTaskOrProject && (
+              <Button
+                size="sm"
+                onClick={() => setRecordWorkMode("log_completed")}
+                data-testid="button-log-completed-work"
+              >
+                {t("recordWork.titleLogCompleted")}
+              </Button>
+            )}
+            {canRecordWork && isSeededStatus(currentStatus, "ready_to_schedule") && (
+              <Button
+                size="sm"
+                onClick={() => setRecordWorkMode("record_from_needs_scheduling")}
+                data-testid="button-record-work"
+              >
+                {t("recordWork.titleRecord")}
+              </Button>
+            )}
             {canViewVisits && <TicketPlacementActions key={scope} ticket={{ id: ticket.id, title: ticket.title }} property={property} />}
             {canSkipScheduling && skipButton()}
             {isAtReadyToSchedule && !isDelegated && canDelegate && <Button variant="outline" size="sm"
@@ -3164,7 +3094,16 @@ export default function TicketDetail() {
                 disabled={updateStatusMutation.isPending || savingRfpFields} data-testid="button-rfp-mark-lost">
                 {t("rfpTicket.markLost")}
               </Button>}
-              {nextGate ? gateHint(nextGate) : <Button
+              {nextGate ? gateHint(nextGate) : canRecordWork && isSeededStatus(currentStatus, "scheduled") && nextStatus.statusKey === "work_completed" ? (
+                <Button
+                  className="flex-1 h-12 text-base gap-2"
+                  onClick={() => setRecordWorkMode("record_from_scheduled")}
+                  data-testid="button-record-work"
+                >
+                  {t("recordWork.titleRecord")}
+                  <ChevronRight className="w-5 h-5" />
+                </Button>
+              ) : <Button
                 className="flex-1 h-12 text-base gap-2" 
                 onClick={() => handleAdvanceStatus()}
                 disabled={updateStatusMutation.isPending || savingRfpFields}
@@ -3899,318 +3838,21 @@ export default function TicketDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Completion Form Dialog */}
-      <Dialog open={showCompletionFormDialog} onOpenChange={setShowCompletionFormDialog}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{t('ticketDetail.completionFormTitle')}</DialogTitle>
-            <DialogDescription>{t('ticketDetail.completionFormDescription')}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-1.5">
-              <Label htmlFor="cf-summary" className="text-sm font-medium">{t('ticketDetail.workSummaryForCustomer')} <span className="text-destructive">*</span></Label>
-              <Textarea
-                id="cf-summary"
-                rows={4}
-                placeholder={t('ticketDetail.workSummaryPlaceholder')}
-                value={completionForm.workSummaryForCustomer}
-                onChange={e => setCompletionForm(prev => ({ ...prev, workSummaryForCustomer: e.target.value }))}
-                data-testid="input-completion-summary"
-              />
-              <p className="text-xs text-muted-foreground">{t('ticketDetail.workSummaryHint')}</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="cf-lead-tech" className="text-sm font-medium">{t('ticketDetail.leadTech')}</Label>
-                <Select value={completionForm.leadTechUserId} onValueChange={v => setCompletionForm(prev => ({ ...prev, leadTechUserId: v }))}>
-                  <SelectTrigger id="cf-lead-tech" data-testid="select-lead-tech">
-                    <SelectValue placeholder={t('ticketDetail.selectLeadTech')} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {teamMembers.map(m => (
-                      <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-sm font-medium">{t('ticketDetail.additionalCrew')}</Label>
-                <div className="border rounded-md p-2 max-h-32 overflow-y-auto space-y-1">
-                  {teamMembers
-                    .filter(m => m.id !== completionForm.leadTechUserId)
-                    .map(m => (
-                      <label key={m.id} className="flex items-center gap-2 text-sm cursor-pointer">
-                        <Checkbox
-                          checked={completionForm.crewMemberUserIds.includes(m.id)}
-                          onCheckedChange={checked => {
-                            setCompletionForm(prev => ({
-                              ...prev,
-                              crewMemberUserIds: checked
-                                ? [...prev.crewMemberUserIds, m.id]
-                                : prev.crewMemberUserIds.filter(id => id !== m.id),
-                            }));
-                          }}
-                          data-testid={`checkbox-crew-${m.id}`}
-                        />
-                        <span>{m.name}</span>
-                      </label>
-                    ))}
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="cf-start" className="text-sm font-medium">{t('ticketDetail.actualStartTime')}</Label>
-                <Input
-                  id="cf-start"
-                  type="datetime-local"
-                  value={completionForm.actualStartTime}
-                  onChange={e => setCompletionForm(prev => ({ ...prev, actualStartTime: e.target.value }))}
-                  data-testid="input-actual-start-time"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="cf-end" className="text-sm font-medium">{t('ticketDetail.actualEndTime')}</Label>
-                <Input
-                  id="cf-end"
-                  type="datetime-local"
-                  value={completionForm.actualEndTime}
-                  onChange={e => setCompletionForm(prev => ({ ...prev, actualEndTime: e.target.value }))}
-                  data-testid="input-actual-end-time"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cf-materials" className="text-sm font-medium">{t('ticketDetail.materialsUsed')}</Label>
-              <Textarea
-                id="cf-materials"
-                rows={2}
-                placeholder={t('ticketDetail.materialsPlaceholder')}
-                value={completionForm.materialsUsed}
-                onChange={e => setCompletionForm(prev => ({ ...prev, materialsUsed: e.target.value }))}
-                data-testid="input-materials-used"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cf-areas" className="text-sm font-medium">{t('ticketDetail.areasWorked')}</Label>
-              <Textarea
-                id="cf-areas"
-                rows={2}
-                placeholder={t('ticketDetail.areasPlaceholder')}
-                value={completionForm.areasWorked}
-                onChange={e => setCompletionForm(prev => ({ ...prev, areasWorked: e.target.value }))}
-                data-testid="input-areas-worked"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="cf-recs" className="text-sm font-medium">{t('ticketDetail.recommendations')}</Label>
-              <Textarea
-                id="cf-recs"
-                rows={2}
-                placeholder={t('ticketDetail.recommendationsPlaceholder')}
-                value={completionForm.recommendations}
-                onChange={e => setCompletionForm(prev => ({ ...prev, recommendations: e.target.value }))}
-                data-testid="input-recommendations"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">{t('ticketDetail.completionPhotos')}</Label>
-              <div className="space-y-2">
-                {completionForm.completionPhotoStorageKeys.length > 0 && (
-                  <div className="grid grid-cols-3 gap-2">
-                    {completionPhotoUrls
-                      .filter(p => completionForm.completionPhotoStorageKeys.includes(p.key))
-                      .map(photo => (
-                        <div key={photo.key} className="relative">
-                          <img src={photo.url} alt="Completion photo" className="w-full h-24 object-cover rounded-md border" />
-                          <button
-                            type="button"
-                            className="absolute top-1 right-1 bg-background/80 rounded-full p-0.5"
-                            onClick={async () => {
-                              try {
-                                const encodedKey = encodeURIComponent(photo.key).replace(/%2F/g, '/');
-                                await fetch(`/api/tickets/${ticketId}/photos/${encodedKey}`, {
-                                  method: 'DELETE',
-                                  credentials: 'include',
-                                });
-                              } catch { }
-                              newlyUploadedKeysRef.current = newlyUploadedKeysRef.current.filter(k => k !== photo.key);
-                              setCompletionForm(prev => ({
-                                ...prev,
-                                completionPhotoStorageKeys: prev.completionPhotoStorageKeys.filter(k => k !== photo.key),
-                              }));
-                            }}
-                            data-testid={`button-remove-photo-${photo.key}`}
-                          >
-                            <Trash2 className="w-3 h-3 text-destructive" />
-                          </button>
-                        </div>
-                      ))}
-                  </div>
-                )}
-                {completionForm.completionPhotoStorageKeys.length < 6 && (
-                  <div>
-                    <label
-                      htmlFor="cf-photo-upload"
-                      className="flex items-center gap-2 border border-dashed rounded-md p-3 cursor-pointer hover-elevate text-sm text-muted-foreground"
-                    >
-                      {uploadingFileNames.length > 0 ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <ImageIcon className="w-4 h-4" />
-                      )}
-                      {t('ticketDetail.addPhotos')} ({completionForm.completionPhotoStorageKeys.length}/6)
-                    </label>
-                    {uploadingFileNames.length > 0 && (
-                      <div className="mt-1 space-y-1">
-                        {uploadingFileNames.map(name => (
-                          <div key={name} className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <Loader2 className="w-3 h-3 animate-spin flex-shrink-0" />
-                            <span className="block truncate">{name}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    <input
-                      id="cf-photo-upload"
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      className="hidden"
-                      data-testid="input-completion-photo"
-                      onChange={async e => {
-                        const files = Array.from(e.target.files || []);
-                        if (!files.length) return;
-                        const remaining = 6 - completionForm.completionPhotoStorageKeys.length;
-                        const toUpload = files.slice(0, remaining);
-                        setUploadingFileNames(toUpload.map(f => f.name));
-                        try {
-                          const newKeys: string[] = [];
-                          for (const file of toUpload) {
-                            try {
-                              const fd = new FormData();
-                              fd.append('files', file);
-                              const uploadRes = await fetch(`/api/tickets/${ticketId}/photos`, {
-                                method: 'POST',
-                                body: fd,
-                                credentials: 'include',
-                              });
-                              if (!uploadRes.ok) throw new Error(await uploadRes.text());
-                              const data = await uploadRes.json() as { objectPaths: string[] };
-                              const key = data.objectPaths?.[0];
-                              if (key) {
-                                newKeys.push(key);
-                                newlyUploadedKeysRef.current = [...newlyUploadedKeysRef.current, key];
-                              }
-                              setUploadingFileNames(prev => prev.filter(n => n !== file.name));
-                            } catch (err) {
-                              setUploadingFileNames(prev => prev.filter(n => n !== file.name));
-                              toast({ title: t('ticketDetail.photoUploadFailed'), variant: "destructive" });
-                            }
-                          }
-                          if (newKeys.length > 0) {
-                            setCompletionForm(prev => ({
-                              ...prev,
-                              completionPhotoStorageKeys: [...prev.completionPhotoStorageKeys, ...newKeys],
-                            }));
-                          }
-                        } finally {
-                          setUploadingFileNames([]);
-                          e.target.value = '';
-                        }
-                      }}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-1.5 border-t pt-3">
-              <Label htmlFor="cf-internal" className="text-sm font-medium text-muted-foreground">{t('ticketDetail.internalNotes')}</Label>
-              <Textarea
-                id="cf-internal"
-                rows={2}
-                placeholder={t('ticketDetail.internalNotesPlaceholder')}
-                value={completionForm.internalCompletionNotes}
-                onChange={e => setCompletionForm(prev => ({ ...prev, internalCompletionNotes: e.target.value }))}
-                data-testid="input-internal-notes"
-              />
-              <p className="text-xs text-muted-foreground">{t('ticketDetail.internalNotesHint')}</p>
-            </div>
-
-            <div className="space-y-1.5 border-t pt-3">
-              <Label className="text-sm font-medium text-muted-foreground">{t('ticketDetail.followUpTicket')}</Label>
-              <Select
-                value={completionForm.followUpTicketId || 'none'}
-                onValueChange={v => setCompletionForm(prev => ({ ...prev, followUpTicketId: v === 'none' ? '' : v }))}
-                data-testid="select-follow-up-ticket"
-              >
-                <SelectTrigger data-testid="trigger-follow-up-ticket">
-                  <SelectValue placeholder={t('ticketDetail.followUpTicketPlaceholder')} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{t('ticketDetail.noFollowUp')}</SelectItem>
-                  {allTickets.map(t2 => (
-                    <SelectItem key={t2.id} value={t2.id}>{t2.title}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">{t('ticketDetail.followUpTicketHint')}</p>
-            </div>
-          </div>
-          <DialogFooter className="gap-2">
-            <Button variant="outline" onClick={async () => {
-              // Clean up any photos uploaded in this session that weren't saved
-              const keysToClean = newlyUploadedKeysRef.current.filter(
-                k => completionForm.completionPhotoStorageKeys.includes(k)
-              );
-              for (const key of keysToClean) {
-                try {
-                  const encodedKey = encodeURIComponent(key).replace(/%2F/g, '/');
-                  await fetch(`/api/tickets/${ticketId}/photos/${encodedKey}`, {
-                    method: 'DELETE',
-                    credentials: 'include',
-                  });
-                } catch { }
-              }
-              newlyUploadedKeysRef.current = [];
-              setShowCompletionFormDialog(false);
-            }}>
-              {t('common.cancel')}
-            </Button>
-            <Button
-              onClick={() => {
-                newlyUploadedKeysRef.current = [];
-                const payload: Record<string, unknown> = {
-                  workSummaryForCustomer: completionForm.workSummaryForCustomer || null,
-                  materialsUsed: completionForm.materialsUsed || null,
-                  areasWorked: completionForm.areasWorked || null,
-                  recommendations: completionForm.recommendations || null,
-                  internalCompletionNotes: completionForm.internalCompletionNotes || null,
-                  leadTechUserId: completionForm.leadTechUserId || null,
-                  crewMemberUserIds: completionForm.crewMemberUserIds,
-                  completionPhotoStorageKeys: completionForm.completionPhotoStorageKeys,
-                  followUpTicketId: completionForm.followUpTicketId || null,
-                };
-                if (completionForm.actualStartTime) payload.actualStartTime = completionForm.actualStartTime;
-                if (completionForm.actualEndTime) payload.actualEndTime = completionForm.actualEndTime;
-                saveCompletionDataMutation.mutate(payload);
-              }}
-              disabled={saveCompletionDataMutation.isPending}
-              data-testid="button-save-completion-data"
-            >
-              {saveCompletionDataMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : null}
-              {t('common.save')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Unified Record Work Dialog (TJ2) */}
+      {canRecordWork && currentUser?.activeCompanyId && (
+        <RecordWorkDialog
+          open={recordWorkMode !== null}
+          onOpenChange={(open) => { if (!open) setRecordWorkMode(null); }}
+          ticketId={ticket.id}
+          companyId={currentUser.activeCompanyId}
+          customerId={ticket.customerId}
+          ticketTitle={ticket.title}
+          ticketDescription={ticket.description ?? null}
+          mode={recordWorkMode ?? "edit"}
+          workData={ticketWork}
+          completionPhotoUrls={completionPhotoUrls}
+        />
+      )}
 
       {/* Preview Email Dialog */}
       <Dialog open={showPreviewDialog} onOpenChange={setShowPreviewDialog}>

@@ -33,9 +33,8 @@ describe("Task seeding and keyed status map", () => {
       ["new", 0], ["ready_to_schedule", 1], ["scheduled", 2],
       ["work_completed", 3], ["ready_for_billing", 4], ["closed_won", 5],
     ]);
-    expect(storage.createTicketTypeField).toHaveBeenCalledWith(expect.objectContaining({
-      statusId: "status-work_completed",
-    }));
+    // TJ2: Work Completed custom fields are retired and replaced by Record work.
+    expect(storage.createTicketTypeField).not.toHaveBeenCalled();
   });
 
   it("reuses renamed keyed Task and statuses without duplicate creation", async () => {

@@ -150,11 +150,13 @@ import { guardManualRfpStatus } from "../lib/rfpContracts";
 import type { InsertTicketFieldValue } from "@workspace/db";
 import { migrateRfpWorkflow } from "../lib/rfpWorkflowMigration";
 import { retireTaskInProgress } from "../lib/taskWorkflowCleanup";
+import { retireWorkCompletedFields } from "../lib/workCompletedFieldRetirement";
 import { ensureRFPRequestTicketType } from "../lib/rfpWorkflowSeeder";
 import { registerRfpLost } from "./rfpLost";
 import { ContractCenterError } from "../lib/contractCenterService";
 import { notifyTicketAssignment } from '../lib/ticketAssignmentNotification';
 import { registerTicketOwnerResponseRoutes } from './ticketOwnerResponse';
+import { registerTicketWorkRoutes } from './ticketWork';
 import { registerSchedulingStatusRoute } from './schedulingStatus';
 import { registerPendingInvoicesRoute } from './pendingInvoices';
 import { propagateInvoiceCompletion, type InvoiceCompletionOutcome } from '../lib/invoiceCompletion';
@@ -430,11 +432,7 @@ export async function ensureEstimateRequestTicketType(companyId: string): Promis
     },
     {
       statusName: "Work Completed",
-      fields: [
-        { fieldKey: "completion_date", fieldLabel: "Completion Date", fieldType: "date", isRequired: "false" },
-        { fieldKey: "actual_hours", fieldLabel: "Actual Hours", fieldType: "number", isRequired: "false" },
-        { fieldKey: "completion_notes", fieldLabel: "Completion Notes", fieldType: "textarea", isRequired: "false" },
-      ]
+      fields: []
     },
     {
       statusName: "Ready to invoice",
@@ -597,34 +595,8 @@ export async function ensureTaskTicketType(companyId: string): Promise<{
     statusMap.set(statusKey, status.id);
   }
   
-  // Define fields for Work Completed status
-  const existingFields = await storage.getTicketTypeFields(ebType.id);
-  const existingFieldKeys = new Set(existingFields.map(f => f.fieldKey));
-  
-  const workCompletedStatusId = statusMap.get("work_completed");
-  if (workCompletedStatusId) {
-    const fieldDefs = [
-      { fieldKey: "completion_date", fieldLabel: "Completion Date", fieldType: "date", isRequired: "false", displayOrder: 0 },
-      { fieldKey: "actual_hours", fieldLabel: "Actual Hours", fieldType: "number", isRequired: "false", displayOrder: 1 },
-      { fieldKey: "completion_notes", fieldLabel: "Completion Notes", fieldType: "textarea", isRequired: "false", displayOrder: 2 },
-    ];
-    
-    for (const fieldDef of fieldDefs) {
-      if (!existingFieldKeys.has(fieldDef.fieldKey)) {
-        await storage.createTicketTypeField({
-          ticketTypeId: ebType.id,
-          statusId: workCompletedStatusId,
-          fieldKey: fieldDef.fieldKey,
-          fieldLabel: fieldDef.fieldLabel,
-          fieldType: fieldDef.fieldType as "number" | "date" | "select" | "textarea" | "text" | "currency",
-          isRequired: fieldDef.isRequired as "true" | "false",
-          options: [],
-          displayOrder: fieldDef.displayOrder,
-        });
-        console.log(`Created field "${fieldDef.fieldKey}" for Task Work Completed status`);
-      }
-    }
-  }
+  // TJ2: Work Completed fields (completion_date, actual_hours, completion_notes) are retired
+  // and replaced by the unified Record work step on tickets.
   
   console.log(`Task ticket type setup complete for company ${companyId}`);
   return { typeId: ebType.id, statuses: statusMap };
@@ -696,11 +668,7 @@ export async function ensureProjectTicketType(companyId: string): Promise<{
   const fieldDefinitions = [
     {
       statusName: "Work Completed",
-      fields: [
-        { fieldKey: "pne_completion_date", fieldLabel: "Completion Date", fieldType: "date", isRequired: "false", displayOrder: 0 },
-        { fieldKey: "pne_actual_hours", fieldLabel: "Actual Hours", fieldType: "number", isRequired: "false", displayOrder: 1 },
-        { fieldKey: "pne_completion_notes", fieldLabel: "Completion Notes", fieldType: "textarea", isRequired: "false", displayOrder: 2 },
-      ],
+      fields: [],
     },
     {
       statusName: "Ready to invoice",
@@ -2080,6 +2048,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await backfillTicketTypeCapabilities();
 
   await retireTaskInProgress();
+  await retireWorkCompletedFields();
   await migrateSchedulingStatuses();
   await backfillScheduleBy();
   await repairUnplacedScheduledTickets();
@@ -2109,6 +2078,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerRfpLost(app);
   registerCustomerDashboardRoutes(app);
   registerTicketOwnerResponseRoutes(app);
+  registerTicketWorkRoutes(app);
   registerCrewsAndMobileRoutes(app);
   registerVisitRoutes(app);
   registerRouteStopRoutes(app);
@@ -9204,7 +9174,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     async (req: any, res: any) => {
       if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
       const user = req.user as UserWithContext;
-      if (user.activeRole === "field") return res.status(403).send("Insufficient permissions");
+      if (user.activeRole === "field" && !canSeeBilling(user)) return res.status(403).send("Insufficient permissions");
       try {
         const ticket = await storage.getTicketById(req.params.id, user.activeCompanyId);
         if (!ticket) return res.status(404).send("Ticket not found");
@@ -9273,11 +9243,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.delete("/api/tickets/:id/photos/*storageKey", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
-    if (user.activeRole === "field") return res.status(403).send("Insufficient permissions");
+    if (user.activeRole === "field" && !canSeeBilling(user)) return res.status(403).send("Insufficient permissions");
     try {
       const ticket = await storage.getTicketById(req.params.id, user.activeCompanyId);
       if (!ticket) return res.status(404).send("Ticket not found");
-      const keyToRemove = req.params["storageKey"];
+      const rawKey = req.params["storageKey"];
+      const keyToRemove = Array.isArray(rawKey) ? rawKey.join("/") : rawKey;
       // Validate this key belongs to this ticket (scoped path check)
       const existing: string[] = (ticket.completionPhotoStorageKeys as string[] | null) || [];
       if (!existing.includes(keyToRemove)) {
