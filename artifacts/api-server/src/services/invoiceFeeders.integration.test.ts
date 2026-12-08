@@ -247,16 +247,56 @@ describe("job invoice feeders", { timeout: 20000 }, () => {
     await expect(createDraftFromJob(companyId, task.id, actor)).rejects.toMatchObject({ error: "INVOICE_CENTER_DISABLED" });
     await db.update(settings).set({ featureFlags: '{"invoiceCenter":true}' }).where(eq(settings.companyId, companyId));
   });
-  it("recovers the historical Project Invoicing fallback", async () => {
-    const [project] = await db.insert(ticketTypes).values({ companyId, name: "Project", typeKey: "project", requiresInvoicing: "true" }).returning();
-    const [invoicing] = await db.insert(ticketTypeStatuses).values({ ticketTypeId: project.id, name: "Invoicing", statusKey: "invoicing", displayOrder: 0 }).returning();
-    const task = await job({ ticketTypeId: project.id, currentStatusId: invoicing.id });
-    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).toContain(task.id);
-    const draft = await createDraftFromJob(companyId, task.id, actor);
-    expect(draft.lines[0].sourceId).toBe(task.id);
-    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(task.id);
-    await db.update(ticketTypeStatuses).set({ statusKey: null }).where(eq(ticketTypeStatuses.id, invoicing.id));
-    const historical = await job({ ticketTypeId: project.id, currentStatusId: invoicing.id });
+  it("excludes Project and Estimate Request jobs in Invoicing from the waiting list while allowing deliberate draft creation", async () => {
+    const [project, estReq] = await db.insert(ticketTypes).values([
+      { companyId, name: "Project", typeKey: "project", requiresInvoicing: "true" },
+      { companyId, name: "Estimate Request", typeKey: "estimate_request", requiresInvoicing: "true" },
+    ]).returning();
+    const [projectInvoicing, estInvoicing] = await db.insert(ticketTypeStatuses).values([
+      { ticketTypeId: project.id, name: "Invoicing", statusKey: "invoicing", displayOrder: 1, isFinal: "true" },
+      { ticketTypeId: estReq.id, name: "Invoicing", statusKey: "invoicing", displayOrder: 1, isFinal: "true" },
+    ]).returning();
+    const projectDone = await job({ ticketTypeId: project.id, currentStatusId: projectInvoicing.id });
+    const estDone = await job({ ticketTypeId: estReq.id, currentStatusId: estInvoicing.id });
+    const waiting = (await waitingInvoiceJobs(companyId)).map(j => j.id);
+    expect(waiting).not.toContain(projectDone.id);
+    expect(waiting).not.toContain(estDone.id);
+    // Deliberate draft creation from an Invoicing job's own card still works.
+    const draft = await createDraftFromJob(companyId, projectDone.id, actor);
+    expect(draft.lines[0].sourceId).toBe(projectDone.id);
+    // Unkeyed legacy "Invoicing" status is also excluded from the waiting list.
+    await db.update(ticketTypeStatuses).set({ statusKey: null }).where(eq(ticketTypeStatuses.id, projectInvoicing.id));
+    const historical = await job({ ticketTypeId: project.id, currentStatusId: projectInvoicing.id });
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(historical.id);
     expect((await createDraftFromJob(companyId, historical.id, actor)).lines[0].sourceId).toBe(historical.id);
+  });
+  it("tracks Ready to invoice through draft, issue to Invoicing, void, and excludes legacy Invoice links", async () => {
+    const [estReq] = await db.insert(ticketTypes).values({ companyId, name: "Estimate Request Lifecycle", typeKey: "estimate_request", requiresInvoicing: "true" }).returning();
+    const [estReady, estInvoicing] = await db.insert(ticketTypeStatuses).values([
+      { ticketTypeId: estReq.id, name: "Ready to invoice", statusKey: "ready_for_billing", displayOrder: 0 },
+      { ticketTypeId: estReq.id, name: "Invoicing", statusKey: "invoicing", displayOrder: 1, isFinal: "true" },
+    ]).returning();
+    const lifecycle = await job({ ticketTypeId: estReq.id, currentStatusId: estReady.id });
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).toContain(lifecycle.id);
+    const lifecycleDraft = await createDraftFromJob(companyId, lifecycle.id, actor);
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(lifecycle.id);
+    await sync(lifecycleDraft.id, "issue");
+    expect((await db.select().from(tickets).where(eq(tickets.id, lifecycle.id)))[0].currentStatusId).toBe(estInvoicing.id);
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(lifecycle.id);
+    await sync(lifecycleDraft.id, "void");
+    expect((await db.select().from(tickets).where(eq(tickets.id, lifecycle.id)))[0].currentStatusId).toBe(estReady.id);
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).toContain(lifecycle.id);
+    // Legacy Invoice-ticket link is excluded.
+    const legacyLinked = await job({ ticketTypeId: estReq.id, currentStatusId: estReady.id });
+    const legacyInvoiceTicket = await job({ ticketTypeId: estReq.id, currentStatusId: estInvoicing.id });
+    await db.insert(ticketLinks).values({ sourceTicketId: legacyLinked.id, targetTicketId: legacyInvoiceTicket.id, linkType: "invoice_for" });
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(legacyLinked.id);
+  });
+  it("excludes ready_for_billing Estimate Requests marked no_invoice and rejects draft creation with JOB_NOT_BILLABLE", async () => {
+    const [estReq] = await db.insert(ticketTypes).values({ companyId, name: "Estimate Request", typeKey: "estimate_request", requiresInvoicing: "true" }).returning();
+    const [estReady] = await db.insert(ticketTypeStatuses).values({ ticketTypeId: estReq.id, name: "Ready to invoice", statusKey: "ready_for_billing", displayOrder: 0 }).returning();
+    const noInvoiceJob = await job({ ticketTypeId: estReq.id, currentStatusId: estReady.id, billingBehavior: "no_invoice" });
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(noInvoiceJob.id);
+    await expect(createDraftFromJob(companyId, noInvoiceJob.id, actor)).rejects.toMatchObject({ status: 422, error: "JOB_NOT_BILLABLE" });
   });
 });

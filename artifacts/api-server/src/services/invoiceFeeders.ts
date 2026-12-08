@@ -33,7 +33,8 @@ export async function createDraftFromJob(companyId: string, ticketId: string, ac
     await lockVisitTickets(tx, companyId, [ticketId]);
     const job = requireInvoice((await tx.select().from(tickets).where(and(eq(tickets.companyId, companyId), eq(tickets.id, ticketId))))[0]);
     const [type] = await tx.select().from(ticketTypes).where(and(eq(ticketTypes.companyId, companyId), eq(ticketTypes.id, job.ticketTypeId)));
-    if (isSeededTicketType(type, "invoice") || !(job.billingBehavior === "invoice_required" || isInvoiceEligibleType(type)))
+    if (isSeededTicketType(type, "invoice") || job.billingBehavior === "no_invoice"
+      || !(job.billingBehavior === "invoice_required" || isInvoiceEligibleType(type)))
       throw new InvoiceError(422, "JOB_NOT_BILLABLE");
     const previous = (await jobInvoiceLinks(tx, companyId, ticketId)).find(i => i.status === "draft" || i.status === "issued");
     if (previous) return previous.id;
@@ -101,16 +102,16 @@ export async function createDraftFromJob(companyId: string, ticketId: string, ac
   return readInvoice(companyId, id);
 }
 export async function waitingInvoiceJobs(companyId: string): Promise<WaitingInvoiceJobDto[]> {
-  const rows = await db.select({ job: tickets, type: ticketTypes, status: ticketTypeStatuses, customerName: sql<string>`coalesce(c.name,'')` })
+  const rows = await db.select({ job: tickets, type: ticketTypes, customerName: sql<string>`coalesce(c.name,'')` })
     .from(tickets).innerJoin(ticketTypes, and(eq(ticketTypes.id, tickets.ticketTypeId), eq(ticketTypes.companyId, companyId)))
     .innerJoin(ticketTypeStatuses, eq(ticketTypeStatuses.id, tickets.currentStatusId))
     .leftJoin(sql`customers c`, sql`c.id = ${tickets.customerId} AND c.company_id = ${companyId}`)
-    .where(and(eq(tickets.companyId, companyId), or(inArray(ticketTypeStatuses.statusKey, ["ready_for_billing", "invoicing"]),
-      and(isNull(ticketTypeStatuses.statusKey), inArray(ticketTypeStatuses.name, ["Ready for Billing", "Ready to invoice", "Invoicing"])))));
+    .where(and(eq(tickets.companyId, companyId), or(eq(ticketTypeStatuses.statusKey, "ready_for_billing"),
+      and(isNull(ticketTypeStatuses.statusKey), inArray(ticketTypeStatuses.name, ["Ready for Billing", "Ready to invoice"])))));
   const output: WaitingInvoiceJobDto[] = [];
-  for (const { job, type, status, customerName } of rows) {
-    if (isSeededTicketType(type, "invoice") || !(job.billingBehavior === "invoice_required" || isInvoiceEligibleType(type))) continue;
-    if ((status.statusKey === "invoicing" || (status.statusKey == null && status.name === "Invoicing")) && !isInvoiceEligibleType(type)) continue;
+  for (const { job, type, customerName } of rows) {
+    if (isSeededTicketType(type, "invoice") || job.billingBehavior === "no_invoice"
+      || !(job.billingBehavior === "invoice_required" || isInvoiceEligibleType(type))) continue;
     const legacy = await db.select({ id: ticketLinks.id }).from(ticketLinks).where(and(eq(ticketLinks.sourceTicketId, job.id), eq(ticketLinks.linkType, "invoice_for"))).limit(1);
     if (legacy.length || (await jobInvoiceLinks(db, companyId, job.id)).some(i => ["draft", "issued"].includes(i.status))) continue;
     output.push({ id: job.id, title: job.title, customerName, typeName: type.name });
