@@ -26,9 +26,10 @@ async function issue(id: string) {
   await db.transaction(async tx => {
     await lockVisitCompany(tx, companyId);
     await setInvoiceStatus(tx, companyId, id, "issued");
-    const [i] = await tx.update(invoices).set({ qboInvoiceId: `fixture-${id}`, issuedAt: new Date() })
+    const [i] = await tx.update(invoices).set({ qboInvoiceId: `fixture-${id}`, issuedAt: new Date(), deliveryState: "sent" })
       .where(eq(invoices.id, id)).returning();
     await invoiceSourceSync(tx, i, "issue", actor);
+    await invoiceSourceSync(tx, i, "deliver", actor);
   });
 }
 async function fixture(options: { issued?: boolean; accept?: boolean; legacy?: boolean; shrub?: string; labor?: string;

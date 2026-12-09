@@ -117,7 +117,7 @@ export const invoiceLines = pgTable("invoice_lines", {
   check("invoice_lines_resolved_rate_check", sql`${t.resolvedRateCents} IS NULL OR ${t.resolvedRateCents} >= 0`),
   foreignKey({ name: "invoice_lines_term_id_fkey", columns: [t.termId], foreignColumns: [agreementTerms.id] }).onDelete("set null"),
   check("invoice_lines_check", sql`(${t.amountCents} IS NULL) = (${t.quantity} IS NULL OR ${t.rateCents} IS NULL)`),
-  check("invoice_lines_source_type_check", sql`${t.sourceType} IN ('estimate_line','term_billing_month','ticket','campaign_item','snow_impact','manual')`),
+  check("invoice_lines_source_type_v2_check", sql`${t.sourceType} IN ('estimate_line','term_billing_month','ticket','ticket_work_line','campaign_item','snow_impact','manual')`),
   check("invoice_lines_check1", sql`(${t.sourceId} IS NULL) = (${t.sourceType} = 'manual')`),
   primaryKey({ name: "invoice_lines_pkey", columns: [t.id] }),
   foreignKey({ name: "invoice_lines_added_by_id_fkey", columns: [t.addedById], foreignColumns: [users.id] }).onDelete("set null"),

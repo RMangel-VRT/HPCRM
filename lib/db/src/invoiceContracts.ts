@@ -11,7 +11,14 @@ export const INVOICE_PREFIXES = ["MA", "SN", "PR"] as const;
 export const INVOICE_KINDS = ["standalone", "monthly"] as const;
 export const INVOICE_STATUSES = ["draft", "issued", "void", "superseded", "cancelled"] as const;
 export const INVOICE_CATEGORIES = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges", "grounds_contract", "chemical_contract", "snow_contract", "snow_services"] as const;
-export const INVOICE_SOURCE_TYPES = ["estimate_line", "term_billing_month", "ticket", "campaign_item", "snow_impact", "manual"] as const;
+export const INVOICE_SOURCE_TYPES = ["estimate_line", "term_billing_month", "ticket", "ticket_work_line", "campaign_item", "snow_impact", "manual"] as const;
+export const INVOICE_MARK_SENT_METHODS = ["ariba_or_portal", "on_statement", "handed_or_mailed", "other"] as const;
+export type InvoiceMarkSentMethod = typeof INVOICE_MARK_SENT_METHODS[number];
+export const markInvoiceSentSchema = z.object({
+  method: z.enum(INVOICE_MARK_SENT_METHODS),
+  note: z.string().trim().min(1).max(10000),
+}).strict();
+export type MarkInvoiceSentInput = z.infer<typeof markInvoiceSentSchema>;
 /** IC12: the estimate price sources joined the original invoice rate sources. */
 export const INVOICE_RATE_SOURCES = ["contract", "rate_card", "quoted", "estimate", "catalog", "quick_list", "manual"] as const;
 export type InvoiceRateSource = typeof INVOICE_RATE_SOURCES[number];
@@ -151,6 +158,9 @@ export interface InvoiceDetailDto extends InvoiceListItemDto {
   revisionSends?: Array<{ id: string; revision: number; sentAt: string | null; to: string[] }>;
   sourceJob?: InvoiceSourceJobDto;
   acceptedEstimate?: { id: string; number: string; version: number; totalCents: number };
+  builtFromRecordedWork?: boolean;
+  workChangedSinceDraft?: boolean;
+  markedSent?: { method: InvoiceMarkSentMethod; note: string; at: string } | null;
   lines: InvoiceLineDto[]; propertyAddress: string; lastPushError?: { code: string; message: string } | null;
   monthlyContext?: {
     contractName: string; contracts: Array<{ seasonLabel: string; form: string; billingType: string }>;
@@ -167,6 +177,7 @@ export interface InvoiceSourceJobDto {
 export interface InvoiceSourceLinkDto {
   id: string; number: string; status: InvoiceStatus; preTaxTotalCents: number;
   fuelSurchargeCents?: number;
+  deliveryState?: "not_sent" | "sent" | "failed";
 }
 export interface InvoiceSourcePanelDto {
   changeOrder?: InvoiceChangeOrderDto | null;

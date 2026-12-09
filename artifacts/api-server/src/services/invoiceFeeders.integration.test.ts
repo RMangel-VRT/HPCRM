@@ -59,10 +59,11 @@ function appFor(company = companyId, role = "admin") {
     req.user = { id: actor, activeCompanyId: company, activeRole: role } as Express.User; next();
   }); registerInvoiceRoutes(app); return app;
 }
-async function sync(id: string, action: "issue" | "void" | "payment", paid = false) {
+async function sync(id: string, action: "issue" | "deliver" | "void" | "payment", paid = false) {
   await db.transaction(async tx => {
     await lockVisitCompany(tx, companyId);
-    if (action !== "payment") await setInvoiceStatus(tx, companyId, id, action === "issue" ? "issued" : "void");
+    if (action === "issue" || action === "void") await setInvoiceStatus(tx, companyId, id, action === "issue" ? "issued" : "void");
+    if (action === "deliver") await tx.update(invoices).set({ deliveryState: "sent" }).where(eq(invoices.id, id));
     if (paid) await tx.update(invoices).set({ paymentState: "paid" }).where(eq(invoices.id, id));
     const [invoice] = await tx.select().from(invoices).where(eq(invoices.id, id));
     await invoiceSourceSync(tx, invoice, action, actor);
@@ -227,6 +228,11 @@ describe("job invoice feeders", { timeout: 20000 }, () => {
     await sync(first.id, "issue");
     expect((await db.select().from(tickets).where(eq(tickets.id, task.id)))[0]).toMatchObject({ currentStatusId: ready, invoiceNumber: first.number });
     await sync(second.id, "issue");
+    // TJ3: issuing alone does not close the job — it waits until all live invoices are sent.
+    expect((await db.select().from(tickets).where(eq(tickets.id, task.id)))[0]).toMatchObject({ currentStatusId: ready, invoiceNumber: second.number });
+    await sync(first.id, "deliver");
+    expect((await db.select().from(tickets).where(eq(tickets.id, task.id)))[0]).toMatchObject({ currentStatusId: ready, invoiceNumber: second.number });
+    await sync(second.id, "deliver");
     expect((await db.select().from(tickets).where(eq(tickets.id, task.id)))[0]).toMatchObject({ currentStatusId: done, invoiceNumber: second.number });
     await sync(second.id, "void");
     expect((await db.select().from(tickets).where(eq(tickets.id, task.id)))[0]).toMatchObject({ currentStatusId: ready, completedAt: null, invoiceNumber: first.number });
@@ -281,6 +287,9 @@ describe("job invoice feeders", { timeout: 20000 }, () => {
     const lifecycleDraft = await createDraftFromJob(companyId, lifecycle.id, actor);
     expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(lifecycle.id);
     await sync(lifecycleDraft.id, "issue");
+    expect((await db.select().from(tickets).where(eq(tickets.id, lifecycle.id)))[0].currentStatusId).toBe(estReady.id);
+    expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(lifecycle.id);
+    await sync(lifecycleDraft.id, "deliver");
     expect((await db.select().from(tickets).where(eq(tickets.id, lifecycle.id)))[0].currentStatusId).toBe(estInvoicing.id);
     expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(lifecycle.id);
     await sync(lifecycleDraft.id, "void");
@@ -291,7 +300,7 @@ describe("job invoice feeders", { timeout: 20000 }, () => {
     const legacyInvoiceTicket = await job({ ticketTypeId: estReq.id, currentStatusId: estInvoicing.id });
     await db.insert(ticketLinks).values({ sourceTicketId: legacyLinked.id, targetTicketId: legacyInvoiceTicket.id, linkType: "invoice_for" });
     expect((await waitingInvoiceJobs(companyId)).map(j => j.id)).not.toContain(legacyLinked.id);
-  });
+  }, 45_000);
   it("excludes ready_for_billing Estimate Requests marked no_invoice and rejects draft creation with JOB_NOT_BILLABLE", async () => {
     const [estReq] = await db.insert(ticketTypes).values({ companyId, name: "Estimate Request", typeKey: "estimate_request", requiresInvoicing: "true" }).returning();
     const [estReady] = await db.insert(ticketTypeStatuses).values({ ticketTypeId: estReq.id, name: "Ready to invoice", statusKey: "ready_for_billing", displayOrder: 0 }).returning();

@@ -16,6 +16,7 @@ import { centsToInput, dollarsToCents, formatDenver, invoiceEditorPath, invoiceK
 import { invalidateInvoiceSources, quotedPriceMode, useInvoiceSourcePanel } from "@/lib/invoiceSources";
 import type { InvoiceSourcePanelDto } from "@shared/schema";
 import { ChangeOrderNotice } from "./InvoiceChangeOrders";
+export { TicketInvoiceGuidedCard, guidedInvoiceStep } from "./TicketInvoiceGuidedCard";
 
 interface TicketLike { id: string; billingBehavior?: string | null; quotedPriceCents?: number | null; quotedAt?: string | Date | null }
 

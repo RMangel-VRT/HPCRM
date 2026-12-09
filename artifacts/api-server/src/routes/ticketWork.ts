@@ -6,11 +6,16 @@ import { matchesCapturedCompany } from "../lib/capturedCompany";
 import { ContractCenterError } from "../lib/contractCenterService";
 import { logger } from "../lib/logger";
 import { VisitError } from "../lib/visitLocks";
-import { getTicketWork, putTicketWork, TicketWorkError } from "../services/ticketWork";
+import { InvoiceError } from "../services/invoiceErrors";
+import { getTicketWork, putTicketWork, startTicketInvoice, TicketWorkError } from "../services/ticketWork";
 
 function fail(res: Response, error: unknown) {
   if (error instanceof TicketWorkError) {
     res.status(error.status).json({ error: error.code, message: error.message });
+    return;
+  }
+  if (error instanceof InvoiceError) {
+    res.status(error.status).json({ error: error.error, message: error.error });
     return;
   }
   if (error instanceof VisitError) {
@@ -72,6 +77,27 @@ export function registerTicketWorkRoutes(app: Express): void {
     try {
       const work = await putTicketWork(user.activeCompanyId, user, String(req.params.id), req.body);
       res.json(work);
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  app.post("/api/tickets/:id/start-invoice", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!req.isAuthenticated?.()) {
+      res.status(401).json({ error: "NOT_AUTHENTICATED", message: "Not authenticated" });
+      return;
+    }
+    const user = req.user as UserWithContext;
+    if (!user.activeCompanyId || !canSeeBilling(user)) {
+      res.status(403).json({ error: "ACCESS_DENIED", message: "Access denied" });
+      return;
+    }
+    if (!matchesCapturedCompany(req, res, user.activeCompanyId)) return;
+
+    try {
+      const invoice = await startTicketInvoice(user.activeCompanyId, user, String(req.params.id));
+      res.json(invoice);
     } catch (error) {
       fail(res, error);
     }

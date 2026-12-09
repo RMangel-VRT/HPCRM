@@ -137,6 +137,7 @@ interface RecordWorkDialogProps {
   mode: RecordWorkMode;
   workData: TicketWorkDto | undefined;
   completionPhotoUrls: { key: string; url: string }[];
+  startInvoiceOnSave?: boolean;
   onSaved?: () => void;
 }
 
@@ -151,6 +152,7 @@ export function RecordWorkDialog({
   mode,
   workData,
   completionPhotoUrls,
+  startInvoiceOnSave = false,
   onSaved,
 }: RecordWorkDialogProps) {
   const { t, i18n } = useTranslation();
@@ -312,6 +314,7 @@ export function RecordWorkDialog({
         internalNotes: internalNotes.trim() || null,
         photoKeys,
         advance: advanceAction,
+        ...(startInvoiceOnSave && mode !== "edit" ? { startInvoice: true } : {}),
       };
       const res = await apiRequest("PUT", `/api/tickets/${ticketId}/work`, payload, {
         headers: { "X-Company-Id": companyId },
@@ -323,6 +326,7 @@ export function RecordWorkDialog({
       qc.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "work"] });
       qc.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "details"] });
       qc.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "photo-urls"] });
+      qc.invalidateQueries({ queryKey: ["invoices"] });
       invalidateTicketScheduling(qc, ticketId, customerId);
       onOpenChange(false);
       onSaved?.();
@@ -846,7 +850,7 @@ export function RecordWorkDialog({
                 data-testid="button-save-record-work"
               >
                 {saveMutation.isPending && <Loader2 className="h-4 w-4 animate-spin mr-1.5" />}
-                {t("common.save")}
+                {startInvoiceOnSave && mode !== "edit" ? t("recordWork.saveAndStartInvoice") : t("common.save")}
               </Button>
             </div>
           </DialogFooter>

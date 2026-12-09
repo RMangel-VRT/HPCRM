@@ -36,8 +36,9 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id)))
     .orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.createdAt), asc(invoiceLines.id));
   const context = await invoiceQboContext(tx, companyId, invoice.customerId);
-  const hasJobSource = !!invoice.supplementsInvoiceId || lines.some(l => l.sourceType === "ticket" || l.sourceType === "estimate_line");
-  const jobContext: Partial<Pick<InvoiceDetailDto, "sourceJob" | "acceptedEstimate" | "workLocationLabel" | "workLocationDescription">> =
+  const hasJobSource = !!invoice.supplementsInvoiceId || invoice.invoicePrefix === "PR"
+    || lines.some(l => l.sourceType === "ticket" || l.sourceType === "ticket_work_line" || l.sourceType === "estimate_line");
+  const jobContext: Partial<Pick<InvoiceDetailDto, "sourceJob" | "acceptedEstimate" | "builtFromRecordedWork" | "workChangedSinceDraft" | "workLocationLabel" | "workLocationDescription">> =
     hasJobSource ? await invoiceJobContext(tx, companyId, invoice.id) : {};
   const family = await tx.select({ id: invoices.id, revision: invoices.revision, status: invoices.status,
     issuedAt: invoices.issuedAt, pdfObjectKey: invoices.pdfObjectKey }).from(invoices).where(and(
@@ -75,6 +76,17 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   const [lastSent] = invoice.status !== "draft" ? await tx.select({ sentAt: invoiceSends.sentAt, to: invoiceSends.toAddresses })
     .from(invoiceSends).where(and(eq(invoiceSends.companyId, companyId), eq(invoiceSends.invoiceId, invoice.id),
       eq(invoiceSends.revision, invoice.revision), eq(invoiceSends.status, "sent"))).orderBy(desc(invoiceSends.sentAt)).limit(1) : [];
+  const [markedSentEvent] = invoice.status !== "draft" && invoice.deliveryState === "sent"
+    ? await tx.select({ detail: invoiceEvents.detail, createdAt: invoiceEvents.createdAt })
+      .from(invoiceEvents)
+      .where(and(eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoice.id),
+        eq(invoiceEvents.revision, invoice.revision), eq(invoiceEvents.kind, "marked_sent")))
+      .orderBy(desc(invoiceEvents.createdAt)).limit(1)
+    : [];
+  const markedSentDetail = markedSentEvent?.detail as { method?: string; note?: string } | null;
+  const markedSent: InvoiceDetailDto["markedSent"] = markedSentEvent && markedSentDetail?.method && markedSentDetail?.note
+    ? { method: markedSentDetail.method as NonNullable<InvoiceDetailDto["markedSent"]>["method"], note: markedSentDetail.note, at: markedSentEvent.createdAt.toISOString() }
+    : null;
   let monthlyContext: InvoiceDetailDto["monthlyContext"];
   if (invoice.kind === "monthly") {
     const snapshots = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(
@@ -103,6 +115,7 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     } : {}),
     ...(monthlyContext ? { monthlyContext } : {}),
     lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
+    markedSent,
     customerName: customer.name, lines, lineCount: lines.length,
     propertyAddress: propertyAddress(customer),
     unpricedCount: lines.filter(l => l.amountCents === null).length,

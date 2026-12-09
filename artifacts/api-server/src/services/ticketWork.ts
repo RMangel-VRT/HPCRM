@@ -24,7 +24,11 @@ import { applyTicketStatus } from "../lib/ticketStatusChange";
 import { lockVisitCompany, lockVisitTickets } from "../lib/visitLocks";
 import { findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
 import { loadEstimateRateContext, previewFromRows, resolveFromRows } from "./estimateRates";
+import { InvoiceError } from "./invoiceErrors";
+import { isInvoiceCenterEnabled } from "./invoiceFeature";
+import { createDraftFromJobInTx } from "./invoiceFeeders";
 import { jobInvoiceLinks } from "./invoiceJobSources";
+import { readInvoice } from "./invoiceReads";
 
 export const DEFAULT_TICKET_LABOR_RATE_KEY = "rate_general_labor";
 
@@ -65,6 +69,7 @@ export interface TicketWorkDto {
   materialsUsedLegacy: string | null;
   editable: boolean;
   editLockReason: string | null;
+  invoiceId?: string | null;
 }
 
 /** Validates and normalizes labor hours: 0 to 999.75 in quarter-hour (0.25) steps. */
@@ -125,6 +130,7 @@ export const putTicketWorkSchema = z.object({
   photoKeys: z.array(z.string().trim().min(1).max(1000)).max(20).default([]),
   recommendations: z.string().max(10000).nullable().optional(),
   advance: z.enum(["accept_skip_and_record", "record"]).optional(),
+  startInvoice: z.boolean().optional(),
 }).strict();
 
 export type PutTicketWorkInput = z.infer<typeof putTicketWorkSchema>;
@@ -272,6 +278,11 @@ export async function putTicketWork(
     createdById: user.id,
   }));
 
+  if (parsed.startInvoice && !await isInvoiceCenterEnabled(companyId)) {
+    throw new InvoiceError(404, "INVOICE_CENTER_DISABLED");
+  }
+
+  let createdInvoiceId: string | null = null;
   await db.transaction(async tx => {
     await lockVisitCompany(tx, companyId);
     const [ticket] = await lockVisitTickets(tx, companyId, [ticketId]);
@@ -320,6 +331,7 @@ export async function putTicketWork(
       await tx.insert(ticketWorkLines).values(normalizedLines);
     }
 
+    let currentStatusIdAfterWork = ticket.currentStatusId;
     if (parsed.advance === "accept_skip_and_record") {
       const [type] = await tx
         .select()
@@ -394,6 +406,7 @@ export async function putTicketWork(
             createdAt: new Date(now.getTime() + 2),
           },
         ]);
+        currentStatusIdAfterWork = workCompleted.id;
       } else if (isSeededStatus(current, "ready_to_schedule")) {
         await assertSchedulingGate(tx, ticket, type, statuses, workCompleted.id, true);
         await tx
@@ -425,18 +438,20 @@ export async function putTicketWork(
             createdAt: new Date(now.getTime() + 1),
           },
         ]);
+        currentStatusIdAfterWork = workCompleted.id;
       } else {
         throw new TicketWorkError(409, "INVALID_TRANSITION", "Ticket must be at New or Needs scheduling to skip scheduling and record work.");
       }
     } else if (parsed.advance === "record") {
       await inTransaction(tx, async () => {
-        await applyTicketStatus(db as unknown as AppTransaction, {
+        const result = await applyTicketStatus(db as unknown as AppTransaction, {
           ticket,
           userId: user.id,
           toStatusKey: "work_completed",
           note: "Work recorded",
           updates: workUpdates,
         });
+        currentStatusIdAfterWork = result.currentStatusId;
       });
     } else {
       await tx
@@ -444,7 +459,93 @@ export async function putTicketWork(
         .set(workUpdates)
         .where(and(eq(tickets.id, ticket.id), eq(tickets.companyId, companyId)));
     }
+
+    if (parsed.startInvoice) {
+      const statuses = await tx
+        .select()
+        .from(ticketTypeStatuses)
+        .where(eq(ticketTypeStatuses.ticketTypeId, ticket.ticketTypeId));
+      const readyToInvoice = findSeededStatus(statuses, "ready_for_billing")
+        ?? statuses.find(s => ["Ready for Billing", "Ready to invoice"].includes(s.name));
+      if (!readyToInvoice) {
+        throw new TicketWorkError(409, "INVALID_TRANSITION", "Ready to invoice status is missing from this workflow.");
+      }
+      if (currentStatusIdAfterWork !== readyToInvoice.id) {
+        await tx
+          .update(tickets)
+          .set({ currentStatusId: readyToInvoice.id, updatedAt: new Date(now.getTime() + 3) })
+          .where(and(eq(tickets.id, ticket.id), eq(tickets.companyId, companyId)));
+        await tx.insert(ticketStatusHistory).values({
+          ticketId: ticket.id,
+          fromStatusId: currentStatusIdAfterWork,
+          toStatusId: readyToInvoice.id,
+          changedById: user.id,
+          notes: "Started invoice",
+          createdAt: new Date(now.getTime() + 3),
+        });
+      }
+      createdInvoiceId = await createDraftFromJobInTx(tx, companyId, ticket.id, user.id, { locksHeld: true });
+    }
   });
 
-  return getTicketWork(companyId, ticketId);
+  const work = await getTicketWork(companyId, ticketId);
+  return createdInvoiceId ? { ...work, invoiceId: createdInvoiceId } : work;
+}
+
+/** Moves a job at Work Completed (or already Ready to invoice) to Ready to invoice and creates or returns its live PR draft in one transaction. */
+export async function startTicketInvoice(
+  companyId: string,
+  user: Pick<UserWithContext, "id">,
+  ticketId: string,
+) {
+  if (!await isInvoiceCenterEnabled(companyId)) {
+    throw new InvoiceError(404, "INVOICE_CENTER_DISABLED");
+  }
+  const invoiceId = await db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
+    const [ticket] = await lockVisitTickets(tx, companyId, [ticketId]);
+    if (!ticket) {
+      throw new TicketWorkError(404, "NOT_FOUND", "Ticket not found");
+    }
+    const [type] = await tx
+      .select()
+      .from(ticketTypes)
+      .where(and(eq(ticketTypes.id, ticket.ticketTypeId), eq(ticketTypes.companyId, companyId)));
+    const statuses = await tx
+      .select()
+      .from(ticketTypeStatuses)
+      .where(eq(ticketTypeStatuses.ticketTypeId, ticket.ticketTypeId));
+    const current = statuses.find(s => s.id === ticket.currentStatusId);
+    const readyToInvoice = findSeededStatus(statuses, "ready_for_billing")
+      ?? statuses.find(s => ["Ready for Billing", "Ready to invoice"].includes(s.name));
+    if (!readyToInvoice) {
+      throw new TicketWorkError(409, "INVALID_TRANSITION", "Ready to invoice status is missing from this workflow.");
+    }
+    const alreadyReady = current?.id === readyToInvoice.id
+      || current?.statusKey === "invoicing"
+      || (current?.statusKey == null && current?.name === "Invoicing");
+    if (!alreadyReady) {
+      const isWorkCompleted = isSeededStatus(current, "work_completed")
+        || (current?.statusKey == null && current?.name === "Work Completed");
+      if (!isWorkCompleted) {
+        throw new TicketWorkError(409, "INVALID_TRANSITION", "Ticket must be at Work Completed or Ready to invoice to start an invoice.");
+      }
+      await assertSchedulingGate(tx, ticket, type, statuses, readyToInvoice.id);
+      const now = new Date();
+      await tx
+        .update(tickets)
+        .set({ currentStatusId: readyToInvoice.id, updatedAt: now })
+        .where(and(eq(tickets.id, ticket.id), eq(tickets.companyId, companyId)));
+      await tx.insert(ticketStatusHistory).values({
+        ticketId: ticket.id,
+        fromStatusId: ticket.currentStatusId,
+        toStatusId: readyToInvoice.id,
+        changedById: user.id,
+        notes: "Started invoice",
+        createdAt: now,
+      });
+    }
+    return createDraftFromJobInTx(tx, companyId, ticket.id, user.id, { locksHeld: true });
+  });
+  return readInvoice(companyId, invoiceId);
 }

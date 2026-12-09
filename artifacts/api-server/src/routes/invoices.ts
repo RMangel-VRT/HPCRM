@@ -16,7 +16,7 @@ import { updateQboInvoice, acknowledgeInvoiceDrift } from "../services/invoiceQb
 import { paymentPullStatus, pullPayments, requestPaymentRefresh } from "../services/invoicePayments";
 import { acknowledgeInvoiceDriftSchema, refreshInvoicePaymentsSchema } from "@workspace/db/invoice-contracts";
 import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
-import { emailInvoice, previewInvoiceEmail, testInvoiceEmail } from "../services/invoiceEmail";
+import { emailInvoice, markInvoiceSent, previewInvoiceEmail, testInvoiceEmail } from "../services/invoiceEmail";
 import { monthlySendList } from "../services/invoiceMonthlySendList";
 import { previewEstimateRates } from "../services/estimateRates";
 import { listInvoicePickerPlants } from "../services/invoicePicker";
@@ -31,7 +31,7 @@ import { createDraftInvoice, patchDraftInvoice, createInvoiceLine, patchInvoiceL
   deleteInvoiceLine, reorderInvoiceLines, cancelDraftInvoice, reviseInvoice } from "../services/invoices";
 import { monthlyRunInput, componentCategoryInput } from "@workspace/db/invoice-contracts";
 import { createSupplementalInvoice, listInvoiceChangeOrders } from "../services/invoiceChangeOrders";
-import { createDraftFromJob, waitingInvoiceJobs } from "../services/invoiceFeeders";
+import { createDraftFromJob, rebuildInvoiceFromWork, waitingInvoiceJobs } from "../services/invoiceFeeders";
 import { sourceInvoicePanel } from "../services/invoiceJobSources";
 import { applyInvoiceQuote, acknowledgeEstimateTotal } from "../services/invoiceJobActions";
 import { previewMonthlyRun, createMonthlyRun, saveComponentCategories, monthlyRunReminder } from "../services/invoiceMonthly";
@@ -126,6 +126,11 @@ export function registerInvoiceRoutes(app: Express) {
     z.object({}).strict().parse(req.body);
     res.json(await applyInvoiceQuote(u.activeCompanyId, u.id, path.parse(req.params).id));
   }));
+  router.post("/:id/rebuild-from-work", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    z.object({}).strict().parse(req.body);
+    res.json(await rebuildInvoiceFromWork(u.activeCompanyId, u.id, path.parse(req.params).id));
+  }));
   router.post("/:id/acknowledge-estimate-total", handle(async (req, res) => {
     const u = req.user as UserWithContext;
     res.json(await acknowledgeEstimateTotal(u.activeCompanyId, u.id, path.parse(req.params).id, req.body));
@@ -198,6 +203,9 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.post("/:id/send", handle(async (req, res) => {
     res.json(await emailInvoice(req.user as UserWithContext, path.parse(req.params).id, req.body));
+  }));
+  router.post("/:id/mark-sent", handle(async (req, res) => {
+    res.json(await markInvoiceSent(req.user as UserWithContext, path.parse(req.params).id, req.body));
   }));
   router.post("/:id/send-test", handle(async (req, res) => {
     res.json(SendInvoiceTestResponse.parse(await testInvoiceEmail(req.user as UserWithContext, path.parse(req.params).id, req.body)));

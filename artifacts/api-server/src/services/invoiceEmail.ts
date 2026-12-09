@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { communications, customers, invoices, invoiceSends, invoiceEvents, invoiceQboPushes, tickets, invoiceLines, type Invoice } from "@workspace/db";
-import { invoiceEmailInput, invoiceEmailPreviewInput, invoiceEmailTestInput, formatInvoiceNumber,
+import { invoiceEmailInput, invoiceEmailPreviewInput, invoiceEmailTestInput, markInvoiceSentSchema, formatInvoiceNumber,
   type InvoiceSendDto, type InvoiceSendPreviewDto } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
 import { db, type AppTransaction } from "../db";
 import { logger } from "../lib/logger";
+import { lockVisitCompany } from "../lib/visitLocks";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
+import { invoiceSourceSync } from "./invoiceSourceSync";
 import { visibleEstimateSenders } from "./estimateEmailOptions";
 import { createGmailMessageId, sendEmail } from "./gmailSender";
 import { persistGmailReceipt } from "./gmailReceipt";
@@ -189,17 +191,50 @@ export async function emailInvoice(user: UserWithContext, id: string, body: unkn
   }
   try {
     await db.transaction(async tx => {
+      await lockVisitCompany(tx, companyId);
       await tx.select({ id: invoices.id }).from(invoices).where(scope(companyId, id)).for("update");
       const sentAt = new Date();
       await persistGmailReceipt(tx, companyId, communicationId, reserved, receipt, { deletedAt: null, sentAt });
       await tx.update(invoiceSends).set({ status: "sent", sentAt }).where(and(attempts(companyId, id), eq(invoiceSends.id, attemptId)));
-      await tx.update(invoices).set({ deliveryState: "sent", updatedAt: sentAt }).where(scope(companyId, id));
+      const [updated] = await tx.update(invoices).set({ deliveryState: "sent", updatedAt: sentAt }).where(scope(companyId, id)).returning();
       await tx.insert(invoiceEvents).values({ companyId, invoiceId: id, revision: job.revision, kind: "sent",
         actorId: user.id, detail: { recipients: input.to, attemptId, communicationId } });
+      if (updated) await invoiceSourceSync(tx, updated, "deliver", user.id);
     });
   } catch {
     logger.error("Gmail accepted an invoice email but its receipt could not be recorded; claim retained");
     throw new InvoiceError(500, "INVOICE_EMAIL_RECEIPT_FAILED");
   }
+  return readInvoice(companyId, id);
+}
+
+/** Mark an issued invoice as sent outside CRM email (portal, statement, handed/mailed, other).
+ * Writes no invoice_sends row and triggers close-on-deliver job lifecycle sync. */
+export async function markInvoiceSent(user: UserWithContext, id: string, body: unknown) {
+  const input = markInvoiceSentSchema.parse(body);
+  const companyId = user.activeCompanyId;
+  await db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
+    const invoice = requireInvoice((await tx.select().from(invoices).where(scope(companyId, id)).for("update"))[0]);
+    if (invoice.status !== "issued") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    await assertNoOpenRevision(tx, companyId, id);
+    const [voiding] = await tx.select({ id: invoiceQboPushes.id }).from(invoiceQboPushes).where(and(
+      eq(invoiceQboPushes.companyId, companyId), eq(invoiceQboPushes.invoiceId, id),
+      inArray(invoiceQboPushes.operation, ["void", "update"]),
+      or(eq(invoiceQboPushes.status, "pending"), eq(invoiceQboPushes.errorCode, "QBO_OUTCOME_UNKNOWN")))).limit(1);
+    if (voiding) throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
+    const now = new Date();
+    const [updated] = await tx.update(invoices).set({ deliveryState: "sent", updatedAt: now })
+      .where(scope(companyId, id)).returning();
+    await tx.insert(invoiceEvents).values({
+      companyId,
+      invoiceId: id,
+      revision: invoice.revision,
+      kind: "marked_sent",
+      actorId: user.id,
+      detail: { method: input.method, note: input.note },
+    });
+    if (updated) await invoiceSourceSync(tx, updated, "deliver", user.id);
+  });
   return readInvoice(companyId, id);
 }

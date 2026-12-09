@@ -1,7 +1,7 @@
 import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
 import { and, eq, inArray, isNull, desc, asc, or, sql } from "drizzle-orm";
 import { estimates, estimateVersions, estimateLines, invoiceLines, invoices, invoiceEvents,
-  tickets, ticketTypes, ticketTypeStatuses, ticketComments, users } from "@workspace/db";
+  tickets, ticketTypes, ticketTypeStatuses, ticketComments, ticketWorkLines, users } from "@workspace/db";
 import { formatInvoiceNumber, type InvoiceSourcePanelDto, type InvoiceDetailDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
@@ -20,6 +20,9 @@ export async function invoiceJobIds(tx: Reader, companyId: string, invoiceId: st
   const lines = await tx.select().from(invoiceLines).where(and(
     eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoiceId)));
   const direct = lines.filter(l => l.sourceType === "ticket").flatMap(l => l.sourceId ? [l.sourceId] : []);
+  const workLineIds = lines.filter(l => l.sourceType === "ticket_work_line").flatMap(l => l.sourceId ? [l.sourceId] : []);
+  const workLinked = workLineIds.length ? await tx.select({ id: ticketWorkLines.ticketId }).from(ticketWorkLines)
+    .where(and(eq(ticketWorkLines.companyId, companyId), inArray(ticketWorkLines.id, workLineIds))) : [];
   const estimateIds = lines.filter(l => l.sourceType === "estimate_line").flatMap(l => l.sourceId ? [l.sourceId] : []);
   const linked = estimateIds.length ? await tx.select({ id: estimates.ticketId }).from(estimateLines)
     .innerJoin(estimateVersions, and(eq(estimateVersions.id, estimateLines.versionId), eq(estimateVersions.companyId, companyId)))
@@ -31,24 +34,29 @@ export async function invoiceJobIds(tx: Reader, companyId: string, invoiceId: st
     const id = (s.detail as { ticketId?: string } | null)?.ticketId;
     return id ? [id] : [];
   });
-  return [...new Set([...direct, ...linked.flatMap(l => l.id ? [l.id] : []), ...snapshotJobs])].sort();
+  return [...new Set([...direct, ...workLinked.map(l => l.id), ...linked.flatMap(l => l.id ? [l.id] : []), ...snapshotJobs])].sort();
 }
 export async function jobInvoiceLinks(tx: Reader, companyId: string, ticketId: string) {
   const estimateLineIds = await tx.select({ id: estimateLines.id }).from(estimates)
     .innerJoin(estimateVersions, and(eq(estimateVersions.estimateId, estimates.id), eq(estimateVersions.companyId, companyId)))
     .innerJoin(estimateLines, and(eq(estimateLines.versionId, estimateVersions.id), eq(estimateLines.companyId, companyId)))
     .where(and(eq(estimates.companyId, companyId), eq(estimates.ticketId, ticketId)));
+  const workLineIds = await tx.select({ id: ticketWorkLines.id }).from(ticketWorkLines)
+    .where(and(eq(ticketWorkLines.companyId, companyId), eq(ticketWorkLines.ticketId, ticketId)));
   const lines = await tx.select({ invoice: invoices, sourceType: invoiceLines.sourceType, sourceId: invoiceLines.sourceId })
     .from(invoiceLines).innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)))
     .where(and(eq(invoiceLines.companyId, companyId), or(
       and(eq(invoiceLines.sourceType, "ticket"), eq(invoiceLines.sourceId, ticketId)),
+      ...(workLineIds.length ? [and(eq(invoiceLines.sourceType, "ticket_work_line"), inArray(invoiceLines.sourceId, workLineIds.map(l => l.id)))] : []),
       ...(estimateLineIds.length ? [and(eq(invoiceLines.sourceType, "estimate_line"), inArray(invoiceLines.sourceId, estimateLineIds.map(l => l.id)))] : []))));
   const ids = new Set(estimateLineIds.map(l => l.id));
+  const wlIds = new Set(workLineIds.map(l => l.id));
   const snapshots = await tx.select({ invoice: invoices }).from(invoiceEvents)
     .innerJoin(invoices, and(eq(invoices.id, invoiceEvents.invoiceId), eq(invoices.companyId, companyId)))
     .where(and(eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.kind, "job_source_created"),
       sql`${invoiceEvents.detail}->>'ticketId' = ${ticketId}`));
   return [...new Map([...lines.filter(l => l.sourceType === "ticket" && l.sourceId === ticketId
+    || l.sourceType === "ticket_work_line" && l.sourceId && wlIds.has(l.sourceId)
     || l.sourceType === "estimate_line" && l.sourceId && ids.has(l.sourceId)), ...snapshots].map(l => [l.invoice.id, l.invoice])).values()];
 }
 export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "estimate", sourceId: string): Promise<InvoiceSourcePanelDto> {
@@ -85,7 +93,8 @@ export async function sourceInvoicePanel(companyId: string, kind: "ticket" | "es
     const liveTotal = rows.filter(i => i.status === "issued" || i.status === "draft" && !effective.has(i.supersedesInvoiceId!))
       .reduce((sum, i) => sum + BigInt(invoiceGoodsTotalCents(i)), 0n);
     return { invoices: rows.map(i => ({ id: i.id, number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq),
-      status: i.status, preTaxTotalCents: i.preTaxTotalCents, fuelSurchargeCents: i.fuelSurchargeCents })), acceptedTotalCents: total,
+      status: i.status, preTaxTotalCents: i.preTaxTotalCents, fuelSurchargeCents: i.fuelSurchargeCents,
+      deliveryState: i.deliveryState })), acceptedTotalCents: total,
       differenceCents: total == null ? null : Number(liveTotal - BigInt(total)),
       acceptedEstimate: accepted ? { id: accepted.estimate.id, number: accepted.estimate.estimateNumber } : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
@@ -113,7 +122,52 @@ export async function invoiceJobContext(tx: Reader, companyId: string, invoiceId
     quoteChanged: !!line && !!job.quotedAt && job.quotedAt > line.createdAt && job.quotedPriceCents !== line.rateCents,
     notes: [...notes, ...(job.description ? [{ id: "description", body: job.description, author: null, createdAt: job.createdAt }] : [])]
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map(n => ({ ...n, createdAt: n.createdAt.toISOString() })) };
+  const [createdEvent] = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(
+    eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoiceId), eq(invoiceEvents.kind, "job_source_created")))
+    .orderBy(asc(invoiceEvents.createdAt)).limit(1);
+  const builtFromRecordedWork = Boolean((createdEvent?.detail as { builtFromRecordedWork?: boolean } | null)?.builtFromRecordedWork)
+    || Boolean(line?.sourceLabel === "Recorded work");
+  let workChangedSinceDraft = false;
+  if (!snapshot) {
+    const [inv] = await tx.select({ status: invoices.status }).from(invoices)
+      .where(and(eq(invoices.companyId, companyId), eq(invoices.id, invoiceId)));
+    if (inv?.status === "draft") {
+      const workLines = await tx.select().from(ticketWorkLines)
+        .where(and(eq(ticketWorkLines.companyId, companyId), eq(ticketWorkLines.ticketId, job.id)))
+        .orderBy(asc(ticketWorkLines.sortOrder), asc(ticketWorkLines.id));
+      const hasWork = (job.workLaborHours != null && Number(job.workLaborHours) > 0) || workLines.length > 0;
+      if (hasWork) {
+        const draftTicketLines = await tx.select().from(invoiceLines).where(and(
+          eq(invoiceLines.companyId, companyId),
+          eq(invoiceLines.invoiceId, invoiceId),
+          inArray(invoiceLines.sourceType, ["ticket", "ticket_work_line"]),
+        )).orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.id));
+        const expectedWorkLineIds = workLines.map(wl => wl.id);
+        const actualWorkLines = draftTicketLines.filter(l => l.sourceType === "ticket_work_line");
+        const actualLaborLine = draftTicketLines.find(l => l.sourceType === "ticket" && l.sourceLabel === "Recorded work");
+        const needsLabor = job.workLaborHours != null && Number(job.workLaborHours) > 0;
+        const laborChanged = needsLabor
+          ? !actualLaborLine
+            || Number(actualLaborLine.quantity ?? 0) !== Number(job.workLaborHours)
+            || (actualLaborLine.rateKey ?? "rate_general_labor") !== (job.workLaborRateKey?.trim() || "rate_general_labor")
+          : !!actualLaborLine;
+        const itemsChanged = actualWorkLines.length !== expectedWorkLineIds.length
+          || workLines.some((wl, idx) => {
+            const dl = actualWorkLines[idx];
+            if (!dl) return true;
+            const expectedDesc = wl.name + (wl.detail ? ` — ${wl.detail}` : "");
+            return dl.sourceId !== wl.id
+              || Number(dl.quantity ?? 0) !== Number(wl.quantity)
+              || dl.rateCents !== wl.unitPriceCents
+              || dl.description !== expectedDesc
+              || dl.category !== wl.category;
+          });
+        workChangedSinceDraft = laborChanged || itemsChanged;
+      }
+    }
+  }
   return { sourceJob, ...(snapshot ? { acceptedEstimate: snapshot } : {}),
+    builtFromRecordedWork, workChangedSinceDraft,
     workLocationLabel: job.locationLabel, workLocationDescription: job.locationDescription };
 }
 export interface AcceptedInvoiceSnapshot { id: string; number: string; version: number; totalCents: number }

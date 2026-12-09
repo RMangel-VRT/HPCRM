@@ -10,7 +10,7 @@ import { inArray } from "drizzle-orm";
 
 /** Sole Invoice Center job lifecycle, ticket-number and campaign billing mirror
  * writer. Caller owns the scheduling company gate before locking the invoice. */
-export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, action: "issue" | "void" | "payment" | "supplement", actorId: string | null = null) {
+export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, action: "issue" | "deliver" | "void" | "payment" | "supplement", actorId: string | null = null) {
   const companyId = invoice.companyId;
   const ids = await invoiceJobIds(tx, companyId, invoice.id);
   const jobs = await lockVisitTickets(tx, companyId, ids);
@@ -27,7 +27,7 @@ export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, ac
     const ready = statuses.find(s => s.statusKey === "ready_for_billing")
       ?? statuses.find(s => ["Ready for Billing", "Ready to invoice"].includes(s.name));
     const target = action === "void" || action === "supplement" ? ready
-      : action === "issue" && live.length && live.every(i => i.status === "issued")
+      : action === "deliver" && live.length && live.every(i => i.status === "issued" && i.deliveryState === "sent")
         ? invoiceJobCompletionTarget(statuses, job.currentStatusId) : undefined;
     const lifecycle = target && (action === "void" || action === "supplement" || current?.statusKey === "ready_for_billing" || current?.statusKey === "invoicing"
       || current?.name === "Ready for Billing" || current?.name === "Ready to invoice");
@@ -39,8 +39,8 @@ export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, ac
     if (lifecycle && target.id !== job.currentStatusId && (actorId || invoice.issuedById || job.createdById)) {
       await tx.insert(ticketStatusHistory).values({ ticketId: job.id, fromStatusId: job.currentStatusId, toStatusId: target.id,
         changedById: (actorId || invoice.issuedById || job.createdById)!, notes: action === "supplement" ? "Returned to Ready to invoice: supplemental draft created" : action === "void"
-          ? "Returned to Ready to invoice: invoice voided" : "Auto-advanced: every live invoice issued" });
-      if (action === "issue") await tx.update(ticketNotifications).set({ isRead: true }).where(and(
+          ? "Returned to Ready to invoice: invoice voided" : "Auto-advanced: every live invoice issued and sent" });
+      if (action === "deliver") await tx.update(ticketNotifications).set({ isRead: true }).where(and(
         eq(ticketNotifications.ticketId, job.id), eq(ticketNotifications.isRead, false),
         inArray(ticketNotifications.type, ["overdue", "due_today", "due_tomorrow"])));
     }

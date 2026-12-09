@@ -85,9 +85,9 @@ import { RfpContracts } from "@/components/contracts/RfpContracts";
 import { RfpLostDialog } from "@/components/tickets/RfpLostDialog";
 import { RfpOnboardingChecklist } from "@/components/tickets/RfpOnboardingChecklist";
 import { TicketEstimatePanel } from "@/components/estimates/TicketEstimatePanel";
-import { EditQuotedPriceField, TicketInvoicingCard } from "@/components/invoices/TicketInvoicing";
+import { EditQuotedPriceField, TicketInvoicingCard, TicketInvoiceGuidedCard, guidedInvoiceStep } from "@/components/invoices/TicketInvoicing";
 import { centsToInput, dollarsToCents, useInvoiceCenterFeature } from "@/lib/invoices";
-import { invalidateInvoiceSources } from "@/lib/invoiceSources";
+import { invalidateInvoiceSources, useInvoiceSourcePanel } from "@/lib/invoiceSources";
 import { canViewBilling } from "@/lib/billing";
 import { WORK_TYPE_CATALOG } from "@shared/workTypeCatalog";
 import { format, formatDistanceToNow } from "date-fns";
@@ -245,6 +245,15 @@ export default function TicketDetail() {
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const invoiceCenter = useInvoiceCenterFeature(currentUser?.activeCompanyId, currentUser?.id, !!currentUser && canViewBilling(currentUser));
+  const ticketInvoicePanel = useInvoiceSourcePanel(
+    currentUser?.activeCompanyId ?? "",
+    currentUser?.id ?? "",
+    "ticket",
+    ticketId ?? "",
+    !!ticketId && invoiceCenter.enabled,
+  );
+  const livePrInvoice =
+    ticketInvoicePanel.data?.invoices.find((i) => i.status === "draft" || i.status === "issued") ?? null;
   
   const [showStatusDialog, setShowStatusDialog] = useState(false);
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
@@ -538,6 +547,31 @@ export default function TicketDetail() {
     },
     onError: (error: Error) => {
       toast({ title: "Failed to create invoice ticket", description: error.message, variant: "destructive" });
+    },
+  });
+
+  const startInvoiceMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", `/api/tickets/${ticketId}/start-invoice`, {}, {
+        headers: currentUser?.activeCompanyId ? { "X-Company-Id": currentUser.activeCompanyId } : undefined,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "details"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "work"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/tickets"] });
+      if (currentUser?.activeCompanyId && currentUser?.id) {
+        invalidateInvoiceSources(currentUser.activeCompanyId, currentUser.id);
+      }
+      toast({ title: t("ticketInvoice.startedToast") });
+    },
+    onError: (error: Error) => {
+      toast({
+        title: t("ticketInvoice.startFailed"),
+        description: extractApiErrorMessage(error) ?? error.message,
+        variant: "destructive",
+      });
     },
   });
 
@@ -1820,6 +1854,9 @@ export default function TicketDetail() {
               </div>
             );
           })()}
+          {livePrInvoice && (
+            <TicketInvoiceGuidedCard ticketId={ticket.id} invoiceId={livePrInvoice.id} />
+          )}
         <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_380px] xl:grid-cols-[minmax(0,1fr)_420px]">
           <div className="min-w-0 space-y-4">
           {/* Service Request Type for RFP tickets */}
@@ -2088,12 +2125,14 @@ export default function TicketDetail() {
 
           {ticketType?.typeKey === "rfp_request" && <RfpContracts ticketId={ticket.id} statuses={statuses} statusId={ticket.currentStatusId} />}
           <TicketEstimatePanel ticket={ticket} ticketType={ticketType} statuses={statuses} />
-          <TicketInvoicingCard ticket={ticket} editable={!!isAdminOrOffice}
-            waitingForDraft={(isSeededStatus(currentStatus, "ready_for_billing") || currentStatus?.statusKey === "invoicing"
-              || (!currentStatus?.statusKey && currentStatus?.name === "Invoicing"))
-              && !linkedTickets.some(l => l.link.linkType === "invoice_for" && l.relationship === "source")}
-            quoteEligible={isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
-              (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")))} />
+          {!livePrInvoice && (
+            <TicketInvoicingCard ticket={ticket} editable={!!isAdminOrOffice}
+              waitingForDraft={(isSeededStatus(currentStatus, "ready_for_billing") || currentStatus?.statusKey === "invoicing"
+                || (!currentStatus?.statusKey && currentStatus?.name === "Invoicing"))
+                && !linkedTickets.some(l => l.link.linkType === "invoice_for" && l.relationship === "source")}
+              quoteEligible={isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
+                (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")))} />
+          )}
 
           {showProposals && (() => {
             if (proposalsLoading) return <div className="h-9 animate-pulse rounded-md bg-muted" />;
@@ -3029,7 +3068,23 @@ export default function TicketDetail() {
       {skipScope === scope && skipDestination && <SkipSchedulingDialog key={scope}
         ticketId={ticket.id} destination={skipDestination.name} onClose={() => setSkipScope(null)} />}
 
-      {nextStatus && !schedulingFooter && !isComplete && !isAwaitingInvoiceCompletion && (
+      {livePrInvoice && !isComplete && !isAwaitingInvoiceCompletion && (
+        <div
+          className="fixed bottom-0 left-0 right-0 z-10 border-t bg-background p-4 md:left-64"
+          data-testid="ticket-invoice-footer-progress"
+        >
+          <p className="text-center text-sm text-muted-foreground">
+            {t("ticketInvoice.footerProgress", {
+              step: guidedInvoiceStep({
+                status: livePrInvoice.status,
+                deliveryState: livePrInvoice.deliveryState ?? "not_sent",
+              }),
+            })}
+          </p>
+        </div>
+      )}
+
+      {nextStatus && !schedulingFooter && !isComplete && !isAwaitingInvoiceCompletion && !livePrInvoice && (
         <div className="fixed bottom-0 left-0 right-0 p-4 bg-background border-t md:left-64">
           {isAtReadyToSchedule && !isDelegated && canDelegate ? (
             <div className="flex gap-2">
@@ -3102,6 +3157,22 @@ export default function TicketDetail() {
                 >
                   {t("recordWork.titleRecord")}
                   <ChevronRight className="w-5 h-5" />
+                </Button>
+              ) : canRecordWork && invoiceCenter.enabled && (currentStatus?.statusKey === "work_completed" || (!currentStatus?.statusKey && currentStatus?.name === "Work Completed")) && !isSeededTicketType(ticketType, "invoice") && ticket.billingBehavior !== "no_invoice" && (ticket.billingBehavior === "invoice_required" || (isSeededTicketType(ticketType, "project") && ticket.workType !== "estimate_request")) ? (
+                <Button
+                  className="flex-1 h-12 text-base gap-2"
+                  onClick={() => startInvoiceMutation.mutate()}
+                  disabled={startInvoiceMutation.isPending}
+                  data-testid="button-start-invoice"
+                >
+                  {startInvoiceMutation.isPending ? (
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                  ) : (
+                    <>
+                      {t("ticketInvoice.startInvoice")}
+                      <ChevronRight className="w-5 h-5" />
+                    </>
+                  )}
                 </Button>
               ) : <Button
                 className="flex-1 h-12 text-base gap-2" 
@@ -3851,6 +3922,14 @@ export default function TicketDetail() {
           mode={recordWorkMode ?? "edit"}
           workData={ticketWork}
           completionPhotoUrls={completionPhotoUrls}
+          startInvoiceOnSave={
+            invoiceCenter.enabled &&
+            !livePrInvoice &&
+            !isSeededTicketType(ticketType, "invoice") &&
+            ticket.billingBehavior !== "no_invoice" &&
+            (ticket.billingBehavior === "invoice_required" ||
+              (isSeededTicketType(ticketType, "project") && ticket.workType !== "estimate_request"))
+          }
         />
       )}
 

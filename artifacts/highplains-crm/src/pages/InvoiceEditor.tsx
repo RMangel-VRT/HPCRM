@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { SupplementalContext } from "@/components/invoices/InvoiceChangeOrders";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Redirect, useLocation, useParams } from "wouter";
+import { Link, Redirect, useLocation, useParams, useSearch } from "wouter";
 import { ArrowLeft, Ban, FileText, RefreshCw, Send, Upload, XCircle } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
@@ -67,6 +67,8 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
   const { t } = useTranslation();
   const { toast } = useToast();
   const [, navigate] = useLocation();
+  const search = useSearch();
+  const fromTicketId = new URLSearchParams(search).get("fromTicket")?.trim() || null;
   const sameCompany = useCompanyGuard(companyId);
   const [pdfOpen, setPdfOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -144,9 +146,21 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
   return (
     <div className="space-y-4" data-testid="page-invoice-editor" aria-busy={busy > 0 || undefined}>
       <header className="space-y-2">
-        <Link href={INVOICING_DRAFTS_PATH} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" data-testid="link-back-drafts">
-          <ArrowLeft className="h-3.5 w-3.5" />{t("invoiceCenter.backToDrafts")}
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          {fromTicketId && (
+            <Link
+              href={`/dashboard/tickets/${encodeURIComponent(fromTicketId)}`}
+              className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              data-testid="link-back-to-ticket"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              {t("invoiceCenter.backToTicket")}
+            </Link>
+          )}
+          <Link href={INVOICING_DRAFTS_PATH} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" data-testid="link-back-drafts">
+            <ArrowLeft className="h-3.5 w-3.5" />{t("invoiceCenter.backToDrafts")}
+          </Link>
+        </div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-[1_1_36rem] space-y-1">
             <div className="flex flex-wrap items-center gap-2 text-sm">
