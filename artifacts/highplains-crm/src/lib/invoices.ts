@@ -179,6 +179,8 @@ export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix
   if (code === "INVOICE_CENTER_DISABLED") return t("invoiceCenter.errors.disabled");
   if (code === "CUSTOMER_NOT_FOUND") return t("invoiceCenter.errors.customerNotFound");
   if (code === "CUSTOMER_CHANGE_REQUIRES_EMPTY_INVOICE") return t("invoiceCenter.errors.customerLocked");
+  if (code === "LEGACY_INVOICE_ALREADY_FINAL") return t("invoiceCenter.legacyMove.alreadyFinal");
+  if (code === "PARENT_HAS_LIVE_INVOICE") return t("invoiceCenter.legacyMove.parentHasInvoice");
   if (code && SEND_ERROR_CODES.has(code)) return t(`invoiceCenter.errors.send.${code}`);
   if (code && PUSH_ERROR_CODES.has(code)) return t(`invoiceCenter.errors.push.${code}`);
   if (status === 409) return t("invoiceCenter.errors.conflict");
@@ -233,6 +235,17 @@ export function firstProblemKey(problems: InvoiceReadinessProblem[]): string | n
   const p = problems[0];
   if (!p) return null;
   return `invoiceCenter.problemShort.${p.code}`;
+}
+
+export interface MoveLegacyInvoiceResult {
+  invoice: InvoiceDetailDto;
+  invoiceNumber: string;
+  legacyTicketId: string;
+  parentTicketId: string | null;
+}
+
+export function moveLegacyInvoiceToCenter(companyId: string, ticketId: string): Promise<MoveLegacyInvoiceResult> {
+  return invoiceSend<MoveLegacyInvoiceResult>("POST", `/api/tickets/${encodeURIComponent(ticketId)}/move-to-invoice-center`, companyId, {});
 }
 
 export type { InvoiceDetailDto, InvoiceEventDto, InvoiceListItemDto };

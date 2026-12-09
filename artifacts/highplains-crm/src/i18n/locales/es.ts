@@ -1313,6 +1313,15 @@ const es = {
       mismatch: "Esta factura suplementaria es de {{actual}} y la orden de cambio es de {{expected}}",
       reviewRequired: "Revisar los totales de la factura suplementaria y de la orden de cambio",
     },
+    legacyMove: {
+      banner: "Ticket de factura de estilo anterior. Muévalo al Centro de facturas para preparar, enviar a QuickBooks y enviar la factura desde el CRM.",
+      button: "Mover al Centro de facturas",
+      moving: "Moviendo…",
+      movedToast: "Movido al Centro de facturas como {{number}}",
+      failedTitle: "No se pudo mover al Centro de facturas",
+      alreadyFinal: "Este ticket de factura ya está cerrado.",
+      parentHasInvoice: "El trabajo vinculado ya tiene una factura activa en el Centro de facturas.",
+    },
     ic8: {
       sourceLineKept: "Línea de origen: edítela, o cancele el borrador para liberar el trabajo.",
       groupedSections: "agrupadas por sección del presupuesto, como en el PDF", additionalWork: "Trabajo adicional", pickSection: "Agregar la línea a la sección",

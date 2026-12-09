@@ -1312,6 +1312,15 @@ const en = {
       mismatch: "This supplemental is {{actual}} and the change order is {{expected}}",
       reviewRequired: "Review the supplemental and change-order totals",
     },
+    legacyMove: {
+      banner: "Old-style invoice ticket. Move it to the Invoice Center to build, push and send the invoice from the CRM.",
+      button: "Move to Invoice Center",
+      moving: "Moving…",
+      movedToast: "Moved to Invoice Center as {{number}}",
+      failedTitle: "Couldn't move to Invoice Center",
+      alreadyFinal: "This invoice ticket is already closed.",
+      parentHasInvoice: "The linked job already has a live invoice in the Invoice Center.",
+    },
     ic8: {
       sourceLineKept: "Source line: edit it, or cancel the draft to release the job.",
       groupedSections: "grouped by estimate section, as on the PDF", additionalWork: "Additional work", pickSection: "Add the line to section",

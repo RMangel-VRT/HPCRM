@@ -86,7 +86,17 @@ import { RfpLostDialog } from "@/components/tickets/RfpLostDialog";
 import { RfpOnboardingChecklist } from "@/components/tickets/RfpOnboardingChecklist";
 import { TicketEstimatePanel } from "@/components/estimates/TicketEstimatePanel";
 import { EditQuotedPriceField, TicketInvoicingCard, TicketInvoiceGuidedCard, guidedInvoiceStep } from "@/components/invoices/TicketInvoicing";
-import { centsToInput, dollarsToCents, useInvoiceCenterFeature } from "@/lib/invoices";
+import {
+  centsToInput,
+  dollarsToCents,
+  invoiceEditorPath,
+  invoiceErrorMessage,
+  invoiceKeys,
+  moveLegacyInvoiceToCenter,
+  storeInvoiceDetail,
+  useCompanyGuard,
+  useInvoiceCenterFeature,
+} from "@/lib/invoices";
 import { invalidateInvoiceSources, useInvoiceSourcePanel } from "@/lib/invoiceSources";
 import { canViewBilling } from "@/lib/billing";
 import { WORK_TYPE_CATALOG } from "@shared/workTypeCatalog";
@@ -355,6 +365,43 @@ export default function TicketDetail() {
 
   // Navigation for redirects
   const [, setLocation] = useLocation();
+  const sameInvoiceCompany = useCompanyGuard(currentUser?.activeCompanyId ?? "");
+
+  const moveLegacyInvoiceMutation = useMutation({
+    mutationFn: async () => {
+      const captured = currentUser?.activeCompanyId ?? "";
+      return { result: await moveLegacyInvoiceToCenter(captured, ticketId!), captured };
+    },
+    onSuccess: ({ result, captured }) => {
+      if (!sameInvoiceCompany(captured)) return;
+      const uid = currentUser?.id ?? "";
+      if (captured && uid) {
+        storeInvoiceDetail(captured, uid, result.invoice);
+        invalidateInvoiceSources(captured, uid);
+        queryClient.invalidateQueries({ queryKey: invoiceKeys.all(captured, uid) });
+      }
+      for (const key of ["/api/pending-invoices", "/api/tickets/my", "/api/tickets", "/api/dashboard/sections"]) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+      queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId] });
+      if (result.parentTicketId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/tickets", result.parentTicketId] });
+      }
+      toast({ title: t("invoiceCenter.legacyMove.movedToast", { number: result.invoiceNumber }) });
+      if (result.parentTicketId) {
+        setLocation(`/dashboard/tickets/${encodeURIComponent(result.parentTicketId)}`);
+      } else {
+        setLocation(invoiceEditorPath(result.invoice.id));
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: t("invoiceCenter.legacyMove.failedTitle"),
+        description: invoiceErrorMessage(error, t),
+        variant: "destructive",
+      });
+    },
+  });
   
   // Check if current user can reassign or delegate tickets (admin, office, or super admin)
   const canReassign = currentUser?.accessRole === "admin" || currentUser?.isSuperAdminBool;
@@ -1826,6 +1873,28 @@ export default function TicketDetail() {
 
       {activeTab === "overview" && (
         <div className="space-y-4">
+          {!!currentUser && canViewBilling(currentUser) && invoiceCenter.enabled && isSeededTicketType(ticketType, "invoice") && currentStatus?.isFinal !== "true" && !ticket.completedAt && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300/70 bg-amber-50/70 px-4 py-3 dark:border-amber-800/60 dark:bg-amber-950/30"
+              data-testid="banner-legacy-invoice-move"
+            >
+              <div className="flex items-start gap-2.5 text-sm">
+                <Receipt className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-400" />
+                <p className="text-foreground">{t("invoiceCenter.legacyMove.banner")}</p>
+              </div>
+              <Button
+                size="sm"
+                disabled={moveLegacyInvoiceMutation.isPending}
+                onClick={() => moveLegacyInvoiceMutation.mutate()}
+                data-testid="button-move-to-invoice-center"
+              >
+                {moveLegacyInvoiceMutation.isPending && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                {moveLegacyInvoiceMutation.isPending
+                  ? t("invoiceCenter.legacyMove.moving")
+                  : t("invoiceCenter.legacyMove.button")}
+              </Button>
+            </div>
+          )}
           {(() => {
             const overviewStatuses = getFilteredWorkflowStatuses(sortedStatuses, {
               isRfp,

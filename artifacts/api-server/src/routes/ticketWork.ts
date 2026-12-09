@@ -7,6 +7,7 @@ import { ContractCenterError } from "../lib/contractCenterService";
 import { logger } from "../lib/logger";
 import { VisitError } from "../lib/visitLocks";
 import { InvoiceError } from "../services/invoiceErrors";
+import { moveLegacyInvoiceTicket } from "../services/invoiceFeeders";
 import { getTicketWork, putTicketWork, startTicketInvoice, TicketWorkError } from "../services/ticketWork";
 
 function fail(res: Response, error: unknown) {
@@ -98,6 +99,27 @@ export function registerTicketWorkRoutes(app: Express): void {
     try {
       const invoice = await startTicketInvoice(user.activeCompanyId, user, String(req.params.id));
       res.json(invoice);
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  app.post("/api/tickets/:id/move-to-invoice-center", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    if (!req.isAuthenticated?.()) {
+      res.status(401).json({ error: "NOT_AUTHENTICATED", message: "Not authenticated" });
+      return;
+    }
+    const user = req.user as UserWithContext;
+    if (!user.activeCompanyId || !canSeeBilling(user)) {
+      res.status(403).json({ error: "ACCESS_DENIED", message: "Access denied" });
+      return;
+    }
+    if (!matchesCapturedCompany(req, res, user.activeCompanyId)) return;
+
+    try {
+      const result = await moveLegacyInvoiceTicket(user.activeCompanyId, user.id, String(req.params.id));
+      res.json(result);
     } catch (error) {
       fail(res, error);
     }

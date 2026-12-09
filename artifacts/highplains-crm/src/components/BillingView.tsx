@@ -20,6 +20,11 @@ import {
   canViewBilling, groupByProperty, pendingInvoicesKey, readGroupPref, sortPendingInvoices, writeGroupPref,
   type PendingInvoice, type PendingScope, type PendingView,
 } from "@/lib/billing";
+import {
+  invoiceEditorPath, invoiceErrorMessage, invoiceKeys, moveLegacyInvoiceToCenter,
+  storeInvoiceDetail, useCompanyGuard, useInvoiceCenterFeature,
+} from "@/lib/invoices";
+import { invalidateInvoiceSources } from "@/lib/invoiceSources";
 
 interface Props {
   role?: string | null;
@@ -67,6 +72,9 @@ function BillingViewInner({
   const [, navigate] = useLocation();
   const { toast } = useToast();
   const allowed = canViewBilling({ activeRole: role, activeTags });
+  const sameCompany = useCompanyGuard(companyId ?? "");
+  const invoiceCenterFeature = useInvoiceCenterFeature(companyId, userId, allowed && !legacyInvoicesOnly);
+  const canMoveToInvoiceCenter = legacyInvoicesOnly || invoiceCenterFeature.enabled;
   const [view, setView] = useState<PendingView>("waiting");
   const [grouped, setGrouped] = useState(() => readGroupPref(userId));
   const [invoiceTarget, setInvoiceTarget] = useState<PendingInvoice | null>(null);
@@ -117,7 +125,38 @@ function BillingViewInner({
     for (const key of ["/api/pending-invoices", "/api/tickets/my", "/api/tickets", "/api/dashboard/sections"]) {
       queryClient.invalidateQueries({ queryKey: [key] });
     }
+    if (companyId && userId) {
+      queryClient.invalidateQueries({ queryKey: invoiceKeys.all(companyId, userId) });
+      invalidateInvoiceSources(companyId, userId);
+    }
   };
+
+  const moveToInvoiceCenter = useMutation({
+    mutationFn: async (row: PendingInvoice) => {
+      const captured = companyId ?? "";
+      return { result: await moveLegacyInvoiceToCenter(captured, row.id), captured };
+    },
+    onSuccess: ({ result, captured }) => {
+      if (!sameCompany(captured)) return;
+      if (captured && userId) {
+        storeInvoiceDetail(captured, userId, result.invoice);
+      }
+      refreshAll();
+      toast({ title: t("invoiceCenter.legacyMove.movedToast", { number: result.invoiceNumber }) });
+      if (result.parentTicketId) {
+        navigate(ticketDetailHref(result.parentTicketId));
+      } else {
+        navigate(invoiceEditorPath(result.invoice.id));
+      }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: t("invoiceCenter.legacyMove.failedTitle"),
+        description: invoiceErrorMessage(error, t),
+        variant: "destructive",
+      });
+    },
+  });
 
   const markInvoiced = useMutation({
     mutationFn: async ({ row, number }: { row: PendingInvoice; number: string }) => {
@@ -179,8 +218,9 @@ function BillingViewInner({
     const src = r.sourceTicket;
     const stranded = r.kind === "stranded";
     const old = (r.ageDays ?? 0) >= 5;
+    const moving = moveToInvoiceCenter.isPending && moveToInvoiceCenter.variables?.id === r.id;
     const busy = (markInvoiced.isPending && markInvoiced.variables?.row.id === r.id) ||
-      (createInvoice.isPending && createInvoice.variables?.id === r.id);
+      (createInvoice.isPending && createInvoice.variables?.id === r.id) || moving;
     return (
       <tr key={`${r.kind ?? "invoice"}-${r.id}`}
         className={`border-t transition-colors ${recent ? "" : "cursor-pointer"} ${stranded ? "bg-amber-50/70 dark:bg-amber-950/20 hover:bg-amber-100/70 dark:hover:bg-amber-950/30" : "hover:bg-muted/40"}`}
@@ -228,11 +268,19 @@ function BillingViewInner({
                 {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Create invoice"}
               </Button>
             ) : (
-              <Button size="sm" disabled={busy || !invoicedStatusId}
-                onClick={() => { setInvoiceNumber(""); setInvoiceTarget(r); }}
-                data-testid={`button-mark-invoiced-${r.id}`}>
-                {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Mark invoiced"}
-              </Button>
+              <div className="inline-flex items-center justify-end gap-2">
+                {canMoveToInvoiceCenter && (
+                  <Button size="sm" disabled={busy} onClick={() => moveToInvoiceCenter.mutate(r)}
+                    data-testid={`button-move-to-invoice-center-${r.id}`}>
+                    {moving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : t("invoiceCenter.legacyMove.button")}
+                  </Button>
+                )}
+                <Button size="sm" variant={canMoveToInvoiceCenter ? "outline" : "default"} disabled={busy || !invoicedStatusId}
+                  onClick={() => { setInvoiceNumber(""); setInvoiceTarget(r); }}
+                  data-testid={`button-mark-invoiced-${r.id}`}>
+                  {busy && !moving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Mark invoiced"}
+                </Button>
+              </div>
             )}
           </td>
         )}

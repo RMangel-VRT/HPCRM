@@ -20,6 +20,7 @@ describe("rendered Billing header", () => {
     expect(html).toContain("1 charge waiting");
     expect(html).toContain("Existing Invoice ticket");
     expect(html).not.toContain("Already drafted job");
+    expect(html).toContain("button-move-to-invoice-center-legacy");
     expect(html).toContain("button-mark-invoiced-legacy");
   });
   it("uses source display metadata, leaving the raw source identity intact", () => {

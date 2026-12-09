@@ -1,13 +1,14 @@
 import { and, eq, asc, isNull, sql, or, inArray } from "drizzle-orm";
-import { tickets, ticketTypes, ticketTypeStatuses, ticketLinks, ticketWorkLines, campaignItems, users,
+import { tickets, ticketTypes, ticketTypeStatuses, ticketTypeFields, ticketFieldValues, ticketLinks, ticketStatusHistory, ticketNotifications, ticketWorkLines, campaignItems, users,
   estimates, estimateVersions, estimateLines, estimateSections, invoices, invoiceLines, invoiceNumberSequences, invoiceEvents,
   type EstimateVersion, type Ticket, type TicketWorkLine } from "@workspace/db";
-import { type WaitingInvoiceJobDto, type InvoiceCategory } from "@workspace/db/invoice-contracts";
+import { formatInvoiceNumber, type WaitingInvoiceJobDto, type InvoiceCategory } from "@workspace/db/invoice-contracts";
 import { basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { db, type AppTransaction } from "../db";
 import { lockVisitCompany, lockVisitTickets } from "../lib/visitLocks";
+import { assertSchedulingGate } from "../lib/schedulingTransition";
 import { isInvoiceEligibleType } from "../lib/rfbInvoiceAutoCreate";
-import { isSeededTicketType } from "../shared/ticketCapabilities";
+import { findSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { isInvoiceCenterEnabled } from "./invoiceFeature";
 import { acceptedJobEstimate, invoiceJobIds, jobInvoiceLinks } from "./invoiceJobSources";
@@ -122,13 +123,48 @@ export function frozenInvoiceDiscount(version: EstimateVersion, kind: "labor" | 
     label: amount && amount > 0 ? `${label}${setting === "percent" && value != null ? ` (${basisPointsToPercentString(value)}%)` : ""}` : null };
 }
 
+/** Returns target legacy Invoice ticket IDs linked from `ticketId` that have not been moved to the Invoice Center. */
+export async function findUnmovedLegacyInvoiceTargets(
+  tx: AppTransaction | typeof db,
+  companyId: string,
+  ticketId: string,
+  allowLegacyTicketId?: string,
+): Promise<string[]> {
+  const links = await tx
+    .select({ targetTicketId: ticketLinks.targetTicketId })
+    .from(ticketLinks)
+    .where(and(eq(ticketLinks.sourceTicketId, ticketId), eq(ticketLinks.linkType, "invoice_for")));
+  const targetIds = [...new Set(links.map(l => l.targetTicketId))].filter(id => id !== allowLegacyTicketId);
+  if (!targetIds.length) return [];
+  const movedEvents = await tx
+    .select({ legacyTicketId: sql<string>`${invoiceEvents.detail}->>'legacyTicketId'` })
+    .from(invoiceEvents)
+    .where(and(
+      eq(invoiceEvents.companyId, companyId),
+      eq(invoiceEvents.kind, "legacy_ticket_moved"),
+      inArray(sql`${invoiceEvents.detail}->>'legacyTicketId'`, targetIds),
+    ));
+  const movedSet = new Set(movedEvents.map(e => e.legacyTicketId).filter(Boolean));
+  return targetIds.filter(id => !movedSet.has(id));
+}
+
+function parseCurrencyFieldToCents(raw: string | null | undefined): number | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/[$,\s]/g, "");
+  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) return null;
+  const [whole, frac = ""] = cleaned.split(".");
+  const cents = BigInt(whole) * 100n + BigInt(frac.padEnd(2, "0"));
+  if (cents <= 0n || cents > 2_147_483_647n) return null;
+  return Number(cents);
+}
+
 /** Creates or returns the live PR invoice draft for a job inside a caller transaction. */
 export async function createDraftFromJobInTx(
   tx: AppTransaction,
   companyId: string,
   ticketId: string,
   actorId: string | null,
-  opts?: { locksHeld?: boolean },
+  opts?: { locksHeld?: boolean; allowLegacyTicketId?: string },
 ): Promise<string> {
   if (!opts?.locksHeld) {
     await lockVisitCompany(tx, companyId);
@@ -141,8 +177,8 @@ export async function createDraftFromJobInTx(
     throw new InvoiceError(422, "JOB_NOT_BILLABLE");
   const previous = (await jobInvoiceLinks(tx, companyId, ticketId)).find(i => i.status === "draft" || i.status === "issued");
   if (previous) return previous.id;
-  const legacy = await tx.select().from(ticketLinks).where(and(eq(ticketLinks.sourceTicketId, ticketId), eq(ticketLinks.linkType, "invoice_for")));
-  if (legacy.length) throw new InvoiceError(409, "LEGACY_INVOICE_EXISTS");
+  const unmovedLegacy = await findUnmovedLegacyInvoiceTargets(tx, companyId, ticketId, opts?.allowLegacyTicketId);
+  if (unmovedLegacy.length) throw new InvoiceError(409, "LEGACY_INVOICE_EXISTS");
   const [status] = await tx.select().from(ticketTypeStatuses).where(and(eq(ticketTypeStatuses.id, job.currentStatusId), eq(ticketTypeStatuses.ticketTypeId, job.ticketTypeId)));
   if (status?.statusKey !== "ready_for_billing" && !((status?.statusKey === "invoicing" || (status?.statusKey == null && status?.name === "Invoicing")) && isInvoiceEligibleType(type))
     && !(status?.statusKey == null && ["Ready for Billing", "Ready to invoice"].includes(status?.name ?? "")))
@@ -283,9 +319,246 @@ export async function waitingInvoiceJobs(companyId: string): Promise<WaitingInvo
   for (const { job, type, customerName } of rows) {
     if (isSeededTicketType(type, "invoice") || job.billingBehavior === "no_invoice"
       || !(job.billingBehavior === "invoice_required" || isInvoiceEligibleType(type))) continue;
-    const legacy = await db.select({ id: ticketLinks.id }).from(ticketLinks).where(and(eq(ticketLinks.sourceTicketId, job.id), eq(ticketLinks.linkType, "invoice_for"))).limit(1);
-    if (legacy.length || (await jobInvoiceLinks(db, companyId, job.id)).some(i => ["draft", "issued"].includes(i.status))) continue;
+    const unmovedLegacy = await findUnmovedLegacyInvoiceTargets(db, companyId, job.id);
+    if (unmovedLegacy.length || (await jobInvoiceLinks(db, companyId, job.id)).some(i => ["draft", "issued"].includes(i.status))) continue;
     output.push({ id: job.id, title: job.title, customerName, typeName: type.name });
   }
   return output;
+}
+
+/** Atomically moves an open legacy Invoice-type ticket into the Invoice Center as a PR draft. */
+export async function moveLegacyInvoiceTicket(
+  companyId: string,
+  actorId: string,
+  legacyTicketId: string,
+) {
+  if (!await isInvoiceCenterEnabled(companyId)) {
+    throw new InvoiceError(404, "INVOICE_CENTER_DISABLED");
+  }
+  const outcome = await db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
+    const parentLinks = await tx
+      .select({ sourceTicketId: ticketLinks.sourceTicketId })
+      .from(ticketLinks)
+      .innerJoin(tickets, and(eq(tickets.id, ticketLinks.sourceTicketId), eq(tickets.companyId, companyId)))
+      .where(and(eq(ticketLinks.targetTicketId, legacyTicketId), eq(ticketLinks.linkType, "invoice_for")));
+    const parentTicketIdFromLink = parentLinks[0]?.sourceTicketId ?? null;
+    const lockIds = parentTicketIdFromLink ? [legacyTicketId, parentTicketIdFromLink] : [legacyTicketId];
+    const lockedTickets = await lockVisitTickets(tx, companyId, lockIds);
+    const legacyTicket = lockedTickets.find(t => t.id === legacyTicketId);
+    if (!legacyTicket) throw new InvoiceError(404, "TICKET_NOT_FOUND");
+
+    const [legacyType] = await tx
+      .select()
+      .from(ticketTypes)
+      .where(and(eq(ticketTypes.id, legacyTicket.ticketTypeId), eq(ticketTypes.companyId, companyId)));
+    if (!isSeededTicketType(legacyType, "invoice")) {
+      throw new InvoiceError(422, "NOT_LEGACY_INVOICE_TICKET");
+    }
+
+    const legacyStatuses = await tx
+      .select()
+      .from(ticketTypeStatuses)
+      .where(eq(ticketTypeStatuses.ticketTypeId, legacyTicket.ticketTypeId));
+    const currentLegacyStatus = legacyStatuses.find(s => s.id === legacyTicket.currentStatusId);
+    if (currentLegacyStatus?.isFinal === "true" || legacyTicket.completedAt != null) {
+      throw new InvoiceError(409, "LEGACY_INVOICE_ALREADY_FINAL");
+    }
+    const invoicedStatus = findSeededStatus(legacyStatuses, "invoiced")
+      ?? legacyStatuses.find(s => s.isFinal === "true");
+    if (!invoicedStatus) {
+      throw new InvoiceError(409, "INVOICED_STATUS_MISSING");
+    }
+
+    const parentTicket = parentTicketIdFromLink
+      ? lockedTickets.find(t => t.id === parentTicketIdFromLink) ?? null
+      : null;
+
+    let invoiceId: string;
+    if (parentTicket) {
+      const existingLive = (await jobInvoiceLinks(tx, companyId, parentTicket.id))
+        .find(i => i.status === "draft" || i.status === "issued");
+      if (existingLive) {
+        throw new InvoiceError(409, "PARENT_HAS_LIVE_INVOICE");
+      }
+
+      const [parentType] = await tx
+        .select()
+        .from(ticketTypes)
+        .where(and(eq(ticketTypes.id, parentTicket.ticketTypeId), eq(ticketTypes.companyId, companyId)));
+      const parentStatuses = await tx
+        .select()
+        .from(ticketTypeStatuses)
+        .where(eq(ticketTypeStatuses.ticketTypeId, parentTicket.ticketTypeId));
+      const parentCurrentStatus = parentStatuses.find(s => s.id === parentTicket.currentStatusId);
+      const parentReadyStatus = findSeededStatus(parentStatuses, "ready_for_billing")
+        ?? parentStatuses.find(s => ["Ready for Billing", "Ready to invoice"].includes(s.name));
+      const parentAlreadyReady = parentCurrentStatus?.statusKey === "ready_for_billing"
+        || (parentCurrentStatus?.statusKey == null && ["Ready for Billing", "Ready to invoice"].includes(parentCurrentStatus?.name ?? ""))
+        || ((parentCurrentStatus?.statusKey === "invoicing" || (parentCurrentStatus?.statusKey == null && parentCurrentStatus?.name === "Invoicing"))
+          && isInvoiceEligibleType(parentType) && parentCurrentStatus?.isFinal !== "true");
+
+      if (!parentAlreadyReady && parentReadyStatus && parentCurrentStatus?.isFinal !== "true") {
+        await assertSchedulingGate(tx, parentTicket, parentType, parentStatuses, parentReadyStatus.id);
+        const moveParentAt = new Date();
+        await tx
+          .update(tickets)
+          .set({ currentStatusId: parentReadyStatus.id, updatedAt: moveParentAt })
+          .where(and(eq(tickets.id, parentTicket.id), eq(tickets.companyId, companyId)));
+        await tx.insert(ticketStatusHistory).values({
+          ticketId: parentTicket.id,
+          fromStatusId: parentTicket.currentStatusId,
+          toStatusId: parentReadyStatus.id,
+          changedById: actorId,
+          notes: "Moved to Ready to invoice: legacy invoice moved to Invoice Center",
+          createdAt: moveParentAt,
+        });
+      }
+
+      invoiceId = await createDraftFromJobInTx(tx, companyId, parentTicket.id, actorId, {
+        locksHeld: true,
+        allowLegacyTicketId: legacyTicket.id,
+      });
+    } else {
+      if (!legacyTicket.customerId) throw new InvoiceError(422, "CUSTOMER_NOT_FOUND");
+      const legacyFields = await tx
+        .select()
+        .from(ticketTypeFields)
+        .where(eq(ticketTypeFields.ticketTypeId, legacyTicket.ticketTypeId));
+      const amountField = legacyFields.find(f => f.fieldKey === "invoice_amount")
+        ?? legacyFields.find(f => f.fieldLabel.trim().toLowerCase() === "invoice amount");
+      let amountCents: number | null = null;
+      if (amountField) {
+        const [fv] = await tx
+          .select({ value: ticketFieldValues.value })
+          .from(ticketFieldValues)
+          .where(and(eq(ticketFieldValues.ticketId, legacyTicket.id), eq(ticketFieldValues.fieldId, amountField.id)));
+        amountCents = parseCurrencyFieldToCents(fv?.value);
+      }
+
+      const [counter] = await tx.insert(invoiceNumberSequences).values({ companyId, prefix: "PR", nextValue: 1001 })
+        .onConflictDoUpdate({
+          target: [invoiceNumberSequences.companyId, invoiceNumberSequences.prefix],
+          set: { nextValue: sql`${invoiceNumberSequences.nextValue} + 1` },
+        }).returning();
+      const [created] = await tx.insert(invoices).values({
+        companyId,
+        customerId: legacyTicket.customerId,
+        invoicePrefix: "PR",
+        invoiceSeq: counter.nextValue,
+        kind: "standalone",
+        title: legacyTicket.title,
+        createdById: actorId,
+        sourceSummary: `Legacy invoice · ${legacyTicket.title}`,
+        memo: legacyTicket.description?.trim() ? legacyTicket.description.trim() : null,
+      }).returning();
+      await mutateDraft(companyId, created.id, async ({ tx: draftTx }) => {
+        await draftTx.insert(invoiceLines).values({
+          companyId,
+          invoiceId: created.id,
+          displayOrder: 0,
+          category: "landscape_labor",
+          description: legacyTicket.title,
+          quantity: amountCents == null ? null : "1",
+          unit: "lot",
+          rateCents: amountCents,
+          amountCents,
+          rateSource: amountCents == null ? null : "manual",
+          sourceType: "manual",
+          sourceId: null,
+          addedById: actorId,
+        });
+      }, tx);
+      invoiceId = created.id;
+    }
+
+    const [createdInv] = await tx
+      .select({
+        id: invoices.id,
+        invoicePrefix: invoices.invoicePrefix,
+        invoiceSeq: invoices.invoiceSeq,
+        revision: invoices.revision,
+      })
+      .from(invoices)
+      .where(and(eq(invoices.companyId, companyId), eq(invoices.id, invoiceId)));
+    const prNumber = formatInvoiceNumber(createdInv.invoicePrefix, createdInv.invoiceSeq);
+
+    const now = new Date();
+    await tx
+      .update(tickets)
+      .set({
+        currentStatusId: invoicedStatus.id,
+        completedAt: now,
+        invoiceNumber: prNumber,
+        updatedAt: now,
+      })
+      .where(and(eq(tickets.id, legacyTicket.id), eq(tickets.companyId, companyId)));
+
+    const legacyFieldsForNumber = await tx
+      .select()
+      .from(ticketTypeFields)
+      .where(eq(ticketTypeFields.ticketTypeId, legacyTicket.ticketTypeId));
+    const invoiceNumberField = legacyFieldsForNumber.find(f => f.fieldKey === "invoice_number")
+      ?? legacyFieldsForNumber.find(f => f.fieldKey === "qb_invoice_number")
+      ?? legacyFieldsForNumber.find(f => f.fieldLabel.trim().toLowerCase() === "invoice number");
+    if (invoiceNumberField) {
+      await tx
+        .insert(ticketFieldValues)
+        .values({
+          ticketId: legacyTicket.id,
+          fieldId: invoiceNumberField.id,
+          value: prNumber,
+          capturedById: actorId,
+        })
+        .onConflictDoUpdate({
+          target: [ticketFieldValues.ticketId, ticketFieldValues.fieldId],
+          set: { value: prNumber, capturedById: actorId, capturedAt: now },
+        });
+    }
+
+    await tx.insert(ticketStatusHistory).values({
+      ticketId: legacyTicket.id,
+      fromStatusId: legacyTicket.currentStatusId,
+      toStatusId: invoicedStatus.id,
+      changedById: actorId,
+      notes: `Moved to Invoice Center as ${prNumber}`,
+      createdAt: now,
+    });
+
+    await tx
+      .update(ticketNotifications)
+      .set({ isRead: true })
+      .where(and(
+        eq(ticketNotifications.ticketId, legacyTicket.id),
+        eq(ticketNotifications.isRead, false),
+        inArray(ticketNotifications.type, ["overdue", "due_today", "due_tomorrow"]),
+      ));
+
+    await tx.insert(invoiceEvents).values({
+      companyId,
+      invoiceId: createdInv.id,
+      revision: createdInv.revision,
+      actorId,
+      kind: "legacy_ticket_moved",
+      detail: {
+        legacyTicketId: legacyTicket.id,
+        parentTicketId: parentTicket?.id ?? null,
+      },
+    });
+
+    return {
+      invoiceId: createdInv.id,
+      invoiceNumber: prNumber,
+      legacyTicketId: legacyTicket.id,
+      parentTicketId: parentTicket?.id ?? null,
+    };
+  });
+
+  const invoice = await readInvoice(companyId, outcome.invoiceId);
+  return {
+    invoice,
+    invoiceNumber: outcome.invoiceNumber,
+    legacyTicketId: outcome.legacyTicketId,
+    parentTicketId: outcome.parentTicketId,
+  };
 }
