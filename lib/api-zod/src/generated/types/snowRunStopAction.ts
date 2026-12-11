@@ -6,9 +6,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SnowRunStopActionAction } from "./snowRunStopActionAction";
+import type { SnowRunStopActionMethod } from "./snowRunStopActionMethod";
 
 /**
- * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.
+ * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.
  */
 export interface SnowRunStopAction {
   action: SnowRunStopActionAction;
@@ -16,11 +17,25 @@ export interface SnowRunStopAction {
   leftAt?: Date;
   /** @minLength 1 */
   reason?: string;
-  /** @minLength 1 */
-  toTeamId?: string;
+  /**
+   * @minLength 1
+   * @nullable
+   */
+  toTeamId?: string | null;
   /**
    * @minimum 0
    * @maximum 100000
    */
   lbs?: number;
+  method?: SnowRunStopActionMethod;
+  /**
+   * @minimum 1
+   * @maximum 99
+   */
+  people?: number;
+  /**
+   * @minimum 0
+   * @maximum 99
+   */
+  hours?: number;
 }

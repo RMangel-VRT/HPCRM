@@ -46,7 +46,11 @@ export function effectiveTrigger(need: { method: SnowMethod; triggerOverrideInch
 export function coverageMismatches(areas: string[], methods: SnowMethod[]) {
   return {
     uncoveredMethods: methods.filter(m => !METHOD_AREAS[m].some(a => areas.includes(a))),
-    missingAreas: areas.filter(a => Object.values(METHOD_AREAS).some(keys => keys.includes(a)) && !methods.some(m => METHOD_AREAS[m].includes(a))),
+    missingAreas: areas.filter(a => {
+      if (!Object.values(METHOD_AREAS).some(keys => keys.includes(a))) return false;
+      if (a === "ice_melt") return methods.length === 0;
+      return !methods.some(m => METHOD_AREAS[m].includes(a));
+    }),
   };
 }
 export interface SnowPlanNeed {

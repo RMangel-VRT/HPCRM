@@ -15,7 +15,7 @@ import { queryClient } from "@/lib/queryClient";
 import { MethodChip, teamColor } from "@/components/snow/teamBits";
 import { TEAM_METHODS, apiErrorText, snowJson, withSeason, type SnowTeamWarning, type TeamMethod } from "@/lib/snow";
 import {
-  LIVE_QUERY, customerSearchKey, invalidateStorm, nextStop, teamAvailableMethods, stormLogKey, teamKindKey, teamTriggeredMethods, isPaperTeam,
+  LIVE_QUERY, OUR_CREW_TEAM_ID, customerSearchKey, invalidateStorm, nextStop, teamAvailableMethods, stormLogKey, teamKindKey, teamTriggeredMethods, isPaperTeam,
   type RunSheetsEnvelope, type RunTeam, type StormLogEntry,
 } from "@/lib/snowRun";
 import type { Customer } from "@shared/schema";
@@ -157,15 +157,17 @@ export function StormLogCard({ eventId, companyId }: { eventId: string; companyI
   );
 }
 
-/** One-off stop: this storm only. */
-export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, defaultTeamId, onAdded }: {
+/** One-off stop: this storm only. In log mode, allows "Our crew" (null team) and optional reason. */
+export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, defaultTeamId, logMode = false, onAdded }: {
   open: boolean; onOpenChange: (o: boolean) => void; eventId: string; companyId: string | null;
-  teams: RunTeam[]; defaultTeamId?: string; onAdded?: (teamId: string) => void;
+  teams: RunTeam[]; defaultTeamId?: string; logMode?: boolean; onAdded?: (teamId: string | null) => void;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const seasonTeams = useMemo(() => teams.filter(x => x.id !== OUR_CREW_TEAM_ID), [teams]);
+  const initialTeam = defaultTeamId ?? (logMode ? OUR_CREW_TEAM_ID : "");
   const [customerId, setCustomerId] = useState("");
-  const [teamId, setTeamId] = useState(defaultTeamId ?? "");
+  const [teamId, setTeamId] = useState(initialTeam);
   const [method, setMethod] = useState<TeamMethod | "">("");
   const [reason, setReason] = useState("");
   // Any active property of this company; the server validates ownership. No snow-coverage gate for one-offs.
@@ -180,27 +182,35 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
     staleTime: 30_000,
   });
   const customers = (results.data ?? []).filter(c => c.active === "true").slice(0, 30);
-  const team = teams.find(x => x.id === teamId);
-  const methods = team ? TEAM_METHODS.filter(m => teamAvailableMethods(team).includes(m)) : [];
+  const isOurCrew = logMode && teamId === OUR_CREW_TEAM_ID;
+  const team = seasonTeams.find(x => x.id === teamId);
+  const methods = isOurCrew
+    ? [...TEAM_METHODS]
+    : team ? TEAM_METHODS.filter(m => teamAvailableMethods(team).includes(m)) : [];
 
-  const reset = () => { setCustomerId(""); setPicked(null); setSearch(""); setQ(""); setTeamId(defaultTeamId ?? ""); setMethod(""); setReason(""); };
+  const reset = () => { setCustomerId(""); setPicked(null); setSearch(""); setQ(""); setTeamId(initialTeam); setMethod(""); setReason(""); };
   const add = useMutation({
-    mutationFn: () => snowJson("POST", `/api/snow-events/${eventId}/run-stops`, companyId, { customerId, teamId, method, reason: reason.trim() }),
+    mutationFn: () => snowJson("POST", `/api/snow-events/${eventId}/run-stops`, companyId, {
+      customerId,
+      teamId: isOurCrew ? null : teamId,
+      method,
+      ...(reason.trim() ? { reason: reason.trim() } : {}),
+    }),
     onSuccess: () => {
       invalidateStorm(queryClient);
       toast({ title: t("snow.run.stopAdded") });
-      const tid = teamId; reset(); onOpenChange(false); onAdded?.(tid);
+      const tid = isOurCrew ? null : teamId; reset(); onOpenChange(false); onAdded?.(tid);
     },
     onError: (e: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(e), variant: "destructive" }),
   });
-  const ok = customerId && teamId && method && reason.trim();
+  const ok = Boolean(customerId && teamId && method && (logMode || reason.trim()));
 
   return (
-    <Dialog open={open} onOpenChange={o => { if (o) setTeamId(defaultTeamId ?? teamId); onOpenChange(o); }}>
+    <Dialog open={open} onOpenChange={o => { if (o) setTeamId(defaultTeamId ?? (logMode ? OUR_CREW_TEAM_ID : teamId)); onOpenChange(o); }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t("snow.run.oneOffTitle")}</DialogTitle>
-          <DialogDescription>{t("snow.run.oneOffDesc")}</DialogDescription>
+          <DialogTitle>{logMode ? t("snow.steps.addServicedProperty") : t("snow.run.oneOffTitle")}</DialogTitle>
+          <DialogDescription>{logMode ? t("snow.steps.addServicedDesc") : t("snow.run.oneOffDesc")}</DialogDescription>
         </DialogHeader>
         <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (ok) add.mutate(); }}>
           <div>
@@ -231,10 +241,13 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
             )}
           </div>
           <div>
-            <Label>{t("snow.run.team")}</Label>
+            <Label>{logMode ? t("snow.steps.doneBy") : t("snow.run.team")}</Label>
             <Select value={teamId} onValueChange={v => { setTeamId(v); setMethod(""); }}>
               <SelectTrigger data-testid="select-one-off-team"><SelectValue placeholder={t("snow.run.pickTeam")} /></SelectTrigger>
-              <SelectContent>{teams.map(x => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}</SelectContent>
+              <SelectContent>
+                {logMode && <SelectItem value={OUR_CREW_TEAM_ID}>{t("snow.steps.ourCrew")}</SelectItem>}
+                {seasonTeams.map(x => <SelectItem key={x.id} value={x.id}>{x.name}</SelectItem>)}
+              </SelectContent>
             </Select>
           </div>
           <div>
@@ -245,8 +258,13 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
             </Select>
           </div>
           <div>
-            <Label>{t("snow.run.reason")}</Label>
-            <Input value={reason} onChange={e => setReason(e.target.value)} placeholder={t("snow.run.reasonPlaceholder")} data-testid="input-one-off-reason" />
+            <Label>{logMode ? t("snow.steps.reasonOptional") : t("snow.run.reason")}</Label>
+            <Input
+              value={reason}
+              onChange={e => setReason(e.target.value)}
+              placeholder={logMode ? t("snow.steps.reasonOptionalPlaceholder") : t("snow.run.reasonPlaceholder")}
+              data-testid="input-one-off-reason"
+            />
           </div>
           <DialogFooter className="pt-2">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>

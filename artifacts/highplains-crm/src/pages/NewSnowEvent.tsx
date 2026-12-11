@@ -21,7 +21,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/hooks/use-auth";
 import { MethodChip, teamColor } from "@/components/snow/teamBits";
 import { apiErrorText, snowJson } from "@/lib/snow";
-import { PREVIEW_QUERY, STORM_TIMINGS, invalidateStorm, parseInches, previewKey, teamTriggeredMethods, type RunSheetsEnvelope, type StormTiming } from "@/lib/snowRun";
+import { PREVIEW_QUERY, STORM_TIMINGS, invalidateStorm, parseInches, previewKey, teamTriggeredMethods, type RunSheetsEnvelope, type StormEntryMode, type StormTiming } from "@/lib/snowRun";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { SNOW_RANGES } from "@shared/schema";
@@ -44,6 +44,7 @@ export default function NewSnowEvent() {
   const [measurementNotes, setMeasurementNotes] = useState("");
   const [eventNotes, setEventNotes] = useState("");
   const [timing, setTiming] = useState<StormTiming>("overnight");
+  const [entryMode, setEntryMode] = useState<StormEntryMode>("run_sheets");
   const { user } = useAuth();
   const companyId = user?.activeCompanyId ?? null;
   const inches = parseInches(reportedTotalInches);
@@ -96,6 +97,7 @@ export default function NewSnowEvent() {
       snowRange,
       reportedTotalInches: inches ?? undefined,
       timing,
+      entryMode,
       measurementNotes: measurementNotes || undefined,
       eventNotes: eventNotes || undefined,
     });
@@ -244,6 +246,40 @@ export default function NewSnowEvent() {
                   </table>
                 )}
               </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="rounded-lg border border-amber-200/80 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-sm">
+                <span className="font-semibold">{t("snow.steps.smallStormCalloutTitle")}</span>{" "}
+                {t("snow.steps.smallStormCalloutBody")}
+              </div>
+              <div className="flex flex-wrap gap-5 pt-1" role="radiogroup" aria-label={t("snow.steps.entryModeLabel")}>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="radio"
+                    name="entryMode"
+                    value="run_sheets"
+                    checked={entryMode === "run_sheets"}
+                    onChange={() => setEntryMode("run_sheets")}
+                    data-testid="radio-entry-mode-run-sheets"
+                  />
+                  {t("snow.steps.modeRunSheets")}
+                </label>
+                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                  <input
+                    type="radio"
+                    name="entryMode"
+                    value="log"
+                    checked={entryMode === "log"}
+                    onChange={() => setEntryMode("log")}
+                    data-testid="radio-entry-mode-log"
+                  />
+                  {t("snow.steps.modeLog")}
+                </label>
+              </div>
+              {entryMode === "log" && (
+                <p className="text-xs text-muted-foreground">{t("snow.steps.logModePreviewNote")}</p>
+              )}
             </div>
 
             <div>

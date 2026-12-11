@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SnowStormEntryMode } from "./snowStormEntryMode";
 import type { SnowStormStatus } from "./snowStormStatus";
 import type { SnowStormTiming } from "./snowStormTiming";
 
@@ -14,6 +15,7 @@ export interface SnowStorm {
   eventName?: string | null;
   eventStartDateTime?: Date;
   timing: SnowStormTiming;
+  entryMode?: SnowStormEntryMode;
   /** @nullable */
   triggerInches?: number | null;
   /** @nullable */

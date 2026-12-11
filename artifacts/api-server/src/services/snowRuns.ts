@@ -1,11 +1,12 @@
-import { and, desc, eq, gte, lte } from "drizzle-orm";
-import { companies, customers, seasons, snowEvents, snowRunStops, snowEventLog, snowEventPropertyImpacts,
+import { and, desc, eq, gte, inArray, lte } from "drizzle-orm";
+import { companies, customers, seasons, snowEvents, snowRunStops, snowStopWork, snowEventLog, snowEventPropertyImpacts,
   snowPeople, snowTeams, snowTeamMembers, subcontractors, type SnowEvent } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 import { readSnowPlan } from "./snowPlanRead";
-import { additiveMethods, canMoveRunStop, planRunSheet, runImpactTotals, runStopsComplete,
+import { SNOW_METHODS } from "../../../../lib/db/src/snowRosterContracts";
+import { OUR_CREW_TEAM_ID, additiveMethods, canMoveRunStop, computeSuggestedHours, planRunSheet, runImpactTotals, runStopsComplete,
   type StormTiming, type RunCandidate, type runStopAction, type oneOffStopInput } from "../../../../lib/db/src/snowRunContracts";
 import type { z } from "zod/v4";
 
@@ -38,11 +39,29 @@ export async function stormPlan(companyId: string, event: Pick<SnowEvent, "seaso
  * even if that same customer is later added to a run sheet. Caller holds company/event locks. */
 export async function syncImpactsFromRunSheet(tx: AppTransaction, companyId: string, eventId: string) {
   const stops = await tx.select().from(snowRunStops).where(stopScope(companyId, eventId));
+  const workRows = stops.length
+    ? await tx.select().from(snowStopWork).where(and(eq(snowStopWork.companyId, companyId), inArray(snowStopWork.stopId, stops.map(s => s.id))))
+    : [];
+  const workByStop = new Map<string, typeof workRows>();
+  for (const row of workRows) {
+    const list = workByStop.get(row.stopId) ?? [];
+    list.push(row);
+    workByStop.set(row.stopId, list);
+  }
   const impacts = await tx.select().from(snowEventPropertyImpacts).where(and(
     eq(snowEventPropertyImpacts.companyId, companyId), eq(snowEventPropertyImpacts.snowEventId, eventId))).for("update");
-  for (const customerId of new Set(stops.map(s => s.customerId))) {
+  const activeCustomers = new Set(stops.map(s => s.customerId));
+  for (const impact of impacts.filter(i => i.runSheetManaged && i.billingStatus === "not_created" && !activeCustomers.has(i.customerId))) {
+    await tx.delete(snowEventPropertyImpacts).where(and(
+      eq(snowEventPropertyImpacts.companyId, companyId), eq(snowEventPropertyImpacts.id, impact.id),
+      eq(snowEventPropertyImpacts.billingStatus, "not_created")));
+  }
+  for (const customerId of activeCustomers) {
     const existing = impacts.filter(i => i.customerId === customerId);
-    const totals = runImpactTotals(stops.filter(s => s.customerId === customerId));
+    const totals = runImpactTotals(stops.filter(s => s.customerId === customerId).map(s => ({
+      ...s,
+      work: workByStop.get(s.id) ?? [],
+    })));
     if (!existing.length) {
       await tx.insert(snowEventPropertyImpacts).values({ companyId, snowEventId: eventId, customerId,
         runSheetManaged: true, billingStatus: "not_created", ...totals });
@@ -70,9 +89,11 @@ export async function buildRunSheets(tx: AppTransaction, companyId: string, even
       if (row) {
         const methods = additiveMethods(row.methods, candidate.methods);
         if (methods.length !== row.methods.length) {
-          const destination = plan!.teams.find(t => t.id === row.teamId);
-          if (!destination || !canMoveRunStop(methods, destination.methods))
-            throw new SnowError(409, "A moved stop has newly triggered methods its team cannot run. Review its assignment before raising depth.");
+          if (row.teamId !== null) {
+            const destination = plan!.teams.find(t => t.id === row.teamId);
+            if (!destination || !canMoveRunStop(methods, destination.methods))
+              throw new SnowError(409, "A moved stop has newly triggered methods its team cannot run. Review its assignment before raising depth.");
+          }
           const changes = { methods, unclearTrigger: row.unclearTrigger || candidate.unclearTrigger,
             scopeNotes: { ...candidate.scopeNotes, ...row.scopeNotes }, updatedAt: new Date() };
           await tx.update(snowRunStops).set(changes).where(and(
@@ -102,15 +123,28 @@ export async function readRunSheets(companyId: string, event: SnowEvent, preview
   const plan = await stormPlan(companyId, event, connection);
   const saved = preview ? [] : await connection.select().from(snowRunStops).where(stopScope(companyId, event.id))
     .orderBy(snowRunStops.sortOrder, snowRunStops.id);
+  const workRows = !preview && saved.length
+    ? await connection.select().from(snowStopWork).where(and(eq(snowStopWork.companyId, companyId), inArray(snowStopWork.stopId, saved.map(s => s.id))))
+    : [];
+  const workByStop = new Map<string, { id: string; method: typeof SNOW_METHODS[number]; people: number; hours: number }[]>();
+  for (const row of workRows) {
+    const list = workByStop.get(row.stopId) ?? [];
+    list.push({ id: row.id, method: row.method, people: row.people, hours: Number(row.hours) });
+    workByStop.set(row.stopId, list);
+  }
   const properties = await connection.select({ customerId: customers.id, customerName: customers.name, street: customers.street, city: customers.city })
     .from(customers).where(eq(customers.companyId, companyId));
   const label = (stop: { customerId: string }) => properties.find(p => p.customerId === stop.customerId);
+  const enrichStop = (s: typeof saved[number]) => {
+    const work = workByStop.get(s.id) ?? [];
+    return { ...s, ...label(s), work, suggestedHours: computeSuggestedHours(s.arrivedAt, s.leftAt, work.length) };
+  };
   const [company] = await connection.select({ phone: companies.phone }).from(companies).where(eq(companies.id, companyId));
-  const teams = (plan?.sheets ?? []).filter(t => !onlyTeamId || t.id === onlyTeamId).map(team => {
+  const planTeams = (plan?.sheets ?? []).filter(t => !onlyTeamId || t.id === onlyTeamId).map(team => {
     const candidates = event.triggerInches == null ? [] : team.stops;
     const stops = preview ? candidates.map((s, i) => ({ ...s, ...label(s), id: `preview-${team.id}-${s.customerId}`, teamId: team.id,
-      status: "waiting", sortOrder: i, arrivedAt: null, leftAt: null })) :
-      saved.filter(s => s.teamId === team.id).map(s => ({ ...s, ...label(s) }));
+      status: "waiting", sortOrder: i, arrivedAt: null, leftAt: null, work: [], suggestedHours: null })) :
+      saved.filter(s => s.teamId === team.id).map(enrichStop);
     const belowTrigger = team.belowTrigger.filter(s => !saved.some(row =>
       row.customerId === s.customerId && (row.teamId === team.id || row.movedFromTeamId === team.id))).map(s => ({ ...s, ...label(s) }));
     // Do not return private roster/contact data to future-mobile consumers.
@@ -118,6 +152,13 @@ export async function readRunSheets(companyId: string, event: SnowEvent, preview
       availableMethods: team.methods, warnings: team.warnings, subcontractor: team.subcontractor ? { hasAppLogin: team.subcontractor.hasAppLogin } : null,
       hasAppLogin: team.kind === "crew" || !!team.subcontractor?.hasAppLogin, stops, belowTrigger, progress: progress(stops) };
   });
+  const ourCrewStops = !preview && !onlyTeamId ? saved.filter(s => s.teamId === null).map(enrichStop) : [];
+  const teams = ourCrewStops.length ? [{
+    id: OUR_CREW_TEAM_ID, name: "Our crew", color: null, kind: "our_crew",
+    methods: [...new Set(ourCrewStops.flatMap(s => s.methods))], availableMethods: [...SNOW_METHODS],
+    warnings: [], subcontractor: null, hasAppLogin: false,
+    stops: ourCrewStops, belowTrigger: [], progress: progress(ourCrewStops),
+  }, ...planTeams] : planTeams;
   const all = teams.flatMap(t => t.stops as { customerId: string; status: string }[]);
   return { event, companyPhone: company?.phone ?? null, teams, propertyCount: new Set(all.map(s => s.customerId)).size, progress: progress(all) };
 }
@@ -138,9 +179,10 @@ export async function updateRunStop(companyId: string, userId: string, id: strin
     const [stop] = await tx.select().from(snowRunStops).where(and(eq(snowRunStops.companyId, companyId), eq(snowRunStops.id, id)));
     if (!stop) throw new SnowError(404, "Run stop not found");
     const event = await requireStorm(tx, companyId, stop.snowEventId, true);
-    if (!office && (!event.seasonId || !(await userSnowTeamIds(companyId, event.seasonId, userId, tx)).includes(stop.teamId)))
+    if (!office && (!stop.teamId || !event.seasonId || !(await userSnowTeamIds(companyId, event.seasonId, userId, tx)).includes(stop.teamId)))
       throw new SnowError(403, "This stop is not on your team's sheet");
     if (!office && action.action === "times") throw new SnowError(403, "Only the office can enter times");
+    if (!office && action.action === "work") throw new SnowError(403, "Only the office can enter work");
     const scope = stopScope(companyId, event.id);
     const sheet = await tx.select().from(snowRunStops).where(scope).orderBy(snowRunStops.sortOrder, snowRunStops.id);
     const now = new Date();
@@ -168,23 +210,54 @@ export async function updateRunStop(companyId: string, userId: string, id: strin
       await update(id, { status: "skipped", skipReason: action.reason, leftAt: stop.arrivedAt ? now : null });
       detail += ` · ${action.reason}`;
     } else if (action.action === "move") {
-      const [team] = await tx.select().from(snowTeams).where(and(eq(snowTeams.companyId, companyId), eq(snowTeams.id, action.toTeamId),
-        event.seasonId ? eq(snowTeams.seasonId, event.seasonId) : undefined));
-      if (!event.seasonId || !team || !canMoveRunStop(stop.methods, team.methods)) throw new SnowError(422, "Destination must run all stop methods in the storm season");
-      if (team.id === stop.teamId) throw new SnowError(400, "Choose another team");
-      if (sheet.some(s => s.teamId === team.id && s.customerId === stop.customerId)) throw new SnowError(409, "Property already exists on destination sheet");
-      if (stop.status === "on_site") throw new SnowError(400, "Leave the property before moving the stop");
-      await update(id, { teamId: team.id, movedFromTeamId: stop.movedFromTeamId ?? stop.teamId,
-        sortOrder: Math.max(-1, ...sheet.filter(s => s.teamId === team.id).map(s => s.sortOrder)) + 1 });
-      detail += ` · ${stop.teamId} → ${team.name}`;
+      if (action.toTeamId === null) {
+        if (!office) throw new SnowError(403, "Only the office can move a stop to Our crew");
+        if (stop.teamId === null) throw new SnowError(400, "Choose another team");
+        if (sheet.some(s => s.teamId === null && s.customerId === stop.customerId)) throw new SnowError(409, "Property already exists on destination sheet");
+        if (stop.status === "on_site") throw new SnowError(400, "Leave the property before moving the stop");
+        await update(id, { teamId: null, movedFromTeamId: stop.movedFromTeamId ?? stop.teamId,
+          sortOrder: Math.max(-1, ...sheet.filter(s => s.teamId === null).map(s => s.sortOrder)) + 1 });
+        detail += ` · ${stop.teamId} → Our crew`;
+      } else {
+        const [team] = await tx.select().from(snowTeams).where(and(eq(snowTeams.companyId, companyId), eq(snowTeams.id, action.toTeamId),
+          event.seasonId ? eq(snowTeams.seasonId, event.seasonId) : undefined));
+        if (!event.seasonId || !team || !canMoveRunStop(stop.methods, team.methods)) throw new SnowError(422, "Destination must run all stop methods in the storm season");
+        if (team.id === stop.teamId) throw new SnowError(400, "Choose another team");
+        if (sheet.some(s => s.teamId === team.id && s.customerId === stop.customerId)) throw new SnowError(409, "Property already exists on destination sheet");
+        if (stop.status === "on_site") throw new SnowError(400, "Leave the property before moving the stop");
+        await update(id, { teamId: team.id, movedFromTeamId: stop.movedFromTeamId ?? stop.teamId,
+          sortOrder: Math.max(-1, ...sheet.filter(s => s.teamId === team.id).map(s => s.sortOrder)) + 1 });
+        detail += ` · ${stop.teamId ?? "Our crew"} → ${team.name}`;
+      }
     } else if (action.action === "up") {
       const mine = sheet.filter(s => s.teamId === stop.teamId);
       const previous = mine[mine.findIndex(s => s.id === id) - 1];
       if (!previous) throw new SnowError(400, "Already first on sheet");
       await update(id, { sortOrder: previous.sortOrder }); await update(previous.id, { sortOrder: stop.sortOrder });
     } else if (action.action === "ice") {
-      if (!stop.methods.includes("ice_melt")) throw new SnowError(422, "Stop has no ice melt service");
+      if (!office && event.entryMode !== "log" && !stop.methods.includes("ice_melt")) throw new SnowError(422, "Stop has no ice melt service");
       await update(id, { iceMeltLbs: String(action.lbs) }); detail += ` · ${action.lbs} lbs`;
+    } else if (action.action === "work") {
+      const hrs = Math.round(action.hours * 100) / 100;
+      if (hrs === 0 && action.people === 1) {
+        await tx.delete(snowStopWork).where(and(eq(snowStopWork.companyId, companyId), eq(snowStopWork.stopId, stop.id), eq(snowStopWork.method, action.method)));
+        detail += ` · ${action.method} cleared`;
+      } else {
+        await tx.insert(snowStopWork).values({
+          companyId, stopId: stop.id, method: action.method, people: action.people, hours: hrs, createdById: userId,
+        }).onConflictDoUpdate({
+          target: [snowStopWork.stopId, snowStopWork.method],
+          set: { people: action.people, hours: hrs, updatedAt: now },
+        });
+        const nextMethods = stop.methods.includes(action.method) ? stop.methods : additiveMethods(stop.methods, [action.method]);
+        if (stop.status === "waiting" || nextMethods.length !== stop.methods.length) {
+          await update(id, {
+            ...(stop.status === "waiting" ? { status: "done", enteredByOffice: true, skipReason: null } : {}),
+            ...(nextMethods.length !== stop.methods.length ? { methods: nextMethods } : {}),
+          });
+        }
+        detail += ` · ${action.method} ${action.people}\u00d7${hrs} hr`;
+      }
     }
     await appendStormLog(tx, companyId, event.id, userId, `${property?.name ?? stop.customerId} · ${detail}`);
     await syncImpactsFromRunSheet(tx, companyId, event.id);
@@ -195,30 +268,51 @@ export async function addRunStop(companyId: string, eventId: string, userId: str
   return db.transaction(async tx => {
     await lockSnowCompany(tx, companyId);
     const event = await requireStorm(tx, companyId, eventId, true);
-    if (!event.seasonId) throw new SnowError(422, "Storm has no dated season");
-    const plan = await stormPlan(companyId, event, tx);
-    const team = plan?.sheets.find(t => t.id === input.teamId);
-    if (!team) throw new SnowError(422, "Team not found in storm season");
+    const isLog = event.entryMode === "log";
+    const teamId = input.teamId ?? null;
+    if (!isLog && !teamId) throw new SnowError(422, "Our crew stops are only allowed in log mode");
+    const reason = input.reason?.trim() || (isLog ? "Logged by office" : "");
+    if (!reason) throw new SnowError(400, "A reason is required");
     const [customer] = await tx.select({ id: customers.id }).from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, input.customerId)));
     if (!customer) throw new SnowError(422, "Property not found in this company");
     let candidate: RunCandidate;
-    if (input.addAnyway) {
-      const below = team.belowTrigger.find(s => s.customerId === input.customerId);
-      if (!below) throw new SnowError(422, "Property is not below trigger for this team");
-      candidate = below;
+    let teamName = "Our crew";
+    if (teamId) {
+      if (!event.seasonId) throw new SnowError(422, "Storm has no dated season");
+      const plan = await stormPlan(companyId, event, tx);
+      const team = plan?.sheets.find(t => t.id === teamId);
+      if (!team) throw new SnowError(422, "Team not found in storm season");
+      teamName = team.name;
+      if (input.addAnyway) {
+        const below = team.belowTrigger.find(s => s.customerId === input.customerId);
+        if (!below) throw new SnowError(422, "Property is not below trigger for this team");
+        candidate = below;
+      } else {
+        if (!input.method || !team.methods.includes(input.method)) throw new SnowError(422, "Team cannot run this method");
+        candidate = { customerId: customer.id, methods: [input.method], unclearTrigger: false, scopeNotes: {}, priorityTag: null, siteNotes: null };
+      }
     } else {
-      if (!input.method || !team.methods.includes(input.method)) throw new SnowError(422, "Team cannot run this method");
+      if (input.addAnyway) throw new SnowError(422, "Choose a team to add a below-trigger stop");
+      if (!input.method) throw new SnowError(400, "A method is required");
       candidate = { customerId: customer.id, methods: [input.method], unclearTrigger: false, scopeNotes: {}, priorityTag: null, siteNotes: null };
     }
     const rows = await tx.select().from(snowRunStops).where(stopScope(companyId, eventId));
-    if (rows.some(s => s.teamId === team.id && s.customerId === customer.id)) throw new SnowError(409, "Property already exists on sheet");
-    const [stop] = await tx.insert(snowRunStops).values({ ...candidate, companyId, snowEventId: eventId, teamId: team.id,
-      sortOrder: Math.max(-1, ...rows.filter(s => s.teamId === team.id).map(s => s.sortOrder)) + 1,
-      oneOff: true, oneOffReason: input.reason }).returning();
-    await appendStormLog(tx, companyId, eventId, userId, `${input.addAnyway ? "Below-trigger addition" : "One-off stop"} · ${customer.id} · ${team.name} · ${candidate.methods.join(", ")} · ${input.reason}`);
+    if (rows.some(s => s.teamId === teamId && s.customerId === customer.id)) throw new SnowError(409, "Property already exists on sheet");
+    const [stop] = await tx.insert(snowRunStops).values({ ...candidate, companyId, snowEventId: eventId, teamId,
+      sortOrder: Math.max(-1, ...rows.filter(s => s.teamId === teamId).map(s => s.sortOrder)) + 1,
+      oneOff: true, oneOffReason: reason }).returning();
+    await appendStormLog(tx, companyId, eventId, userId, `${input.addAnyway ? "Below-trigger addition" : "One-off stop"} · ${customer.id} · ${teamName} · ${candidate.methods.join(", ")} · ${reason}`);
     await syncImpactsFromRunSheet(tx, companyId, eventId);
     return stop;
   });
+}
+export async function stormHasRecordedWork(tx: AppTransaction, companyId: string, eventId: string) {
+  const stops = await tx.select().from(snowRunStops).where(stopScope(companyId, eventId));
+  if (!stops.length) return false;
+  if (stops.some(s => s.status !== "waiting" || s.arrivedAt != null || s.leftAt != null || s.iceMeltLbs != null)) return true;
+  const work = await tx.select({ id: snowStopWork.id }).from(snowStopWork).where(and(
+    eq(snowStopWork.companyId, companyId), inArray(snowStopWork.stopId, stops.map(s => s.id)))).limit(1);
+  return work.length > 0;
 }
 export async function impactCompletion(companyId: string, eventId: string, connection: Connection = db) {
   const stops = await connection.select().from(snowRunStops).where(stopScope(companyId, eventId));

@@ -1,7 +1,6 @@
-import { useSnowCoveredCustomers } from "@/hooks/useCustomerContractSummary";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useRoute, Link, useLocation } from "wouter";
 import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
 import { useSnowSeasonParam, withSeason } from "@/lib/snow";
@@ -11,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Select,
@@ -29,52 +27,34 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import {
   Snowflake,
   ArrowLeft,
   Lock,
   Trash2,
-  Ticket,
   Plus,
-  Search,
-  Building2,
   Check,
-  X,
-  Edit,
   Clock,
-  CloudSnow,
 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
-import type { SnowEvent, SnowEventPropertyImpactWithCustomer, Customer } from "@shared/schema";
-import { SNOW_RANGES, SNOW_SERVICE_TYPES } from "@shared/schema";
+import type { SnowEvent } from "@shared/schema";
+import { SNOW_RANGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
 import { apiErrorText, canEditSnow, snowJson } from "@/lib/snow";
-import { LIVE_QUERY, invalidateStorm, parseInches, runSheetsKey, stormEventKey, stormImpactsKey, type RunSheetsEnvelope } from "@/lib/snowRun";
+import {
+  LIVE_QUERY, PREVIEW_QUERY, STORM_TIMINGS, invalidateStorm, parseInches, previewKey,
+  runSheetsKey, stormEventKey, teamTriggeredMethods, toLocalInput,
+  type RunSheetsEnvelope, type StormEntryMode, type StormTiming,
+} from "@/lib/snowRun";
 import { OneOffDialog, RunSheetsCard, StormLogCard } from "@/components/snow/runSheetBits";
+import { StopWorkLanes } from "@/components/snow/StopWorkLanes";
+import { MethodChip, teamColor } from "@/components/snow/teamBits";
 
 function getStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   switch (status) {
     case "draft": return "secondary";
     case "ready": return "default";
     case "locked": return "outline";
-    default: return "secondary";
-  }
-}
-
-function getBillingStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
-  switch (status) {
-    case "not_created": return "secondary";
-    case "ticket_created": return "default";
-    case "invoiced": return "outline";
-    case "paid": return "default";
     default: return "secondary";
   }
 }
@@ -89,22 +69,21 @@ export default function SnowEventDetail() {
   const { user } = useAuth();
   const companyId = user?.activeCompanyId ?? null;
 
-  const [showAddProperties, setShowAddProperties] = useState(false);
-  const [showEditEvent, setShowEditEvent] = useState(false);
+  const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
+  const [stepInitialized, setStepInitialized] = useState(false);
+  const [formDirty, setFormDirty] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showLockConfirm, setShowLockConfirm] = useState(false);
   const [showDepth, setShowDepth] = useState(false);
   const [showOneOff, setShowOneOff] = useState(false);
-
-  const [propertySearch, setPropertySearch] = useState("");
-  const [selectedCustomerIds, setSelectedCustomerIds] = useState<string[]>([]);
-  const [bulkServiceTypes, setBulkServiceTypes] = useState<string[]>([]);
 
   const [editName, setEditName] = useState("");
   const [editRange, setEditRange] = useState("");
   const [editStartDate, setEditStartDate] = useState("");
   const [editEndDate, setEditEndDate] = useState("");
   const [editTotalInches, setEditTotalInches] = useState("");
+  const [editTiming, setEditTiming] = useState<StormTiming>("overnight");
+  const [editEntryMode, setEditEntryMode] = useState<StormEntryMode>("run_sheets");
   const [editMeasurementNotes, setEditMeasurementNotes] = useState("");
   const [editEventNotes, setEditEventNotes] = useState("");
 
@@ -114,6 +93,30 @@ export default function SnowEventDetail() {
     enabled: !!eventId && !!companyId,
     ...LIVE_QUERY,
   });
+
+  useEffect(() => {
+    setStepInitialized(false);
+    setFormDirty(false);
+  }, [eventId]);
+
+  useEffect(() => {
+    if (!event) return;
+    if (!stepInitialized || !formDirty) {
+      setEditName(event.eventName || "");
+      setEditRange(event.snowRange);
+      setEditStartDate(event.eventStartDateTime ? toLocalInput(String(event.eventStartDateTime)) : "");
+      setEditEndDate(event.eventEndDateTime ? toLocalInput(String(event.eventEndDateTime)) : "");
+      setEditTotalInches(event.reportedTotalInches != null ? String(event.reportedTotalInches) : (event.triggerInches != null ? String(event.triggerInches) : ""));
+      setEditTiming((event.timing as StormTiming) || "overnight");
+      setEditEntryMode((event.entryMode as StormEntryMode) || "run_sheets");
+      setEditMeasurementNotes(event.measurementNotes || "");
+      setEditEventNotes(event.eventNotes || "");
+    }
+    if (!stepInitialized) {
+      setStep(event.status === "locked" ? 2 : 0);
+      setStepInitialized(true);
+    }
+  }, [event, stepInitialized, formDirty]);
 
   const loadedEventId = event?.id ?? null;
   const loadedEventName = event?.eventName ?? null;
@@ -126,13 +129,6 @@ export default function SnowEventDetail() {
     };
   }, [loadedEventId, loadedEventName, t]);
 
-  const { data: impacts, isLoading: impactsLoading, isError: impactsError, refetch: refetchImpacts } = useQuery<SnowEventPropertyImpactWithCustomer[]>({
-    queryKey: stormImpactsKey(companyId, eventId),
-    queryFn: () => snowJson<SnowEventPropertyImpactWithCustomer[]>("GET", `/api/snow-events/${eventId}/impacts`, companyId),
-    enabled: !!eventId && !!companyId,
-    ...LIVE_QUERY,
-  });
-
   const sheetsQ = useQuery<RunSheetsEnvelope>({
     queryKey: runSheetsKey(companyId, eventId),
     queryFn: () => snowJson<RunSheetsEnvelope>("GET", `/api/snow-events/${eventId}/run-sheets`, companyId),
@@ -140,20 +136,33 @@ export default function SnowEventDetail() {
     ...LIVE_QUERY,
   });
   const sheets = sheetsQ.data;
-  const hasSheets = !!sheets && sheets.teams.some(tm => tm.stops.length > 0);
 
-  const { data: allCustomersResp } = useQuery<{ customers: Customer[]; total: number }>({
-    queryKey: ["/api/customers"],
+  const editInches = parseInches(editTotalInches);
+  const editInchesInvalid = Number.isNaN(editInches);
+
+  const [previewJson, setPreviewJson] = useState<string | null>(null);
+  useEffect(() => {
+    const h = setTimeout(() => {
+      if (editInches == null || Number.isNaN(editInches) || !editStartDate) { setPreviewJson(null); return; }
+      setPreviewJson(JSON.stringify({ eventStartDateTime: new Date(editStartDate).toISOString(), timing: editTiming, reportedTotalInches: editInches }));
+    }, 350);
+    return () => clearTimeout(h);
+  }, [editInches, editTiming, editStartDate]);
+
+  const preview = useQuery<RunSheetsEnvelope>({
+    queryKey: previewKey(companyId, previewJson ?? ""),
+    queryFn: () => snowJson<RunSheetsEnvelope>("GET", `/api/snow-events?preview=${encodeURIComponent(previewJson!)}`, companyId),
+    enabled: step === 0 && !!previewJson && !!companyId,
+    ...PREVIEW_QUERY,
   });
-  const allCustomers = allCustomersResp?.customers;
 
   const updateEventMutation = useMutation({
     mutationFn: async (data: Record<string, unknown>) => {
-      return snowJson("PATCH", `/api/snow-events/${eventId}`, companyId, data);
+      return snowJson<SnowEvent>("PATCH", `/api/snow-events/${eventId}`, companyId, data);
     },
     onSuccess: () => {
+      setFormDirty(false);
       invalidateStorm(queryClient);
-      setShowEditEvent(false);
       setShowDepth(false);
       toast({ title: t("snow.eventUpdated") });
     },
@@ -183,6 +192,7 @@ export default function SnowEventDetail() {
     onSuccess: () => {
       invalidateStorm(queryClient);
       setShowLockConfirm(false);
+      setStep(2);
       toast({ title: t("snow.eventLocked") });
     },
     onError: (err: Error) => {
@@ -190,76 +200,10 @@ export default function SnowEventDetail() {
     },
   });
 
-  const addPropertiesMutation = useMutation({
-    mutationFn: async (data: { customerIds: string[]; serviceTypes: string[] }) => {
-      return snowJson("POST", `/api/snow-events/${eventId}/impacts/bulk`, companyId, data);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
-      invalidateStorm(queryClient);
-      setShowAddProperties(false);
-      setSelectedCustomerIds([]);
-      setBulkServiceTypes([]);
-      setPropertySearch("");
-      toast({ title: t("snow.propertiesAdded") });
-    },
-    onError: (err: Error) => {
-      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
-    },
-  });
-
-  const removeImpactMutation = useMutation({
-    mutationFn: async (impactId: string) => {
-      await snowJson("DELETE", `/api/snow-events/${eventId}/impacts/${impactId}`, companyId);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
-      invalidateStorm(queryClient);
-      toast({ title: t("snow.propertyRemoved") });
-    },
-  });
-
-  const updateImpactMutation = useMutation({
-    mutationFn: async ({ impactId, data }: { impactId: string; data: Record<string, unknown> }) => {
-      return snowJson("PATCH", `/api/snow-events/${eventId}/impacts/${impactId}`, companyId, data);
-    },
-    onSuccess: () => {
-      invalidateStorm(queryClient);
-    },
-  });
-
-  const generateTicketsMutation = useMutation({
-    mutationFn: async () => {
-      return snowJson("POST", `/api/snow-events/${eventId}/generate-tickets`, companyId);
-    },
-    onSuccess: (data: { created: number }) => {
-      invalidateStorm(queryClient);
-      queryClient.invalidateQueries({ queryKey: ["/api/snow-events", eventId, "impacts"] });
-      toast({ title: t("snow.ticketsGenerated", { count: data.created }) });
-    },
-    onError: (err: Error) => {
-      toast({ title: t("snow.errorGenerating"), description: err.message, variant: "destructive" });
-    },
-  });
-
-  const openEditDialog = () => {
-    if (!event) return;
-    setEditName(event.eventName || "");
-    setEditRange(event.snowRange);
-    setEditStartDate(event.eventStartDateTime ? new Date(event.eventStartDateTime).toISOString().slice(0, 16) : "");
-    setEditEndDate(event.eventEndDateTime ? new Date(event.eventEndDateTime).toISOString().slice(0, 16) : "");
-    setEditTotalInches(event.reportedTotalInches || (event.triggerInches != null ? String(event.triggerInches) : ""));
-    setEditMeasurementNotes(event.measurementNotes || "");
-    setEditEventNotes(event.eventNotes || "");
-    setShowEditEvent(true);
-  };
-
-  const editInches = parseInches(editTotalInches);
-  const editInchesInvalid = Number.isNaN(editInches);
   const openDepthDialog = () => {
     if (!event) return;
     setEditRange(event.snowRange);
-    setEditTotalInches(event.reportedTotalInches || (event.triggerInches != null ? String(event.triggerInches) : ""));
+    setEditTotalInches(event.reportedTotalInches != null ? String(event.reportedTotalInches) : (event.triggerInches != null ? String(event.triggerInches) : ""));
     setShowDepth(true);
   };
   const handleUpdateDepth = () => {
@@ -267,35 +211,60 @@ export default function SnowEventDetail() {
     updateEventMutation.mutate({ snowRange: editRange, reportedTotalInches: editInches });
   };
 
-  const handleUpdateEvent = () => {
+  const handleSaveAndContinue = async () => {
+    if (!canEditRuns) {
+      setStep(1);
+      return;
+    }
     if (editInchesInvalid) return;
-    updateEventMutation.mutate({
-      eventName: editName || undefined,
-      snowRange: editRange,
-      eventStartDateTime: editStartDate ? new Date(editStartDate).toISOString() : undefined,
-      eventEndDateTime: editEndDate ? new Date(editEndDate).toISOString() : undefined,
-      reportedTotalInches: editInches,
-      measurementNotes: editMeasurementNotes || null,
-      eventNotes: editEventNotes || null,
-    });
+    try {
+      await updateEventMutation.mutateAsync({
+        eventName: editName || undefined,
+        snowRange: editRange,
+        eventStartDateTime: editStartDate ? new Date(editStartDate).toISOString() : undefined,
+        eventEndDateTime: editEndDate ? new Date(editEndDate).toISOString() : null,
+        reportedTotalInches: editInches,
+        timing: editTiming,
+        entryMode: editEntryMode,
+        measurementNotes: editMeasurementNotes || null,
+        eventNotes: editEventNotes || null,
+      });
+      setStep(1);
+    } catch {
+      // Error toast already shown by mutation onError
+    }
   };
 
-  const snowCoverage = useSnowCoveredCustomers();
-  const snowEnabledCustomers = allCustomers?.filter(c => snowCoverage.data?.customerIds.includes(c.id) && c.active === "true") || [];
-  const existingCustomerIds = new Set(impacts?.map(i => i.customerId) || []);
-  const availableCustomers = snowEnabledCustomers.filter(c => !existingCustomerIds.has(c.id));
-
-  const filteredAvailable = propertySearch
-    ? availableCustomers.filter(c => c.name.toLowerCase().includes(propertySearch.toLowerCase()) || c.city.toLowerCase().includes(propertySearch.toLowerCase()))
-    : availableCustomers;
-
-  // SN5: only properties whose stops are all done or skipped (hand-added impacts stay eligible).
-  const pendingCount = impacts?.filter(i => i.billingStatus === "not_created" && (i as { ticketEligible?: boolean }).ticketEligible !== false).length || 0;
   const isLocked = event?.status === "locked";
   const canEdit = canEditSnow(user);
   const canEditRuns = canEdit && !isLocked;
+  const entryMode: StormEntryMode = (event?.entryMode as StormEntryMode) || "run_sheets";
+  const isLogMode = entryMode === "log";
   const timingKey = (event as { timing?: string } | undefined)?.timing ?? "overnight";
   const depth = (event as { triggerInches?: number | null } | undefined)?.triggerInches ?? null;
+
+  const allStops = useMemo(() => (sheets?.teams ?? []).flatMap(tm => tm.stops), [sheets]);
+  const doneStops = useMemo(() => allStops.filter(s => s.status === "done"), [allStops]);
+  const servicedPropertyCount = useMemo(() => new Set(doneStops.map(s => s.customerId)).size, [doneStops]);
+
+  const populatedLanes = useMemo(
+    () => (sheets?.teams ?? []).filter(tm => tm.stops.length > 0),
+    [sheets],
+  );
+  const workEditableLanes = useMemo(
+    () => (sheets?.teams ?? [])
+      .map(tm => ({ ...tm, stops: tm.stops.filter(s => s.status === "done" || s.enteredByOffice || s.oneOff) }))
+      .filter(tm => tm.stops.length > 0),
+    [sheets],
+  );
+
+  const maxStep = isLocked ? 2 : 1;
+  const stepsMeta = [
+    { key: "storm", label: t("snow.steps.storm"), sub: t("snow.steps.stormSub") },
+    { key: "work", label: t("snow.steps.work"), sub: t("snow.steps.workSub") },
+    { key: "review", label: t("snow.steps.review"), sub: t("snow.steps.reviewSub") },
+    { key: "invoice", label: t("snow.steps.invoice"), sub: t("snow.steps.invoiceSub") },
+  ] as const;
 
   if (eventLoading || (!companyId && !!eventId)) {
     return (
@@ -340,21 +309,14 @@ export default function SnowEventDetail() {
         <div className="flex items-center gap-2">
           <SnowSeasonPicker />
           {canEditRuns && (
-            <>
-              <Button variant="outline" size="sm" onClick={openEditDialog} data-testid="button-edit-event">
-                <Edit className="h-4 w-4 mr-1" /> {t("common.edit")}
-              </Button>
-              <Button variant="outline" size="sm" onClick={() => setShowLockConfirm(true)} data-testid="button-lock-event">
-                <Lock className="h-4 w-4 mr-1" /> {t("snow.lockEvent")}
-              </Button>
-              <Button variant="destructive" size="sm" onClick={() => setShowDeleteConfirm(true)} data-testid="button-delete-event">
-                <Trash2 className="h-4 w-4 mr-1" /> {t("common.delete")}
-              </Button>
-            </>
+            <Button variant="destructive" size="sm" onClick={() => setShowDeleteConfirm(true)} data-testid="button-delete-event">
+              <Trash2 className="h-4 w-4 mr-1" /> {t("common.delete")}
+            </Button>
           )}
         </div>
       </div>
 
+      {/* Tiles */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardContent className="pt-4">
@@ -390,189 +352,462 @@ export default function SnowEventDetail() {
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <div className="text-sm text-muted-foreground">{t("common.properties")}</div>
-            <div className="text-lg font-semibold" data-testid="text-property-count">
-              {hasSheets ? sheets!.propertyCount : impacts?.length || 0}
+            <div className="text-sm text-muted-foreground">{t("snow.steps.propertiesServiced")}</div>
+            <div className="text-lg font-semibold tabular-nums" data-testid="text-property-count">
+              {servicedPropertyCount}
             </div>
-            {hasSheets && <div className="text-xs text-muted-foreground">{t("snow.run.fromRunSheets")}</div>}
+            <div className="text-xs text-muted-foreground">
+              {allStops.length > 0
+                ? t("snow.steps.ofTotalStops", { count: allStops.length })
+                : isLogMode ? t("snow.steps.loggedByOffice") : t("snow.run.fromRunSheets")}
+            </div>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <div className="text-sm text-muted-foreground">{t("snow.ticketsCreated")}</div>
-            <div className="text-lg font-semibold" data-testid="text-ticket-count">
-              {impacts?.filter(i => i.ticketId).length || 0}
+            <div className="text-sm text-muted-foreground">{t("snow.steps.entryModeTile")}</div>
+            <div className="text-base font-semibold" data-testid="text-entry-mode">
+              {isLogMode ? t("snow.steps.modeLog") : t("snow.steps.modeRunSheets")}
+            </div>
+            <div className="text-xs text-muted-foreground">
+              {t("snow.run.stopsProgress", { done: sheets?.progress.done ?? 0, total: sheets?.progress.total ?? 0 })}
             </div>
           </CardContent>
         </Card>
       </div>
 
-      {(event.eventNotes || event.measurementNotes) && (
-        <Card>
-          <CardContent className="pt-4 space-y-2">
-            {event.eventNotes && (
-              <div>
-                <span className="text-sm font-medium text-muted-foreground">{t("snow.eventNotes")}</span>
-                <p className="text-sm mt-1" data-testid="text-event-notes">{event.eventNotes}</p>
+      {/* Four-step bar */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-2" role="tablist" data-testid="storm-step-bar">
+        {stepsMeta.map((s, idx) => {
+          const isCurrent = step === idx;
+          const isCompleted = idx < step || (idx < 2 && isLocked && step >= 2);
+          const isDisabled = idx > maxStep;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              role="tab"
+              aria-selected={isCurrent}
+              disabled={isDisabled}
+              onClick={() => { if (!isDisabled) setStep(idx as 0 | 1 | 2 | 3); }}
+              data-testid={`step-tab-${s.key}`}
+              className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                isCurrent
+                  ? "border-2 border-primary bg-primary/5 text-foreground"
+                  : isCompleted
+                    ? "bg-[hsl(100_40%_95%)] border-[hsl(100_30%_80%)] text-[hsl(94_57%_33%)] dark:bg-emerald-950/30 dark:border-emerald-800 dark:text-emerald-300"
+                    : "bg-background text-muted-foreground"
+              } ${isDisabled ? "opacity-55 cursor-not-allowed" : "cursor-pointer hover:bg-muted/40"}`}
+            >
+              <div className="flex items-center justify-between gap-1 font-semibold text-sm">
+                <span>{s.label}</span>
+                {isCompleted && !isCurrent && <Check className="h-4 w-4 shrink-0" />}
+                {idx >= 2 && !isCurrent && !isCompleted && (
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {t("snow.steps.comingNext")}
+                  </span>
+                )}
               </div>
-            )}
-            {event.measurementNotes && (
-              <div>
-                <span className="text-sm font-medium text-muted-foreground">{t("snow.measurementNotes")}</span>
-                <p className="text-sm mt-1">{event.measurementNotes}</p>
+              <div className="text-xs opacity-80 truncate">{s.sub}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Step 1: Storm */}
+      {step === 0 && (
+        <div className="space-y-4" data-testid="step-panel-storm">
+          <Card>
+            <CardHeader className="bg-muted/40 border-b py-3">
+              <CardTitle className="text-base">{t("snow.steps.step1Title")}</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="md:col-span-2">
+                  <Label htmlFor="storm-name">{t("snow.eventName")}</Label>
+                  <Input
+                    id="storm-name"
+                    value={editName}
+                    onChange={e => { setFormDirty(true); setEditName(e.target.value); }}
+                    disabled={!canEditRuns}
+                    data-testid="input-edit-name"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="storm-range">{t("snow.accumulationRange")} *</Label>
+                  <Select value={editRange} onValueChange={v => { setFormDirty(true); setEditRange(v); }} disabled={!canEditRuns}>
+                    <SelectTrigger id="storm-range" data-testid="select-edit-range"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {SNOW_RANGES.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="storm-timing">{t("snow.run.timing")}</Label>
+                  <Select value={editTiming} onValueChange={v => { setFormDirty(true); setEditTiming(v as StormTiming); }} disabled={!canEditRuns}>
+                    <SelectTrigger id="storm-timing" data-testid="select-edit-timing"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {STORM_TIMINGS.map(k => <SelectItem key={k} value={k}>{t(`snow.run.timings.${k}`)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="storm-start">{t("snow.startDateTime")} *</Label>
+                  <Input
+                    id="storm-start"
+                    type="datetime-local"
+                    value={editStartDate}
+                    onChange={e => { setFormDirty(true); setEditStartDate(e.target.value); }}
+                    disabled={!canEditRuns}
+                    data-testid="input-edit-start"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="storm-end">{t("snow.endDateTime")}</Label>
+                  <Input
+                    id="storm-end"
+                    type="datetime-local"
+                    value={editEndDate}
+                    onChange={e => { setFormDirty(true); setEditEndDate(e.target.value); }}
+                    disabled={!canEditRuns}
+                    data-testid="input-edit-end"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <Label htmlFor="storm-inches">{t("snow.reportedTotalInches")}</Label>
+                  <Input
+                    id="storm-inches"
+                    value={editTotalInches}
+                    onChange={e => { setFormDirty(true); setEditTotalInches(e.target.value); }}
+                    inputMode="decimal"
+                    placeholder="e.g. 2.5"
+                    disabled={!canEditRuns}
+                    data-testid="input-edit-inches"
+                  />
+                  <p className="text-xs mt-1 text-muted-foreground">{t("snow.run.inchesHelp")}</p>
+                  {editInchesInvalid && <p className="text-xs mt-1 text-destructive">{t("snow.run.inchesInvalid")}</p>}
+                </div>
               </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
-      {eventId && (
-        <RunSheetsCard
-          eventId={eventId} sheets={sheets} isLoading={sheetsQ.isLoading || (!companyId && !sheetsQ.isError)} isError={sheetsQ.isError}
-          onRetry={() => sheetsQ.refetch()} inches={depth} season={seasonParam} canEdit={canEditRuns}
-          onUpdateInches={openDepthDialog} onAddOneOff={() => setShowOneOff(true)}
-        />
-      )}
-
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <CardTitle className="flex items-center gap-2">
-              <Building2 className="h-5 w-5" />
-              {t("snow.affectedProperties")}
-            </CardTitle>
-            <div className="flex items-center gap-2">
-              {canEditRuns && pendingCount > 0 && (
-                <Button
-                  onClick={() => generateTicketsMutation.mutate()}
-                  disabled={generateTicketsMutation.isPending}
-                  data-testid="button-generate-tickets"
+              {/* Entry mode choice */}
+              <div className="space-y-2 pt-1">
+                <div
+                  className="rounded-lg border border-amber-200/80 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-sm"
+                  data-testid="callout-small-storm"
                 >
-                  <Ticket className="h-4 w-4 mr-1" />
-                  {generateTicketsMutation.isPending ? t("snow.generating") : t("snow.generateTickets", { count: pendingCount })}
-                </Button>
+                  <span className="font-semibold">{t("snow.steps.smallStormCalloutTitle")}</span>{" "}
+                  {t("snow.steps.smallStormCalloutBody")}
+                </div>
+                <div className="flex flex-wrap gap-6 pt-1" role="radiogroup" aria-label={t("snow.steps.entryModeLabel")}>
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="radio"
+                      name="detailEntryMode"
+                      value="run_sheets"
+                      checked={editEntryMode === "run_sheets"}
+                      disabled={!canEditRuns}
+                      onChange={() => { setFormDirty(true); setEditEntryMode("run_sheets"); }}
+                      data-testid="radio-entry-mode-run-sheets"
+                    />
+                    {t("snow.steps.modeRunSheets")}
+                  </label>
+                  <label className="flex items-center gap-2 text-sm cursor-pointer">
+                    <input
+                      type="radio"
+                      name="detailEntryMode"
+                      value="log"
+                      checked={editEntryMode === "log"}
+                      disabled={!canEditRuns}
+                      onChange={() => { setFormDirty(true); setEditEntryMode("log"); }}
+                      data-testid="radio-entry-mode-log"
+                    />
+                    {t("snow.steps.modeLog")}
+                  </label>
+                </div>
+              </div>
+
+              {/* Trigger preview */}
+              <div>
+                <div className="text-sm font-medium mb-1.5">{t("snow.run.previewTitle")}</div>
+                <div className="rounded-xl border bg-background" data-testid="preview-run-sheets">
+                  {!previewJson ? (
+                    <p className="px-4 py-3 text-sm text-muted-foreground">{t("snow.run.previewEmpty")}</p>
+                  ) : preview.isLoading ? (
+                    <div className="p-3 space-y-2">{[1, 2, 3].map(i => <Skeleton key={i} className="h-6" />)}</div>
+                  ) : preview.isError ? (
+                    <div className="px-4 py-3 text-sm text-destructive flex items-center gap-2">
+                      {t("snow.run.previewFailed")}
+                      <Button type="button" variant="outline" size="sm" onClick={() => preview.refetch()}>{t("snow.shell.retry")}</Button>
+                    </div>
+                  ) : !preview.data?.teams.length ? (
+                    <p className="px-4 py-3 text-sm text-muted-foreground">{t("snow.run.previewNoTeams")}</p>
+                  ) : (
+                    <table className="w-full text-sm">
+                      <tbody>
+                        {preview.data.teams.map(tm => {
+                          const n = tm.stops.length;
+                          return (
+                            <tr key={tm.id} className="border-b" data-testid={`preview-team-${tm.id}`}>
+                              <td className="px-4 py-2 whitespace-nowrap">
+                                <span className="inline-block h-2 w-2 rounded-full mr-1.5" style={{ background: teamColor(tm.color) }} />
+                                {tm.name}
+                              </td>
+                              <td className="px-4 py-2">
+                                <div className="flex flex-wrap gap-1">{teamTriggeredMethods(tm).map(m => <MethodChip key={m} method={m} />)}</div>
+                              </td>
+                              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap">
+                                {n ? t("snow.run.stops", { count: n }) : <span className="text-muted-foreground">{t("snow.run.staysHome")}</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        <tr>
+                          <td className="px-4 py-2 font-semibold" colSpan={2}>{t("snow.run.total")}</td>
+                          <td className="px-4 py-2 text-right font-semibold tabular-nums">
+                            {preview.data.teams.reduce((a, tm) => a + tm.stops.length, 0)}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <Label htmlFor="storm-measurement-notes">{t("snow.measurementNotes")}</Label>
+                  <Textarea
+                    id="storm-measurement-notes"
+                    value={editMeasurementNotes}
+                    onChange={e => { setFormDirty(true); setEditMeasurementNotes(e.target.value); }}
+                    disabled={!canEditRuns}
+                    rows={2}
+                    data-testid="input-edit-measurement-notes"
+                  />
+                </div>
+                <div>
+                  <Label htmlFor="storm-event-notes">{t("snow.eventNotes")}</Label>
+                  <Textarea
+                    id="storm-event-notes"
+                    value={editEventNotes}
+                    onChange={e => { setFormDirty(true); setEditEventNotes(e.target.value); }}
+                    disabled={!canEditRuns}
+                    rows={2}
+                    data-testid="input-edit-event-notes"
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
+            <span className="text-sm text-muted-foreground">{t("snow.steps.step1BarNote")}</span>
+            <Button
+              onClick={() => void handleSaveAndContinue()}
+              disabled={updateEventMutation.isPending || (canEditRuns && editInchesInvalid)}
+              data-testid="button-save-continue"
+            >
+              {updateEventMutation.isPending
+                ? t("common.saving")
+                : canEditRuns ? t("snow.steps.saveAndContinue") : t("snow.steps.continue")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 2: What we did */}
+      {step === 1 && (
+        <div className="space-y-4" data-testid="step-panel-work">
+          {isLogMode ? (
+            <Card>
+              <CardHeader className="bg-muted/40 border-b py-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <CardTitle className="text-base">{t("snow.steps.step2Title")}</CardTitle>
+                    <p className="text-xs text-muted-foreground mt-0.5">{t("snow.steps.step2Subtitle")}</p>
+                  </div>
+                  {canEditRuns && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setShowOneOff(true)}
+                      data-testid="button-add-serviced-property"
+                    >
+                      <Plus className="h-4 w-4 mr-1" />
+                      {t("snow.steps.addServicedProperty")}
+                    </Button>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent className="pt-4 space-y-4">
+                {sheetsQ.isLoading || (!companyId && !sheetsQ.isError) ? (
+                  <div className="grid gap-3 grid-cols-1 md:grid-cols-2">
+                    {[1, 2].map(i => <Skeleton key={i} className="h-40" />)}
+                  </div>
+                ) : sheetsQ.isError ? (
+                  <div className="flex items-center gap-2 text-sm text-destructive">
+                    {t("snow.run.sheetsFailed")}
+                    <Button variant="outline" size="sm" onClick={() => sheetsQ.refetch()}>{t("snow.shell.retry")}</Button>
+                  </div>
+                ) : populatedLanes.length === 0 ? (
+                  <div className="rounded-lg border border-dashed p-8 text-center space-y-3" data-testid="empty-log-stops">
+                    <p className="text-sm text-muted-foreground">{t("snow.steps.noLoggedStops")}</p>
+                    {canEditRuns && (
+                      <Button variant="outline" size="sm" onClick={() => setShowOneOff(true)} data-testid="button-add-serviced-empty">
+                        <Plus className="h-4 w-4 mr-1" />
+                        {t("snow.steps.addServicedProperty")}
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <StopWorkLanes
+                    companyId={companyId}
+                    teams={populatedLanes}
+                    allTeams={sheets?.teams ?? []}
+                    canEdit={canEditRuns}
+                    logMode
+                  />
+                )}
+                {canEditRuns && populatedLanes.length > 0 && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button variant="outline" size="sm" onClick={() => setShowOneOff(true)} data-testid="button-add-serviced-bottom">
+                      <Plus className="h-4 w-4 mr-1" />
+                      {t("snow.steps.addServicedProperty")}
+                    </Button>
+                    <span className="text-xs text-muted-foreground">{t("snow.steps.addServicedDesc")}</span>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-4">
+              {eventId && (
+                <RunSheetsCard
+                  eventId={eventId}
+                  sheets={sheets}
+                  isLoading={sheetsQ.isLoading || (!companyId && !sheetsQ.isError)}
+                  isError={sheetsQ.isError}
+                  onRetry={() => sheetsQ.refetch()}
+                  inches={depth}
+                  season={seasonParam}
+                  canEdit={canEditRuns}
+                  onUpdateInches={openDepthDialog}
+                  onAddOneOff={() => setShowOneOff(true)}
+                />
               )}
-              {canEditRuns && (
-                <Button variant="outline" onClick={() => setShowAddProperties(true)} data-testid="button-add-properties">
-                  <Plus className="h-4 w-4 mr-1" />
-                  {t("snow.addPropertiesBtn")}
+              {workEditableLanes.length > 0 && (
+                <Card>
+                  <CardHeader className="bg-muted/40 border-b py-3">
+                    <CardTitle className="text-base">{t("snow.steps.workEntrySection")}</CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-4">
+                    <StopWorkLanes
+                      companyId={companyId}
+                      teams={workEditableLanes}
+                      allTeams={sheets?.teams ?? []}
+                      canEdit={canEditRuns}
+                      logMode={false}
+                    />
+                  </CardContent>
+                </Card>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
+            <span className="text-sm text-muted-foreground">
+              {doneStops.length === 0 && !isLocked
+                ? t("snow.steps.doneServicingNeedsStop")
+                : t("snow.steps.step2BarNote")}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" onClick={() => setStep(0)} data-testid="button-step-back">
+                {t("snow.steps.back")}
+              </Button>
+              {isLocked ? (
+                <Button onClick={() => setStep(2)} data-testid="button-continue-review">
+                  {t("snow.steps.continueToReview")}
+                </Button>
+              ) : (
+                <Button
+                  onClick={() => setShowLockConfirm(true)}
+                  disabled={!canEditRuns || doneStops.length === 0}
+                  data-testid="button-done-servicing"
+                >
+                  <Lock className="h-4 w-4 mr-1" />
+                  {t("snow.steps.doneServicing")}
                 </Button>
               )}
             </div>
           </div>
-        </CardHeader>
-        <CardContent>
-          {hasSheets && (
-            <p className="text-xs text-muted-foreground -mt-2 mb-3">{t("snow.run.mirrorNote")}</p>
-          )}
-          {impactsLoading ? (
-            <div className="space-y-2">
-              {[1, 2, 3].map(i => <Skeleton key={i} className="h-12" />)}
-            </div>
-          ) : impactsError ? (
-            <div className="flex items-center justify-center gap-2 py-6 text-sm text-destructive">
-              {t("snow.run.impactsFailed")}
-              <Button variant="outline" size="sm" onClick={() => refetchImpacts()}>{t("snow.shell.retry")}</Button>
-            </div>
-          ) : !impacts || impacts.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">
-              <CloudSnow className="h-10 w-10 mx-auto mb-2 opacity-50" />
-              <p>{t("snow.noPropertiesAssigned")}</p>
-              {canEditRuns && (
-                <Button variant="outline" className="mt-3" onClick={() => setShowAddProperties(true)}>
-                  <Plus className="h-4 w-4 mr-1" /> {t("snow.addPropertiesBtn")}
-                </Button>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{t("common.property")}</TableHead>
-                    <TableHead>{t("serviceTypes.other")}</TableHead>
-                    <TableHead>{t("snow.run.laborHours")}</TableHead>
-                    <TableHead>{t("snow.siteNotes")}</TableHead>
-                    <TableHead>{t("snow.billingStatus")}</TableHead>
-                    <TableHead>{t("snow.ticket")}</TableHead>
-                    {canEditRuns && <TableHead></TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {impacts.map(impact => (
-                    <TableRow key={impact.id} data-testid={`row-impact-${impact.id}`}>
-                      <TableCell className="font-medium">
-                        <Link href={`/dashboard/customers/${impact.customerId}`} className="text-primary hover:underline">
-                          {impact.customerName}
-                        </Link>
-                      </TableCell>
-                      <TableCell>
-                        <div className="flex flex-wrap gap-1">
-                          {(impact.serviceTypes || []).length > 0 ? (
-                            (impact.serviceTypes as string[]).map(st => (
-                              <Badge key={st} variant="outline" className="text-xs">{st}</Badge>
-                            ))
-                          ) : (
-                            <span className="text-muted-foreground text-sm">—</span>
-                          )}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-sm tabular-nums" data-testid={`text-labor-${impact.id}`}>
-                        {impact.laborHours && Number(impact.laborHours) > 0
-                          ? t("snow.run.hoursShort", { hours: Number(impact.laborHours).toFixed(2) })
-                          : <span className="text-muted-foreground">—</span>}
-                      </TableCell>
-                      <TableCell className="max-w-[200px] truncate text-sm text-muted-foreground">
-                        {impact.siteNotes || "—"}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={getBillingStatusVariant(impact.billingStatus)}>
-                          {impact.billingStatus.replace("_", " ")}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {impact.ticketId ? (
-                          <Link href={`/dashboard/tickets/${impact.ticketId}`}>
-                            <Button variant="ghost" size="sm" className="gap-1" data-testid={`link-ticket-${impact.ticketId}`}>
-                              <Ticket className="h-3 w-3" /> {t("common.view")}
-                            </Button>
-                          </Link>
-                        ) : (
-                          <span className="text-muted-foreground text-sm">—</span>
-                        )}
-                      </TableCell>
-                      {canEditRuns && (
-                        <TableCell>
-                          {!(impact as { runSheetManaged?: boolean }).runSheetManaged && <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => removeImpactMutation.mutate(impact.id)}
-                            disabled={impact.billingStatus !== "not_created"}
-                            data-testid={`button-remove-impact-${impact.id}`}
-                          >
-                            <X className="h-4 w-4" />
-                          </Button>}
-                        </TableCell>
-                      )}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+        </div>
+      )}
+
+      {/* Step 3: Review (placeholder for SB2) */}
+      {step === 2 && (
+        <div className="space-y-4" data-testid="step-panel-review">
+          <Card>
+            <CardHeader className="bg-muted/40 border-b py-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">{t("snow.steps.step3Title")}</CardTitle>
+                <Badge variant="secondary">{t("snow.steps.comingNext")}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="py-10 text-center space-y-2">
+              <Clock className="h-8 w-8 mx-auto text-muted-foreground opacity-60" />
+              <p className="font-medium">{t("snow.steps.comingNext")}</p>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                {t("snow.steps.reviewComingNext")}
+              </p>
+            </CardContent>
+          </Card>
+          <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
+            <span className="text-sm text-muted-foreground">{t("snow.steps.step3BarNote")}</span>
+            <Button variant="outline" onClick={() => setStep(1)} data-testid="button-review-back">
+              {t("snow.steps.back")}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* Step 4: Invoice (placeholder for SB3) */}
+      {step === 3 && (
+        <div className="space-y-4" data-testid="step-panel-invoice">
+          <Card>
+            <CardHeader className="bg-muted/40 border-b py-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base">{t("snow.steps.step4Title")}</CardTitle>
+                <Badge variant="secondary">{t("snow.steps.comingNext")}</Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="py-10 text-center space-y-2">
+              <Clock className="h-8 w-8 mx-auto text-muted-foreground opacity-60" />
+              <p className="font-medium">{t("snow.steps.comingNext")}</p>
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                {t("snow.steps.invoiceComingNext")}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       {eventId && <StormLogCard eventId={eventId} companyId={companyId} />}
 
       {eventId && sheets && (
         <OneOffDialog
-          open={showOneOff} onOpenChange={setShowOneOff} eventId={eventId} companyId={companyId} teams={sheets.teams}
-          onAdded={tid => navigate(withSeason(`/dashboard/snow/${eventId}/teams/${tid}`, seasonParam))}
+          open={showOneOff}
+          onOpenChange={setShowOneOff}
+          eventId={eventId}
+          companyId={companyId}
+          teams={sheets.teams}
+          logMode={isLogMode}
+          onAdded={tid => {
+            if (!isLogMode && tid) navigate(withSeason(`/dashboard/snow/${eventId}/teams/${tid}`, seasonParam));
+          }}
         />
       )}
 
-      {/* Update reported inches */}
+      {/* Update reported inches (used from RunSheetsCard in run_sheets mode) */}
       <Dialog open={showDepth} onOpenChange={setShowDepth}>
         <DialogContent className="max-w-lg">
           <form onSubmit={e => { e.preventDefault(); handleUpdateDepth(); }}>
@@ -605,167 +840,6 @@ export default function SnowEventDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Add Properties Dialog */}
-      <Dialog open={showAddProperties} onOpenChange={setShowAddProperties}>
-        <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle>{t("snow.addProperties")}</DialogTitle>
-            <DialogDescription>
-              {t("snow.selectSnowProperties")}
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="overflow-y-auto flex-1 space-y-4 pr-1">
-            <div>
-              <Label>{t("snow.applyServicesToAll")}</Label>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {SNOW_SERVICE_TYPES.map(st => (
-                  <Badge
-                    key={st}
-                    variant={bulkServiceTypes.includes(st) ? "default" : "outline"}
-                    className="cursor-pointer toggle-elevate"
-                    onClick={() => {
-                      setBulkServiceTypes(prev =>
-                        prev.includes(st) ? prev.filter(s => s !== st) : [...prev, st]
-                      );
-                    }}
-                    data-testid={`badge-service-${st}`}
-                  >
-                    {bulkServiceTypes.includes(st) && <Check className="h-3 w-3 mr-1" />}
-                    {st}
-                  </Badge>
-                ))}
-              </div>
-            </div>
-
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder={t("schedule.searchProperties")}
-                className="pl-8"
-                value={propertySearch}
-                onChange={(e) => setPropertySearch(e.target.value)}
-                data-testid="input-search-properties"
-              />
-            </div>
-
-            {availableCustomers.length === 0 ? (
-              <div className="text-center py-6 text-muted-foreground text-sm">
-                {t("snow.enableSnow")}
-              </div>
-            ) : (
-              <div className="border rounded-md max-h-[300px] overflow-y-auto">
-                {filteredAvailable.map(customer => (
-                  <div
-                    key={customer.id}
-                    className="flex items-center gap-3 p-3 border-b last:border-b-0 hover-elevate"
-                  >
-                    <Checkbox
-                      checked={selectedCustomerIds.includes(customer.id)}
-                      onCheckedChange={(checked) => {
-                        setSelectedCustomerIds(prev =>
-                          checked ? [...prev, customer.id] : prev.filter(id => id !== customer.id)
-                        );
-                      }}
-                      data-testid={`checkbox-customer-${customer.id}`}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{customer.name}</p>
-                      <p className="text-xs text-muted-foreground">{customer.city}, {customer.state}</p>
-                    </div>
-                  </div>
-                ))}
-                {filteredAvailable.length === 0 && (
-                  <div className="p-4 text-center text-sm text-muted-foreground">
-                    {t("snow.noMatchingProperties")}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {selectedCustomerIds.length > 0 && (
-              <p className="text-sm text-muted-foreground">
-                {selectedCustomerIds.length} property(ies) selected
-              </p>
-            )}
-          </div>
-
-          <DialogFooter className="pt-4">
-            <Button variant="outline" onClick={() => setShowAddProperties(false)}>
-              {t("common.cancel")}
-            </Button>
-            <Button
-              onClick={() => addPropertiesMutation.mutate({
-                customerIds: selectedCustomerIds,
-                serviceTypes: bulkServiceTypes,
-              })}
-              disabled={selectedCustomerIds.length === 0 || addPropertiesMutation.isPending}
-              data-testid="button-confirm-add-properties"
-            >
-              {addPropertiesMutation.isPending ? t("common.loading") : `${t("common.add")} ${selectedCustomerIds.length} ${t("common.properties")}`}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Event Dialog */}
-      <Dialog open={showEditEvent} onOpenChange={setShowEditEvent}>
-        <DialogContent className="max-w-lg max-h-[90vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle>{t("snow.editEvent")}</DialogTitle>
-          </DialogHeader>
-          <div className="overflow-y-auto flex-1 space-y-4 pr-1">
-            <div>
-              <Label>{t("snow.eventName")}</Label>
-              <Input value={editName} onChange={(e) => setEditName(e.target.value)} data-testid="input-edit-name" />
-            </div>
-            <div>
-              <Label>{t("snow.accumulationRange")} *</Label>
-              <Select value={editRange} onValueChange={setEditRange}>
-                <SelectTrigger data-testid="select-edit-range">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {SNOW_RANGES.map(r => (
-                    <SelectItem key={r} value={r}>{r}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label>{t("snow.startDateTime")} *</Label>
-                <Input type="datetime-local" value={editStartDate} onChange={(e) => setEditStartDate(e.target.value)} data-testid="input-edit-start" />
-              </div>
-              <div>
-                <Label>{t("snow.endDateTime")}</Label>
-                <Input type="datetime-local" value={editEndDate} onChange={(e) => setEditEndDate(e.target.value)} data-testid="input-edit-end" />
-              </div>
-            </div>
-            <div>
-              <Label>{t("snow.reportedTotalInches")}</Label>
-              <Input value={editTotalInches} onChange={(e) => setEditTotalInches(e.target.value)} inputMode="decimal" placeholder="e.g. 3.5" data-testid="input-edit-inches" />
-              <p className="text-xs mt-1 text-muted-foreground">{t("snow.run.inchesHelp")}</p>
-              {editInchesInvalid && <p className="text-xs mt-1 text-destructive">{t("snow.run.inchesInvalid")}</p>}
-            </div>
-            <div>
-              <Label>{t("snow.measurementNotes")}</Label>
-              <Textarea value={editMeasurementNotes} onChange={(e) => setEditMeasurementNotes(e.target.value)} data-testid="input-edit-measurement-notes" />
-            </div>
-            <div>
-              <Label>{t("snow.eventNotes")}</Label>
-              <Textarea value={editEventNotes} onChange={(e) => setEditEventNotes(e.target.value)} data-testid="input-edit-event-notes" />
-            </div>
-          </div>
-          <DialogFooter className="pt-4">
-            <Button variant="outline" onClick={() => setShowEditEvent(false)}>{t("common.cancel")}</Button>
-            <Button onClick={handleUpdateEvent} disabled={updateEventMutation.isPending || editInchesInvalid} data-testid="button-save-edit">
-              {updateEventMutation.isPending ? t("common.saving") : t("settings.saveChanges")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       {/* Delete Confirmation */}
       <Dialog open={showDeleteConfirm} onOpenChange={setShowDeleteConfirm}>
         <DialogContent>
@@ -784,20 +858,20 @@ export default function SnowEventDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Lock Confirmation */}
+      {/* Lock Confirmation ("Finishing locks the stops and hours") */}
       <Dialog open={showLockConfirm} onOpenChange={setShowLockConfirm}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("snow.lockEvent")}?</DialogTitle>
+            <DialogTitle>{t("snow.steps.lockDialogTitle")}</DialogTitle>
             <DialogDescription>
-              {t("snow.lockConfirm")}
+              {t("snow.steps.lockDialogDesc")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowLockConfirm(false)}>{t("common.cancel")}</Button>
             <Button onClick={() => lockEventMutation.mutate()} disabled={lockEventMutation.isPending} data-testid="button-confirm-lock">
               <Lock className="h-4 w-4 mr-1" />
-              {lockEventMutation.isPending ? t("common.loading") : t("snow.lockEvent")}
+              {lockEventMutation.isPending ? t("common.loading") : t("snow.steps.doneServicing")}
             </Button>
           </DialogFooter>
         </DialogContent>

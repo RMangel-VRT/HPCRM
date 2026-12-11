@@ -7,11 +7,18 @@ import type { SnowPlanReadiness } from "@/lib/snowPlan";
 
 export const STORM_TIMINGS = ["overnight", "daytime", "weekend"] as const;
 export type StormTiming = typeof STORM_TIMINGS[number];
+export const STORM_ENTRY_MODES = ["run_sheets", "log"] as const;
+export type StormEntryMode = typeof STORM_ENTRY_MODES[number];
+export const OUR_CREW_TEAM_ID = "our_crew";
 export type RunStopStatus = "waiting" | "on_site" | "done" | "skipped";
 
 export interface RunEvent {
   id: string; eventName: string | null; eventStartDateTime: string; timing: StormTiming;
+  entryMode?: StormEntryMode;
   triggerInches: number | null; status: "draft" | "ready" | "locked"; seasonId: string | null;
+}
+export interface StopWorkRow {
+  id: string; method: TeamMethod; people: number; hours: number;
 }
 export interface RunStopBase {
   customerId: string; customerName: string; street: string | null; city: string | null;
@@ -19,14 +26,15 @@ export interface RunStopBase {
   priorityTag: string | null; siteNotes: string | null; unclearTrigger?: boolean;
 }
 export interface RunStop extends RunStopBase {
-  id: string; teamId: string; sortOrder: number; status: RunStopStatus;
+  id: string; teamId: string | null; sortOrder: number; status: RunStopStatus;
   arrivedAt: string | null; leftAt: string | null; enteredByOffice: boolean; skipReason: string | null;
   movedFromTeamId: string | null; oneOff: boolean; oneOffReason: string | null;
   iceMeltLbs: number | string | null; unclearTrigger: boolean;
+  work?: StopWorkRow[]; suggestedHours?: number | null;
 }
 export interface RunProgress { total: number; done: number; onSite: number }
 export interface RunTeam {
-  id: string; name: string; color: string | null; kind: "crew" | "subcontractor";
+  id: string; name: string; color: string | null; kind: "crew" | "subcontractor" | "our_crew";
   /** Methods triggered on this storm's sheet (chips only). */
   methods: TeamMethod[];
   /** Methods the team can run this season: move destinations and one-off choices. */
@@ -44,8 +52,9 @@ export type RunStopAction =
   | { action: "arrive" } | { action: "leave" } | { action: "up" }
   | { action: "times"; arrivedAt: string; leftAt: string }
   | { action: "skip"; reason: string }
-  | { action: "move"; toTeamId: string }
-  | { action: "ice"; lbs: number };
+  | { action: "move"; toTeamId: string | null }
+  | { action: "ice"; lbs: number }
+  | { action: "work"; method: TeamMethod; people: number; hours: number };
 
 export const runSheetsKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>
   ["/api/snow-events", eventId ?? null, "run-sheets", companyId ?? null] as const;
@@ -70,8 +79,8 @@ export function invalidateStorm(qc: Pick<QueryClient, "invalidateQueries">) {
 }
 
 /** "" -> null, "3.5" -> 3.5, "abc" -> NaN */
-export function parseInches(v: string): number | null {
-  const s = v.trim();
+export function parseInches(v: string | number | null | undefined): number | null {
+  const s = String(v ?? "").trim();
   if (!s) return null;
   const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : NaN;
@@ -79,7 +88,7 @@ export function parseInches(v: string): number | null {
 
 export const isPaperTeam = (t: Pick<RunTeam, "kind" | "subcontractor">) => t.kind === "subcontractor" && !t.subcontractor?.hasAppLogin;
 export const teamKindKey = (t: Pick<RunTeam, "kind" | "subcontractor">) =>
-  t.kind === "crew" ? "snow.teams.kindCrew" : t.subcontractor?.hasAppLogin ? "snow.teams.kindSubApp" : "snow.teams.kindSubPaper";
+  t.kind === "our_crew" ? "snow.steps.ourCrewSubtitle" : t.kind === "crew" ? "snow.teams.kindCrew" : t.subcontractor?.hasAppLogin ? "snow.teams.kindSubApp" : "snow.teams.kindSubPaper";
 
 export const nextStop = (t: Pick<RunTeam, "stops">) => t.stops.find(s => s.status === "on_site") ?? t.stops.find(s => s.status === "waiting") ?? null;
 export const teamTriggeredMethods = (t: Pick<RunTeam, "stops">) => [...new Set(t.stops.flatMap(s => s.methods))];

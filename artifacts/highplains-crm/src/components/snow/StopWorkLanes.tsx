@@ -1,0 +1,343 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useMutation } from "@tanstack/react-query";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
+import { MethodChip, teamColor } from "@/components/snow/teamBits";
+import { apiErrorText, snowJson, type TeamMethod } from "@/lib/snow";
+import {
+  OUR_CREW_TEAM_ID, canMoveTo, invalidateStorm, teamKindKey,
+  type RunStop, type RunStopAction, type RunTeam,
+} from "@/lib/snowRun";
+
+function fmtNum(n: number | string | null | undefined): string {
+  const num = Number(n);
+  if (!Number.isFinite(num)) return "";
+  return String(Math.round(num * 100) / 100);
+}
+
+function WorkMethodRow({
+  stop, method, canEdit, onSave, isPending,
+}: {
+  stop: RunStop; method: TeamMethod; canEdit: boolean;
+  onSave: (body: RunStopAction) => void; isPending: boolean;
+}) {
+  const { t } = useTranslation();
+  const existing = (stop.work ?? []).find(w => w.method === method);
+  const [people, setPeople] = useState(existing ? String(existing.people) : "1");
+  const [hours, setHours] = useState(existing ? fmtNum(existing.hours) : "");
+
+  useEffect(() => {
+    setPeople(existing ? String(existing.people) : "1");
+    setHours(existing ? fmtNum(existing.hours) : "");
+  }, [existing?.people, existing?.hours]);
+
+  const commit = (overrideHours?: string) => {
+    if (!canEdit) return;
+    const hRaw = (overrideHours ?? hours).trim();
+    if (hRaw === "") return;
+    const hNum = Number(hRaw);
+    const pNum = Number.parseInt(people.trim() || "1", 10);
+    if (!Number.isFinite(hNum) || hNum < 0 || hNum > 99) return;
+    if (!Number.isInteger(pNum) || pNum < 1 || pNum > 99) return;
+    const roundedH = Math.round(hNum * 100) / 100;
+    if (existing && existing.people === pNum && Math.round(existing.hours * 100) / 100 === roundedH) return;
+    if (!existing && roundedH === 0 && pNum === 1) return;
+    onSave({ action: "work", method, people: pNum, hours: roundedH });
+  };
+
+  const suggested = !existing && stop.suggestedHours != null ? stop.suggestedHours : null;
+
+  return (
+    <div className="grid grid-cols-12 gap-2 items-end" data-testid={`row-work-${stop.id}-${method}`}>
+      <div className="col-span-4 flex items-center gap-1.5 pb-1.5">
+        <MethodChip method={method} />
+      </div>
+      <div className="col-span-4">
+        <Label className="text-[11px] text-muted-foreground" htmlFor={`people-${stop.id}-${method}`}>
+          {t("snow.steps.people")}
+        </Label>
+        <Input
+          id={`people-${stop.id}-${method}`}
+          type="number"
+          min={1}
+          max={99}
+          step={1}
+          className="h-8 text-sm tabular-nums"
+          value={people}
+          disabled={!canEdit || isPending}
+          onChange={e => setPeople(e.target.value)}
+          onBlur={() => commit()}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+          data-testid={`input-work-people-${stop.id}-${method}`}
+        />
+      </div>
+      <div className="col-span-4">
+        <Label className="text-[11px] text-muted-foreground" htmlFor={`hours-${stop.id}-${method}`}>
+          {t("snow.steps.hoursOnSite")}
+        </Label>
+        <Input
+          id={`hours-${stop.id}-${method}`}
+          type="number"
+          min={0}
+          max={99}
+          step={0.25}
+          placeholder={suggested != null ? String(suggested) : "0"}
+          className="h-8 text-sm tabular-nums"
+          value={hours}
+          disabled={!canEdit || isPending}
+          onChange={e => setHours(e.target.value)}
+          onBlur={() => commit()}
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commit(); } }}
+          data-testid={`input-work-hours-${stop.id}-${method}`}
+        />
+      </div>
+      {suggested != null && canEdit && (
+        <div className="col-span-12 flex items-center justify-between text-xs text-muted-foreground pt-0.5">
+          <span>{t("snow.steps.suggestedHoursHint", { hours: fmtNum(suggested) })}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => { setHours(fmtNum(suggested)); commit(fmtNum(suggested)); }}
+            data-testid={`button-use-suggested-${stop.id}-${method}`}
+          >
+            {t("snow.steps.useSuggested", { hours: fmtNum(suggested) })}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StopCard({
+  stop, team, allTeams, canEdit, logMode, onAction, isPending,
+}: {
+  stop: RunStop; team: RunTeam; allTeams: RunTeam[]; canEdit: boolean; logMode: boolean;
+  onAction: (stopId: string, body: RunStopAction) => void; isPending: boolean;
+}) {
+  const { t } = useTranslation();
+  const [iceStr, setIceStr] = useState(stop.iceMeltLbs != null ? fmtNum(stop.iceMeltLbs) : "");
+
+  useEffect(() => {
+    setIceStr(stop.iceMeltLbs != null ? fmtNum(stop.iceMeltLbs) : "");
+  }, [stop.iceMeltLbs]);
+
+  const commitIce = () => {
+    if (!canEdit) return;
+    const raw = iceStr.trim();
+    if (raw === "") return;
+    const lbs = Number(raw);
+    if (!Number.isFinite(lbs) || lbs < 0 || lbs > 100000) return;
+    if (stop.iceMeltLbs != null && Math.round(Number(stop.iceMeltLbs) * 100) / 100 === Math.round(lbs * 100) / 100) return;
+    onAction(stop.id, { action: "ice", lbs });
+  };
+
+  const teamLabel = team.id === OUR_CREW_TEAM_ID ? t("snow.steps.ourCrew") : team.name;
+  const movedFromName = stop.movedFromTeamId
+    ? allTeams.find(tm => tm.id === stop.movedFromTeamId)?.name ?? stop.movedFromTeamId
+    : null;
+
+  const moveTargets = allTeams.filter(tm =>
+    tm.id !== OUR_CREW_TEAM_ID && tm.id !== stop.teamId && canMoveTo(stop.methods, tm),
+  );
+  const canMoveToOurCrew = stop.teamId !== null;
+  const showMove = canEdit && stop.status !== "on_site" && (canMoveToOurCrew || moveTargets.length > 0);
+
+  const workRows = stop.work ?? [];
+  const iceNum = stop.iceMeltLbs != null ? Number(stop.iceMeltLbs) : 0;
+  const summaryParts: string[] = [];
+  if (workRows.length > 0 || iceNum > 0) {
+    summaryParts.push(teamLabel);
+    for (const w of workRows) {
+      summaryParts.push(t(`snow.methods.short.${w.method}`));
+      summaryParts.push(t("snow.steps.peopleCount", { count: w.people }));
+      summaryParts.push(t("snow.steps.hoursShort", { hours: fmtNum(w.hours) }));
+    }
+    if (iceNum > 0) {
+      summaryParts.push(t("snow.steps.lbsShort", { lbs: fmtNum(iceNum) }));
+    }
+  }
+
+  const rowMethods: TeamMethod[] = [
+    ...new Set([
+      ...stop.methods.filter(m => m !== "ice_melt" || stop.methods.length === 1),
+      ...workRows.map(w => w.method),
+    ]),
+  ];
+  const showEditable = logMode || stop.status === "done" || stop.enteredByOffice || stop.oneOff;
+
+  const statusTone = stop.status === "done"
+    ? "border-l-[hsl(94_57%_33%)]"
+    : stop.status === "skipped"
+      ? "border-l-muted-foreground opacity-70"
+      : "border-l-border";
+
+  return (
+    <div
+      className={`rounded-lg border border-l-4 ${statusTone} bg-background p-3 space-y-2.5`}
+      data-testid={`stop-work-card-${stop.id}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="font-semibold text-sm truncate" data-testid={`text-stop-name-${stop.id}`}>
+            {stop.customerName}
+          </div>
+          {movedFromName && (
+            <div className="text-xs text-blue-700 dark:text-blue-400 mt-0.5" data-testid={`text-moved-from-${stop.id}`}>
+              {t("snow.steps.movedForThisStorm", { team: movedFromName })}
+            </div>
+          )}
+        </div>
+        <Badge
+          variant={stop.status === "done" ? "default" : "secondary"}
+          className="shrink-0 text-[11px]"
+          data-testid={`badge-stop-status-${stop.id}`}
+        >
+          {stop.status === "done" ? t("snow.run.done")
+            : stop.status === "skipped" ? t("snow.run.skipped")
+              : stop.status === "on_site" ? t("snow.run.onSite")
+                : t("snow.run.notStarted")}
+        </Badge>
+      </div>
+
+      {summaryParts.length > 0 && (
+        <div
+          className="rounded-md bg-muted/50 px-2.5 py-1.5 text-xs font-medium text-foreground tabular-nums"
+          data-testid={`text-stop-summary-${stop.id}`}
+        >
+          {summaryParts.join(" \u00b7 ")}
+        </div>
+      )}
+
+      {showEditable && (
+        <div className="space-y-2 pt-1">
+          {rowMethods.map(m => (
+            <WorkMethodRow
+              key={m}
+              stop={stop}
+              method={m}
+              canEdit={canEdit}
+              isPending={isPending}
+              onSave={body => onAction(stop.id, body)}
+            />
+          ))}
+          <div className="grid grid-cols-12 gap-2 items-end pt-1 border-t border-dashed">
+            <div className="col-span-6">
+              <Label className="text-[11px] text-muted-foreground" htmlFor={`ice-${stop.id}`}>
+                {t("snow.steps.iceMeltLb")}
+              </Label>
+              <Input
+                id={`ice-${stop.id}`}
+                type="number"
+                min={0}
+                max={100000}
+                step={10}
+                placeholder="0"
+                className="h-8 text-sm tabular-nums"
+                value={iceStr}
+                disabled={!canEdit || isPending}
+                onChange={e => setIceStr(e.target.value)}
+                onBlur={commitIce}
+                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); commitIce(); } }}
+                data-testid={`input-stop-ice-${stop.id}`}
+              />
+            </div>
+            {showMove && (
+              <div className="col-span-6">
+                <Label className="text-[11px] text-muted-foreground">{t("snow.steps.moveTeam")}</Label>
+                <Select
+                  value=""
+                  disabled={isPending}
+                  onValueChange={v => {
+                    if (!v) return;
+                    onAction(stop.id, { action: "move", toTeamId: v === OUR_CREW_TEAM_ID ? null : v });
+                  }}
+                >
+                  <SelectTrigger className="h-8 text-xs" data-testid={`select-move-stop-${stop.id}`}>
+                    <SelectValue placeholder={t("snow.steps.moveTeam")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {canMoveToOurCrew && (
+                      <SelectItem value={OUR_CREW_TEAM_ID}>{t("snow.steps.ourCrew")}</SelectItem>
+                    )}
+                    {moveTargets.map(tm => (
+                      <SelectItem key={tm.id} value={tm.id}>{tm.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function StopWorkLanes({
+  companyId, teams, allTeams, canEdit, logMode,
+}: {
+  companyId: string | null; teams: RunTeam[]; allTeams: RunTeam[]; canEdit: boolean; logMode: boolean;
+}) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+
+  const act = useMutation({
+    mutationFn: ({ id, body }: { id: string; body: RunStopAction }) =>
+      snowJson("PATCH", `/api/snow/run-stops/${id}`, companyId, body),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  if (!teams.length) return null;
+
+  return (
+    <div className="grid gap-3 grid-cols-1 md:grid-cols-2 lg:grid-cols-3" data-testid="stop-work-lanes">
+      {teams.map(tm => {
+        const crewColor = tm.id === OUR_CREW_TEAM_ID ? "hsl(80 61% 42%)" : teamColor(tm.color);
+        return (
+          <div
+            key={tm.id}
+            className="rounded-lg border bg-card flex flex-col"
+            data-testid={`lane-${tm.id}`}
+          >
+            <div className="px-3 py-2.5 border-b bg-muted/40 rounded-t-lg">
+              <div className="flex items-center gap-2">
+                <span className="inline-block h-2.5 w-2.5 rounded-full shrink-0" style={{ background: crewColor }} />
+                <span className="font-semibold text-sm">
+                  {tm.id === OUR_CREW_TEAM_ID ? t("snow.steps.ourCrew") : tm.name}
+                </span>
+              </div>
+              <div className="text-xs text-muted-foreground mt-0.5">{t(teamKindKey(tm))}</div>
+            </div>
+            <div className="p-2.5 space-y-2.5 flex-1">
+              {tm.stops.map(s => (
+                <StopCard
+                  key={s.id}
+                  stop={s}
+                  team={tm}
+                  allTeams={allTeams}
+                  canEdit={canEdit}
+                  logMode={logMode}
+                  isPending={act.isPending}
+                  onAction={(id, body) => act.mutate({ id, body })}
+                />
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -2812,6 +2812,7 @@ components:
         eventEndDateTime: { type: [string, "null"], format: date-time }
         snowRange: { type: string, enum: ['1-2"', '2-4"', '5-6"', '6-8"', '8-10"', '10+"'] }
         timing: { type: string, enum: [overnight, daytime, weekend] }
+        entryMode: { type: string, enum: [run_sheets, log] }
         reportedTotalInches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
         trigger_inches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
         triggerInches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
@@ -2825,6 +2826,7 @@ components:
         eventName: { type: [string, "null"] }
         eventStartDateTime: { type: string, format: date-time }
         timing: { type: string, enum: [overnight, daytime, weekend] }
+        entryMode: { type: string, enum: [run_sheets, log] }
         triggerInches: { type: [number, "null"] }
         seasonId: { type: [string, "null"] }
         status: { type: string, enum: [draft, ready, locked] }
@@ -2832,25 +2834,36 @@ components:
         ticketCount: { type: integer }
     SnowRunStopInput:
       type: object
-      required: [customerId, teamId, reason]
+      required: [customerId]
       additionalProperties: false
       properties:
         customerId: { type: string, minLength: 1 }
-        teamId: { type: string, minLength: 1 }
+        teamId: { type: [string, "null"], minLength: 1 }
         method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
         addAnyway: { type: boolean }
-        reason: { type: string, minLength: 1, maxLength: 2000 }
+        reason: { type: [string, "null"], maxLength: 2000 }
     SnowRunStopAction:
       type: object
       required: [action]
-      description: Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.
+      description: Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.
       properties:
-        action: { type: string, enum: [arrive, leave, times, skip, move, up, ice] }
+        action: { type: string, enum: [arrive, leave, times, skip, move, up, ice, work] }
         arrivedAt: { type: string, format: date-time }
         leftAt: { type: string, format: date-time }
         reason: { type: string, minLength: 1 }
-        toTeamId: { type: string, minLength: 1 }
+        toTeamId: { type: [string, "null"], minLength: 1 }
         lbs: { type: number, minimum: 0, maximum: 100000 }
+        method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+        people: { type: integer, minimum: 1, maximum: 99 }
+        hours: { type: number, minimum: 0, maximum: 99 }
+    SnowStopWork:
+      type: object
+      required: [id, method, people, hours]
+      properties:
+        id: { type: string }
+        method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+        people: { type: integer }
+        hours: { type: number }
     SnowRunActionResult:
       type: object
       required: [ok]
@@ -2862,7 +2875,7 @@ components:
       properties:
         id: { type: string }
         customerId: { type: string }
-        teamId: { type: string }
+        teamId: { type: [string, "null"] }
         customerName: { type: string }
         street: { type: string }
         city: { type: string }
@@ -2881,6 +2894,8 @@ components:
         oneOffReason: { type: [string, "null"] }
         iceMeltLbs: { type: [string, "null"] }
         unclearTrigger: { type: boolean }
+        work: { type: array, items: { $ref: "#/components/schemas/SnowStopWork" } }
+        suggestedHours: { type: [number, "null"] }
     SnowRunProgress:
       type: object
       required: [total, done, onSite]

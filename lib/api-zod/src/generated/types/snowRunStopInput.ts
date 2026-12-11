@@ -10,13 +10,16 @@ import type { SnowRunStopInputMethod } from "./snowRunStopInputMethod";
 export interface SnowRunStopInput {
   /** @minLength 1 */
   customerId: string;
-  /** @minLength 1 */
-  teamId: string;
+  /**
+   * @minLength 1
+   * @nullable
+   */
+  teamId?: string | null;
   method?: SnowRunStopInputMethod;
   addAnyway?: boolean;
   /**
-   * @minLength 1
    * @maxLength 2000
+   * @nullable
    */
-  reason: string;
+  reason?: string | null;
 }

@@ -2191,6 +2191,7 @@ export type SnowServiceType = typeof SNOW_SERVICE_TYPES[number];
 
 export const snowEvents = pgTable("snow_events", {
   timing: text("timing").notNull().default("overnight"),
+  entryMode: text("entry_mode").notNull().default("run_sheets"),
   triggerInches: numeric("trigger_inches", { precision: 4, scale: 1, mode: "number" }),
   seasonId: varchar("season_id"),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -2209,13 +2210,14 @@ export const snowEvents = pgTable("snow_events", {
 }, (t: any) => [
   unique("snow_events_company_id_id_key").on(t.companyId, t.id),
   check("snow_events_timing_check", sql`${t.timing} IN ('overnight','daytime','weekend')`),
+  check("snow_events_entry_mode_check", sql`${t.entryMode} IN ('run_sheets','log')`),
   check("snow_events_depth_check", sql`${t.triggerInches} >= 0`),
   foreignKey({ name: "snow_events_company_season_fk", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }),
 ]);
 
 export const snowRunStops = pgTable("snow_run_stops", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
-  snowEventId: varchar("snow_event_id").notNull(), teamId: varchar("team_id").notNull(), customerId: varchar("customer_id").notNull(),
+  snowEventId: varchar("snow_event_id").notNull(), teamId: varchar("team_id"), customerId: varchar("customer_id").notNull(),
   methods: text("methods").array().notNull(), sortOrder: integer("sort_order").notNull(),
   status: text("status").notNull().default("waiting"),
   arrivedAt: timestamp("arrived_at", { withTimezone: true }), leftAt: timestamp("left_at", { withTimezone: true }),
@@ -2227,12 +2229,13 @@ export const snowRunStops = pgTable("snow_run_stops", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t: any) => [
   unique("snow_run_stops_event_team_customer_key").on(t.snowEventId, t.teamId, t.customerId),
+  uniqueIndex("snow_run_stops_event_our_crew_customer_key").on(t.snowEventId, t.customerId).where(sql`${t.teamId} IS NULL`),
   uniqueIndex("snow_run_stops_one_on_site_idx").on(t.companyId, t.snowEventId, t.teamId).where(sql`${t.status} = 'on_site'`),
   check("snow_run_stops_status_check", sql`${t.status} IN ('waiting','on_site','done','skipped')`),
   check("snow_run_stops_methods_check", sql`cardinality(${t.methods}) > 0 AND ${t.methods} <@ ARRAY['hand','snowblower','atv','plow','skid','ice_melt']::text[]`),
   check("snow_run_stops_order_check", sql`${t.sortOrder} >= 0`),
   check("snow_run_stops_ice_check", sql`${t.iceMeltLbs} >= 0`),
-  check("snow_run_stops_times_check", sql`(${t.status} <> 'on_site' OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} IS NULL)) AND (${t.status} <> 'done' OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} IS NOT NULL)) AND (${t.leftAt} IS NULL OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} >= ${t.arrivedAt}))`),
+  check("snow_run_stops_times_v2_check", sql`(${t.status} <> 'on_site' OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} IS NULL)) AND (${t.status} <> 'done' OR ${t.enteredByOffice} OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} IS NOT NULL)) AND (${t.leftAt} IS NULL OR (${t.arrivedAt} IS NOT NULL AND ${t.leftAt} >= ${t.arrivedAt}))`),
   check("snow_run_stops_reasons_check", sql`(${t.status} <> 'skipped' OR (${t.skipReason} IS NOT NULL AND length(trim(${t.skipReason})) > 0)) AND (NOT ${t.oneOff} OR (${t.oneOffReason} IS NOT NULL AND length(trim(${t.oneOffReason})) > 0))`),
   foreignKey({ name: "snow_run_stops_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "snow_run_stops_event_fk", columns: [t.companyId, t.snowEventId], foreignColumns: [snowEvents.companyId, snowEvents.id] }).onDelete("cascade"),
@@ -2240,6 +2243,27 @@ export const snowRunStops = pgTable("snow_run_stops", {
   foreignKey({ name: "snow_run_stops_from_team_fk", columns: [t.companyId, t.movedFromTeamId], foreignColumns: [snowTeams.companyId, snowTeams.id] }),
   foreignKey({ name: "snow_run_stops_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }),
 ]);
+export const snowStopWork = pgTable("snow_stop_work", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  stopId: varchar("stop_id").notNull(),
+  method: text("method").notNull(),
+  people: integer("people").notNull().default(1),
+  hours: numeric("hours", { precision: 6, scale: 2, mode: "number" }).notNull(),
+  createdById: varchar("created_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t: any) => [
+  unique("snow_stop_work_stop_method_key").on(t.stopId, t.method),
+  index("snow_stop_work_company_stop_idx").on(t.companyId, t.stopId),
+  check("snow_stop_work_method_check", sql`${t.method} IN ('hand','snowblower','atv','plow','skid','ice_melt')`),
+  check("snow_stop_work_people_check", sql`${t.people} >= 1`),
+  check("snow_stop_work_hours_check", sql`${t.hours} >= 0 AND ${t.hours} <= 99`),
+  foreignKey({ name: "snow_stop_work_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_stop_work_stop_fk", columns: [t.stopId], foreignColumns: [snowRunStops.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_stop_work_created_by_fk", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+export type SnowStopWork = typeof snowStopWork.$inferSelect;
 export const snowEventLog = pgTable("snow_event_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
   snowEventId: varchar("snow_event_id").notNull(), at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
@@ -2258,6 +2282,7 @@ export const insertSnowEventSchema = createInsertSchema(snowEvents).omit({
 }).extend({
   snowRange: z.enum(SNOW_RANGES),
   timing: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["overnight", "daytime", "weekend"]).optional()),
+  entryMode: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["run_sheets", "log"]).optional()),
   status: z.enum(["draft", "ready", "locked"]).default("draft"),
 });
 

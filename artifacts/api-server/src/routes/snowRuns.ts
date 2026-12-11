@@ -7,9 +7,9 @@ import type { UserWithContext } from "../auth";
 import { requireMobileAuth } from "../mobileAuth";
 import { storage } from "../storage";
 import { accessRole } from "../../../../lib/db/src/accessRole";
-import { oneOffStopInput, runStopAction, stormDepth, stormTiming } from "../../../../lib/db/src/snowRunContracts";
+import { oneOffStopInput, runStopAction, stormDepth, stormEntryMode, stormTiming } from "../../../../lib/db/src/snowRunContracts";
 import { snowAction } from "./snowRoster";
-import { appendStormLog, buildRunSheets, eventScope, impactCompletion, readRunSheets, requireStorm, stormSeason,
+import { appendStormLog, buildRunSheets, eventScope, impactCompletion, readRunSheets, requireStorm, stormHasRecordedWork, stormSeason,
   syncImpactsFromRunSheet, updateRunStop, addRunStop, userSnowTeamIds } from "../services/snowRuns";
 import { lockSnowCompany, SnowError } from "../services/snowTeams";
 import { companyToday } from "../lib/companyDay";
@@ -24,7 +24,7 @@ const eventFields = {
   eventName: z.string().max(500).nullable().optional(),
   eventStartDateTime: z.iso.datetime({ offset: true }).optional(),
   eventEndDateTime: z.iso.datetime({ offset: true }).nullable().optional(),
-  snowRange: z.enum(SNOW_RANGES).optional(), timing: stormTiming,
+  snowRange: z.enum(SNOW_RANGES).optional(), timing: stormTiming, entryMode: stormEntryMode,
   reportedTotalInches: z.preprocess(v => v === "" || v === null ? null : v, z.union([stormDepth, z.string().trim().regex(/^\d+(\.\d)?$/).transform(Number).pipe(stormDepth)]).nullable().optional()),
   trigger_inches: stormDepth.nullable().optional(), triggerInches: stormDepth.nullable().optional(),
   measurementNotes: z.string().max(10000).nullable().optional(), eventNotes: z.string().max(10000).nullable().optional(),
@@ -77,7 +77,7 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
     const input = z.object({ eventStartDateTime: z.iso.datetime({ offset: true }), reportedTotalInches: stormDepth, timing: stormTiming }).strict().parse(raw);
     const event = { id: "preview", companyId, eventName: null, eventStartDateTime: new Date(input.eventStartDateTime),
       eventEndDateTime: null, snowRange: SNOW_RANGES[0], reportedTotalInches: String(input.reportedTotalInches),
-      triggerInches: input.reportedTotalInches, timing: input.timing ?? "overnight", status: "draft" as const,
+      triggerInches: input.reportedTotalInches, timing: input.timing ?? "overnight", entryMode: "run_sheets" as const, status: "draft" as const,
       seasonId: await stormSeason(db, companyId, new Date(input.eventStartDateTime)), measurementNotes: null,
       eventNotes: null, createdByUserId: (req.user as UserWithContext).id, createdAt: new Date(), updatedAt: new Date() };
     res.json(await readRunSheets(companyId, event, true));
@@ -91,15 +91,16 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
     const userId = (req.user as UserWithContext).id;
     const result = await db.transaction(async tx => {
       await lockSnowCompany(tx, companyId);
+      const entryMode = input.entryMode ?? "run_sheets";
       const [event] = await tx.insert(snowEvents).values({ companyId, createdByUserId: userId,
         eventName: input.eventName || `Snow Event - ${companyToday(start)}`, eventStartDateTime: start,
         eventEndDateTime: input.eventEndDateTime ? new Date(input.eventEndDateTime) : null,
-        snowRange: input.snowRange!, timing: input.timing ?? "overnight",
+        snowRange: input.snowRange!, timing: input.timing ?? "overnight", entryMode,
         reportedTotalInches: input.reportedTotalInches == null ? null : String(input.reportedTotalInches),
         triggerInches: input.reportedTotalInches ?? input.trigger_inches ?? input.triggerInches ?? null,
         seasonId: await stormSeason(tx, companyId, start), measurementNotes: input.measurementNotes, eventNotes: input.eventNotes }).returning();
-      await appendStormLog(tx, companyId, event.id, userId, `Storm started · ${event.snowRange} · ${event.timing} order`);
-      await buildRunSheets(tx, companyId, event, userId);
+      await appendStormLog(tx, companyId, event.id, userId, `Storm started · ${event.snowRange} · ${event.timing} order · ${entryMode === "log" ? "log mode" : "run sheets"}`);
+      if (event.entryMode === "run_sheets") await buildRunSheets(tx, companyId, event, userId);
       return event;
     });
     res.json(result);
@@ -112,6 +113,11 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
     const result = await db.transaction(async tx => {
       await lockSnowCompany(tx, companyId);
       const existing = await requireStorm(tx, companyId, String(req.params.id), true);
+      const nextMode = input.entryMode ?? existing.entryMode;
+      const switchedToLog = existing.entryMode === "run_sheets" && nextMode === "log";
+      const switchedToRunSheets = existing.entryMode === "log" && nextMode === "run_sheets";
+      if (switchedToLog && await stormHasRecordedWork(tx, companyId, existing.id))
+        throw new SnowError(409, "Cannot switch to log mode after work has been recorded on a run sheet");
       const { trigger_inches, triggerInches, ...scalar } = changes;
       const depth = input.reportedTotalInches !== undefined ? input.reportedTotalInches : input.trigger_inches !== undefined ? input.trigger_inches : input.triggerInches;
       const start = input.eventStartDateTime ? new Date(input.eventStartDateTime) : existing.eventStartDateTime;
@@ -121,10 +127,15 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
       const [event] = await tx.update(snowEvents).set({ ...scalar, eventStartDateTime: start, eventEndDateTime: end,
         ...(input.reportedTotalInches !== undefined ? { reportedTotalInches: input.reportedTotalInches == null ? null : String(input.reportedTotalInches) } : {}),
         ...(depth !== undefined ? { triggerInches: depth } : {}), updatedAt: new Date() }).where(eventScope(companyId, existing.id)).returning();
-      await appendStormLog(tx, companyId, event.id, userId, `Storm details updated${depth !== undefined ? ` · reported depth ${depth ?? "not stated"}"` : ""}`);
-      if (event.triggerInches != null && (existing.triggerInches == null || event.triggerInches > existing.triggerInches))
+      await appendStormLog(tx, companyId, event.id, userId, `Storm details updated${depth !== undefined ? ` · reported depth ${depth ?? "not stated"}"` : ""}${nextMode !== existing.entryMode ? ` · ${nextMode === "log" ? "log mode" : "run sheets"}` : ""}`);
+      if (switchedToLog) {
+        await tx.delete(snowRunStops).where(and(eq(snowRunStops.companyId, companyId), eq(snowRunStops.snowEventId, event.id), eq(snowRunStops.oneOff, false)));
+        await syncImpactsFromRunSheet(tx, companyId, event.id);
+      } else if (event.entryMode === "run_sheets" && (switchedToRunSheets || (event.triggerInches != null && (existing.triggerInches == null || event.triggerInches > existing.triggerInches)))) {
         await buildRunSheets(tx, companyId, event, userId);
-      else await syncImpactsFromRunSheet(tx, companyId, event.id);
+      } else {
+        await syncImpactsFromRunSheet(tx, companyId, event.id);
+      }
       return event;
     });
     res.json(result);

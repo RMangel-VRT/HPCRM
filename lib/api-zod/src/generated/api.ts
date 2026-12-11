@@ -173,6 +173,7 @@ export const ListSnowStormsResponse = zod.union([
       eventName: zod.string().nullish(),
       eventStartDateTime: zod.coerce.date().optional(),
       timing: zod.enum(["overnight", "daytime", "weekend"]),
+      entryMode: zod.enum(["run_sheets", "log"]).optional(),
       triggerInches: zod.number().nullish(),
       seasonId: zod.string().nullish(),
       status: zod.enum(["draft", "ready", "locked"]),
@@ -186,6 +187,7 @@ export const ListSnowStormsResponse = zod.union([
       eventName: zod.string().nullish(),
       eventStartDateTime: zod.coerce.date().optional(),
       timing: zod.enum(["overnight", "daytime", "weekend"]),
+      entryMode: zod.enum(["run_sheets", "log"]).optional(),
       triggerInches: zod.number().nullish(),
       seasonId: zod.string().nullish(),
       status: zod.enum(["draft", "ready", "locked"]),
@@ -227,7 +229,7 @@ export const ListSnowStormsResponse = zod.union([
           zod.object({
             id: zod.string().optional(),
             customerId: zod.string(),
-            teamId: zod.string().optional(),
+            teamId: zod.string().nullish(),
             customerName: zod.string().optional(),
             street: zod.string().optional(),
             city: zod.string().optional(),
@@ -250,13 +252,31 @@ export const ListSnowStormsResponse = zod.union([
             oneOffReason: zod.string().nullish(),
             iceMeltLbs: zod.string().nullish(),
             unclearTrigger: zod.boolean().optional(),
+            work: zod
+              .array(
+                zod.object({
+                  id: zod.string(),
+                  method: zod.enum([
+                    "hand",
+                    "snowblower",
+                    "atv",
+                    "plow",
+                    "skid",
+                    "ice_melt",
+                  ]),
+                  people: zod.number(),
+                  hours: zod.number(),
+                }),
+              )
+              .optional(),
+            suggestedHours: zod.number().nullish(),
           }),
         ),
         belowTrigger: zod.array(
           zod.object({
             id: zod.string().optional(),
             customerId: zod.string(),
-            teamId: zod.string().optional(),
+            teamId: zod.string().nullish(),
             customerName: zod.string().optional(),
             street: zod.string().optional(),
             city: zod.string().optional(),
@@ -279,6 +299,24 @@ export const ListSnowStormsResponse = zod.union([
             oneOffReason: zod.string().nullish(),
             iceMeltLbs: zod.string().nullish(),
             unclearTrigger: zod.boolean().optional(),
+            work: zod
+              .array(
+                zod.object({
+                  id: zod.string(),
+                  method: zod.enum([
+                    "hand",
+                    "snowblower",
+                    "atv",
+                    "plow",
+                    "skid",
+                    "ice_melt",
+                  ]),
+                  people: zod.number(),
+                  hours: zod.number(),
+                }),
+              )
+              .optional(),
+            suggestedHours: zod.number().nullish(),
           }),
         ),
         progress: zod.object({
@@ -319,6 +357,7 @@ export const CreateSnowStormBody = zod.object({
     .enum(['1-2"', '2-4"', '5-6"', '6-8"', '8-10"', '10+"'])
     .optional(),
   timing: zod.enum(["overnight", "daytime", "weekend"]).optional(),
+  entryMode: zod.enum(["run_sheets", "log"]).optional(),
   reportedTotalInches: zod
     .number()
     .min(createSnowStormBodyReportedTotalInchesMin)
@@ -346,6 +385,7 @@ export const CreateSnowStormResponse = zod.object({
   eventName: zod.string().nullish(),
   eventStartDateTime: zod.coerce.date().optional(),
   timing: zod.enum(["overnight", "daytime", "weekend"]),
+  entryMode: zod.enum(["run_sheets", "log"]).optional(),
   triggerInches: zod.number().nullish(),
   seasonId: zod.string().nullish(),
   status: zod.enum(["draft", "ready", "locked"]),
@@ -379,6 +419,7 @@ export const UpdateSnowStormBody = zod.object({
     .enum(['1-2"', '2-4"', '5-6"', '6-8"', '8-10"', '10+"'])
     .optional(),
   timing: zod.enum(["overnight", "daytime", "weekend"]).optional(),
+  entryMode: zod.enum(["run_sheets", "log"]).optional(),
   reportedTotalInches: zod
     .number()
     .min(updateSnowStormBodyReportedTotalInchesMin)
@@ -406,6 +447,7 @@ export const UpdateSnowStormResponse = zod.object({
   eventName: zod.string().nullish(),
   eventStartDateTime: zod.coerce.date().optional(),
   timing: zod.enum(["overnight", "daytime", "weekend"]),
+  entryMode: zod.enum(["run_sheets", "log"]).optional(),
   triggerInches: zod.number().nullish(),
   seasonId: zod.string().nullish(),
   status: zod.enum(["draft", "ready", "locked"]),
@@ -423,6 +465,7 @@ export const GetSnowRunSheetsResponse = zod.object({
     eventName: zod.string().nullish(),
     eventStartDateTime: zod.coerce.date().optional(),
     timing: zod.enum(["overnight", "daytime", "weekend"]),
+    entryMode: zod.enum(["run_sheets", "log"]).optional(),
     triggerInches: zod.number().nullish(),
     seasonId: zod.string().nullish(),
     status: zod.enum(["draft", "ready", "locked"]),
@@ -464,7 +507,7 @@ export const GetSnowRunSheetsResponse = zod.object({
         zod.object({
           id: zod.string().optional(),
           customerId: zod.string(),
-          teamId: zod.string().optional(),
+          teamId: zod.string().nullish(),
           customerName: zod.string().optional(),
           street: zod.string().optional(),
           city: zod.string().optional(),
@@ -487,13 +530,31 @@ export const GetSnowRunSheetsResponse = zod.object({
           oneOffReason: zod.string().nullish(),
           iceMeltLbs: zod.string().nullish(),
           unclearTrigger: zod.boolean().optional(),
+          work: zod
+            .array(
+              zod.object({
+                id: zod.string(),
+                method: zod.enum([
+                  "hand",
+                  "snowblower",
+                  "atv",
+                  "plow",
+                  "skid",
+                  "ice_melt",
+                ]),
+                people: zod.number(),
+                hours: zod.number(),
+              }),
+            )
+            .optional(),
+          suggestedHours: zod.number().nullish(),
         }),
       ),
       belowTrigger: zod.array(
         zod.object({
           id: zod.string().optional(),
           customerId: zod.string(),
-          teamId: zod.string().optional(),
+          teamId: zod.string().nullish(),
           customerName: zod.string().optional(),
           street: zod.string().optional(),
           city: zod.string().optional(),
@@ -516,6 +577,24 @@ export const GetSnowRunSheetsResponse = zod.object({
           oneOffReason: zod.string().nullish(),
           iceMeltLbs: zod.string().nullish(),
           unclearTrigger: zod.boolean().optional(),
+          work: zod
+            .array(
+              zod.object({
+                id: zod.string(),
+                method: zod.enum([
+                  "hand",
+                  "snowblower",
+                  "atv",
+                  "plow",
+                  "skid",
+                  "ice_melt",
+                ]),
+                people: zod.number(),
+                hours: zod.number(),
+              }),
+            )
+            .optional(),
+          suggestedHours: zod.number().nullish(),
         }),
       ),
       progress: zod.object({
@@ -541,12 +620,12 @@ export const addSnowRunStopBodyReasonMax = 2000;
 
 export const AddSnowRunStopBody = zod.object({
   customerId: zod.string().min(1),
-  teamId: zod.string().min(1),
+  teamId: zod.string().min(1).nullish(),
   method: zod
     .enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"])
     .optional(),
   addAnyway: zod.boolean().optional(),
-  reason: zod.string().min(1).max(addSnowRunStopBodyReasonMax),
+  reason: zod.string().max(addSnowRunStopBodyReasonMax).nullish(),
 });
 
 export const GetSnowStormLogParams = zod.object({
@@ -571,21 +650,44 @@ export const UpdateSnowRunStopParams = zod.object({
 export const updateSnowRunStopBodyLbsMin = 0;
 export const updateSnowRunStopBodyLbsMax = 100000;
 
+export const updateSnowRunStopBodyPeopleMax = 99;
+
+export const updateSnowRunStopBodyHoursMin = 0;
+export const updateSnowRunStopBodyHoursMax = 99;
+
 export const UpdateSnowRunStopBody = zod
   .object({
-    action: zod.enum(["arrive", "leave", "times", "skip", "move", "up", "ice"]),
+    action: zod.enum([
+      "arrive",
+      "leave",
+      "times",
+      "skip",
+      "move",
+      "up",
+      "ice",
+      "work",
+    ]),
     arrivedAt: zod.coerce.date().optional(),
     leftAt: zod.coerce.date().optional(),
     reason: zod.string().min(1).optional(),
-    toTeamId: zod.string().min(1).optional(),
+    toTeamId: zod.string().min(1).nullish(),
     lbs: zod
       .number()
       .min(updateSnowRunStopBodyLbsMin)
       .max(updateSnowRunStopBodyLbsMax)
       .optional(),
+    method: zod
+      .enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"])
+      .optional(),
+    people: zod.number().min(1).max(updateSnowRunStopBodyPeopleMax).optional(),
+    hours: zod
+      .number()
+      .min(updateSnowRunStopBodyHoursMin)
+      .max(updateSnowRunStopBodyHoursMax)
+      .optional(),
   })
   .describe(
-    "Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.",
+    "Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.",
   );
 
 export const UpdateSnowRunStopResponse = zod.object({
@@ -602,6 +704,7 @@ export const GetMySnowRunSheetResponse = zod.union([
       eventName: zod.string().nullish(),
       eventStartDateTime: zod.coerce.date().optional(),
       timing: zod.enum(["overnight", "daytime", "weekend"]),
+      entryMode: zod.enum(["run_sheets", "log"]).optional(),
       triggerInches: zod.number().nullish(),
       seasonId: zod.string().nullish(),
       status: zod.enum(["draft", "ready", "locked"]),
@@ -643,7 +746,7 @@ export const GetMySnowRunSheetResponse = zod.union([
           zod.object({
             id: zod.string().optional(),
             customerId: zod.string(),
-            teamId: zod.string().optional(),
+            teamId: zod.string().nullish(),
             customerName: zod.string().optional(),
             street: zod.string().optional(),
             city: zod.string().optional(),
@@ -666,13 +769,31 @@ export const GetMySnowRunSheetResponse = zod.union([
             oneOffReason: zod.string().nullish(),
             iceMeltLbs: zod.string().nullish(),
             unclearTrigger: zod.boolean().optional(),
+            work: zod
+              .array(
+                zod.object({
+                  id: zod.string(),
+                  method: zod.enum([
+                    "hand",
+                    "snowblower",
+                    "atv",
+                    "plow",
+                    "skid",
+                    "ice_melt",
+                  ]),
+                  people: zod.number(),
+                  hours: zod.number(),
+                }),
+              )
+              .optional(),
+            suggestedHours: zod.number().nullish(),
           }),
         ),
         belowTrigger: zod.array(
           zod.object({
             id: zod.string().optional(),
             customerId: zod.string(),
-            teamId: zod.string().optional(),
+            teamId: zod.string().nullish(),
             customerName: zod.string().optional(),
             street: zod.string().optional(),
             city: zod.string().optional(),
@@ -695,6 +816,24 @@ export const GetMySnowRunSheetResponse = zod.union([
             oneOffReason: zod.string().nullish(),
             iceMeltLbs: zod.string().nullish(),
             unclearTrigger: zod.boolean().optional(),
+            work: zod
+              .array(
+                zod.object({
+                  id: zod.string(),
+                  method: zod.enum([
+                    "hand",
+                    "snowblower",
+                    "atv",
+                    "plow",
+                    "skid",
+                    "ice_melt",
+                  ]),
+                  people: zod.number(),
+                  hours: zod.number(),
+                }),
+              )
+              .optional(),
+            suggestedHours: zod.number().nullish(),
           }),
         ),
         progress: zod.object({
@@ -721,6 +860,7 @@ export const GetRunningSnowStormResponse = zod.object({
       eventName: zod.string().nullish(),
       eventStartDateTime: zod.coerce.date().optional(),
       timing: zod.enum(["overnight", "daytime", "weekend"]),
+      entryMode: zod.enum(["run_sheets", "log"]).optional(),
       triggerInches: zod.number().nullish(),
       seasonId: zod.string().nullish(),
       status: zod.enum(["draft", "ready", "locked"]),
@@ -736,6 +876,7 @@ export const GetRunningSnowStormResponse = zod.object({
         eventName: zod.string().nullish(),
         eventStartDateTime: zod.coerce.date().optional(),
         timing: zod.enum(["overnight", "daytime", "weekend"]),
+        entryMode: zod.enum(["run_sheets", "log"]).optional(),
         triggerInches: zod.number().nullish(),
         seasonId: zod.string().nullish(),
         status: zod.enum(["draft", "ready", "locked"]),
@@ -777,7 +918,7 @@ export const GetRunningSnowStormResponse = zod.object({
             zod.object({
               id: zod.string().optional(),
               customerId: zod.string(),
-              teamId: zod.string().optional(),
+              teamId: zod.string().nullish(),
               customerName: zod.string().optional(),
               street: zod.string().optional(),
               city: zod.string().optional(),
@@ -800,13 +941,31 @@ export const GetRunningSnowStormResponse = zod.object({
               oneOffReason: zod.string().nullish(),
               iceMeltLbs: zod.string().nullish(),
               unclearTrigger: zod.boolean().optional(),
+              work: zod
+                .array(
+                  zod.object({
+                    id: zod.string(),
+                    method: zod.enum([
+                      "hand",
+                      "snowblower",
+                      "atv",
+                      "plow",
+                      "skid",
+                      "ice_melt",
+                    ]),
+                    people: zod.number(),
+                    hours: zod.number(),
+                  }),
+                )
+                .optional(),
+              suggestedHours: zod.number().nullish(),
             }),
           ),
           belowTrigger: zod.array(
             zod.object({
               id: zod.string().optional(),
               customerId: zod.string(),
-              teamId: zod.string().optional(),
+              teamId: zod.string().nullish(),
               customerName: zod.string().optional(),
               street: zod.string().optional(),
               city: zod.string().optional(),
@@ -829,6 +988,24 @@ export const GetRunningSnowStormResponse = zod.object({
               oneOffReason: zod.string().nullish(),
               iceMeltLbs: zod.string().nullish(),
               unclearTrigger: zod.boolean().optional(),
+              work: zod
+                .array(
+                  zod.object({
+                    id: zod.string(),
+                    method: zod.enum([
+                      "hand",
+                      "snowblower",
+                      "atv",
+                      "plow",
+                      "skid",
+                      "ice_melt",
+                    ]),
+                    people: zod.number(),
+                    hours: zod.number(),
+                  }),
+                )
+                .optional(),
+              suggestedHours: zod.number().nullish(),
             }),
           ),
           progress: zod.object({

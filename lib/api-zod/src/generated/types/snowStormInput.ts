@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SnowStormInputEntryMode } from "./snowStormInputEntryMode";
 import type { SnowStormInputSnowRange } from "./snowStormInputSnowRange";
 import type { SnowStormInputTiming } from "./snowStormInputTiming";
 
@@ -19,6 +20,7 @@ export interface SnowStormInput {
   eventEndDateTime?: Date | null;
   snowRange?: SnowStormInputSnowRange;
   timing?: SnowStormInputTiming;
+  entryMode?: SnowStormInputEntryMode;
   /**
    * @minimum 0
    * @maximum 999.9

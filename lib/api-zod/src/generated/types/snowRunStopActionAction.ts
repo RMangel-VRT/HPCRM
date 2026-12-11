@@ -17,4 +17,5 @@ export const SnowRunStopActionAction = {
   move: "move",
   up: "up",
   ice: "ice",
+  work: "work",
 } as const;

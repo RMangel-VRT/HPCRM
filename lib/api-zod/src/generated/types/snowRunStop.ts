@@ -7,11 +7,13 @@
  */
 import type { SnowRunStopScopeNotes } from "./snowRunStopScopeNotes";
 import type { SnowRunStopStatus } from "./snowRunStopStatus";
+import type { SnowStopWork } from "./snowStopWork";
 
 export interface SnowRunStop {
   id?: string;
   customerId: string;
-  teamId?: string;
+  /** @nullable */
+  teamId?: string | null;
   customerName?: string;
   street?: string;
   city?: string;
@@ -38,4 +40,7 @@ export interface SnowRunStop {
   /** @nullable */
   iceMeltLbs?: string | null;
   unclearTrigger?: boolean;
+  work?: SnowStopWork[];
+  /** @nullable */
+  suggestedHours?: number | null;
 }

@@ -150,6 +150,14 @@ export const SnowStormInputTiming = {
   weekend: "weekend",
 } as const;
 
+export type SnowStormInputEntryMode =
+  (typeof SnowStormInputEntryMode)[keyof typeof SnowStormInputEntryMode];
+
+export const SnowStormInputEntryMode = {
+  run_sheets: "run_sheets",
+  log: "log",
+} as const;
+
 export interface SnowStormInput {
   /**
    * @maxLength 500
@@ -161,6 +169,7 @@ export interface SnowStormInput {
   eventEndDateTime?: string | null;
   snowRange?: SnowStormInputSnowRange;
   timing?: SnowStormInputTiming;
+  entryMode?: SnowStormInputEntryMode;
   /**
    * @minimum 0
    * @maximum 999.9
@@ -194,6 +203,14 @@ export const SnowStormTiming = {
   weekend: "weekend",
 } as const;
 
+export type SnowStormEntryMode =
+  (typeof SnowStormEntryMode)[keyof typeof SnowStormEntryMode];
+
+export const SnowStormEntryMode = {
+  run_sheets: "run_sheets",
+  log: "log",
+} as const;
+
 export type SnowStormStatus =
   (typeof SnowStormStatus)[keyof typeof SnowStormStatus];
 
@@ -209,6 +226,7 @@ export interface SnowStorm {
   eventName?: string | null;
   eventStartDateTime?: string;
   timing: SnowStormTiming;
+  entryMode?: SnowStormEntryMode;
   /** @nullable */
   triggerInches?: number | null;
   /** @nullable */
@@ -233,15 +251,18 @@ export const SnowRunStopInputMethod = {
 export interface SnowRunStopInput {
   /** @minLength 1 */
   customerId: string;
-  /** @minLength 1 */
-  teamId: string;
+  /**
+   * @minLength 1
+   * @nullable
+   */
+  teamId?: string | null;
   method?: SnowRunStopInputMethod;
   addAnyway?: boolean;
   /**
-   * @minLength 1
    * @maxLength 2000
+   * @nullable
    */
-  reason: string;
+  reason?: string | null;
 }
 
 export type SnowRunStopActionAction =
@@ -255,10 +276,23 @@ export const SnowRunStopActionAction = {
   move: "move",
   up: "up",
   ice: "ice",
+  work: "work",
+} as const;
+
+export type SnowRunStopActionMethod =
+  (typeof SnowRunStopActionMethod)[keyof typeof SnowRunStopActionMethod];
+
+export const SnowRunStopActionMethod = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
 } as const;
 
 /**
- * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId, ice requires lbs.
+ * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.
  */
 export interface SnowRunStopAction {
   action: SnowRunStopActionAction;
@@ -266,13 +300,46 @@ export interface SnowRunStopAction {
   leftAt?: string;
   /** @minLength 1 */
   reason?: string;
-  /** @minLength 1 */
-  toTeamId?: string;
+  /**
+   * @minLength 1
+   * @nullable
+   */
+  toTeamId?: string | null;
   /**
    * @minimum 0
    * @maximum 100000
    */
   lbs?: number;
+  method?: SnowRunStopActionMethod;
+  /**
+   * @minimum 1
+   * @maximum 99
+   */
+  people?: number;
+  /**
+   * @minimum 0
+   * @maximum 99
+   */
+  hours?: number;
+}
+
+export type SnowStopWorkMethod =
+  (typeof SnowStopWorkMethod)[keyof typeof SnowStopWorkMethod];
+
+export const SnowStopWorkMethod = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export interface SnowStopWork {
+  id: string;
+  method: SnowStopWorkMethod;
+  people: number;
+  hours: number;
 }
 
 export interface SnowRunActionResult {
@@ -294,7 +361,8 @@ export const SnowRunStopStatus = {
 export interface SnowRunStop {
   id?: string;
   customerId: string;
-  teamId?: string;
+  /** @nullable */
+  teamId?: string | null;
   customerName?: string;
   street?: string;
   city?: string;
@@ -321,6 +389,9 @@ export interface SnowRunStop {
   /** @nullable */
   iceMeltLbs?: string | null;
   unclearTrigger?: boolean;
+  work?: SnowStopWork[];
+  /** @nullable */
+  suggestedHours?: number | null;
 }
 
 export interface SnowRunProgress {

@@ -96,7 +96,9 @@ describe("SN4 contract-backed snow planning with real transactions", () => {
   it("checks every area/method mapping and effective override, contract and unstated triggers", () => {
     expect(coverageMismatches(["snow_walks"], ["hand", "snowblower", "atv"]).uncoveredMethods).toEqual([]);
     expect(coverageMismatches(["snow_alleys"], ["plow", "skid"]).uncoveredMethods).toEqual([]);
-    expect(coverageMismatches(["snow_drives", "ice_melt"], ["hand"])).toEqual({ uncoveredMethods: ["hand"], missingAreas: ["snow_drives", "ice_melt"] });
+    expect(coverageMismatches(["snow_walks", "snow_drives", "ice_melt"], ["hand", "plow"])).toEqual({ uncoveredMethods: [], missingAreas: [] });
+    expect(coverageMismatches(["snow_drives", "ice_melt"], ["hand"])).toEqual({ uncoveredMethods: ["hand"], missingAreas: ["snow_drives"] });
+    expect(coverageMismatches(["ice_melt"], [])).toEqual({ uncoveredMethods: [], missingAreas: ["ice_melt"] });
     expect(coverageMismatches(["ice_melt"], ["ice_melt"])).toEqual({ uncoveredMethods: [], missingAreas: [] });
     const depths = { snowWalksInches: 0, snowDrivesInches: null };
     expect(effectiveTrigger({ method: "hand", triggerOverrideInches: 1.5 }, depths)).toBe(1.5);
