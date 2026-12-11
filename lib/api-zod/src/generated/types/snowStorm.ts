@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SnowStormAccumulationCheckScope } from "./snowStormAccumulationCheckScope";
 import type { SnowStormEntryMode } from "./snowStormEntryMode";
 import type { SnowStormStatus } from "./snowStormStatus";
 import type { SnowStormTiming } from "./snowStormTiming";
@@ -20,6 +21,10 @@ export interface SnowStorm {
   triggerInches?: number | null;
   /** @nullable */
   seasonId?: string | null;
+  accumulationCheckEnabled?: boolean;
+  /** @nullable */
+  accumulationCheckCents?: number | null;
+  accumulationCheckScope?: SnowStormAccumulationCheckScope;
   status: SnowStormStatus;
   propertyCount?: number;
   ticketCount?: number;

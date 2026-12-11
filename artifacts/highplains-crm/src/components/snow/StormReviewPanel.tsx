@@ -1,0 +1,699 @@
+import { useState, useEffect } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { AlertTriangle, CheckCircle2, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useToast } from "@/hooks/use-toast";
+import { queryClient } from "@/lib/queryClient";
+import { apiErrorText, snowJson } from "@/lib/snow";
+import {
+  formatCentsUsd,
+  formatQtyClean,
+  invalidateStorm,
+  type SnowBillingLine,
+  type SnowBillingReview,
+} from "@/lib/snowRun";
+
+interface StormReviewPanelProps {
+  eventId: string;
+  companyId: string | null;
+  review: SnowBillingReview | undefined;
+  isLoading: boolean;
+  isError: boolean;
+  canBill: boolean;
+  onRetry: () => void;
+  onBack: () => void;
+}
+
+function parseDollarsToCents(raw: string): number | null {
+  const s = raw.trim().replace(/[$,\s]/g, "");
+  if (!s) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return NaN;
+  const [whole, frac = ""] = s.split(".");
+  return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+}
+
+function centsToDollarInput(cents: number | null): string {
+  if (cents == null) return "";
+  return (cents / 100).toFixed(2);
+}
+
+interface EditableLineRowProps {
+  line: SnowBillingLine;
+  canBill: boolean;
+  onPatch: (lineId: string, body: Record<string, unknown>) => void;
+  onDelete: (lineId: string) => void;
+  isBusy: boolean;
+  firstCell?: React.ReactNode;
+  secondCell?: React.ReactNode;
+}
+
+function EditableLineRow({
+  line,
+  canBill,
+  onPatch,
+  onDelete,
+  isBusy,
+  firstCell,
+  secondCell,
+}: EditableLineRowProps) {
+  const { t } = useTranslation();
+  const [qtyDraft, setQtyDraft] = useState(() => formatQtyClean(line.quantity));
+  const [rateDraft, setRateDraft] = useState(() => centsToDollarInput(line.rateCents));
+  const [descDraft, setDescDraft] = useState(line.description);
+
+  useEffect(() => { setQtyDraft(formatQtyClean(line.quantity)); }, [line.quantity]);
+  useEffect(() => { setRateDraft(centsToDollarInput(line.rateCents)); }, [line.rateCents]);
+  useEffect(() => { setDescDraft(line.description); }, [line.description]);
+
+  const commitQty = () => {
+    const trimmed = qtyDraft.trim();
+    if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
+      setQtyDraft(formatQtyClean(line.quantity));
+      return;
+    }
+    if (formatQtyClean(trimmed) !== formatQtyClean(line.quantity)) {
+      onPatch(line.id, { quantity: trimmed });
+    }
+  };
+
+  const commitRate = () => {
+    const cents = parseDollarsToCents(rateDraft);
+    if (cents !== null && Number.isNaN(cents)) {
+      setRateDraft(centsToDollarInput(line.rateCents));
+      return;
+    }
+    if (cents !== line.rateCents) {
+      onPatch(line.id, { rateCents: cents });
+    }
+  };
+
+  const commitDesc = () => {
+    const trimmed = descDraft.trim();
+    if (!trimmed) {
+      setDescDraft(line.description);
+      return;
+    }
+    if (trimmed !== line.description) {
+      onPatch(line.id, { description: trimmed });
+    }
+  };
+
+  const hasNoRate = line.flags.includes("no_rate");
+  const hasMinUnparsed = line.flags.includes("minimum_unparsed");
+
+  return (
+    <tr className="border-t align-top" data-testid={`billing-line-row-${line.id}`}>
+      {firstCell}
+      {secondCell}
+      <td className="px-3 py-2.5">
+        {line.kind === "added" && canBill ? (
+          <Input
+            value={descDraft}
+            onChange={e => setDescDraft(e.target.value)}
+            onBlur={commitDesc}
+            disabled={isBusy}
+            className="h-8 text-sm"
+            data-testid={`input-line-desc-${line.id}`}
+          />
+        ) : (
+          <div className="font-medium text-sm">{line.description}</div>
+        )}
+        {line.detail && (
+          <div className="text-xs text-muted-foreground mt-0.5">{line.detail}</div>
+        )}
+        {line.edited && line.computedQuantity != null && (
+          <div className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-0.5 flex items-center gap-1.5" data-testid={`text-line-edited-${line.id}`}>
+            <span>
+              {t("snow.review.editedWas", {
+                qty: formatQtyClean(line.computedQuantity),
+                unit: line.unit,
+                rate: formatCentsUsd(line.computedRateCents),
+              })}
+            </span>
+          </div>
+        )}
+        {line.kind === "added" && (
+          <div className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-0.5">
+            {t("snow.review.addedByOffice")}
+          </div>
+        )}
+        {(hasNoRate || hasMinUnparsed) && (
+          <div className="flex flex-wrap gap-1.5 mt-1">
+            {hasNoRate && (
+              <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-no-rate-${line.id}`}>
+                <AlertTriangle className="h-3 w-3 mr-1" />
+                {t("snow.review.flagNoRate")}
+              </Badge>
+            )}
+            {hasMinUnparsed && (
+              <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-min-unparsed-${line.id}`}>
+                <AlertTriangle className="h-3 w-3 mr-1" />
+                {t("snow.review.flagMinUnparsed")}
+              </Badge>
+            )}
+          </div>
+        )}
+      </td>
+      <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+        <div className="inline-flex items-center justify-end gap-1">
+          <Input
+            value={qtyDraft}
+            onChange={e => setQtyDraft(e.target.value)}
+            onBlur={commitQty}
+            disabled={!canBill || isBusy}
+            inputMode="decimal"
+            className="h-8 w-20 text-right tabular-nums text-sm"
+            data-testid={`input-line-qty-${line.id}`}
+          />
+          <span className="text-xs text-muted-foreground w-7 text-left">{line.unit}</span>
+        </div>
+      </td>
+      <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+        <div className="inline-flex items-center justify-end gap-1">
+          <span className="text-xs text-muted-foreground">$</span>
+          <Input
+            value={rateDraft}
+            onChange={e => setRateDraft(e.target.value)}
+            onBlur={commitRate}
+            disabled={!canBill || isBusy}
+            inputMode="decimal"
+            placeholder="0.00"
+            className="h-8 w-24 text-right tabular-nums text-sm"
+            data-testid={`input-line-rate-${line.id}`}
+          />
+        </div>
+      </td>
+      <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
+        <div className="inline-flex items-center justify-end gap-1.5">
+          <span className="font-semibold" data-testid={`text-line-amount-${line.id}`}>
+            {formatCentsUsd(line.amountCents)}
+          </span>
+          {canBill && line.edited && line.computedQuantity != null && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              title={t("snow.review.restoreLine")}
+              disabled={isBusy}
+              onClick={() => onPatch(line.id, {
+                quantity: line.computedQuantity,
+                rateCents: line.computedRateCents,
+              })}
+              data-testid={`button-restore-line-${line.id}`}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          {canBill && line.kind === "added" && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-destructive"
+              title={t("snow.review.removeLine")}
+              disabled={isBusy}
+              onClick={() => onDelete(line.id)}
+              data-testid={`button-delete-line-${line.id}`}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+export function StormReviewPanel({
+  eventId,
+  companyId,
+  review,
+  isLoading,
+  isError,
+  canBill,
+  onRetry,
+  onBack,
+}: StormReviewPanelProps) {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const [addingCustomerId, setAddingCustomerId] = useState<string | null>(null);
+  const [addDesc, setAddDesc] = useState("");
+  const [addQty, setAddQty] = useState("1");
+  const [addUnit, setAddUnit] = useState("HR");
+  const [addRate, setAddRate] = useState("75.00");
+
+  const rebuildMutation = useMutation({
+    mutationFn: () => snowJson<SnowBillingReview>("POST", `/api/snow-events/${eventId}/billing/build`, companyId),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+      toast({ title: t("snow.review.rebuilt") });
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  const patchLineMutation = useMutation({
+    mutationFn: ({ lineId, body }: { lineId: string; body: Record<string, unknown> }) =>
+      snowJson<SnowBillingLine>("PATCH", `/api/snow-events/${eventId}/billing/lines/${lineId}`, companyId, body),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  const addLineMutation = useMutation({
+    mutationFn: (body: { customerId: string; description: string; quantity: string; unit: string; rateCents: number }) =>
+      snowJson<SnowBillingLine>("POST", `/api/snow-events/${eventId}/billing/lines`, companyId, body),
+    onSuccess: () => {
+      setAddingCustomerId(null);
+      setAddDesc("");
+      setAddQty("1");
+      setAddUnit("HR");
+      setAddRate("75.00");
+      invalidateStorm(queryClient);
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  const deleteLineMutation = useMutation({
+    mutationFn: (lineId: string) =>
+      snowJson("DELETE", `/api/snow-events/${eventId}/billing/lines/${lineId}`, companyId),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  const isBusy = patchLineMutation.isPending || addLineMutation.isPending || deleteLineMutation.isPending || rebuildMutation.isPending;
+
+  const submitAddedLine = (customerId: string) => {
+    const desc = addDesc.trim();
+    const qty = addQty.trim();
+    const rateCents = parseDollarsToCents(addRate);
+    if (!desc || !/^\d+(\.\d{1,2})?$/.test(qty) || rateCents == null || Number.isNaN(rateCents)) return;
+    addLineMutation.mutate({
+      customerId,
+      description: desc,
+      quantity: qty,
+      unit: addUnit.trim() || "HR",
+      rateCents,
+    });
+  };
+
+  if (!canBill) {
+    return (
+      <div className="space-y-4" data-testid="step-panel-review">
+        <Card>
+          <CardHeader className="bg-muted/40 border-b py-3">
+            <CardTitle className="text-base">{t("snow.steps.step3Title")}</CardTitle>
+          </CardHeader>
+          <CardContent className="py-8 text-center text-sm text-muted-foreground">
+            {t("snow.review.billingAccessRequired")}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const validReview = review && Array.isArray(review.customers) && Array.isArray(review.checks) && review.summary ? review : null;
+
+  return (
+    <div className="space-y-4" data-testid="step-panel-review">
+      <Card>
+        <CardHeader className="bg-muted/40 border-b py-3">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div>
+              <CardTitle className="text-base">{t("snow.steps.step3Title")}</CardTitle>
+              <p className="text-xs text-muted-foreground mt-0.5">{t("snow.review.subtitle")}</p>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => rebuildMutation.mutate()}
+              disabled={isBusy}
+              data-testid="button-rebuild-billing"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${rebuildMutation.isPending ? "animate-spin" : ""}`} />
+              {t("snow.review.rebuildFromContracts")}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="p-0">
+          {isLoading ? (
+            <div className="p-4 space-y-2">
+              {[1, 2, 3].map(i => <Skeleton key={i} className="h-10" />)}
+            </div>
+          ) : isError || !validReview ? (
+            <div className="p-6 text-sm text-destructive flex items-center gap-3">
+              <span>{t("snow.review.loadFailed")}</span>
+              <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+                {t("snow.shell.retry")}
+              </Button>
+            </div>
+          ) : validReview.customers.length === 0 && validReview.checks.length === 0 ? (
+            <div className="p-8 text-center text-sm text-muted-foreground" data-testid="review-empty">
+              {t("snow.review.empty")}
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="bg-muted/50 text-left text-[11px] uppercase tracking-wide text-muted-foreground">
+                    <th className="px-3 py-2">{t("snow.review.colProperty")}</th>
+                    <th className="px-3 py-2">{t("snow.review.colBilling")}</th>
+                    <th className="px-3 py-2">{t("snow.review.colWork")}</th>
+                    <th className="px-3 py-2 text-right">{t("snow.review.colQty")}</th>
+                    <th className="px-3 py-2 text-right">{t("snow.review.colRate")}</th>
+                    <th className="px-3 py-2 text-right">{t("snow.review.colAmount")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {validReview.customers.map(group => {
+                    const isAdding = addingCustomerId === group.customerId;
+                    const extraRows = isAdding ? 2 : 1;
+                    const rowSpan = Math.max(1, group.lines.length) + extraRows;
+
+                    const propertyCell = (
+                      <td rowSpan={rowSpan} className="px-3 py-2.5 align-top border-r bg-background/50" data-testid={`review-customer-${group.customerId}`}>
+                        <div className="font-semibold">{group.customerName}</div>
+                        <div className="text-xs text-muted-foreground mt-0.5">
+                          {group.seasonLabel
+                            ? `${group.seasonLabel}${group.termStatus ? ` \u00b7 ${group.termStatus}` : ""}`
+                            : t("snow.review.noSnowContract")}
+                        </div>
+                        {group.teamSummary && (
+                          <div className="text-xs text-muted-foreground">
+                            {t("snow.review.doneBySummary", { summary: group.teamSummary })}
+                          </div>
+                        )}
+                      </td>
+                    );
+
+                    const billingCell = (
+                      <td rowSpan={rowSpan} className="px-3 py-2.5 align-top border-r bg-background/50">
+                        {group.billingBasis === "time_and_materials" ? (
+                          <>
+                            <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                              {t("snow.review.billThisStorm")}
+                            </span>
+                            <div className="text-xs text-muted-foreground mt-0.5">
+                              {t("snow.review.timeAndMaterials")}
+                            </div>
+                          </>
+                        ) : group.billingBasis === "flat_rate" ? (
+                          <>
+                            <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300" data-testid={`badge-flat-rate-${group.customerId}`}>
+                              {t("snow.review.flatRateMonthly")}
+                            </span>
+                            <div className="text-xs text-muted-foreground mt-0.5">
+                              {t("snow.review.flatRateNote")}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-muted text-muted-foreground" data-testid={`badge-no-contract-${group.customerId}`}>
+                            {t("snow.review.noSnowContract")}
+                          </span>
+                        )}
+                      </td>
+                    );
+
+                    return (
+                      <ReactFragmentWithKey key={group.customerId}>
+                        {group.lines.length === 0 ? (
+                          <tr className="border-t">
+                            {propertyCell}
+                            {billingCell}
+                            <td colSpan={4} className="px-3 py-2.5 text-xs text-muted-foreground italic">
+                              {group.billingBasis === "flat_rate"
+                                ? t("snow.review.flatRateNoLines")
+                                : group.billingBasis === "no_contract"
+                                  ? t("snow.review.noContractNoLines")
+                                  : t("snow.review.noComputedLines")}
+                            </td>
+                          </tr>
+                        ) : (
+                          group.lines.map((line, idx) => (
+                            <EditableLineRow
+                              key={line.id}
+                              line={line}
+                              canBill={canBill}
+                              isBusy={isBusy}
+                              onPatch={(lineId, body) => patchLineMutation.mutate({ lineId, body })}
+                              onDelete={lineId => deleteLineMutation.mutate(lineId)}
+                              firstCell={idx === 0 ? propertyCell : undefined}
+                              secondCell={idx === 0 ? billingCell : undefined}
+                            />
+                          ))
+                        )}
+                        {isAdding && (
+                          <tr className="border-t bg-muted/20" data-testid={`add-line-form-${group.customerId}`}>
+                            <td className="px-3 py-2">
+                              <Input
+                                value={addDesc}
+                                onChange={e => setAddDesc(e.target.value)}
+                                placeholder={t("snow.review.addLineDescPlaceholder")}
+                                className="h-8 text-sm"
+                                data-testid={`input-add-line-desc-${group.customerId}`}
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <Input
+                                  value={addQty}
+                                  onChange={e => setAddQty(e.target.value)}
+                                  inputMode="decimal"
+                                  className="h-8 w-16 text-right tabular-nums text-sm"
+                                  data-testid={`input-add-line-qty-${group.customerId}`}
+                                />
+                                <Input
+                                  value={addUnit}
+                                  onChange={e => setAddUnit(e.target.value)}
+                                  className="h-8 w-14 text-xs"
+                                  data-testid={`input-add-line-unit-${group.customerId}`}
+                                />
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <span className="text-xs text-muted-foreground">$</span>
+                                <Input
+                                  value={addRate}
+                                  onChange={e => setAddRate(e.target.value)}
+                                  inputMode="decimal"
+                                  className="h-8 w-20 text-right tabular-nums text-sm"
+                                  data-testid={`input-add-line-rate-${group.customerId}`}
+                                />
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs"
+                                  disabled={isBusy || !addDesc.trim()}
+                                  onClick={() => submitAddedLine(group.customerId)}
+                                  data-testid={`button-submit-add-line-${group.customerId}`}
+                                >
+                                  {t("common.add")}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setAddingCustomerId(null)}
+                                >
+                                  {t("common.cancel")}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        <tr className="border-t">
+                          <td colSpan={4} className="px-3 py-1.5">
+                            <button
+                              type="button"
+                              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                              onClick={() => {
+                                setAddingCustomerId(group.customerId);
+                                setAddDesc("");
+                                setAddQty("1");
+                                setAddUnit("HR");
+                                setAddRate("75.00");
+                              }}
+                              data-testid={`button-add-line-${group.customerId}`}
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              {t("snow.review.addLine")}
+                            </button>
+                            <span className="text-xs text-muted-foreground ml-2">
+                              {t("snow.review.addLineHint")}
+                            </span>
+                          </td>
+                        </tr>
+                      </ReactFragmentWithKey>
+                    );
+                  })}
+
+                  {/* Accumulation checks section */}
+                  {validReview.checks.length > 0 && (
+                    <>
+                      <tr className="border-t bg-muted/40" data-testid="review-checks-header">
+                        <td colSpan={6} className="px-3 py-2">
+                          <span className="font-semibold">{t("snow.review.checksHeading")}</span>
+                          <span className="text-xs text-muted-foreground ml-2">
+                            {t("snow.review.checksSubheading", {
+                              fee: formatCentsUsd(validReview.accumulationCheck.cents),
+                              included: validReview.summary.includedChecksCount,
+                              total: validReview.summary.totalChecksCount,
+                            })}
+                          </span>
+                        </td>
+                      </tr>
+                      {validReview.checks.map(chk => (
+                        <tr key={chk.id} className="border-t align-top" data-testid={`check-line-row-${chk.customerId}`}>
+                          <td className="px-3 py-2">
+                            <label className="flex items-center gap-2 cursor-pointer font-medium">
+                              <input
+                                type="checkbox"
+                                checked={chk.included}
+                                disabled={isBusy}
+                                onChange={e => patchLineMutation.mutate({
+                                  lineId: chk.id,
+                                  body: { included: e.target.checked },
+                                })}
+                                data-testid={`checkbox-check-line-${chk.customerId}`}
+                              />
+                              <span>{chk.customerName}</span>
+                            </label>
+                          </td>
+                          <td className="px-3 py-2">
+                            <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                              {t("snow.review.checkFeeBadge")}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2">
+                            <div>{chk.description}</div>
+                            {chk.detail && <div className="text-xs text-muted-foreground">{chk.detail}</div>}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                            {formatQtyClean(chk.quantity)} {chk.unit}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                            {formatCentsUsd(chk.rateCents)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap" data-testid={`text-check-amount-${chk.customerId}`}>
+                            {chk.included ? (
+                              <span className="font-semibold">{formatCentsUsd(chk.amountCents)}</span>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">{t("snow.review.notCharged")}</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Green storm total box */}
+          {validReview && (
+            <div
+              className="m-4 rounded-lg border border-emerald-200 bg-emerald-50/90 dark:border-emerald-800 dark:bg-emerald-950/30 px-4 py-3 flex items-start justify-between gap-4 flex-wrap"
+              data-testid="review-total-box"
+            >
+              <div className="space-y-1 text-xs">
+                <div className="text-muted-foreground">{t("snow.review.flatRateFooterNote")}</div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium">
+                  <span className="inline-flex items-center gap-1 text-emerald-800 dark:text-emerald-300" data-testid="review-holiday-status">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {validReview.holiday.isHoliday
+                      ? (validReview.summary.holidayApplied
+                        ? t("snow.review.holidayApplied", { name: validReview.holiday.name })
+                        : t("snow.review.holidayNoRate", { name: validReview.holiday.name }))
+                      : t("snow.review.notAHoliday", { date: validReview.stormDate })}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 ${
+                      validReview.summary.missingRateCount > 0
+                        ? "text-amber-800 dark:text-amber-300"
+                        : "text-emerald-800 dark:text-emerald-300"
+                    }`}
+                    data-testid="review-rates-status"
+                  >
+                    {validReview.summary.missingRateCount > 0 ? (
+                      <>
+                        <AlertTriangle className="h-3.5 w-3.5" />
+                        {t("snow.review.missingRatesCount", { count: validReview.summary.missingRateCount })}
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        {t("snow.review.everyRateFound")}
+                      </>
+                    )}
+                  </span>
+                  {validReview.summary.unparsedMinimumCount > 0 && (
+                    <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" data-testid="review-minimums-status">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {t("snow.review.unparsedMinimumsCount", { count: validReview.summary.unparsedMinimumCount })}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-xs text-emerald-800 dark:text-emerald-300 font-medium">
+                  {t("snow.review.toBillLabel")}
+                </div>
+                <div className="text-2xl font-bold tabular-nums text-emerald-900 dark:text-emerald-200" data-testid="text-review-total">
+                  {formatCentsUsd(validReview.summary.includedTotalCents)}
+                </div>
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Bottom bar */}
+      <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
+        <span className="text-sm text-muted-foreground">{t("snow.review.step3BarNote")}</span>
+        <div className="flex items-center gap-2">
+          <Button variant="outline" onClick={onBack} data-testid="button-review-back">
+            {t("snow.steps.back")}
+          </Button>
+          <Button disabled data-testid="button-create-snow-invoices">
+            <span>
+              {t("snow.review.createSnowInvoices", {
+                count: validReview?.summary.invoiceableCustomerCount ?? 0,
+              })}
+            </span>
+            <Badge variant="secondary" className="ml-2 text-[10px]">
+              {t("snow.steps.comingNext")}
+            </Badge>
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReactFragmentWithKey({ children }: { children: React.ReactNode }) {
+  return <>{children}</>;
+}

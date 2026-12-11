@@ -9,13 +9,85 @@ export const STORM_TIMINGS = ["overnight", "daytime", "weekend"] as const;
 export type StormTiming = typeof STORM_TIMINGS[number];
 export const STORM_ENTRY_MODES = ["run_sheets", "log"] as const;
 export type StormEntryMode = typeof STORM_ENTRY_MODES[number];
+export const ACCUMULATION_CHECK_SCOPES = ["unserviced", "all"] as const;
+export type AccumulationCheckScope = typeof ACCUMULATION_CHECK_SCOPES[number];
+export const DEFAULT_ACCUMULATION_CHECK_CENTS = 7500;
 export const OUR_CREW_TEAM_ID = "our_crew";
 export type RunStopStatus = "waiting" | "on_site" | "done" | "skipped";
 
 export interface RunEvent {
   id: string; eventName: string | null; eventStartDateTime: string; timing: StormTiming;
   entryMode?: StormEntryMode;
+  accumulationCheckEnabled?: boolean;
+  accumulationCheckCents?: number | null;
+  accumulationCheckScope?: AccumulationCheckScope;
   triggerInches: number | null; status: "draft" | "ready" | "locked"; seasonId: string | null;
+}
+
+export interface SnowBillingLine {
+  id: string;
+  companyId: string;
+  snowEventId: string;
+  customerId: string;
+  termId: string | null;
+  kind: "service" | "ice_melt" | "check" | "added";
+  stopWorkId: string | null;
+  stopId: string | null;
+  method: TeamMethod | null;
+  rateKey: string | null;
+  description: string;
+  detail: string | null;
+  quantity: string;
+  unit: string;
+  rateCents: number | null;
+  computedQuantity: string | null;
+  computedRateCents: number | null;
+  edited: boolean;
+  included: boolean;
+  flags: string[];
+  sortOrder: number;
+  amountCents: number | null;
+}
+
+export interface SnowBillingCheckLine extends SnowBillingLine {
+  customerName: string;
+}
+
+export interface SnowBillingCustomerGroup {
+  customerId: string;
+  customerName: string;
+  termId: string | null;
+  seasonLabel: string | null;
+  termStatus: string | null;
+  billingBasis: "time_and_materials" | "flat_rate" | "no_contract";
+  serviced: boolean;
+  teamSummary: string | null;
+  lines: SnowBillingLine[];
+  subtotalCents: number;
+}
+
+export interface SnowBillingReview {
+  eventId: string;
+  stormDate: string;
+  holiday: { isHoliday: boolean; name: string | null };
+  accumulationCheck: {
+    enabled: boolean;
+    cents: number;
+    scope: AccumulationCheckScope;
+  };
+  customers: SnowBillingCustomerGroup[];
+  checks: SnowBillingCheckLine[];
+  summary: {
+    includedTotalCents: number;
+    servicedTotalCents: number;
+    checksTotalCents: number;
+    includedChecksCount: number;
+    totalChecksCount: number;
+    invoiceableCustomerCount: number;
+    missingRateCount: number;
+    unparsedMinimumCount: number;
+    holidayApplied: boolean;
+  };
 }
 export interface StopWorkRow {
   id: string; method: TeamMethod; people: number; hours: number;
@@ -64,6 +136,11 @@ export const stormEventKey = (companyId: string | null | undefined, eventId: str
   ["/api/snow-events", eventId ?? null, "event", companyId ?? null] as const;
 export const stormImpactsKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>
   ["/api/snow-events", eventId ?? null, "impacts", companyId ?? null] as const;
+export const stormBillingKey = (
+  companyId: string | null | undefined,
+  userId: string | null | undefined,
+  eventId: string | null | undefined,
+) => ["/api/snow-events", eventId ?? null, "billing", companyId ?? null, userId ?? null] as const;
 export const stormListKey = (companyId: string | null | undefined) => ["/api/snow-events", "list", companyId ?? null] as const;
 export const customerSearchKey = (companyId: string | null | undefined, q: string) => ["/api/customers/search", companyId ?? null, q] as const;
 /** The app's global staleTime is Infinity; live storm reads poll so crews' writes show up. */
@@ -110,6 +187,21 @@ export const teamAvailableMethods = (t: Pick<RunTeam, "availableMethods">): Team
 export function canMoveTo(methods: string[], team: Pick<RunTeam, "availableMethods">) {
   const can = teamAvailableMethods(team) as string[];
   return methods.every(m => m === "ice_melt" || can.includes(m));
+}
+
+export function formatCentsUsd(cents: number | null | undefined): string {
+  if (cents == null) return "\u2014";
+  const sign = cents < 0 ? "-" : "";
+  const abs = Math.abs(cents);
+  return `${sign}$${(abs / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+export function formatQtyClean(qty: string | number | null | undefined): string {
+  if (qty == null) return "";
+  const s = String(qty).trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) return s;
+  if (!s.includes(".")) return s;
+  return s.replace(/\.?0+$/, "");
 }
 
 /** Plain text for texting a paper team. Labels come from i18n so this stays translatable. */

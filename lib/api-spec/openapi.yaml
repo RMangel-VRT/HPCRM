@@ -177,6 +177,65 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/SnowStormLogEntry" } }
+  /snow-events/{id}/billing:
+    parameters: [*stormId]
+    get:
+      operationId: getSnowStormBilling
+      responses:
+        "200":
+          description: Contract-priced storm billing review grouped by customer with accumulation checks
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingReview" }
+  /snow-events/{id}/billing/build:
+    parameters: [*stormId]
+    post:
+      operationId: buildSnowStormBilling
+      responses:
+        "200":
+          description: Built or rebuilt storm billing review preserving edits, added lines and unticks
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingReview" }
+  /snow-events/{id}/billing/lines:
+    parameters: [*stormId]
+    post:
+      operationId: addSnowStormBillingLine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowBillingLineCreateInput" }
+      responses:
+        "201":
+          description: Added custom billing line
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingLine" }
+  /snow-events/{id}/billing/lines/{lineId}:
+    parameters:
+      - *stormId
+      - in: path
+        name: lineId
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateSnowStormBillingLine
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowBillingLinePatchInput" }
+      responses:
+        "200":
+          description: Updated billing line
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingLine" }
+    delete:
+      operationId: deleteSnowStormBillingLine
+      responses:
+        "204": { description: Deleted added billing line }
   /snow/run-stops/{id}:
     parameters: [*stormId]
     patch:
@@ -2816,6 +2875,9 @@ components:
         reportedTotalInches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
         trigger_inches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
         triggerInches: { type: [number, "null"], minimum: 0, maximum: 999.9, multipleOf: 0.1 }
+        accumulationCheckEnabled: { type: boolean }
+        accumulationCheckCents: { type: [integer, "null"], minimum: 0 }
+        accumulationCheckScope: { type: string, enum: [unserviced, all] }
         measurementNotes: { type: [string, "null"] }
         eventNotes: { type: [string, "null"] }
     SnowStorm:
@@ -2829,9 +2891,113 @@ components:
         entryMode: { type: string, enum: [run_sheets, log] }
         triggerInches: { type: [number, "null"] }
         seasonId: { type: [string, "null"] }
+        accumulationCheckEnabled: { type: boolean }
+        accumulationCheckCents: { type: [integer, "null"] }
+        accumulationCheckScope: { type: string, enum: [unserviced, all] }
         status: { type: string, enum: [draft, ready, locked] }
         propertyCount: { type: integer }
         ticketCount: { type: integer }
+    SnowBillingLine:
+      type: object
+      required: [id, companyId, snowEventId, customerId, kind, description, quantity, unit, edited, included, flags, sortOrder]
+      properties:
+        id: { type: string }
+        companyId: { type: string }
+        snowEventId: { type: string }
+        customerId: { type: string }
+        termId: { type: [string, "null"] }
+        kind: { type: string, enum: [service, ice_melt, check, added] }
+        stopWorkId: { type: [string, "null"] }
+        stopId: { type: [string, "null"] }
+        method: { type: [string, "null"], enum: [hand, snowblower, atv, plow, skid, ice_melt, null] }
+        rateKey: { type: [string, "null"] }
+        description: { type: string }
+        detail: { type: [string, "null"] }
+        quantity: { type: string }
+        unit: { type: string }
+        rateCents: { type: [integer, "null"] }
+        computedQuantity: { type: [string, "null"] }
+        computedRateCents: { type: [integer, "null"] }
+        edited: { type: boolean }
+        included: { type: boolean }
+        flags: { type: array, items: { type: string } }
+        sortOrder: { type: integer }
+        amountCents: { type: [integer, "null"] }
+    SnowBillingLineCreateInput:
+      type: object
+      required: [customerId, description, quantity, rateCents]
+      additionalProperties: false
+      properties:
+        customerId: { type: string, minLength: 1 }
+        description: { type: string, minLength: 1, maxLength: 500 }
+        detail: { type: [string, "null"], maxLength: 1000 }
+        quantity: { oneOf: [{ type: string }, { type: number, minimum: 0 }] }
+        unit: { type: string, minLength: 1, maxLength: 20 }
+        rateCents: { type: integer, minimum: 0 }
+    SnowBillingLinePatchInput:
+      type: object
+      additionalProperties: false
+      properties:
+        quantity: { oneOf: [{ type: string }, { type: number, minimum: 0 }] }
+        rateCents: { type: [integer, "null"], minimum: 0 }
+        description: { type: string, minLength: 1, maxLength: 500 }
+        included: { type: boolean }
+    SnowBillingCustomerGroup:
+      type: object
+      required: [customerId, customerName, billingBasis, serviced, lines, subtotalCents]
+      properties:
+        customerId: { type: string }
+        customerName: { type: string }
+        termId: { type: [string, "null"] }
+        seasonLabel: { type: [string, "null"] }
+        termStatus: { type: [string, "null"] }
+        billingBasis: { type: string, enum: [time_and_materials, flat_rate, no_contract] }
+        serviced: { type: boolean }
+        teamSummary: { type: [string, "null"] }
+        lines: { type: array, items: { $ref: "#/components/schemas/SnowBillingLine" } }
+        subtotalCents: { type: integer }
+    SnowBillingReview:
+      type: object
+      required: [eventId, stormDate, holiday, accumulationCheck, customers, checks, summary]
+      properties:
+        eventId: { type: string }
+        stormDate: { type: string }
+        holiday:
+          type: object
+          required: [isHoliday, name]
+          properties:
+            isHoliday: { type: boolean }
+            name: { type: [string, "null"] }
+        accumulationCheck:
+          type: object
+          required: [enabled, cents, scope]
+          properties:
+            enabled: { type: boolean }
+            cents: { type: integer }
+            scope: { type: string, enum: [unserviced, all] }
+        customers: { type: array, items: { $ref: "#/components/schemas/SnowBillingCustomerGroup" } }
+        checks:
+          type: array
+          items:
+            allOf:
+              - { $ref: "#/components/schemas/SnowBillingLine" }
+              - type: object
+                required: [customerName]
+                properties:
+                  customerName: { type: string }
+        summary:
+          type: object
+          required: [includedTotalCents, servicedTotalCents, checksTotalCents, includedChecksCount, totalChecksCount, invoiceableCustomerCount, missingRateCount, unparsedMinimumCount, holidayApplied]
+          properties:
+            includedTotalCents: { type: integer }
+            servicedTotalCents: { type: integer }
+            checksTotalCents: { type: integer }
+            includedChecksCount: { type: integer }
+            totalChecksCount: { type: integer }
+            invoiceableCustomerCount: { type: integer }
+            missingRateCount: { type: integer }
+            unparsedMinimumCount: { type: integer }
+            holidayApplied: { type: boolean }
     SnowRunStopInput:
       type: object
       required: [customerId]

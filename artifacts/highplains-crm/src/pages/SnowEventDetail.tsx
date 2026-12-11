@@ -40,14 +40,18 @@ import { queryClient } from "@/lib/queryClient";
 import type { SnowEvent } from "@shared/schema";
 import { SNOW_RANGES } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
+import { canViewBilling } from "@/lib/billing";
 import { apiErrorText, canEditSnow, snowJson } from "@/lib/snow";
 import {
-  LIVE_QUERY, PREVIEW_QUERY, STORM_TIMINGS, invalidateStorm, parseInches, previewKey,
-  runSheetsKey, stormEventKey, teamTriggeredMethods, toLocalInput,
-  type RunSheetsEnvelope, type StormEntryMode, type StormTiming,
+  DEFAULT_ACCUMULATION_CHECK_CENTS, LIVE_QUERY, PREVIEW_QUERY, STORM_TIMINGS, formatCentsUsd,
+  invalidateStorm, parseInches, previewKey, runSheetsKey, stormBillingKey, stormEventKey,
+  teamTriggeredMethods, toLocalInput,
+  type AccumulationCheckScope, type RunSheetsEnvelope, type SnowBillingReview,
+  type StormEntryMode, type StormTiming,
 } from "@/lib/snowRun";
 import { OneOffDialog, RunSheetsCard, StormLogCard } from "@/components/snow/runSheetBits";
 import { StopWorkLanes } from "@/components/snow/StopWorkLanes";
+import { StormReviewPanel } from "@/components/snow/StormReviewPanel";
 import { MethodChip, teamColor } from "@/components/snow/teamBits";
 
 function getStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -84,6 +88,9 @@ export default function SnowEventDetail() {
   const [editTotalInches, setEditTotalInches] = useState("");
   const [editTiming, setEditTiming] = useState<StormTiming>("overnight");
   const [editEntryMode, setEditEntryMode] = useState<StormEntryMode>("run_sheets");
+  const [editCheckEnabled, setEditCheckEnabled] = useState(false);
+  const [editCheckFeeDollars, setEditCheckFeeDollars] = useState("75");
+  const [editCheckScope, setEditCheckScope] = useState<AccumulationCheckScope>("unserviced");
   const [editMeasurementNotes, setEditMeasurementNotes] = useState("");
   const [editEventNotes, setEditEventNotes] = useState("");
 
@@ -109,6 +116,10 @@ export default function SnowEventDetail() {
       setEditTotalInches(event.reportedTotalInches != null ? String(event.reportedTotalInches) : (event.triggerInches != null ? String(event.triggerInches) : ""));
       setEditTiming((event.timing as StormTiming) || "overnight");
       setEditEntryMode((event.entryMode as StormEntryMode) || "run_sheets");
+      setEditCheckEnabled(!!event.accumulationCheckEnabled);
+      const feeCents = event.accumulationCheckCents ?? DEFAULT_ACCUMULATION_CHECK_CENTS;
+      setEditCheckFeeDollars(feeCents % 100 === 0 ? String(feeCents / 100) : (feeCents / 100).toFixed(2));
+      setEditCheckScope((event.accumulationCheckScope as AccumulationCheckScope) || "unserviced");
       setEditMeasurementNotes(event.measurementNotes || "");
       setEditEventNotes(event.eventNotes || "");
     }
@@ -128,6 +139,14 @@ export default function SnowEventDetail() {
       document.title = "High Plains Property Maintenance";
     };
   }, [loadedEventId, loadedEventName, t]);
+
+  const canBill = canViewBilling(user);
+  const billingQ = useQuery<SnowBillingReview>({
+    queryKey: stormBillingKey(companyId, user?.id, eventId),
+    queryFn: () => snowJson<SnowBillingReview>("GET", `/api/snow-events/${eventId}/billing`, companyId),
+    enabled: !!eventId && !!companyId && canBill,
+    ...LIVE_QUERY,
+  });
 
   const sheetsQ = useQuery<RunSheetsEnvelope>({
     queryKey: runSheetsKey(companyId, eventId),
@@ -187,7 +206,11 @@ export default function SnowEventDetail() {
 
   const lockEventMutation = useMutation({
     mutationFn: async () => {
-      return snowJson("POST", `/api/snow-events/${eventId}/lock`, companyId);
+      const locked = await snowJson("POST", `/api/snow-events/${eventId}/lock`, companyId);
+      if (canBill) {
+        await snowJson<SnowBillingReview>("POST", `/api/snow-events/${eventId}/billing/build`, companyId);
+      }
+      return locked;
     },
     onSuccess: () => {
       invalidateStorm(queryClient);
@@ -199,6 +222,24 @@ export default function SnowEventDetail() {
       toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
     },
   });
+
+  const parsedCheckFeeCents = useMemo(() => {
+    const raw = editCheckFeeDollars.trim().replace(/[$,\s]/g, "");
+    if (!raw) return DEFAULT_ACCUMULATION_CHECK_CENTS;
+    if (!/^\d+(\.\d{1,2})?$/.test(raw)) return NaN;
+    const [whole, frac = ""] = raw.split(".");
+    return Number(whole) * 100 + Number((frac + "00").slice(0, 2));
+  }, [editCheckFeeDollars]);
+  const checkFeeInvalid = Number.isNaN(parsedCheckFeeCents);
+
+  const handleSaveCheckSettings = () => {
+    if (checkFeeInvalid) return;
+    updateEventMutation.mutate({
+      accumulationCheckEnabled: editCheckEnabled,
+      accumulationCheckCents: parsedCheckFeeCents,
+      accumulationCheckScope: editCheckScope,
+    });
+  };
 
   const openDepthDialog = () => {
     if (!event) return;
@@ -216,7 +257,7 @@ export default function SnowEventDetail() {
       setStep(1);
       return;
     }
-    if (editInchesInvalid) return;
+    if (editInchesInvalid || checkFeeInvalid) return;
     try {
       await updateEventMutation.mutateAsync({
         eventName: editName || undefined,
@@ -226,6 +267,9 @@ export default function SnowEventDetail() {
         reportedTotalInches: editInches,
         timing: editTiming,
         entryMode: editEntryMode,
+        accumulationCheckEnabled: editCheckEnabled,
+        accumulationCheckCents: parsedCheckFeeCents,
+        accumulationCheckScope: editCheckScope,
         measurementNotes: editMeasurementNotes || null,
         eventNotes: editEventNotes || null,
       });
@@ -365,12 +409,12 @@ export default function SnowEventDetail() {
         </Card>
         <Card>
           <CardContent className="pt-4">
-            <div className="text-sm text-muted-foreground">{t("snow.steps.entryModeTile")}</div>
-            <div className="text-base font-semibold" data-testid="text-entry-mode">
-              {isLogMode ? t("snow.steps.modeLog") : t("snow.steps.modeRunSheets")}
+            <div className="text-sm text-muted-foreground">{t("snow.steps.toBillThisStorm")}</div>
+            <div className="text-lg font-semibold tabular-nums" data-testid="text-to-bill-total">
+              {formatCentsUsd(billingQ.data?.summary?.includedTotalCents ?? 0)}
             </div>
-            <div className="text-xs text-muted-foreground">
-              {t("snow.run.stopsProgress", { done: sheets?.progress.done ?? 0, total: sheets?.progress.total ?? 0 })}
+            <div className="text-xs text-muted-foreground" data-testid="text-entry-mode">
+              {t("snow.steps.toBillSub")}
             </div>
           </CardContent>
         </Card>
@@ -402,7 +446,7 @@ export default function SnowEventDetail() {
               <div className="flex items-center justify-between gap-1 font-semibold text-sm">
                 <span>{s.label}</span>
                 {isCompleted && !isCurrent && <Check className="h-4 w-4 shrink-0" />}
-                {idx >= 2 && !isCurrent && !isCompleted && (
+                {idx === 3 && !isCurrent && !isCompleted && (
                   <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                     {t("snow.steps.comingNext")}
                   </span>
@@ -600,11 +644,94 @@ export default function SnowEventDetail() {
             </CardContent>
           </Card>
 
+          {/* Accumulation check fee card */}
+          <Card data-testid="card-accumulation-check">
+            <CardHeader className="bg-muted/40 border-b py-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <CardTitle className="text-base">{t("snow.steps.accumulationCheckTitle")}</CardTitle>
+                <span className="text-xs text-muted-foreground">{t("snow.steps.accumulationCheckSub")}</span>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3">
+              <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editCheckEnabled}
+                  disabled={!canEdit}
+                  onChange={e => { setFormDirty(true); setEditCheckEnabled(e.target.checked); }}
+                  data-testid="switch-accumulation-check"
+                />
+                <span>{t("snow.steps.accumulationCheckToggle")}</span>
+              </label>
+
+              <div
+                className="rounded-lg border border-amber-200/80 bg-amber-50/90 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-sm"
+                data-testid="callout-accumulation-check"
+              >
+                {t("snow.steps.accumulationCheckNote")}{" "}
+                <span className="font-semibold">
+                  {t("snow.steps.accumulationCheckDepth", {
+                    depth: editTotalInches ? `${editTotalInches}"` : (depth != null ? `${depth}"` : event.snowRange),
+                  })}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div>
+                  <Label htmlFor="accumulation-check-fee">{t("snow.steps.accumulationCheckFeeLabel")}</Label>
+                  <Input
+                    id="accumulation-check-fee"
+                    value={editCheckFeeDollars}
+                    onChange={e => { setFormDirty(true); setEditCheckFeeDollars(e.target.value); }}
+                    inputMode="decimal"
+                    disabled={!canEdit}
+                    data-testid="input-accumulation-check-fee"
+                  />
+                  {checkFeeInvalid && (
+                    <p className="text-xs mt-1 text-destructive">{t("snow.run.inchesInvalid")}</p>
+                  )}
+                </div>
+                <div className="md:col-span-3">
+                  <Label htmlFor="accumulation-check-scope">{t("snow.steps.accumulationCheckScopeLabel")}</Label>
+                  <Select
+                    value={editCheckScope}
+                    onValueChange={v => { setFormDirty(true); setEditCheckScope(v as AccumulationCheckScope); }}
+                    disabled={!canEdit}
+                  >
+                    <SelectTrigger id="accumulation-check-scope" data-testid="select-accumulation-check-scope">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unserviced">{t("snow.steps.accumulationCheckScopeUnserviced")}</SelectItem>
+                      <SelectItem value="all">{t("snow.steps.accumulationCheckScopeAll")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-xs text-muted-foreground">{t("snow.steps.accumulationCheckHint")}</p>
+                {isLocked && canEdit && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleSaveCheckSettings}
+                    disabled={updateEventMutation.isPending || checkFeeInvalid}
+                    data-testid="button-save-check-settings"
+                  >
+                    {updateEventMutation.isPending ? t("common.saving") : t("snow.steps.saveCheckSettings")}
+                  </Button>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+
           <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
             <span className="text-sm text-muted-foreground">{t("snow.steps.step1BarNote")}</span>
             <Button
               onClick={() => void handleSaveAndContinue()}
-              disabled={updateEventMutation.isPending || (canEditRuns && editInchesInvalid)}
+              disabled={updateEventMutation.isPending || (canEditRuns && (editInchesInvalid || checkFeeInvalid))}
               data-testid="button-save-continue"
             >
               {updateEventMutation.isPending
@@ -743,31 +870,18 @@ export default function SnowEventDetail() {
         </div>
       )}
 
-      {/* Step 3: Review (placeholder for SB2) */}
-      {step === 2 && (
-        <div className="space-y-4" data-testid="step-panel-review">
-          <Card>
-            <CardHeader className="bg-muted/40 border-b py-3">
-              <div className="flex items-center justify-between gap-2">
-                <CardTitle className="text-base">{t("snow.steps.step3Title")}</CardTitle>
-                <Badge variant="secondary">{t("snow.steps.comingNext")}</Badge>
-              </div>
-            </CardHeader>
-            <CardContent className="py-10 text-center space-y-2">
-              <Clock className="h-8 w-8 mx-auto text-muted-foreground opacity-60" />
-              <p className="font-medium">{t("snow.steps.comingNext")}</p>
-              <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                {t("snow.steps.reviewComingNext")}
-              </p>
-            </CardContent>
-          </Card>
-          <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
-            <span className="text-sm text-muted-foreground">{t("snow.steps.step3BarNote")}</span>
-            <Button variant="outline" onClick={() => setStep(1)} data-testid="button-review-back">
-              {t("snow.steps.back")}
-            </Button>
-          </div>
-        </div>
+      {/* Step 3: Review */}
+      {step === 2 && eventId && (
+        <StormReviewPanel
+          eventId={eventId}
+          companyId={companyId}
+          review={billingQ.data}
+          isLoading={billingQ.isLoading || (!companyId && !billingQ.isError)}
+          isError={billingQ.isError}
+          canBill={canBill}
+          onRetry={() => billingQ.refetch()}
+          onBack={() => setStep(1)}
+        />
       )}
 
       {/* Step 4: Invoice (placeholder for SB3) */}

@@ -1,0 +1,30 @@
+import { z } from "zod/v4";
+import { ACCUMULATION_CHECK_SCOPES } from "./snowBillingPricing";
+
+const quantityString = z.union([
+  z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Quantity must be a non-negative number with up to 2 decimal places"),
+  z.number().finite().min(0).max(999999999).transform(n => n.toFixed(2)),
+]);
+
+export const accumulationCheckScope = z.preprocess(
+  v => v === "" || v === null ? undefined : v,
+  z.enum(ACCUMULATION_CHECK_SCOPES).optional(),
+);
+
+export const accumulationCheckCents = z.number().int().min(0).max(2147483647).nullable().optional();
+
+export const snowBillingLinePatchInput = z.object({
+  quantity: quantityString.optional(),
+  rateCents: z.number().int().min(0).max(2147483647).nullable().optional(),
+  description: z.string().trim().min(1).max(500).optional(),
+  included: z.boolean().optional(),
+}).strict();
+
+export const snowBillingLineCreateInput = z.object({
+  customerId: z.string().min(1),
+  description: z.string().trim().min(1).max(500),
+  detail: z.string().trim().max(1000).nullable().optional(),
+  quantity: quantityString,
+  unit: z.string().trim().min(1).max(20).default("HR"),
+  rateCents: z.number().int().min(0).max(2147483647),
+}).strict();

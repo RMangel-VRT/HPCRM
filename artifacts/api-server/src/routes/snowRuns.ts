@@ -1,7 +1,8 @@
 import { Router, type Express, type RequestHandler } from "express";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { z } from "zod/v4";
-import { snowEvents, snowEventLog, snowRunStops, snowEventPropertyImpacts, customers, SNOW_RANGES, SNOW_SERVICE_TYPES } from "@workspace/db";
+import { snowEvents, snowEventLog, snowRunStops, snowEventPropertyImpacts, customers, SNOW_RANGES, SNOW_SERVICE_TYPES,
+  accumulationCheckCents, accumulationCheckScope } from "@workspace/db";
 import { db, inTransaction } from "../db";
 import type { UserWithContext } from "../auth";
 import { requireMobileAuth } from "../mobileAuth";
@@ -11,6 +12,8 @@ import { oneOffStopInput, runStopAction, stormDepth, stormEntryMode, stormTiming
 import { snowAction } from "./snowRoster";
 import { appendStormLog, buildRunSheets, eventScope, impactCompletion, readRunSheets, requireStorm, stormHasRecordedWork, stormSeason,
   syncImpactsFromRunSheet, updateRunStop, addRunStop, userSnowTeamIds } from "../services/snowRuns";
+import { buildStormBillingLines } from "../services/snowBilling";
+import { registerSnowBillingRoutes } from "./snowBilling";
 import { lockSnowCompany, SnowError } from "../services/snowTeams";
 import { companyToday } from "../lib/companyDay";
 import { defaultSnowSeason } from "./snow";
@@ -27,8 +30,12 @@ const eventFields = {
   snowRange: z.enum(SNOW_RANGES).optional(), timing: stormTiming, entryMode: stormEntryMode,
   reportedTotalInches: z.preprocess(v => v === "" || v === null ? null : v, z.union([stormDepth, z.string().trim().regex(/^\d+(\.\d)?$/).transform(Number).pipe(stormDepth)]).nullable().optional()),
   trigger_inches: stormDepth.nullable().optional(), triggerInches: stormDepth.nullable().optional(),
+  accumulationCheckEnabled: z.boolean().optional(),
+  accumulationCheckCents,
+  accumulationCheckScope,
   measurementNotes: z.string().max(10000).nullable().optional(), eventNotes: z.string().max(10000).nullable().optional(),
 };
+const ACCUMULATION_CHECK_KEYS = new Set(["accumulationCheckEnabled", "accumulationCheckCents", "accumulationCheckScope"]);
 const eventInput = z.object(eventFields).strict();
 const sessionOrBearer: RequestHandler = (req, res, next) => {
   if (req.get("Authorization")) { void requireMobileAuth()(req, res, next); return; }
@@ -78,8 +85,9 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
     const event = { id: "preview", companyId, eventName: null, eventStartDateTime: new Date(input.eventStartDateTime),
       eventEndDateTime: null, snowRange: SNOW_RANGES[0], reportedTotalInches: String(input.reportedTotalInches),
       triggerInches: input.reportedTotalInches, timing: input.timing ?? "overnight", entryMode: "run_sheets" as const, status: "draft" as const,
-      seasonId: await stormSeason(db, companyId, new Date(input.eventStartDateTime)), measurementNotes: null,
-      eventNotes: null, createdByUserId: (req.user as UserWithContext).id, createdAt: new Date(), updatedAt: new Date() };
+      seasonId: await stormSeason(db, companyId, new Date(input.eventStartDateTime)),
+      accumulationCheckEnabled: false, accumulationCheckCents: null, accumulationCheckScope: "unserviced" as const,
+      measurementNotes: null, eventNotes: null, createdByUserId: (req.user as UserWithContext).id, createdAt: new Date(), updatedAt: new Date() };
     res.json(await readRunSheets(companyId, event, true));
   }));
   router.post("/", snowAction(async (req, res, companyId) => {
@@ -98,7 +106,11 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
         snowRange: input.snowRange!, timing: input.timing ?? "overnight", entryMode,
         reportedTotalInches: input.reportedTotalInches == null ? null : String(input.reportedTotalInches),
         triggerInches: input.reportedTotalInches ?? input.trigger_inches ?? input.triggerInches ?? null,
-        seasonId: await stormSeason(tx, companyId, start), measurementNotes: input.measurementNotes, eventNotes: input.eventNotes }).returning();
+        seasonId: await stormSeason(tx, companyId, start),
+        ...(input.accumulationCheckEnabled !== undefined ? { accumulationCheckEnabled: input.accumulationCheckEnabled } : {}),
+        ...(input.accumulationCheckCents !== undefined ? { accumulationCheckCents: input.accumulationCheckCents } : {}),
+        ...(input.accumulationCheckScope !== undefined ? { accumulationCheckScope: input.accumulationCheckScope } : {}),
+        measurementNotes: input.measurementNotes, eventNotes: input.eventNotes }).returning();
       await appendStormLog(tx, companyId, event.id, userId, `Storm started · ${event.snowRange} · ${event.timing} order · ${entryMode === "log" ? "log mode" : "run sheets"}`);
       if (event.entryMode === "run_sheets") await buildRunSheets(tx, companyId, event, userId);
       return event;
@@ -109,10 +121,12 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
     expectedCompany(req, companyId);
     const input = eventInput.parse(req.body);
     const changes = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined));
+    const changeKeys = Object.keys(changes);
+    const checkOnlyPatch = changeKeys.length > 0 && changeKeys.every(k => ACCUMULATION_CHECK_KEYS.has(k));
     const userId = (req.user as UserWithContext).id;
     const result = await db.transaction(async tx => {
       await lockSnowCompany(tx, companyId);
-      const existing = await requireStorm(tx, companyId, String(req.params.id), true);
+      const existing = await requireStorm(tx, companyId, String(req.params.id), !checkOnlyPatch);
       const nextMode = input.entryMode ?? existing.entryMode;
       const switchedToLog = existing.entryMode === "run_sheets" && nextMode === "log";
       const switchedToRunSheets = existing.entryMode === "log" && nextMode === "run_sheets";
@@ -127,14 +141,20 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
       const [event] = await tx.update(snowEvents).set({ ...scalar, eventStartDateTime: start, eventEndDateTime: end,
         ...(input.reportedTotalInches !== undefined ? { reportedTotalInches: input.reportedTotalInches == null ? null : String(input.reportedTotalInches) } : {}),
         ...(depth !== undefined ? { triggerInches: depth } : {}), updatedAt: new Date() }).where(eventScope(companyId, existing.id)).returning();
-      await appendStormLog(tx, companyId, event.id, userId, `Storm details updated${depth !== undefined ? ` · reported depth ${depth ?? "not stated"}"` : ""}${nextMode !== existing.entryMode ? ` · ${nextMode === "log" ? "log mode" : "run sheets"}` : ""}`);
+      const checkChanged = existing.accumulationCheckEnabled !== event.accumulationCheckEnabled
+        || existing.accumulationCheckCents !== event.accumulationCheckCents
+        || existing.accumulationCheckScope !== event.accumulationCheckScope;
+      await appendStormLog(tx, companyId, event.id, userId, `Storm details updated${depth !== undefined ? ` · reported depth ${depth ?? "not stated"}"` : ""}${nextMode !== existing.entryMode ? ` · ${nextMode === "log" ? "log mode" : "run sheets"}` : ""}${checkChanged ? ` · accumulation check ${event.accumulationCheckEnabled ? "on" : "off"}` : ""}`);
       if (switchedToLog) {
         await tx.delete(snowRunStops).where(and(eq(snowRunStops.companyId, companyId), eq(snowRunStops.snowEventId, event.id), eq(snowRunStops.oneOff, false)));
         await syncImpactsFromRunSheet(tx, companyId, event.id);
       } else if (event.entryMode === "run_sheets" && (switchedToRunSheets || (event.triggerInches != null && (existing.triggerInches == null || event.triggerInches > existing.triggerInches)))) {
         await buildRunSheets(tx, companyId, event, userId);
-      } else {
+      } else if (!checkOnlyPatch) {
         await syncImpactsFromRunSheet(tx, companyId, event.id);
+      }
+      if (checkChanged) {
+        await buildStormBillingLines(tx, companyId, event, { checksOnly: true });
       }
       return event;
     });
@@ -277,5 +297,6 @@ export function registerSnowRunRoutes(app: Express, gate: RequestHandler) {
     });
     res.json(result);
   }));
+  registerSnowBillingRoutes(app);
   app.use("/api/snow-events", router);
 }

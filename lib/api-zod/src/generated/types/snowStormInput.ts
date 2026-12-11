@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SnowStormInputAccumulationCheckScope } from "./snowStormInputAccumulationCheckScope";
 import type { SnowStormInputEntryMode } from "./snowStormInputEntryMode";
 import type { SnowStormInputSnowRange } from "./snowStormInputSnowRange";
 import type { SnowStormInputTiming } from "./snowStormInputTiming";
@@ -39,6 +40,13 @@ export interface SnowStormInput {
    * @nullable
    */
   triggerInches?: number | null;
+  accumulationCheckEnabled?: boolean;
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  accumulationCheckCents?: number | null;
+  accumulationCheckScope?: SnowStormInputAccumulationCheckScope;
   /** @nullable */
   measurementNotes?: string | null;
   /** @nullable */

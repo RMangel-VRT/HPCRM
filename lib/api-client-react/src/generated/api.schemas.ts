@@ -158,6 +158,14 @@ export const SnowStormInputEntryMode = {
   log: "log",
 } as const;
 
+export type SnowStormInputAccumulationCheckScope =
+  (typeof SnowStormInputAccumulationCheckScope)[keyof typeof SnowStormInputAccumulationCheckScope];
+
+export const SnowStormInputAccumulationCheckScope = {
+  unserviced: "unserviced",
+  all: "all",
+} as const;
+
 export interface SnowStormInput {
   /**
    * @maxLength 500
@@ -188,6 +196,13 @@ export interface SnowStormInput {
    * @nullable
    */
   triggerInches?: number | null;
+  accumulationCheckEnabled?: boolean;
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  accumulationCheckCents?: number | null;
+  accumulationCheckScope?: SnowStormInputAccumulationCheckScope;
   /** @nullable */
   measurementNotes?: string | null;
   /** @nullable */
@@ -211,6 +226,14 @@ export const SnowStormEntryMode = {
   log: "log",
 } as const;
 
+export type SnowStormAccumulationCheckScope =
+  (typeof SnowStormAccumulationCheckScope)[keyof typeof SnowStormAccumulationCheckScope];
+
+export const SnowStormAccumulationCheckScope = {
+  unserviced: "unserviced",
+  all: "all",
+} as const;
+
 export type SnowStormStatus =
   (typeof SnowStormStatus)[keyof typeof SnowStormStatus];
 
@@ -231,9 +254,184 @@ export interface SnowStorm {
   triggerInches?: number | null;
   /** @nullable */
   seasonId?: string | null;
+  accumulationCheckEnabled?: boolean;
+  /** @nullable */
+  accumulationCheckCents?: number | null;
+  accumulationCheckScope?: SnowStormAccumulationCheckScope;
   status: SnowStormStatus;
   propertyCount?: number;
   ticketCount?: number;
+}
+
+export type SnowBillingLineKind =
+  (typeof SnowBillingLineKind)[keyof typeof SnowBillingLineKind];
+
+export const SnowBillingLineKind = {
+  service: "service",
+  ice_melt: "ice_melt",
+  check: "check",
+  added: "added",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowBillingLineMethod =
+  | (typeof SnowBillingLineMethod)[keyof typeof SnowBillingLineMethod]
+  | null;
+
+export const SnowBillingLineMethod = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export interface SnowBillingLine {
+  id: string;
+  companyId: string;
+  snowEventId: string;
+  customerId: string;
+  /** @nullable */
+  termId?: string | null;
+  kind: SnowBillingLineKind;
+  /** @nullable */
+  stopWorkId?: string | null;
+  /** @nullable */
+  stopId?: string | null;
+  /** @nullable */
+  method?: SnowBillingLineMethod;
+  /** @nullable */
+  rateKey?: string | null;
+  description: string;
+  /** @nullable */
+  detail?: string | null;
+  quantity: string;
+  unit: string;
+  /** @nullable */
+  rateCents?: number | null;
+  /** @nullable */
+  computedQuantity?: string | null;
+  /** @nullable */
+  computedRateCents?: number | null;
+  edited: boolean;
+  included: boolean;
+  flags: string[];
+  sortOrder: number;
+  /** @nullable */
+  amountCents?: number | null;
+}
+
+export interface SnowBillingLineCreateInput {
+  /** @minLength 1 */
+  customerId: string;
+  /**
+   * @minLength 1
+   * @maxLength 500
+   */
+  description: string;
+  /**
+   * @maxLength 1000
+   * @nullable
+   */
+  detail?: string | null;
+  quantity: string | number;
+  /**
+   * @minLength 1
+   * @maxLength 20
+   */
+  unit?: string;
+  /** @minimum 0 */
+  rateCents: number;
+}
+
+export interface SnowBillingLinePatchInput {
+  quantity?: string | number;
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  rateCents?: number | null;
+  /**
+   * @minLength 1
+   * @maxLength 500
+   */
+  description?: string;
+  included?: boolean;
+}
+
+export type SnowBillingCustomerGroupBillingBasis =
+  (typeof SnowBillingCustomerGroupBillingBasis)[keyof typeof SnowBillingCustomerGroupBillingBasis];
+
+export const SnowBillingCustomerGroupBillingBasis = {
+  time_and_materials: "time_and_materials",
+  flat_rate: "flat_rate",
+  no_contract: "no_contract",
+} as const;
+
+export interface SnowBillingCustomerGroup {
+  customerId: string;
+  customerName: string;
+  /** @nullable */
+  termId?: string | null;
+  /** @nullable */
+  seasonLabel?: string | null;
+  /** @nullable */
+  termStatus?: string | null;
+  billingBasis: SnowBillingCustomerGroupBillingBasis;
+  serviced: boolean;
+  /** @nullable */
+  teamSummary?: string | null;
+  lines: SnowBillingLine[];
+  subtotalCents: number;
+}
+
+export type SnowBillingReviewHoliday = {
+  isHoliday: boolean;
+  /** @nullable */
+  name: string | null;
+};
+
+export type SnowBillingReviewAccumulationCheckScope =
+  (typeof SnowBillingReviewAccumulationCheckScope)[keyof typeof SnowBillingReviewAccumulationCheckScope];
+
+export const SnowBillingReviewAccumulationCheckScope = {
+  unserviced: "unserviced",
+  all: "all",
+} as const;
+
+export type SnowBillingReviewAccumulationCheck = {
+  enabled: boolean;
+  cents: number;
+  scope: SnowBillingReviewAccumulationCheckScope;
+};
+
+export type SnowBillingReviewChecksItem = SnowBillingLine & {
+  customerName: string;
+};
+
+export type SnowBillingReviewSummary = {
+  includedTotalCents: number;
+  servicedTotalCents: number;
+  checksTotalCents: number;
+  includedChecksCount: number;
+  totalChecksCount: number;
+  invoiceableCustomerCount: number;
+  missingRateCount: number;
+  unparsedMinimumCount: number;
+  holidayApplied: boolean;
+};
+
+export interface SnowBillingReview {
+  eventId: string;
+  stormDate: string;
+  holiday: SnowBillingReviewHoliday;
+  accumulationCheck: SnowBillingReviewAccumulationCheck;
+  customers: SnowBillingCustomerGroup[];
+  checks: SnowBillingReviewChecksItem[];
+  summary: SnowBillingReviewSummary;
 }
 
 export type SnowRunStopInputMethod =

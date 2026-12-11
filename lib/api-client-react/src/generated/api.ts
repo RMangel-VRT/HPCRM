@@ -150,6 +150,10 @@ import type {
   ServiceCalendarDocument,
   ServiceTypeTemplate,
   ServiceTypeTemplateInput,
+  SnowBillingLine,
+  SnowBillingLineCreateInput,
+  SnowBillingLinePatchInput,
+  SnowBillingReview,
   SnowInsuranceAcceptance,
   SnowInsuranceUpload,
   SnowInsuranceUploadInput,
@@ -934,6 +938,417 @@ export function useGetSnowStormLog<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+export const getGetSnowStormBillingUrl = (id: string) => {
+  return `/api/snow-events/${id}/billing`;
+};
+
+export const getSnowStormBilling = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SnowBillingReview> => {
+  return customFetch<SnowBillingReview>(getGetSnowStormBillingUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowStormBillingQueryKey = (id: string) => {
+  return [`/api/snow-events/${id}/billing`] as const;
+};
+
+export const getGetSnowStormBillingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowStormBilling>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowStormBilling>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSnowStormBillingQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSnowStormBilling>>
+  > = ({ signal }) => getSnowStormBilling(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowStormBilling>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowStormBillingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowStormBilling>>
+>;
+export type GetSnowStormBillingQueryError = ErrorType<unknown>;
+
+export function useGetSnowStormBilling<
+  TData = Awaited<ReturnType<typeof getSnowStormBilling>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowStormBilling>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowStormBillingQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getBuildSnowStormBillingUrl = (id: string) => {
+  return `/api/snow-events/${id}/billing/build`;
+};
+
+export const buildSnowStormBilling = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SnowBillingReview> => {
+  return customFetch<SnowBillingReview>(getBuildSnowStormBillingUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getBuildSnowStormBillingMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof buildSnowStormBilling>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof buildSnowStormBilling>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["buildSnowStormBilling"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof buildSnowStormBilling>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return buildSnowStormBilling(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type BuildSnowStormBillingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof buildSnowStormBilling>>
+>;
+
+export type BuildSnowStormBillingMutationError = ErrorType<unknown>;
+
+export const useBuildSnowStormBilling = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof buildSnowStormBilling>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof buildSnowStormBilling>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getBuildSnowStormBillingMutationOptions(options));
+};
+
+export const getAddSnowStormBillingLineUrl = (id: string) => {
+  return `/api/snow-events/${id}/billing/lines`;
+};
+
+export const addSnowStormBillingLine = async (
+  id: string,
+  snowBillingLineCreateInput: SnowBillingLineCreateInput,
+  options?: RequestInit,
+): Promise<SnowBillingLine> => {
+  return customFetch<SnowBillingLine>(getAddSnowStormBillingLineUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowBillingLineCreateInput),
+  });
+};
+
+export const getAddSnowStormBillingLineMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addSnowStormBillingLine>>,
+    TError,
+    { id: string; data: BodyType<SnowBillingLineCreateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addSnowStormBillingLine>>,
+  TError,
+  { id: string; data: BodyType<SnowBillingLineCreateInput> },
+  TContext
+> => {
+  const mutationKey = ["addSnowStormBillingLine"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addSnowStormBillingLine>>,
+    { id: string; data: BodyType<SnowBillingLineCreateInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return addSnowStormBillingLine(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddSnowStormBillingLineMutationResult = NonNullable<
+  Awaited<ReturnType<typeof addSnowStormBillingLine>>
+>;
+export type AddSnowStormBillingLineMutationBody =
+  BodyType<SnowBillingLineCreateInput>;
+export type AddSnowStormBillingLineMutationError = ErrorType<unknown>;
+
+export const useAddSnowStormBillingLine = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addSnowStormBillingLine>>,
+    TError,
+    { id: string; data: BodyType<SnowBillingLineCreateInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof addSnowStormBillingLine>>,
+  TError,
+  { id: string; data: BodyType<SnowBillingLineCreateInput> },
+  TContext
+> => {
+  return useMutation(getAddSnowStormBillingLineMutationOptions(options));
+};
+
+export const getUpdateSnowStormBillingLineUrl = (
+  id: string,
+  lineId: string,
+) => {
+  return `/api/snow-events/${id}/billing/lines/${lineId}`;
+};
+
+export const updateSnowStormBillingLine = async (
+  id: string,
+  lineId: string,
+  snowBillingLinePatchInput: SnowBillingLinePatchInput,
+  options?: RequestInit,
+): Promise<SnowBillingLine> => {
+  return customFetch<SnowBillingLine>(
+    getUpdateSnowStormBillingLineUrl(id, lineId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(snowBillingLinePatchInput),
+    },
+  );
+};
+
+export const getUpdateSnowStormBillingLineMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormBillingLine>>,
+    TError,
+    { id: string; lineId: string; data: BodyType<SnowBillingLinePatchInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowStormBillingLine>>,
+  TError,
+  { id: string; lineId: string; data: BodyType<SnowBillingLinePatchInput> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowStormBillingLine"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowStormBillingLine>>,
+    { id: string; lineId: string; data: BodyType<SnowBillingLinePatchInput> }
+  > = (props) => {
+    const { id, lineId, data } = props ?? {};
+
+    return updateSnowStormBillingLine(id, lineId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowStormBillingLineMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowStormBillingLine>>
+>;
+export type UpdateSnowStormBillingLineMutationBody =
+  BodyType<SnowBillingLinePatchInput>;
+export type UpdateSnowStormBillingLineMutationError = ErrorType<unknown>;
+
+export const useUpdateSnowStormBillingLine = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormBillingLine>>,
+    TError,
+    { id: string; lineId: string; data: BodyType<SnowBillingLinePatchInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowStormBillingLine>>,
+  TError,
+  { id: string; lineId: string; data: BodyType<SnowBillingLinePatchInput> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowStormBillingLineMutationOptions(options));
+};
+
+export const getDeleteSnowStormBillingLineUrl = (
+  id: string,
+  lineId: string,
+) => {
+  return `/api/snow-events/${id}/billing/lines/${lineId}`;
+};
+
+export const deleteSnowStormBillingLine = async (
+  id: string,
+  lineId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSnowStormBillingLineUrl(id, lineId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSnowStormBillingLineMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowStormBillingLine>>,
+    TError,
+    { id: string; lineId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSnowStormBillingLine>>,
+  TError,
+  { id: string; lineId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteSnowStormBillingLine"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSnowStormBillingLine>>,
+    { id: string; lineId: string }
+  > = (props) => {
+    const { id, lineId } = props ?? {};
+
+    return deleteSnowStormBillingLine(id, lineId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSnowStormBillingLineMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSnowStormBillingLine>>
+>;
+
+export type DeleteSnowStormBillingLineMutationError = ErrorType<unknown>;
+
+export const useDeleteSnowStormBillingLine = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowStormBillingLine>>,
+    TError,
+    { id: string; lineId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSnowStormBillingLine>>,
+  TError,
+  { id: string; lineId: string },
+  TContext
+> => {
+  return useMutation(getDeleteSnowStormBillingLineMutationOptions(options));
+};
 
 /**
  * Office may act on any sheet; team users only their own sheet. Manual times are office-only. Locked events return 400.

@@ -2194,6 +2194,9 @@ export const snowEvents = pgTable("snow_events", {
   entryMode: text("entry_mode").notNull().default("run_sheets"),
   triggerInches: numeric("trigger_inches", { precision: 4, scale: 1, mode: "number" }),
   seasonId: varchar("season_id"),
+  accumulationCheckEnabled: boolean("accumulation_check_enabled").notNull().default(false),
+  accumulationCheckCents: integer("accumulation_check_cents"),
+  accumulationCheckScope: text("accumulation_check_scope").notNull().default("unserviced").$type<"unserviced" | "all">(),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   eventName: text("event_name"),
@@ -2212,6 +2215,8 @@ export const snowEvents = pgTable("snow_events", {
   check("snow_events_timing_check", sql`${t.timing} IN ('overnight','daytime','weekend')`),
   check("snow_events_entry_mode_check", sql`${t.entryMode} IN ('run_sheets','log')`),
   check("snow_events_depth_check", sql`${t.triggerInches} >= 0`),
+  check("snow_events_accumulation_check_cents_check", sql`${t.accumulationCheckCents} >= 0`),
+  check("snow_events_accumulation_check_scope_check", sql`${t.accumulationCheckScope} IN ('unserviced','all')`),
   foreignKey({ name: "snow_events_company_season_fk", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }),
 ]);
 
@@ -2264,6 +2269,45 @@ export const snowStopWork = pgTable("snow_stop_work", {
   foreignKey({ name: "snow_stop_work_created_by_fk", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
 ]);
 export type SnowStopWork = typeof snowStopWork.$inferSelect;
+export const snowBillingLines = pgTable("snow_billing_lines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  snowEventId: varchar("snow_event_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  termId: varchar("term_id"),
+  kind: text("kind").notNull(),
+  stopWorkId: varchar("stop_work_id"),
+  stopId: varchar("stop_id"),
+  method: text("method"),
+  rateKey: text("rate_key"),
+  description: text("description").notNull(),
+  detail: text("detail"),
+  quantity: numeric("quantity", { precision: 12, scale: 2 }).notNull(),
+  unit: text("unit").notNull(),
+  rateCents: integer("rate_cents"),
+  computedQuantity: numeric("computed_quantity", { precision: 12, scale: 2 }),
+  computedRateCents: integer("computed_rate_cents"),
+  edited: boolean("edited").notNull().default(false),
+  included: boolean("included").notNull().default(true),
+  flags: text("flags").array().notNull().default(sql`'{}'::text[]`),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t: any) => [
+  index("snow_billing_lines_event_customer_order_idx").on(t.snowEventId, t.customerId, t.sortOrder),
+  check("snow_billing_lines_kind_check", sql`${t.kind} IN ('service','ice_melt','check','added')`),
+  check("snow_billing_lines_method_check", sql`${t.method} IS NULL OR ${t.method} IN ('hand','snowblower','atv','plow','skid','ice_melt')`),
+  check("snow_billing_lines_quantity_check", sql`${t.quantity} >= 0`),
+  check("snow_billing_lines_rate_cents_check", sql`${t.rateCents} >= 0`),
+  check("snow_billing_lines_computed_rate_cents_check", sql`${t.computedRateCents} >= 0`),
+  foreignKey({ name: "snow_billing_lines_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_billing_lines_event_fk", columns: [t.snowEventId], foreignColumns: [snowEvents.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_billing_lines_customer_fk", columns: [t.customerId], foreignColumns: [customers.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_billing_lines_term_fk", columns: [t.termId], foreignColumns: [agreementTerms.id] }).onDelete("set null"),
+  foreignKey({ name: "snow_billing_lines_stop_work_fk", columns: [t.stopWorkId], foreignColumns: [snowStopWork.id] }).onDelete("set null"),
+  foreignKey({ name: "snow_billing_lines_stop_fk", columns: [t.stopId], foreignColumns: [snowRunStops.id] }).onDelete("set null"),
+]);
+export type SnowBillingLine = typeof snowBillingLines.$inferSelect;
 export const snowEventLog = pgTable("snow_event_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
   snowEventId: varchar("snow_event_id").notNull(), at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
@@ -2283,6 +2327,7 @@ export const insertSnowEventSchema = createInsertSchema(snowEvents).omit({
   snowRange: z.enum(SNOW_RANGES),
   timing: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["overnight", "daytime", "weekend"]).optional()),
   entryMode: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["run_sheets", "log"]).optional()),
+  accumulationCheckScope: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["unserviced", "all"]).optional()),
   status: z.enum(["draft", "ready", "locked"]).default("draft"),
 });
 

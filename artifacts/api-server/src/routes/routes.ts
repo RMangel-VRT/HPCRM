@@ -8696,7 +8696,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/snow-events/:id", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
-    if (!canAccessSnow(user.activeRole)) return res.status(403).send("Insufficient permissions");
+    if (!canAccessSnow(user.activeRole) && !canSeeBilling(user)) return res.status(403).send("Insufficient permissions");
     const event = await storage.getSnowEventById(req.params.id, user.activeCompanyId);
     if (!event) return res.status(404).send("Snow event not found");
     res.json(event);
