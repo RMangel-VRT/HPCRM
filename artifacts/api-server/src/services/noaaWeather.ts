@@ -5,6 +5,8 @@ import { db } from "../db";
 export const NOAA_USER_AGENT = "HighPlainsCRM (info@highplainsprop.com)";
 export const NOAA_ACCEPT_HEADER = "application/geo+json";
 export const NOAA_TIMEOUT_MS = 10_000;
+export const ACIS_TIMEOUT_MS = 30_000;
+export const ACIS_BBOX_PAD_DEG = 0.15;
 export const GHCNH_DOWNLOAD_TIMEOUT_MS = 60_000;
 export const STATION_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const NWS_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -100,16 +102,28 @@ function round1(n: number): number {
   return Math.round(n * 10) / 10;
 }
 
+function isAbortError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: string; code?: string; message?: string };
+  return (
+    e.name === "AbortError" ||
+    e.code === "ABORT_ERR" ||
+    (typeof e.message === "string" && /abort/i.test(e.message))
+  );
+}
+
 /**
- * Fetch helper with NOAA User-Agent + Accept headers, 10s timeout, and one retry on 5xx.
+ * Fetch helper with NOAA User-Agent + Accept headers, configurable timeout,
+ * and one retry on 5xx (and optionally on abort/timeout).
  */
 async function noaaFetch(
   url: string,
   init: RequestInit = {},
-  options: NoaaFetchOptions = {},
+  options: NoaaFetchOptions & { retryOnAbort?: boolean } = {},
 ): Promise<Response> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? NOAA_TIMEOUT_MS;
+  const retryOnAbort = options.retryOnAbort ?? false;
   const headers = new Headers(init.headers);
   if (!headers.has("User-Agent")) headers.set("User-Agent", NOAA_USER_AGENT);
   if (!headers.has("Accept")) headers.set("Accept", NOAA_ACCEPT_HEADER);
@@ -121,7 +135,7 @@ async function noaaFetch(
     try {
       const response = await fetchImpl(url, {
         ...init,
-    headers,
+        headers,
         signal: controller.signal,
       });
       if (response.status >= 500 && response.status < 600 && attempt === 0) {
@@ -131,6 +145,11 @@ async function noaaFetch(
       // Keep the timeout active through the response body, not just the headers.
       const body = await response.arrayBuffer();
       return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+    } catch (err) {
+      if (retryOnAbort && attempt === 0 && isAbortError(err)) {
+        continue;
+      }
+      throw err;
     } finally {
       clearTimeout(timer);
     }
@@ -900,14 +919,15 @@ function enumerateDates(sdate: string, edate: string): string[] {
 }
 
 /**
- * Fetches daily snowfall observations from ACIS MultiStnData within a ±0.25° bbox
- * around (lat, lng) for the given calendar dates (YYYY-MM-DD).
+ * Fetches daily snowfall observations from ACIS MultiStnData within a bbox
+ * (defaults to ±0.25° around (lat, lng)) for the given calendar dates (YYYY-MM-DD).
+ * Uses a 30-second timeout with one retry on abort or 5xx.
  */
 export async function dailySnowfall(
   lat: number,
   lng: number,
   dates: string[],
-  options: NoaaFetchOptions = {},
+  options: NoaaFetchOptions & { bbox?: [number, number, number, number] } = {},
 ): Promise<DailySnowfallStation[]> {
   if (!dates.length) return [];
   const sorted = [...new Set(dates)].sort();
@@ -916,13 +936,15 @@ export async function dailySnowfall(
   const requestedSet = new Set(sorted);
   const allDates = enumerateDates(sdate, edate);
 
+  const bbox = options.bbox ?? [
+    Number((lng - 0.25).toFixed(4)),
+    Number((lat - 0.25).toFixed(4)),
+    Number((lng + 0.25).toFixed(4)),
+    Number((lat + 0.25).toFixed(4)),
+  ];
+
   const body = {
-    bbox: [
-      Number((lng - 0.25).toFixed(4)),
-      Number((lat - 0.25).toFixed(4)),
-      Number((lng + 0.25).toFixed(4)),
-      Number((lat + 0.25).toFixed(4)),
-    ],
+    bbox,
     sdate,
     edate,
     elems: [{ name: "snow" }],
@@ -938,7 +960,11 @@ export async function dailySnowfall(
       },
       body: JSON.stringify(body),
     },
-    options,
+    {
+      ...options,
+      timeoutMs: options.timeoutMs ?? ACIS_TIMEOUT_MS,
+      retryOnAbort: true,
+    },
   );
   if (!res.ok) {
     throw new Error(`ACIS MultiStnData lookup failed (${res.status})`);

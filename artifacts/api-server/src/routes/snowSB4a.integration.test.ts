@@ -178,8 +178,9 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
     );
 
     const psvDownloads = new Map<string, number>();
-    let activeAcis = 0;
-    let maxAcis = 0;
+    let activeWorkers = 0;
+    let maxWorkers = 0;
+    let acisCalls = 0;
 
     const csv = [
       "GHCN_ID,LATITUDE,LONGITUDE,ELEVATION,STATE,NAME,GSN,(US)HCN_(US)CRN,WMO_ID,ICAO,ISO_CODE",
@@ -191,6 +192,10 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes("/points/")) {
+        activeWorkers++;
+        maxWorkers = Math.max(maxWorkers, activeWorkers);
+        await new Promise(r => setTimeout(r, 20));
+        activeWorkers--;
         const match = url.match(/\/points\/([^,]+),(.+)$/);
         const lat = Number(match?.[1] ?? 39.85);
         const target = coords.reduce((best, c) =>
@@ -221,10 +226,7 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
         return new Response(psv, { status: 200 });
       }
       if (url.includes("data.rcc-acis.org")) {
-        activeAcis++;
-        maxAcis = Math.max(maxAcis, activeAcis);
-        await new Promise(r => setTimeout(r, 25));
-        activeAcis--;
+        acisCalls++;
         // Simulate ACIS failure: must NOT fail the whole property!
         return new Response("ACIS down", { status: 503 });
       }
@@ -251,16 +253,18 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
     for (const count of psvDownloads.values()) {
       expect(count).toBe(1);
     }
-    // Concurrency capped at 4
-    expect(maxAcis).toBeGreaterThan(1);
-    expect(maxAcis).toBeLessThanOrEqual(4);
+    // Concurrency capped at 4; one ACIS logical call (2 HTTP attempts with 5xx retry)
+    expect(maxWorkers).toBeGreaterThan(1);
+    expect(maxWorkers).toBeLessThanOrEqual(4);
+    expect(acisCalls).toBe(2);
 
-    // ACIS failed, yet every property saved hourly facts with none_nearby & recorded errorMessage
+    // ACIS failed, yet every property saved hourly facts with none_nearby & acis_failed flag
     for (const row of rows) {
       expect(row.errorCode).toBeNull();
       expect(row.obsStationId).toBeTruthy();
       expect(row.lowTempF).toBe(21);
       expect(row.snowfallStatus).toBe("none_nearby");
+      expect(row.snowfallFlags).toContain("acis_failed");
       expect(row.errorMessage).toContain("ACIS");
       expect(row.summaryText).toContain("No official snowfall report was available within 10 miles.");
     }

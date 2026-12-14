@@ -353,6 +353,8 @@ export function StormReviewPanel({
   }, [isWeatherRunning]);
 
   const weatherRows = weatherQ.data ?? [];
+  const hasAcisSnowfallFailure =
+    !isWeatherRunning && weatherRows.some(w => (w.snowfallFlags ?? []).includes("acis_failed"));
 
   const updateDatesMutation = useMutation({
     mutationFn: (body: { eventStartDateTime: string; eventEndDateTime: string; reason: string }) =>
@@ -569,6 +571,24 @@ export function StormReviewPanel({
               {t("snow.review.rebuildFromContracts")}
             </Button>
           </div>
+          {hasAcisSnowfallFailure && (
+            <div
+              className="mt-2 flex items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+              data-testid="banner-acis-snowfall-warning"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              <span>{t("snow.weather.acisFailedPrefix")}</span>
+              <button
+                type="button"
+                className="font-medium underline hover:no-underline"
+                disabled={isBusy || isWeatherRunning}
+                onClick={() => refreshWeather.mutate()}
+                data-testid="button-retry-acis-snowfall"
+              >
+                {t("snow.weather.acisFailedAction")}
+              </button>
+            </div>
+          )}
         </CardHeader>
         <CardContent className="p-0">
           {isLoading ? (

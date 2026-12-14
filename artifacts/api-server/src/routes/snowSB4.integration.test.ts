@@ -105,11 +105,15 @@ describe("SB4 storm weather pure helpers", () => {
       end,
       new Date("2026-12-05T12:00:00Z"),
     );
-    expect(summed).toEqual({
+    expect(summed).toMatchObject({
       snowStationId: "CO-AD-1",
       snowStationName: "THORNTON 2.1 NE",
-      snowDistanceMi: 1.4,
+      snowDistanceMi: 10,
       snowfallIn: 3.5,
+      snowfallLowIn: 3.5,
+      snowfallHighIn: 3.5,
+      snowfallObserverCount: 1,
+      snowfallFlags: [],
       snowfallStatus: "reported",
     });
 
@@ -408,7 +412,7 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
     expect(aspenAfterRefresh.summaryText).toBe("Custom edited Aspen storm summary.");
     expect(aspenAfterRefresh.summaryEdited).toBe(true);
     expect(aspenAfterRefresh.weatherUpdatedAfterEdit).toBe(true);
-    expect(aspenAfterRefresh.generatedSummaryText).toContain('about 4.2" of snow');
+    expect(aspenAfterRefresh.generatedSummaryText).toContain('measured about 4.2"');
 
     // Reset to generated restores the new text and updates the draft memo.
     const resetRes = await request(app)
@@ -417,7 +421,7 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
     expect(resetRes.status).toBe(200);
     expect(resetRes.body.summaryEdited).toBe(false);
     expect(resetRes.body.weatherUpdatedAfterEdit).toBe(false);
-    expect(resetRes.body.summaryText).toContain('about 4.2" of snow');
+    expect(resetRes.body.summaryText).toContain('measured about 4.2"');
 
     const [aspenInvReset] = await db.select().from(invoices).where(eq(invoices.id, aspenInv.id));
     expect(aspenInvReset.memo).toBe(resetRes.body.summaryText);

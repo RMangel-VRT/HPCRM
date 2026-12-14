@@ -56,6 +56,13 @@ export interface SnowStormWeather {
   snowDistanceMi?: number | null;
   /** @nullable */
   snowfallIn?: number | null;
+  /** @nullable */
+  snowfallLowIn?: number | null;
+  /** @nullable */
+  snowfallHighIn?: number | null;
+  /** @nullable */
+  snowfallObserverCount?: number | null;
+  snowfallFlags: string[];
   snowfallStatus: SnowStormWeatherSnowfallStatus;
   /** @nullable */
   snowStartedAt?: string | null;

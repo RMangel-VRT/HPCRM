@@ -60,7 +60,7 @@ export function isWeekend(date: string): boolean {
   return weekday === 0 || weekday === 6;
 }
 
-function companyWallTime(date: string, hour = 0): Date {
+export function companyWallTime(date: string, hour = 0): Date {
   const wallTime = calendarInstant(date).getTime() + hour * 3600000;
   let candidate = wallTime;
   // Resolve the offset at this midnight, not at noon or at the other boundary.

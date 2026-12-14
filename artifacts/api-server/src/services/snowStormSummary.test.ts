@@ -3,14 +3,18 @@ import { describe, expect, it } from "vitest";
 import { buildStormSummary, STORM_SUMMARY_MAX_CHARS } from "./snowStormSummary";
 
 describe("buildStormSummary", () => {
-  it("formats the Aspen serviced fixture in Mountain time with work and ice melt", () => {
+  it("formats the Aspen serviced fixture in Mountain time with area range, work, and ice melt (no station name or distance)", () => {
     const text = buildStormSummary(
       {
         snowStartedAt: "2026-12-02T11:10:00Z", // 4:10 AM MST
         snowEndedAt: "2026-12-02T20:30:00Z", // 1:30 PM MST
         snowStationName: "THORNTON 2.1 NE",
-        snowDistanceMi: 1.4,
-        snowfallIn: 3.5,
+        snowDistanceMi: 5,
+        snowfallIn: 4.4,
+        snowfallLowIn: 2.7,
+        snowfallHighIn: 5.0,
+        snowfallObserverCount: 4,
+        snowfallFlags: [],
         snowfallStatus: "reported",
         lowTempF: 14,
         peakGustMph: 25,
@@ -25,7 +29,9 @@ describe("buildStormSummary", () => {
     );
 
     expect(text).toContain("Snow began around 4:10 AM on Dec 2 and ended near 1:30 PM.");
-    expect(text).toContain('Thornton 2.1 NE, about 1.4 miles from the property, measured about 3.5" of snow.');
+    expect(text).toContain('Official snowfall reports in the area ranged from about 2.7" to 5".');
+    expect(text).not.toContain("Thornton");
+    expect(text).not.toContain("mile");
     expect(text).toContain("Temperatures fell to about 14°F, and walks refroze after the snow stopped; winds gusted to about 25 mph.");
     expect(text).toContain("Our crew of 8 cleared walks and entries for 6 hours and applied 400 lb of ice melt.");
     expect(text.length).toBeLessThanOrEqual(STORM_SUMMARY_MAX_CHARS);
@@ -33,13 +39,16 @@ describe("buildStormSummary", () => {
   });
 
   it("formats an accumulation-check fixture with and without contract walk trigger", () => {
-    const withTrigger = buildStormSummary(
+    const withTriggerRange = buildStormSummary(
       {
         snowStartedAt: "2026-12-02T11:10:00Z",
         snowEndedAt: "2026-12-02T16:00:00Z",
         snowStationName: "Aurora 1.2 W",
-        snowDistanceMi: 1.2,
+        snowDistanceMi: 5,
         snowfallIn: 1.8,
+        snowfallLowIn: 1.5,
+        snowfallHighIn: 2.1,
+        snowfallObserverCount: 3,
         snowfallStatus: "reported",
         lowTempF: 22,
         peakGustMph: 15,
@@ -50,23 +59,62 @@ describe("buildStormSummary", () => {
       "check",
     );
 
-    expect(withTrigger).toContain('measured about 1.8" of snow, close to the 2" trigger in your contract.');
-    expect(withTrigger).toContain("Our crew checked and measured the property; no plowing or shoveling was needed.");
-    expect(withTrigger).not.toContain("refroze");
+    expect(withTriggerRange).toContain('Official snowfall reports in the area ranged from about 1.5" to 2.1", close to the 2" trigger in your contract.');
+    expect(withTriggerRange).not.toContain("Aurora");
+    expect(withTriggerRange).not.toContain("mile");
+    expect(withTriggerRange).toContain("Our crew checked and measured the property; no plowing or shoveling was needed.");
+    expect(withTriggerRange).not.toContain("refroze");
 
-    const withoutTrigger = buildStormSummary(
+    const withoutTriggerSingle = buildStormSummary(
       {
         snowStationName: "Aurora 1.2 W",
-        snowDistanceMi: 1.2,
+        snowDistanceMi: 5,
         snowfallIn: 1.8,
+        snowfallLowIn: 1.8,
+        snowfallHighIn: 1.8,
+        snowfallObserverCount: 2,
         snowfallStatus: "reported",
         walkTriggerInches: null,
       },
       null,
       "check",
     );
-    expect(withoutTrigger).toContain('measured about 1.8" of snow.');
-    expect(withoutTrigger).not.toContain("trigger in your contract");
+    expect(withoutTriggerSingle).toContain('Official snowfall reports in the area measured about 1.8".');
+    expect(withoutTriggerSingle).not.toContain("trigger in your contract");
+  });
+
+  it("uses single-value wording for one observer or equal low/high, and appends partial_reports note", () => {
+    const singleObs = buildStormSummary(
+      {
+        snowStationName: "LITTLETON 4.7 W",
+        snowDistanceMi: 10,
+        snowfallIn: 3.2,
+        snowfallLowIn: 3.2,
+        snowfallHighIn: 3.2,
+        snowfallObserverCount: 1,
+        snowfallFlags: ["partial_reports"],
+        snowfallStatus: "reported",
+      },
+      null,
+      "serviced",
+    );
+    expect(singleObs).toContain('Official snowfall reports in the area measured about 3.2" (not every observer reported the full storm).');
+    expect(singleObs).not.toContain("Littleton");
+    expect(singleObs).not.toContain("mile");
+
+    const partialRange = buildStormSummary(
+      {
+        snowfallIn: 3.0,
+        snowfallLowIn: 2.1,
+        snowfallHighIn: 4.3,
+        snowfallObserverCount: 3,
+        snowfallFlags: ["partial_reports"],
+        snowfallStatus: "reported",
+      },
+      null,
+      "serviced",
+    );
+    expect(partialRange).toContain('Official snowfall reports in the area ranged from about 2.1" to 4.3" (not every observer reported the full storm).');
   });
 
   it("uses 'Our snow team' for sub teams without naming subs or people", () => {
@@ -89,14 +137,18 @@ describe("buildStormSummary", () => {
     const trace = buildStormSummary(
       {
         snowStationName: "DENVER 3.0 S",
-        snowDistanceMi: 2.0,
+        snowDistanceMi: 5,
         snowfallIn: 0,
+        snowfallLowIn: 0,
+        snowfallHighIn: 0,
+        snowfallObserverCount: 2,
         snowfallStatus: "trace",
       },
       null,
       "check",
     );
-    expect(trace).toContain("measured a trace of snow.");
+    expect(trace).toContain("Official reports in the area showed only a trace of snow.");
+    expect(trace).not.toContain("Denver");
     expect(trace.toLowerCase()).not.toContain("null");
     expect(trace.toLowerCase()).not.toContain("unknown");
 
@@ -155,7 +207,7 @@ describe("buildStormSummary", () => {
       "check",
     );
     expect(rainToSnow).toContain("Rain changed to snow.");
-    expect(rainToSnow).toContain('measured about 2.2" of snow');
+    expect(rainToSnow).toContain('Official snowfall reports in the area measured about 2.2".');
 
     const mixed = buildStormSummary(
       {
@@ -174,7 +226,7 @@ describe("buildStormSummary", () => {
       "check",
     );
     expect(mixed).toContain("Rain and snow mixed.");
-    expect(mixed).toContain('measured about 1.5" of snow');
+    expect(mixed).toContain('Official snowfall reports in the area measured about 1.5".');
 
     const rainOnly = buildStormSummary(
       {
@@ -190,6 +242,6 @@ describe("buildStormSummary", () => {
       "check",
     );
     expect(rainOnly).toContain("Precipitation fell mostly as rain at Denver Intl.");
-    expect(rainOnly).toContain('measured about 0.5" of snow');
+    expect(rainOnly).toContain('Official snowfall reports in the area measured about 0.5".');
   });
 });

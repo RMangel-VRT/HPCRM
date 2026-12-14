@@ -2843,7 +2843,7 @@ components:
         resetToGenerated: { type: boolean }
     SnowStormWeather:
       type: object
-      required: [id, companyId, snowEventId, customerId, snowfallStatus, summaryEdited, weatherUpdatedAfterEdit, fetchedAt]
+      required: [id, companyId, snowEventId, customerId, snowfallStatus, snowfallFlags, summaryEdited, weatherUpdatedAfterEdit, fetchedAt]
       properties:
         id: { type: string }
         companyId: { type: string }
@@ -2858,6 +2858,12 @@ components:
         snowStationName: { type: [string, "null"] }
         snowDistanceMi: { type: [number, "null"] }
         snowfallIn: { type: [number, "null"] }
+        snowfallLowIn: { type: [number, "null"] }
+        snowfallHighIn: { type: [number, "null"] }
+        snowfallObserverCount: { type: [integer, "null"] }
+        snowfallFlags:
+          type: array
+          items: { type: string }
         snowfallStatus: { type: string, enum: [reported, trace, waiting, none_nearby] }
         snowStartedAt: { type: [string, "null"] }
         snowEndedAt: { type: [string, "null"] }

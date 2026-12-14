@@ -5,6 +5,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
+function formatInchesClean(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, "");
+}
+
 export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onSave }: {
   weather?: SnowStormWeather;
   customerId: string;
@@ -20,6 +25,40 @@ export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onS
   }, [weather?.summaryText, dirty]);
   const showWaiting = !!weatherRunning && !weather?.summaryText;
   const showError = !weatherRunning && (!weather || !!weather.errorCode);
+  const flags = weather?.snowfallFlags ?? [];
+  const hasAcisFailed = flags.includes("acis_failed");
+  const dropped = flags
+    .filter(f => f.startsWith("dropped:"))
+    .map(f => f.slice("dropped:".length));
+
+  let snowfallDetail = "—";
+  if (weather?.snowfallObserverCount != null && weather.snowfallObserverCount > 0) {
+    const parts: string[] = [
+      t("snow.weather.snowfallObserver", {
+        count: weather.snowfallObserverCount,
+        miles: weather.snowDistanceMi ?? 10,
+      }),
+    ];
+    if (weather.snowfallStatus === "trace") {
+      parts.push(t("snow.weather.traceShort"));
+    } else if (weather.snowfallLowIn != null && weather.snowfallHighIn != null) {
+      const lowStr = formatInchesClean(weather.snowfallLowIn);
+      const highStr = formatInchesClean(weather.snowfallHighIn);
+      parts.push(lowStr === highStr ? `${lowStr}"` : `${lowStr}–${highStr}"`);
+    } else if (weather.snowfallIn != null) {
+      parts.push(`${formatInchesClean(weather.snowfallIn)}"`);
+    }
+    if (dropped.length > 0) {
+      parts.push(`${t("snow.weather.droppedPrefix")} ${dropped.join(", ")}`);
+    }
+    if (flags.includes("partial_reports")) {
+      parts.push(t("snow.weather.partialShort"));
+    }
+    snowfallDetail = parts.join(" · ");
+  } else if (weather?.snowStationName) {
+    snowfallDetail = `${weather.snowStationName} (${weather.snowDistanceMi ?? "—"} mi)`;
+  }
+
   return <section className="mt-3 space-y-2 min-w-64 max-w-xl rounded-md border bg-muted/20 p-3"
     aria-label={t("snow.weather.title")} data-testid={`storm-summary-${customerId}`}>
     <div className="flex flex-wrap items-center gap-2">
@@ -37,7 +76,7 @@ export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onS
         {t(weather.errorCode === "no_location" ? "snow.weather.noLocation" : "snow.weather.failed")} · {weather.errorMessage}
       </p>
     )}
-    {!weather?.errorCode && weather?.errorMessage && (
+    {!weather?.errorCode && weather?.errorMessage && !hasAcisFailed && (
       <p className="text-xs text-amber-800" data-testid={`text-weather-warning-${customerId}`}>
         {weather.errorMessage}
       </p>
@@ -59,9 +98,10 @@ export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onS
         setDirty(false); onSave(customerId, { resetToGenerated: true });
       }}>{t("snow.weather.useNew")}</button>
     </p>}
-    <p className="text-xs text-muted-foreground">{t("snow.weather.sources", {
-      hourly: weather?.obsStationName ?? "—", hourlyMiles: weather?.obsDistanceMi ?? "—",
-      snowfall: weather?.snowStationName ?? "—", snowfallMiles: weather?.snowDistanceMi ?? "—",
+    <p className="text-xs text-muted-foreground" data-testid={`text-weather-sources-${customerId}`}>{t("snow.weather.sourcesArea", {
+      hourly: weather?.obsStationName ?? "—",
+      hourlyMiles: weather?.obsDistanceMi ?? "—",
+      snowfall: snowfallDetail,
     })}</p>
   </section>;
 }

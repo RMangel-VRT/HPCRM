@@ -13,11 +13,14 @@ import {
   type SnowStormWeather,
 } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
-import { companyToday } from "../lib/companyDay";
+import { addCalendarDays, companyToday, companyWallTime } from "../lib/companyDay";
 import { customerContractProjector, loadCustomerContractInputs } from "../lib/customerContractSummary";
 import { resolveCustomerWeatherLocation, WeatherLocationError } from "../lib/weatherLocation";
 import {
+  ACIS_BBOX_PAD_DEG,
+  ACIS_TIMEOUT_MS,
   dailySnowfall,
+  haversineMiles,
   hourlyObservations,
   nearestStations,
   type DailySnowfallStation,
@@ -27,6 +30,8 @@ import {
 } from "./noaaWeather";
 import {
   buildStormSummary,
+  formatCleanNumber,
+  formatObserverName,
   type SnowfallStatus,
   type StormSummaryWork,
   type StormWorkMethod,
@@ -37,7 +42,11 @@ import { mutateDraft } from "./invoices";
 
 type Connection = typeof db | AppTransaction;
 
+export const SNOWFALL_PRIMARY_DISTANCE_MI = 5;
 export const SNOWFALL_MAX_DISTANCE_MI = 10;
+export const SNOWFALL_MIN_PRIMARY_OBSERVERS = 3;
+export const SNOWFALL_OUTLIER_MIN_CANDIDATES = 4;
+export const SNOWFALL_OUTLIER_MIN_REMAINING = 2;
 export const SNOWFALL_WAITING_HOURS = 36;
 export const STORM_WEATHER_CONCURRENCY = 4;
 
@@ -71,6 +80,10 @@ export interface SnowStormWeatherDto {
   snowStationName: string | null;
   snowDistanceMi: number | null;
   snowfallIn: number | null;
+  snowfallLowIn: number | null;
+  snowfallHighIn: number | null;
+  snowfallObserverCount: number | null;
+  snowfallFlags: string[];
   snowfallStatus: SnowfallStatus;
   snowStartedAt: string | null;
   snowEndedAt: string | null;
@@ -101,6 +114,10 @@ export function toStormWeatherDto(row: SnowStormWeather): SnowStormWeatherDto {
     snowStationName: row.snowStationName ?? null,
     snowDistanceMi: row.snowDistanceMi ?? null,
     snowfallIn: row.snowfallIn ?? null,
+    snowfallLowIn: row.snowfallLowIn ?? null,
+    snowfallHighIn: row.snowfallHighIn ?? null,
+    snowfallObserverCount: row.snowfallObserverCount ?? null,
+    snowfallFlags: Array.isArray(row.snowfallFlags) ? row.snowfallFlags : [],
     snowfallStatus: row.snowfallStatus,
     snowStartedAt: row.snowStartedAt ? row.snowStartedAt.toISOString() : null,
     snowEndedAt: row.snowEndedAt ? row.snowEndedAt.toISOString() : null,
@@ -138,25 +155,36 @@ export function computeStormWeatherWindow(event: Pick<SnowEvent, "eventStartDate
 }
 
 /**
- * Returns every Mountain-time calendar date (YYYY-MM-DD) from the storm start
- * through the morning after the storm end (observers report ~7 AM for prior 24h).
+ * Returns every Mountain-time observer report date (YYYY-MM-DD) whose 24-hour
+ * observation window (D-1 07:00 to D 07:00 America/Denver) overlaps the storm
+ * from eventStartDateTime to eventEndDateTime (or start + 24h).
  */
 export function computeSnowfallObserverDates(
   event: Pick<SnowEvent, "eventStartDateTime" | "eventEndDateTime">,
 ): string[] {
-  const startDay = companyToday(event.eventStartDateTime);
+  const startMs = event.eventStartDateTime.getTime();
   const effectiveEnd = event.eventEndDateTime
-    ?? new Date(event.eventStartDateTime.getTime() + 24 * 60 * 60 * 1000);
-  const endDay = companyToday(effectiveEnd);
+    ?? new Date(startMs + 24 * 60 * 60 * 1000);
+  const effectiveEndMs = effectiveEnd.getTime();
 
-  const cur = new Date(`${startDay}T00:00:00Z`);
-  const endPlusOne = new Date(`${endDay}T00:00:00Z`);
-  endPlusOne.setUTCDate(endPlusOne.getUTCDate() + 1);
+  const startDay = companyToday(event.eventStartDateTime);
+  const endDay = companyToday(effectiveEnd);
+  const lastCandidateDay = addCalendarDays(endDay, 1);
 
   const dates: string[] = [];
-  while (cur.getTime() <= endPlusOne.getTime() && dates.length < 30) {
-    dates.push(cur.toISOString().slice(0, 10));
-    cur.setUTCDate(cur.getUTCDate() + 1);
+  let cur = startDay;
+  for (let i = 0; i < 30; i++) {
+    const winStartMs = companyWallTime(addCalendarDays(cur, -1), 7).getTime();
+    const winEndMs = companyWallTime(cur, 7).getTime();
+    const overlaps =
+      effectiveEndMs > startMs
+        ? startMs < winEndMs && effectiveEndMs > winStartMs
+        : startMs >= winStartMs && startMs < winEndMs;
+    if (overlaps) {
+      dates.push(cur);
+    }
+    if (cur >= lastCandidateDay) break;
+    cur = addCalendarDays(cur, 1);
   }
   return dates;
 }
@@ -246,69 +274,198 @@ export function extractHourlyStormFacts(observations: NormalizedHourlyObservatio
   };
 }
 
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function medianValue(values: readonly number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  if (sorted.length % 2 === 1) return sorted[mid];
+  return (sorted[mid - 1] + sorted[mid]) / 2;
+}
+
+export interface SnowfallDroppedOutlier {
+  name: string;
+  totalIn: number;
+  distanceMi: number;
+}
+
+export interface StormSnowfallSelection {
+  snowStationId: string | null;
+  snowStationName: string | null;
+  snowDistanceMi: number | null;
+  snowfallIn: number | null;
+  snowfallLowIn: number | null;
+  snowfallHighIn: number | null;
+  snowfallObserverCount: number | null;
+  snowfallFlags: string[];
+  snowfallStatus: SnowfallStatus;
+  searchRadiusMi: number | null;
+  droppedOutliers: SnowfallDroppedOutlier[];
+}
+
 /**
- * Selects the nearest ACIS station within 10 miles that has at least one non-missing value
- * across the observer dates, sums its daily values, and determines snowfallStatus.
+ * Selects area-range snowfall from nearby ACIS observers (SB4b §C):
+ * 1. Complete observers (value or T for every covered date) within 5 mi;
+ *    widens to 10 mi if fewer than 3 qualify.
+ * 2. When 4+ candidates qualify, drops outliers below half or above double
+ *    the median, never dropping below 2 candidates.
+ * 3. Stores low/high range, observer count, and median (snowfallIn).
+ * 4. If no complete observers exist within 10 mi, falls back to partial
+ *    reports (summing only reported dates) and adds the 'partial_reports' flag.
+ * 5. Otherwise returns 'waiting' (< 36h since storm end) or 'none_nearby'.
  */
 export function selectStormSnowfall(
   stations: DailySnowfallStation[],
   dates: string[],
   effectiveEndUtc: Date,
   now: Date,
-): {
-  snowStationId: string | null;
-  snowStationName: string | null;
-  snowDistanceMi: number | null;
-  snowfallIn: number | null;
-  snowfallStatus: SnowfallStatus;
-} {
-  const candidates = [...stations]
-    .filter(s => s.distanceMi <= SNOWFALL_MAX_DISTANCE_MI)
-    .sort((a, b) => a.distanceMi - b.distanceMi || a.sid.localeCompare(b.sid));
+): StormSnowfallSelection {
+  interface Candidate {
+    station: DailySnowfallStation;
+    totalIn: number;
+    hasTrace: boolean;
+    presentCount: number;
+    isComplete: boolean;
+  }
 
-  for (const station of candidates) {
-    let hasAny = false;
-    let anyTrace = false;
+  const evaluated: Candidate[] = [];
+  for (const station of stations) {
+    if (station.distanceMi > SNOWFALL_MAX_DISTANCE_MI) continue;
+    let presentCount = 0;
+    let hasTrace = false;
     let sum = 0;
     for (const d of dates) {
       const val = station.values[d];
       if (!val) continue;
-      hasAny = true;
-      if (val.trace) anyTrace = true;
+      presentCount++;
+      if (val.trace) hasTrace = true;
       sum += val.valueIn;
     }
-    if (!hasAny) continue;
+    if (presentCount === 0) continue;
+    evaluated.push({
+      station,
+      totalIn: round1(sum),
+      hasTrace,
+      presentCount,
+      isComplete: dates.length > 0 && presentCount === dates.length,
+    });
+  }
 
-    const totalIn = Math.round(sum * 10) / 10;
-    const roundedDist = Math.round(station.distanceMi * 10) / 10;
-    if (totalIn === 0 && anyTrace) {
-      return {
-        snowStationId: station.sid,
-        snowStationName: station.name,
-        snowDistanceMi: roundedDist,
-        snowfallIn: 0,
-        snowfallStatus: "trace",
-      };
+  let pool: Candidate[] = [];
+  let searchRadiusMi: number = SNOWFALL_PRIMARY_DISTANCE_MI;
+  let isPartialFallback = false;
+
+  const complete5 = evaluated.filter(c => c.isComplete && c.station.distanceMi <= SNOWFALL_PRIMARY_DISTANCE_MI);
+  if (complete5.length >= SNOWFALL_MIN_PRIMARY_OBSERVERS) {
+    pool = complete5;
+    searchRadiusMi = SNOWFALL_PRIMARY_DISTANCE_MI;
+  } else {
+    const complete10 = evaluated.filter(c => c.isComplete && c.station.distanceMi <= SNOWFALL_MAX_DISTANCE_MI);
+    if (complete10.length > 0) {
+      pool = complete10;
+      searchRadiusMi = SNOWFALL_MAX_DISTANCE_MI;
+    } else {
+      isPartialFallback = true;
+      const partial5 = evaluated.filter(c => c.station.distanceMi <= SNOWFALL_PRIMARY_DISTANCE_MI);
+      if (partial5.length >= SNOWFALL_MIN_PRIMARY_OBSERVERS) {
+        pool = partial5;
+        searchRadiusMi = SNOWFALL_PRIMARY_DISTANCE_MI;
+      } else {
+        pool = evaluated.filter(c => c.station.distanceMi <= SNOWFALL_MAX_DISTANCE_MI);
+        searchRadiusMi = SNOWFALL_MAX_DISTANCE_MI;
+      }
     }
+  }
+
+  if (pool.length === 0) {
+    const elapsedMs = now.getTime() - effectiveEndUtc.getTime();
+    const status: SnowfallStatus =
+      elapsedMs < SNOWFALL_WAITING_HOURS * 60 * 60 * 1000 ? "waiting" : "none_nearby";
     return {
-      snowStationId: station.sid,
-      snowStationName: station.name,
-      snowDistanceMi: roundedDist,
-      snowfallIn: totalIn,
-      snowfallStatus: "reported",
+      snowStationId: null,
+      snowStationName: null,
+      snowDistanceMi: null,
+      snowfallIn: null,
+      snowfallLowIn: null,
+      snowfallHighIn: null,
+      snowfallObserverCount: null,
+      snowfallFlags: [],
+      snowfallStatus: status,
+      searchRadiusMi: null,
+      droppedOutliers: [],
     };
   }
 
-  const elapsedMs = now.getTime() - effectiveEndUtc.getTime();
-  const status: SnowfallStatus =
-    elapsedMs < SNOWFALL_WAITING_HOURS * 60 * 60 * 1000 ? "waiting" : "none_nearby";
+  let remaining = [...pool];
+  let dropped: Candidate[] = [];
 
+  if (remaining.length >= SNOWFALL_OUTLIER_MIN_CANDIDATES) {
+    const med = medianValue(remaining.map(c => c.totalIn));
+    const outliers = remaining.filter(c => c.totalIn < med / 2 || c.totalIn > med * 2);
+    if (outliers.length > 0) {
+      const maxDrops = Math.max(0, remaining.length - SNOWFALL_OUTLIER_MIN_REMAINING);
+      let toDrop = outliers;
+      if (outliers.length > maxDrops) {
+        const extremeness = (c: Candidate): number => {
+          if (med === 0) return c.totalIn;
+          if (c.totalIn === 0) return Number.POSITIVE_INFINITY;
+          return Math.max(c.totalIn / med, med / c.totalIn);
+        };
+        toDrop = [...outliers]
+          .sort(
+            (a, b) =>
+              extremeness(b) - extremeness(a) ||
+              Math.abs(b.totalIn - med) - Math.abs(a.totalIn - med) ||
+              b.station.distanceMi - a.station.distanceMi ||
+              b.station.sid.localeCompare(a.station.sid),
+          )
+          .slice(0, maxDrops);
+      }
+      const dropSet = new Set(toDrop);
+      dropped = toDrop.sort(
+        (a, b) => a.station.distanceMi - b.station.distanceMi || a.station.sid.localeCompare(b.station.sid),
+      );
+      remaining = remaining.filter(c => !dropSet.has(c));
+    }
+  }
+
+  remaining.sort(
+    (a, b) => a.station.distanceMi - b.station.distanceMi || a.station.sid.localeCompare(b.station.sid),
+  );
+  const nearest = remaining[0];
+  const totals = remaining.map(c => c.totalIn);
+  const lowIn = round1(Math.min(...totals));
+  const highIn = round1(Math.max(...totals));
+  const medianIn = round1(medianValue(totals));
+
+  const snowfallFlags: string[] = [];
+  if (isPartialFallback) {
+    snowfallFlags.push("partial_reports");
+  }
+  const droppedOutliers: SnowfallDroppedOutlier[] = dropped.map(d => ({
+    name: formatObserverName(d.station.name),
+    totalIn: d.totalIn,
+    distanceMi: round1(d.station.distanceMi),
+  }));
+  for (const d of droppedOutliers) {
+    snowfallFlags.push(`dropped:${d.name} ${formatCleanNumber(d.totalIn)}"`);
+  }
+
+  const isTraceOnly = highIn === 0 && remaining.some(c => c.hasTrace);
   return {
-    snowStationId: null,
-    snowStationName: null,
-    snowDistanceMi: null,
-    snowfallIn: null,
-    snowfallStatus: status,
+    snowStationId: nearest.station.sid,
+    snowStationName: nearest.station.name,
+    snowDistanceMi: searchRadiusMi,
+    snowfallIn: isTraceOnly ? 0 : medianIn,
+    snowfallLowIn: isTraceOnly ? 0 : lowIn,
+    snowfallHighIn: isTraceOnly ? 0 : highIn,
+    snowfallObserverCount: remaining.length,
+    snowfallFlags,
+    snowfallStatus: isTraceOnly ? "trace" : "reported",
+    searchRadiusMi,
+    droppedOutliers,
   };
 }
 
@@ -538,7 +695,77 @@ export async function refreshStormWeather(
       return pending;
     };
 
-    const results = await runWithConcurrency(customerRows, STORM_WEATHER_CONCURRENCY, async customer => {
+    // Phase 1: Resolve coordinates for every property on the storm (outside DB tx)
+    type ResolvedCustomer =
+      | { customer: (typeof customerRows)[number]; coords: { lat: number; lng: number }; locationError: null }
+      | { customer: (typeof customerRows)[number]; coords: null; locationError: { errorCode: "no_location" | "weather_failed"; errorMessage: string } };
+
+    const resolvedCustomers = await runWithConcurrency<
+      (typeof customerRows)[number],
+      ResolvedCustomer
+    >(customerRows, STORM_WEATHER_CONCURRENCY, async customer => {
+      try {
+        const coords = await resolveCustomerWeatherLocation({
+          customer,
+          mapboxToken,
+          fetchImpl,
+          persistCoordinates: async ({ lat, lng }) => {
+            await db
+              .update(customers)
+              .set({ locationLat: lat, locationLng: lng })
+              .where(and(eq(customers.companyId, companyId), eq(customers.id, customer.id)));
+          },
+        });
+        return { customer, coords, locationError: null };
+      } catch (err) {
+        const isNoLocation = err instanceof WeatherLocationError && err.status === 422;
+        const errorCode = isNoLocation ? "no_location" : "weather_failed";
+        const errorMessage = err instanceof Error ? err.message : "Could not locate property";
+        return { customer, coords: null, locationError: { errorCode, errorMessage } };
+      }
+    });
+
+    // Phase 2: One padded bounding-box ACIS MultiStnData call for the entire storm (§A)
+    const locatedCoords = resolvedCustomers
+      .filter((r): r is Extract<ResolvedCustomer, { locationError: null }> => r.coords !== null)
+      .map(r => r.coords);
+
+    let acisError: string | null = null;
+    let stormSnowfallPromise: Promise<DailySnowfallStation[] | null> = Promise.resolve([]);
+    if (locatedCoords.length > 0 && observerDates.length > 0) {
+      let minLat = Infinity;
+      let maxLat = -Infinity;
+      let minLng = Infinity;
+      let maxLng = -Infinity;
+      for (const c of locatedCoords) {
+        if (c.lat < minLat) minLat = c.lat;
+        if (c.lat > maxLat) maxLat = c.lat;
+        if (c.lng < minLng) minLng = c.lng;
+        if (c.lng > maxLng) maxLng = c.lng;
+      }
+      const bbox: [number, number, number, number] = [
+        Number((minLng - ACIS_BBOX_PAD_DEG).toFixed(4)),
+        Number((minLat - ACIS_BBOX_PAD_DEG).toFixed(4)),
+        Number((maxLng + ACIS_BBOX_PAD_DEG).toFixed(4)),
+        Number((maxLat + ACIS_BBOX_PAD_DEG).toFixed(4)),
+      ];
+      const centerLat = (minLat + maxLat) / 2;
+      const centerLng = (minLng + maxLng) / 2;
+      stormSnowfallPromise = dailySnowfall(centerLat, centerLng, observerDates, {
+        fetchImpl,
+        now,
+        timeoutMs: options.timeoutMs ?? ACIS_TIMEOUT_MS,
+        bbox,
+      }).catch(err => {
+        acisError = err instanceof Error ? err.message : "ACIS snowfall lookup failed";
+        return null;
+      });
+    }
+
+    // Phase 3: Pull NOAA hourly observations per property (memoized per station, 4 concurrent)
+    // and compute per-property snowfall ranges from the single ACIS response.
+    const results = await runWithConcurrency(resolvedCustomers, STORM_WEATHER_CONCURRENCY, async entry => {
+      const { customer, coords, locationError } = entry;
       const existing = existingByCustomer.get(customer.id);
       const customerLines = lines.filter(l => l.customerId === customer.id);
       const customerStops = doneStops.filter(s => s.customerId === customer.id);
@@ -570,24 +797,7 @@ export async function refreshStormWeather(
         iceMeltLbs: totalIceMeltLbs > 0 ? totalIceMeltLbs : null,
       };
 
-      // 1. Resolve coordinates (outside DB tx)
-      let coords: { lat: number; lng: number };
-      try {
-        coords = await resolveCustomerWeatherLocation({
-          customer,
-          mapboxToken,
-          fetchImpl,
-          persistCoordinates: async ({ lat, lng }) => {
-            await db
-              .update(customers)
-              .set({ locationLat: lat, locationLng: lng })
-              .where(and(eq(customers.companyId, companyId), eq(customers.id, customer.id)));
-          },
-        });
-      } catch (err) {
-        const isNoLocation = err instanceof WeatherLocationError && err.status === 422;
-        const errorCode = isNoLocation ? "no_location" : "weather_failed";
-        const errorMessage = err instanceof Error ? err.message : "Could not locate property";
+      if (!coords || locationError) {
         const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
           lat: customer.locationLat ?? null,
           lng: customer.locationLng ?? null,
@@ -598,6 +808,10 @@ export async function refreshStormWeather(
           snowStationName: null,
           snowDistanceMi: null,
           snowfallIn: null,
+          snowfallLowIn: null,
+          snowfallHighIn: null,
+          snowfallObserverCount: null,
+          snowfallFlags: [],
           snowfallStatus: "none_nearby",
           snowStartedAt: null,
           snowEndedAt: null,
@@ -606,27 +820,19 @@ export async function refreshStormWeather(
           refreeze: null,
           facts: null,
           generatedSummaryText: null,
-          errorCode,
-          errorMessage,
+          errorCode: locationError?.errorCode ?? "no_location",
+          errorMessage: locationError?.errorMessage ?? "Could not locate property",
           fetchedAt: now,
         });
         return toStormWeatherDto(saved);
       }
 
-      // 2. Pull NOAA hourly observations + ACIS daily snowfall (outside DB tx)
-      // ACIS failing no longer fails the whole property (§B).
+      // Pull NOAA hourly observations + await the shared storm ACIS result (outside DB tx)
+      // ACIS failing never fails the property's hourly facts (§A).
       try {
-        let acisError: string | null = null;
-        const [stations, snowfallStations] = await Promise.all([
+        const [stations, stormSnowfallStations] = await Promise.all([
           getMemoizedStations(coords.lat, coords.lng),
-          dailySnowfall(coords.lat, coords.lng, observerDates, {
-            fetchImpl,
-            now,
-            timeoutMs: options.timeoutMs,
-          }).catch(err => {
-            acisError = err instanceof Error ? err.message : "ACIS snowfall lookup failed";
-            return null as DailySnowfallStation[] | null;
-          }),
+          stormSnowfallPromise,
         ]);
 
         let chosenStation: { id: string; name: string; distanceMi: number } | null = null;
@@ -647,14 +853,29 @@ export async function refreshStormWeather(
 
         if (!chosenStation) throw new Error("No official hourly observations available for this storm");
         const hourlyFacts = extractHourlyStormFacts(hourlySeries);
-        const snowfall = snowfallStations
-          ? selectStormSnowfall(snowfallStations, observerDates, effectiveEndUtc, now)
+
+        const snowfall = stormSnowfallStations
+          ? selectStormSnowfall(
+              stormSnowfallStations.map(st => ({
+                ...st,
+                distanceMi: haversineMiles(coords.lat, coords.lng, st.lat, st.lng),
+              })),
+              observerDates,
+              effectiveEndUtc,
+              now,
+            )
           : {
               snowStationId: null,
               snowStationName: null,
               snowDistanceMi: null,
               snowfallIn: null,
+              snowfallLowIn: null,
+              snowfallHighIn: null,
+              snowfallObserverCount: null,
+              snowfallFlags: acisError ? ["acis_failed"] : [],
               snowfallStatus: "none_nearby" as SnowfallStatus,
+              searchRadiusMi: null,
+              droppedOutliers: [],
             };
 
         const generated = buildStormSummary(
@@ -665,6 +886,10 @@ export async function refreshStormWeather(
             snowStationName: snowfall.snowStationName,
             snowDistanceMi: snowfall.snowDistanceMi,
             snowfallIn: snowfall.snowfallIn,
+            snowfallLowIn: snowfall.snowfallLowIn,
+            snowfallHighIn: snowfall.snowfallHighIn,
+            snowfallObserverCount: snowfall.snowfallObserverCount,
+            snowfallFlags: snowfall.snowfallFlags,
             snowfallStatus: snowfall.snowfallStatus,
             lowTempF: hourlyFacts.lowTempF,
             peakGustMph: hourlyFacts.peakGustMph,
@@ -688,6 +913,10 @@ export async function refreshStormWeather(
           snowStationName: snowfall.snowStationName,
           snowDistanceMi: snowfall.snowDistanceMi,
           snowfallIn: snowfall.snowfallIn,
+          snowfallLowIn: snowfall.snowfallLowIn,
+          snowfallHighIn: snowfall.snowfallHighIn,
+          snowfallObserverCount: snowfall.snowfallObserverCount,
+          snowfallFlags: snowfall.snowfallFlags,
           snowfallStatus: snowfall.snowfallStatus,
           snowStartedAt: hourlyFacts.snowStartedAt,
           snowEndedAt: hourlyFacts.snowEndedAt,
@@ -713,6 +942,10 @@ export async function refreshStormWeather(
           snowStationName: existing?.snowStationName ?? null,
           snowDistanceMi: existing?.snowDistanceMi ?? null,
           snowfallIn: existing?.snowfallIn ?? null,
+          snowfallLowIn: existing?.snowfallLowIn ?? null,
+          snowfallHighIn: existing?.snowfallHighIn ?? null,
+          snowfallObserverCount: existing?.snowfallObserverCount ?? null,
+          snowfallFlags: Array.isArray(existing?.snowfallFlags) ? existing.snowfallFlags : [],
           snowfallStatus: existing?.snowfallStatus ?? "none_nearby",
           snowStartedAt: existing?.snowStartedAt ?? null,
           snowEndedAt: existing?.snowEndedAt ?? null,
@@ -753,6 +986,10 @@ async function upsertStormWeatherRow(
     snowStationName: string | null;
     snowDistanceMi: number | null;
     snowfallIn: number | null;
+    snowfallLowIn: number | null;
+    snowfallHighIn: number | null;
+    snowfallObserverCount: number | null;
+    snowfallFlags: string[];
     snowfallStatus: SnowfallStatus;
     snowStartedAt: Date | null;
     snowEndedAt: Date | null;
@@ -797,6 +1034,10 @@ async function upsertStormWeatherRow(
       snowStationName: data.snowStationName,
       snowDistanceMi: data.snowDistanceMi,
       snowfallIn: data.snowfallIn,
+      snowfallLowIn: data.snowfallLowIn,
+      snowfallHighIn: data.snowfallHighIn,
+      snowfallObserverCount: data.snowfallObserverCount,
+      snowfallFlags: data.snowfallFlags,
       snowfallStatus: data.snowfallStatus,
       snowStartedAt: data.snowStartedAt,
       snowEndedAt: data.snowEndedAt,
@@ -825,6 +1066,10 @@ async function upsertStormWeatherRow(
         snowStationName: data.snowStationName,
         snowDistanceMi: data.snowDistanceMi,
         snowfallIn: data.snowfallIn,
+        snowfallLowIn: data.snowfallLowIn,
+        snowfallHighIn: data.snowfallHighIn,
+        snowfallObserverCount: data.snowfallObserverCount,
+        snowfallFlags: data.snowfallFlags,
         snowfallStatus: data.snowfallStatus,
         snowStartedAt: data.snowStartedAt,
         snowEndedAt: data.snowEndedAt,

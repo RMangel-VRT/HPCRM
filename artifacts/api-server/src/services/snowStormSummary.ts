@@ -9,6 +9,10 @@ export interface StormSummaryFacts {
   snowStationName?: string | null;
   snowDistanceMi?: number | null;
   snowfallIn?: number | null;
+  snowfallLowIn?: number | null;
+  snowfallHighIn?: number | null;
+  snowfallObserverCount?: number | null;
+  snowfallFlags?: string[] | null;
   snowfallStatus: SnowfallStatus;
   lowTempF?: number | null;
   peakGustMph?: number | null;
@@ -89,7 +93,7 @@ export function formatObserverName(raw: string): string {
     .join(" ");
 }
 
-function formatCleanNumber(n: number): string {
+export function formatCleanNumber(n: number): string {
   const rounded = Math.round(n * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, "");
 }
@@ -209,24 +213,49 @@ export function buildStormSummary(
     sentences.push(station ? `Precipitation fell mostly as rain at ${station}.` : "Precipitation fell mostly as rain.");
   }
 
-  // 2. Snowfall sentence
-  const observer = facts.snowStationName ? formatObserverName(facts.snowStationName) : "";
-  const distPart =
-    facts.snowDistanceMi != null && Number.isFinite(facts.snowDistanceMi)
-      ? `, about ${formatCleanNumber(facts.snowDistanceMi)} ${facts.snowDistanceMi === 1 ? "mile" : "miles"} from the property`
+  // 2. Snowfall sentence (SB4b: area range, no station names or distances)
+  const isPartial = Array.isArray(facts.snowfallFlags) && facts.snowfallFlags.includes("partial_reports");
+  const partialClause = isPartial ? " (not every observer reported the full storm)" : "";
+  const triggerClause =
+    kind === "check" && facts.walkTriggerInches != null && Number.isFinite(facts.walkTriggerInches)
+      ? `, close to the ${formatCleanNumber(facts.walkTriggerInches)}" trigger in your contract`
       : "";
-  const observerClause = observer ? `, ${observer}${distPart},` : "";
 
-  if (facts.snowfallStatus === "reported" && facts.snowfallIn != null && Number.isFinite(facts.snowfallIn)) {
-    const triggerClause =
-      kind === "check" && facts.walkTriggerInches != null && Number.isFinite(facts.walkTriggerInches)
-        ? `, close to the ${formatCleanNumber(facts.walkTriggerInches)}" trigger in your contract`
-        : "";
-    sentences.push(
-      `The nearest official observer${observerClause} measured about ${formatCleanNumber(facts.snowfallIn)}" of snow${triggerClause}.`,
-    );
+  const low =
+    facts.snowfallLowIn != null && Number.isFinite(facts.snowfallLowIn)
+      ? facts.snowfallLowIn
+      : facts.snowfallIn;
+  const high =
+    facts.snowfallHighIn != null && Number.isFinite(facts.snowfallHighIn)
+      ? facts.snowfallHighIn
+      : facts.snowfallIn;
+  const observerCount =
+    facts.snowfallObserverCount != null && Number.isFinite(facts.snowfallObserverCount)
+      ? facts.snowfallObserverCount
+      : low != null && high != null && formatCleanNumber(low) !== formatCleanNumber(high)
+        ? 2
+        : 1;
+
+  if (
+    facts.snowfallStatus === "reported" &&
+    low != null &&
+    Number.isFinite(low) &&
+    high != null &&
+    Number.isFinite(high)
+  ) {
+    const lowStr = formatCleanNumber(low);
+    const highStr = formatCleanNumber(high);
+    if (observerCount >= 2 && lowStr !== highStr) {
+      sentences.push(
+        `Official snowfall reports in the area ranged from about ${lowStr}" to ${highStr}"${triggerClause}${partialClause}.`,
+      );
+    } else {
+      sentences.push(
+        `Official snowfall reports in the area measured about ${lowStr}"${triggerClause}${partialClause}.`,
+      );
+    }
   } else if (facts.snowfallStatus === "trace") {
-    sentences.push(`The nearest official observer${observerClause} measured a trace of snow.`);
+    sentences.push(`Official reports in the area showed only a trace of snow${partialClause}.`);
   } else if (facts.snowfallStatus === "waiting") {
     sentences.push("Snowfall totals from official observers were not yet reported.");
   } else {
