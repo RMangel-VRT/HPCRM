@@ -789,6 +789,9 @@ export const GetSnowStormBillingResponse = zod.object({
     includedChecksCount: zod.number(),
     totalChecksCount: zod.number(),
     invoiceableCustomerCount: zod.number(),
+    uninvoicedCustomerCount: zod.number().optional(),
+    liveInvoiceCount: zod.number().optional(),
+    billed: zod.boolean().optional(),
     missingRateCount: zod.number(),
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
@@ -913,6 +916,9 @@ export const BuildSnowStormBillingResponse = zod.object({
     includedChecksCount: zod.number(),
     totalChecksCount: zod.number(),
     invoiceableCustomerCount: zod.number(),
+    uninvoicedCustomerCount: zod.number().optional(),
+    liveInvoiceCount: zod.number().optional(),
+    billed: zod.boolean().optional(),
     missingRateCount: zod.number(),
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
@@ -1016,6 +1022,77 @@ export const UpdateSnowStormBillingLineResponse = zod.object({
 export const DeleteSnowStormBillingLineParams = zod.object({
   id: zod.coerce.string(),
   lineId: zod.coerce.string(),
+});
+
+export const GetSnowStormInvoicesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetSnowStormInvoicesResponseItem = zod.object({
+  id: zod.string(),
+  number: zod.string(),
+  customerId: zod.string(),
+  customerName: zod.string(),
+  amountCents: zod.number(),
+  contractName: zod.string(),
+  title: zod.string(),
+  status: zod.enum(["draft", "issued", "void", "superseded", "cancelled"]),
+  invoicePrefix: zod.enum(["MA", "SN", "PR"]),
+  defaultTo: zod.array(zod.string()),
+  billingCustomerId: zod.string(),
+  billingCustomerName: zod.string(),
+  sendMonthlyStatement: zod.boolean(),
+  deliveryState: zod.string(),
+  lastSentAt: zod.coerce.date().nullable(),
+  blocked: zod.string().nullable(),
+  lastError: zod.string().nullable(),
+});
+export const GetSnowStormInvoicesResponse = zod.array(
+  GetSnowStormInvoicesResponseItem,
+);
+
+export const CreateSnowStormInvoicesParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const getSnowBillingSettingsResponseAccumulationCheckCentsMin = 0;
+
+export const GetSnowBillingSettingsResponse = zod.object({
+  companyId: zod.string(),
+  accumulationCheckCents: zod
+    .number()
+    .min(getSnowBillingSettingsResponseAccumulationCheckCentsMin),
+  accumulationCheckDetail: zod.string(),
+  updatedById: zod.string().nullable(),
+  updatedAt: zod.coerce.date().nullable(),
+});
+
+export const updateSnowBillingSettingsBodyAccumulationCheckCentsMin = 0;
+
+export const updateSnowBillingSettingsBodyAccumulationCheckDetailMax = 1000;
+
+export const UpdateSnowBillingSettingsBody = zod.object({
+  accumulationCheckCents: zod
+    .number()
+    .min(updateSnowBillingSettingsBodyAccumulationCheckCentsMin)
+    .optional(),
+  accumulationCheckDetail: zod
+    .string()
+    .min(1)
+    .max(updateSnowBillingSettingsBodyAccumulationCheckDetailMax)
+    .optional(),
+});
+
+export const updateSnowBillingSettingsResponseAccumulationCheckCentsMin = 0;
+
+export const UpdateSnowBillingSettingsResponse = zod.object({
+  companyId: zod.string(),
+  accumulationCheckCents: zod
+    .number()
+    .min(updateSnowBillingSettingsResponseAccumulationCheckCentsMin),
+  accumulationCheckDetail: zod.string(),
+  updatedById: zod.string().nullable(),
+  updatedAt: zod.coerce.date().nullable(),
 });
 
 /**

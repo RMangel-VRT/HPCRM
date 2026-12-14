@@ -198,13 +198,14 @@ describe("TJ3 — Migration constraint, draft from work, rebuild, start-invoice,
       FROM pg_constraint
       WHERE conrelid = 'invoice_lines'::regclass AND contype = 'c' AND conname LIKE '%source_type%'
     `);
-    const names = (constraints.rows as Array<{ conname: string; def: string }>).map((r) => r.conname);
-    expect(names).toContain("invoice_lines_source_type_v2_check");
+    const rows = constraints.rows as Array<{ conname: string; def: string }>;
+    const names = rows.map((r) => r.conname);
     expect(names).not.toContain("invoice_lines_source_type_check");
-    const v2Def = (constraints.rows as Array<{ conname: string; def: string }>).find(
-      (r) => r.conname === "invoice_lines_source_type_v2_check",
-    )?.def;
-    expect(v2Def).toContain("ticket_work_line");
+    const active = rows.find(
+      (r) => r.conname === "invoice_lines_source_type_v3_check" || r.conname === "invoice_lines_source_type_v2_check",
+    );
+    expect(active).toBeDefined();
+    expect(active?.def).toContain("ticket_work_line");
   }, 30_000);
 
   it("builds draft lines and memo from TJ2 recorded work with contract > rate-card precedence", async () => {

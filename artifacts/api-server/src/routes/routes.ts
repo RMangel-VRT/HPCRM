@@ -1,4 +1,5 @@
 import { registerRetiredProposalWrites } from "./retiredProposalWrites";
+import { computeStormBilledMap } from "../services/snowBilling";
 import { registerProposalPdfReads } from "./proposalPdfReads";
 import { registerAccountManagerRoutes } from "./accountManagers";
 import { registerCustomerDashboardRoutes } from "./customerDashboard";
@@ -8699,7 +8700,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (!canAccessSnow(user.activeRole) && !canSeeBilling(user)) return res.status(403).send("Insufficient permissions");
     const event = await storage.getSnowEventById(req.params.id, user.activeCompanyId);
     if (!event) return res.status(404).send("Snow event not found");
-    res.json(event);
+    const billedMap = await computeStormBilledMap(db, user.activeCompanyId, [event.id]);
+    res.json({ ...event, billed: billedMap.get(event.id) ?? false });
   });
 
   // Storm writes live in registerSnowRoutes: company/event-serialized actions,

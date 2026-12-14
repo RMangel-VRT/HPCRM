@@ -137,7 +137,7 @@ function checkCategory(invoice: Invoice, category: InvoiceCategory) {
 async function lineFor(tx: AppTransaction, companyId: string, id: string, lineId: string) {
   const line = requireInvoice((await tx.select().from(invoiceLines)
     .where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId))))[0]);
-  if (!["manual", "term_billing_month", "ticket", "estimate_line"].includes(line.sourceType)) throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
+  if (!["manual", "term_billing_month", "ticket", "estimate_line", "snow_billing_line"].includes(line.sourceType)) throw new InvoiceError(409, "MANUAL_LINE_REQUIRED");
   return line;
 }
 type InvoiceLine = typeof invoiceLines.$inferSelect;

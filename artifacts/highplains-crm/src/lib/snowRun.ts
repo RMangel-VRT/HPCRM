@@ -47,6 +47,23 @@ export interface SnowBillingLine {
   flags: string[];
   sortOrder: number;
   amountCents: number | null;
+  invoiced?: boolean;
+  invoiceId?: string | null;
+  invoiceNumber?: string | null;
+}
+
+export interface SnowBillingSettings {
+  companyId: string;
+  accumulationCheckCents: number;
+  accumulationCheckDetail: string;
+  updatedById: string | null;
+  updatedAt: string | null;
+}
+
+export interface CreateStormInvoicesResult {
+  created: number;
+  appended: number;
+  invoiceIds: string[];
 }
 
 export interface SnowBillingCheckLine extends SnowBillingLine {
@@ -74,6 +91,8 @@ export interface SnowBillingReview {
     enabled: boolean;
     cents: number;
     scope: AccumulationCheckScope;
+    defaultCents?: number;
+    defaultDetail?: string;
   };
   customers: SnowBillingCustomerGroup[];
   checks: SnowBillingCheckLine[];
@@ -84,6 +103,9 @@ export interface SnowBillingReview {
     includedChecksCount: number;
     totalChecksCount: number;
     invoiceableCustomerCount: number;
+    uninvoicedCustomerCount?: number;
+    liveInvoiceCount?: number;
+    billed?: boolean;
     missingRateCount: number;
     unparsedMinimumCount: number;
     holidayApplied: boolean;
@@ -141,6 +163,15 @@ export const stormBillingKey = (
   userId: string | null | undefined,
   eventId: string | null | undefined,
 ) => ["/api/snow-events", eventId ?? null, "billing", companyId ?? null, userId ?? null] as const;
+export const stormInvoicesKey = (
+  companyId: string | null | undefined,
+  userId: string | null | undefined,
+  eventId: string | null | undefined,
+) => ["/api/snow-events", eventId ?? null, "invoices", companyId ?? null, userId ?? null] as const;
+export const snowBillingSettingsKey = (
+  companyId: string | null | undefined,
+  userId: string | null | undefined,
+) => ["/api/snow/billing-settings", companyId ?? null, userId ?? null] as const;
 export const stormListKey = (companyId: string | null | undefined) => ["/api/snow-events", "list", companyId ?? null] as const;
 export const customerSearchKey = (companyId: string | null | undefined, q: string) => ["/api/customers/search", companyId ?? null, q] as const;
 /** The app's global staleTime is Infinity; live storm reads poll so crews' writes show up. */

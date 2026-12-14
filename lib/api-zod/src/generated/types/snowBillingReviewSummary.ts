@@ -13,6 +13,9 @@ export type SnowBillingReviewSummary = {
   includedChecksCount: number;
   totalChecksCount: number;
   invoiceableCustomerCount: number;
+  uninvoicedCustomerCount?: number;
+  liveInvoiceCount?: number;
+  billed?: boolean;
   missingRateCount: number;
   unparsedMinimumCount: number;
   holidayApplied: boolean;

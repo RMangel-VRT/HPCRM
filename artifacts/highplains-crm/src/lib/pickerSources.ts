@@ -79,9 +79,11 @@ export const pickerKeyFor = (api: PickerApi, key: readonly unknown[]) => api.cac
 
 export const INVOICE_PICKER_BASE = "/api/invoices/picker";
 /** IC12 invoice reads: same response shapes as the estimate picker sources. */
-export function invoicePickerApi(invoiceId: string, canSaveToCatalog: boolean): PickerApi {
+export function invoicePickerApi(invoiceId: string, canSaveToCatalog: boolean, invoicePrefix?: string): PickerApi {
   return {
-    cacheTag: "invoice", serviceCategoriesUrl: `${INVOICE_PICKER_BASE}/service-categories`, canSaveToCatalog,
+    cacheTag: invoicePrefix ? `invoice:${invoicePrefix}` : "invoice",
+    serviceCategoriesUrl: `${INVOICE_PICKER_BASE}/service-categories`,
+    canSaveToCatalog,
     fetch: (type, { search, category, brand }, companyId, signal) => {
       const p = new URLSearchParams();
       if (search) p.set("search", search);
@@ -93,7 +95,7 @@ export function invoicePickerApi(invoiceId: string, canSaveToCatalog: boolean): 
         case "hardscape": return fetchJson(`${INVOICE_PICKER_BASE}/hardscape${qs}`, companyId, signal);
         case "irrigation": return fetchJson(`${INVOICE_PICKER_BASE}/irrigation${qs}`, companyId, signal);
         case "labor": return fetchJson(`/api/invoices/${encodeURIComponent(invoiceId)}/labor-rates`, companyId, signal);
-        default: return fetchJson(`${INVOICE_PICKER_BASE}/quick-items?kind=${type}`, companyId, signal);
+        default: return fetchJson(`${INVOICE_PICKER_BASE}/quick-items?kind=${type}${invoicePrefix ? `&prefix=${encodeURIComponent(invoicePrefix)}` : ""}`, companyId, signal);
       }
     },
   };
@@ -198,13 +200,42 @@ export function pickerRows(type: EstimateLineType, d: unknown, o: { search: stri
       }));
     if (o.withFree) rows.push(free());
   } else if (type !== "custom") {
-    rows = (d as QuickItem[]).filter((i) => i.isActive && (!s || i.label.toLowerCase().includes(s))).sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((i) => ({
-        key: i.id, title: i.label, detail: unitLabel(i.defaultUnit, t),
-        meta: i.defaultRateCents != null ? formatCents(i.defaultRateCents, lang) : t("estimateBuilder.picker.noDefault"),
-        body: { quickItemId: i.id },
-        preview: quickPreview(i),
-      }));
+    type PickerQuickItem = QuickItem & { manualEntry?: boolean; defaultDetail?: string | null; invoiceCategory?: string };
+    rows = (d as PickerQuickItem[]).filter((i) => i.isActive && (!s || i.label.toLowerCase().includes(s) || (i.defaultDetail?.toLowerCase().includes(s) ?? false)))
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((i) => {
+        if (i.manualEntry) {
+          return {
+            key: i.id,
+            title: i.label,
+            detail: i.defaultDetail || unitLabel(i.defaultUnit, t),
+            meta: i.defaultRateCents != null ? formatCents(i.defaultRateCents, lang) : t("estimateBuilder.picker.noDefault"),
+            body: {
+              lineType: "custom",
+              name: i.label,
+              detail: i.defaultDetail ?? null,
+              unit: i.defaultUnit,
+              unitPriceCents: i.defaultRateCents ?? 0,
+              umbrellaKey: i.invoiceCategory ?? i.umbrellaKey,
+            },
+            preview: {
+              name: i.label,
+              detail: i.defaultDetail ?? null,
+              unit: normalizeEstimateUnit(i.defaultUnit) ?? i.defaultUnit,
+              unitPriceCents: i.defaultRateCents ?? 0,
+              unitCostCents: null,
+              priceSource: "manual" as const,
+              umbrellaKey: i.umbrellaKey,
+            },
+          };
+        }
+        return {
+          key: i.id, title: i.label, detail: unitLabel(i.defaultUnit, t),
+          meta: i.defaultRateCents != null ? formatCents(i.defaultRateCents, lang) : t("estimateBuilder.picker.noDefault"),
+          body: { quickItemId: i.id },
+          preview: quickPreview(i),
+        };
+      });
     if (o.withFree) rows.push(free());
   }
   return { rows, categories, brands, serviceCats };

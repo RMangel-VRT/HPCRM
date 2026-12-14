@@ -1,8 +1,9 @@
 import { Router, type Express, type RequestHandler } from "express";
 import { z } from "zod/v4";
 import { CreateInvoiceSupplementBody, ListInvoiceChangeOrdersResponse, GetMonthlyInvoiceSendListResponse, SendInvoiceTestResponse } from "@workspace/api-zod";
-import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
+import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema, INVOICE_PREFIXES,
    reorderInvoiceLinesSchema, cancelInvoiceSchema, isInvoiceCatalogLineBody, replaceInvoiceLineSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
+import { readSnowBillingSettings } from "../services/snowBilling";
 import type { UserWithContext } from "../auth";
 import { invoiceAccess } from "../lib/invoiceAccess";
 import { logger } from "../lib/logger";
@@ -87,8 +88,34 @@ export function registerInvoiceRoutes(app: Express) {
       { search: q.search?.trim() || undefined, category: q.category || undefined, brand: q.brand || undefined, includeInactive: false }));
   }));
   router.get("/picker/quick-items", handle(async (req, res) => {
-    const { kind } = z.object({ kind: z.enum(QUICK_ITEM_KINDS) }).strict().parse(req.query);
-    res.json((await estimateQuickCatalog.list((req.user as UserWithContext).activeCompanyId, kind)).filter(i => i.isActive));
+    const { kind, prefix } = z.object({
+      kind: z.enum(QUICK_ITEM_KINDS),
+      prefix: z.enum(INVOICE_PREFIXES).optional(),
+    }).strict().parse(req.query);
+    const companyId = (req.user as UserWithContext).activeCompanyId;
+    const items = (await estimateQuickCatalog.list(companyId, kind)).filter(i => i.isActive);
+    if (prefix === "SN" && kind === "fee") {
+      const settings = await readSnowBillingSettings(companyId);
+      res.json([
+        {
+          id: "__snow_accumulation_check",
+          companyId,
+          kind: "fee",
+          label: "Accumulation check",
+          defaultUnit: "EA",
+          defaultRateCents: settings.accumulationCheckCents,
+          defaultDetail: settings.accumulationCheckDetail,
+          umbrellaKey: "fees_surcharges",
+          invoiceCategory: "snow_services",
+          manualEntry: true,
+          isActive: true,
+          sortOrder: -1,
+        },
+        ...items,
+      ]);
+      return;
+    }
+    res.json(items);
   }));
   router.get("/picker/service-categories", handle(async (req, res) => {
     res.json((await estimateCategoryCatalog.list((req.user as UserWithContext).activeCompanyId)).filter(c => c.isActive));

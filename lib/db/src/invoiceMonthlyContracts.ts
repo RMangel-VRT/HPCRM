@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { isCalendarDate } from "./schema/calendarDate";
-import type { InvoiceCategory, InvoiceDetailDto } from "./invoiceContracts";
+import type { InvoiceCategory, InvoiceDetailDto, InvoicePrefix, InvoiceStatus } from "./invoiceContracts";
 
 export const monthlyRunInput = z.object({
   month: z.string().regex(/^\d{4}-\d{2}-01$/).refine(isCalendarDate),
@@ -38,4 +38,10 @@ export interface MonthlySendListRow {
   contractName: string; defaultTo: string[]; billingCustomerId: string; billingCustomerName: string;
   sendMonthlyStatement: boolean; deliveryState: string; lastSentAt: string | null;
   blocked: string | null; lastError: string | null;
+}
+/** SB3 storm send list row: MonthlySendListRow plus draft/issued status and invoice title. */
+export interface StormSendListRow extends MonthlySendListRow {
+  status: InvoiceStatus;
+  title: string;
+  invoicePrefix: InvoicePrefix;
 }

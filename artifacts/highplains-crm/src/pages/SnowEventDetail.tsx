@@ -53,6 +53,10 @@ import { OneOffDialog, RunSheetsCard, StormLogCard } from "@/components/snow/run
 import { StopWorkLanes } from "@/components/snow/StopWorkLanes";
 import { StormReviewPanel } from "@/components/snow/StormReviewPanel";
 import { MethodChip, teamColor } from "@/components/snow/teamBits";
+import { ReviewSend } from "@/components/invoices/monthlySend/ReviewSend";
+import { useCompanyGuard } from "@/lib/invoices";
+import { accessRole } from "../../../../lib/db/src/accessRole";
+import { snowBillingSettingsKey, stormInvoicesKey, type SnowBillingSettings } from "@/lib/snowRun";
 
 function getStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
   switch (status) {
@@ -64,7 +68,7 @@ function getStatusVariant(status: string): "default" | "secondary" | "destructiv
 }
 
 export default function SnowEventDetail() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [, params] = useRoute("/dashboard/snow/:id");
   const [, navigate] = useLocation();
   const seasonParam = useSnowSeasonParam();
@@ -72,6 +76,23 @@ export default function SnowEventDetail() {
   const eventId = params?.id;
   const { user } = useAuth();
   const companyId = user?.activeCompanyId ?? null;
+  const sameCompany = useCompanyGuard(companyId ?? "");
+  const [invoiceRunning, setInvoiceRunning] = useState(false);
+  const settingsQ = useQuery<SnowBillingSettings>({
+    queryKey: snowBillingSettingsKey(companyId, user?.id),
+    queryFn: () => snowJson("GET", "/api/snow/billing-settings", companyId),
+    enabled: !!companyId,
+  });
+  const saveDefault = useMutation({
+    mutationFn: () => snowJson("PATCH", "/api/snow/billing-settings", companyId, {
+      accumulationCheckCents: Math.round(Number(editCheckFeeDollars) * 100),
+    }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: snowBillingSettingsKey(companyId, user?.id) });
+      toast({ title: t("snow.steps.defaultSaved") });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
 
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
   const [stepInitialized, setStepInitialized] = useState(false);
@@ -94,7 +115,7 @@ export default function SnowEventDetail() {
   const [editMeasurementNotes, setEditMeasurementNotes] = useState("");
   const [editEventNotes, setEditEventNotes] = useState("");
 
-  const { data: event, isLoading: eventLoading } = useQuery<SnowEvent>({
+  const { data: event, isLoading: eventLoading } = useQuery<SnowEvent & { billed?: boolean }>({
     queryKey: stormEventKey(companyId, eventId),
     queryFn: () => snowJson<SnowEvent>("GET", `/api/snow-events/${eventId}`, companyId),
     enabled: !!eventId && !!companyId,
@@ -117,7 +138,7 @@ export default function SnowEventDetail() {
       setEditTiming((event.timing as StormTiming) || "overnight");
       setEditEntryMode((event.entryMode as StormEntryMode) || "run_sheets");
       setEditCheckEnabled(!!event.accumulationCheckEnabled);
-      const feeCents = event.accumulationCheckCents ?? DEFAULT_ACCUMULATION_CHECK_CENTS;
+      const feeCents = event.accumulationCheckCents ?? settingsQ.data?.accumulationCheckCents ?? DEFAULT_ACCUMULATION_CHECK_CENTS;
       setEditCheckFeeDollars(feeCents % 100 === 0 ? String(feeCents / 100) : (feeCents / 100).toFixed(2));
       setEditCheckScope((event.accumulationCheckScope as AccumulationCheckScope) || "unserviced");
       setEditMeasurementNotes(event.measurementNotes || "");
@@ -127,7 +148,7 @@ export default function SnowEventDetail() {
       setStep(event.status === "locked" ? 2 : 0);
       setStepInitialized(true);
     }
-  }, [event, stepInitialized, formDirty]);
+  }, [event, stepInitialized, formDirty, settingsQ.data]);
 
   const loadedEventId = event?.id ?? null;
   const loadedEventName = event?.eventName ?? null;
@@ -302,7 +323,7 @@ export default function SnowEventDetail() {
     [sheets],
   );
 
-  const maxStep = isLocked ? 2 : 1;
+  const maxStep = isLocked ? (canBill ? 3 : 1) : 1;
   const stepsMeta = [
     { key: "storm", label: t("snow.steps.storm"), sub: t("snow.steps.stormSub") },
     { key: "work", label: t("snow.steps.work"), sub: t("snow.steps.workSub") },
@@ -346,7 +367,7 @@ export default function SnowEventDetail() {
               {event.eventName || t("snow.untitledStorm")}
             </h1>
             <Badge variant={getStatusVariant(event.status)} data-testid="badge-event-status">
-              {event.status}
+              {event.billed ? t("snow.billed") : event.status}
             </Badge>
           </div>
         </div>
@@ -446,11 +467,6 @@ export default function SnowEventDetail() {
               <div className="flex items-center justify-between gap-1 font-semibold text-sm">
                 <span>{s.label}</span>
                 {isCompleted && !isCurrent && <Check className="h-4 w-4 shrink-0" />}
-                {idx === 3 && !isCurrent && !isCompleted && (
-                  <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                    {t("snow.steps.comingNext")}
-                  </span>
-                )}
               </div>
               <div className="text-xs opacity-80 truncate">{s.sub}</div>
             </button>
@@ -690,6 +706,13 @@ export default function SnowEventDetail() {
                   {checkFeeInvalid && (
                     <p className="text-xs mt-1 text-destructive">{t("snow.run.inchesInvalid")}</p>
                   )}
+                  {accessRole(user?.activeRole ?? "") === "admin" && (
+                    <button type="button" className="mt-1 text-xs text-primary underline disabled:opacity-50"
+                      disabled={checkFeeInvalid || saveDefault.isPending}
+                      onClick={() => saveDefault.mutate()} data-testid="button-make-check-default">
+                      {t("snow.steps.makeDefault")}
+                    </button>
+                  )}
                 </div>
                 <div className="md:col-span-3">
                   <Label htmlFor="accumulation-check-scope">{t("snow.steps.accumulationCheckScopeLabel")}</Label>
@@ -881,25 +904,37 @@ export default function SnowEventDetail() {
           canBill={canBill}
           onRetry={() => billingQ.refetch()}
           onBack={() => setStep(1)}
+          onCreatedInvoices={() => setStep(3)}
         />
       )}
 
-      {/* Step 4: Invoice (placeholder for SB3) */}
-      {step === 3 && (
+      {/* Step 4: Invoice */}
+      {step === 3 && canBill && companyId && eventId && user && (
         <div className="space-y-4" data-testid="step-panel-invoice">
           <Card>
             <CardHeader className="bg-muted/40 border-b py-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="text-base">{t("snow.steps.step4Title")}</CardTitle>
-                <Badge variant="secondary">{t("snow.steps.comingNext")}</Badge>
+                {event.billed && <Badge>{t("snow.billed")}</Badge>}
               </div>
             </CardHeader>
-            <CardContent className="py-10 text-center space-y-2">
-              <Clock className="h-8 w-8 mx-auto text-muted-foreground opacity-60" />
-              <p className="font-medium">{t("snow.steps.comingNext")}</p>
-              <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                {t("snow.steps.invoiceComingNext")}
-              </p>
+            <CardContent className="py-4">
+              <ReviewSend key={`${companyId}:${user.id}:${eventId}`}
+                companyId={companyId} userId={user.id} userEmail={user.email ?? ""}
+                lang={i18n.language} same={sameCompany}
+                source={{
+                  url: `/api/snow-events/${eventId}/invoices`,
+                  queryKey: stormInvoicesKey(companyId, user.id, eventId),
+                  totalTileLabel: t("snow.review.stormTotal"),
+                  emptyMessage: t("snow.review.noInvoices"),
+                  supportPushAndMarkSent: true,
+                }}
+                onRefresh={async () => { await invalidateStorm(queryClient); }}
+                onRunningChange={setInvoiceRunning} onDoneChange={() => undefined}
+              />
+              <Button className="mt-4" variant="outline" disabled={invoiceRunning} onClick={() => setStep(2)}>
+                {t("snow.steps.back")}
+              </Button>
             </CardContent>
           </Card>
         </div>

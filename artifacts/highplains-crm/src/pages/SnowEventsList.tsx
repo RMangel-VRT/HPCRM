@@ -339,7 +339,7 @@ export default function SnowEventsList() {
                       <TableCell>{event.ticketCount}</TableCell>
                       <TableCell>
                         <Badge variant={getStatusVariant(event.status)}>
-                          {event.status}
+                          {event.billed ? t("snow.billed") : event.status}
                         </Badge>
                       </TableCell>
                       <TableCell>

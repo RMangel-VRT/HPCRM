@@ -14,9 +14,11 @@ import {
   formatCentsUsd,
   formatQtyClean,
   invalidateStorm,
+  type CreateStormInvoicesResult,
   type SnowBillingLine,
   type SnowBillingReview,
 } from "@/lib/snowRun";
+import { INVOICES_API } from "@/lib/invoices";
 
 interface StormReviewPanelProps {
   eventId: string;
@@ -27,6 +29,7 @@ interface StormReviewPanelProps {
   canBill: boolean;
   onRetry: () => void;
   onBack: () => void;
+  onCreatedInvoices?: () => void;
 }
 
 function parseDollarsToCents(raw: string): number | null {
@@ -105,13 +108,15 @@ function EditableLineRow({
 
   const hasNoRate = line.flags.includes("no_rate");
   const hasMinUnparsed = line.flags.includes("minimum_unparsed");
+  const lockedByInvoice = !!line.invoiced;
+  const lineDisabled = !canBill || isBusy || lockedByInvoice;
 
   return (
     <tr className="border-t align-top" data-testid={`billing-line-row-${line.id}`}>
       {firstCell}
       {secondCell}
       <td className="px-3 py-2.5">
-        {line.kind === "added" && canBill ? (
+        {line.kind === "added" && canBill && !lockedByInvoice ? (
           <Input
             value={descDraft}
             onChange={e => setDescDraft(e.target.value)}
@@ -125,6 +130,13 @@ function EditableLineRow({
         )}
         {line.detail && (
           <div className="text-xs text-muted-foreground mt-0.5">{line.detail}</div>
+        )}
+        {lockedByInvoice && (
+          <div className="mt-1">
+            <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-[11px]" data-testid={`badge-line-invoiced-${line.id}`}>
+              {t("snow.review.invoicedBadge", { number: line.invoiceNumber ?? "" })}
+            </Badge>
+          </div>
         )}
         {line.edited && line.computedQuantity != null && (
           <div className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-0.5 flex items-center gap-1.5" data-testid={`text-line-edited-${line.id}`}>
@@ -165,7 +177,7 @@ function EditableLineRow({
             value={qtyDraft}
             onChange={e => setQtyDraft(e.target.value)}
             onBlur={commitQty}
-            disabled={!canBill || isBusy}
+            disabled={lineDisabled}
             inputMode="decimal"
             className="h-8 w-20 text-right tabular-nums text-sm"
             data-testid={`input-line-qty-${line.id}`}
@@ -180,7 +192,7 @@ function EditableLineRow({
             value={rateDraft}
             onChange={e => setRateDraft(e.target.value)}
             onBlur={commitRate}
-            disabled={!canBill || isBusy}
+            disabled={lineDisabled}
             inputMode="decimal"
             placeholder="0.00"
             className="h-8 w-24 text-right tabular-nums text-sm"
@@ -193,7 +205,7 @@ function EditableLineRow({
           <span className="font-semibold" data-testid={`text-line-amount-${line.id}`}>
             {formatCentsUsd(line.amountCents)}
           </span>
-          {canBill && line.edited && line.computedQuantity != null && (
+          {canBill && !lockedByInvoice && line.edited && line.computedQuantity != null && (
             <Button
               type="button"
               variant="ghost"
@@ -210,7 +222,7 @@ function EditableLineRow({
               <RotateCcw className="h-3.5 w-3.5" />
             </Button>
           )}
-          {canBill && line.kind === "added" && (
+          {canBill && !lockedByInvoice && line.kind === "added" && (
             <Button
               type="button"
               variant="ghost"
@@ -239,6 +251,7 @@ export function StormReviewPanel({
   canBill,
   onRetry,
   onBack,
+  onCreatedInvoices,
 }: StormReviewPanelProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -297,7 +310,34 @@ export function StormReviewPanel({
     },
   });
 
-  const isBusy = patchLineMutation.isPending || addLineMutation.isPending || deleteLineMutation.isPending || rebuildMutation.isPending;
+  const createInvoicesMutation = useMutation({
+    mutationFn: () =>
+      snowJson<CreateStormInvoicesResult>("POST", `/api/snow-events/${eventId}/invoices`, companyId),
+    onSuccess: (res) => {
+      invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: [INVOICES_API] });
+      const totalChanged = res.created + res.appended;
+      if (totalChanged > 0) {
+        toast({
+          title: t("snow.review.invoicesCreated", {
+            created: res.created,
+            appended: res.appended,
+          }),
+        });
+      }
+      onCreatedInvoices?.();
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  const isBusy =
+    patchLineMutation.isPending ||
+    addLineMutation.isPending ||
+    deleteLineMutation.isPending ||
+    rebuildMutation.isPending ||
+    createInvoicesMutation.isPending;
 
   const submitAddedLine = (customerId: string) => {
     const desc = addDesc.trim();
@@ -572,7 +612,7 @@ export function StormReviewPanel({
                               <input
                                 type="checkbox"
                                 checked={chk.included}
-                                disabled={isBusy}
+                                disabled={isBusy || !!chk.invoiced}
                                 onChange={e => patchLineMutation.mutate({
                                   lineId: chk.id,
                                   body: { included: e.target.checked },
@@ -580,6 +620,11 @@ export function StormReviewPanel({
                                 data-testid={`checkbox-check-line-${chk.customerId}`}
                               />
                               <span>{chk.customerName}</span>
+                              {chk.invoiced && chk.invoiceNumber && (
+                                <Badge variant="outline" className="border-emerald-300 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 text-[10px]">
+                                  {chk.invoiceNumber}
+                                </Badge>
+                              )}
                             </label>
                           </td>
                           <td className="px-3 py-2">
@@ -678,16 +723,27 @@ export function StormReviewPanel({
           <Button variant="outline" onClick={onBack} data-testid="button-review-back">
             {t("snow.steps.back")}
           </Button>
-          <Button disabled data-testid="button-create-snow-invoices">
-            <span>
-              {t("snow.review.createSnowInvoices", {
-                count: validReview?.summary.invoiceableCustomerCount ?? 0,
-              })}
-            </span>
-            <Badge variant="secondary" className="ml-2 text-[10px]">
-              {t("snow.steps.comingNext")}
-            </Badge>
-          </Button>
+          {(() => {
+            const uninvoiced = validReview?.summary.uninvoicedCustomerCount ?? validReview?.summary.invoiceableCustomerCount ?? 0;
+            const liveCount = validReview?.summary.liveInvoiceCount ?? 0;
+            const onlyViewExisting = uninvoiced === 0 && liveCount > 0;
+            return (
+              <Button
+                disabled={isBusy || (!onlyViewExisting && uninvoiced === 0)}
+                onClick={() => {
+                  if (onlyViewExisting) onCreatedInvoices?.();
+                  else createInvoicesMutation.mutate();
+                }}
+                data-testid="button-create-snow-invoices"
+              >
+                {createInvoicesMutation.isPending
+                  ? t("snow.review.creatingInvoices")
+                  : onlyViewExisting
+                    ? t("snow.review.openSnowInvoices", { count: liveCount })
+                    : t("snow.review.createSnowInvoices", { count: uninvoiced })}
+              </Button>
+            );
+          })()}
         </div>
       </div>
     </div>

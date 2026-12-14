@@ -120,7 +120,8 @@ function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, 
     submittingRef.current = true;
     setQtyError(null); setPending(true);
     let ok = false;
-    try { ok = await onSubmit({ lineType: type, sectionId, quantity: qty, ...extra }, preview); }
+    const resolvedType = (extra.lineType as EstimateLineType | undefined) ?? type;
+    try { ok = await onSubmit({ ...extra, lineType: resolvedType, sectionId, quantity: qty }, preview); }
     finally { submittingRef.current = false; setPending(false); }
     if (ok) onClose();
   }

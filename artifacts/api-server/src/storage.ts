@@ -17,6 +17,7 @@ import { promoteQboCustomer } from "./services/qboCustomerPromotion";
 import { CampaignGuardError, assertNoCampaignVisitLinks } from "./lib/campaignIdentity";
 import { trimProvidedName } from "./lib/trimProvidedName";
 import { billingMonth, loadContractRevenueRows, monthlyTotals } from "./lib/contractRevenue";
+import { computeStormBilledMap } from "./services/snowBilling";
 
 export interface MyExtraBillableBatch {
   campaignId: string;
@@ -2193,13 +2194,14 @@ export class PgStorage implements IStorage {
     const eventIds = events.map(e => e.id);
     const userIds = Array.from(new Set(events.map(e => e.createdByUserId).filter(Boolean) as string[]));
 
-    const [allImpacts, allCreators] = await Promise.all([
+    const [allImpacts, allCreators, billedMap] = await Promise.all([
       db.select({ snowEventId: snowEventPropertyImpacts.snowEventId, ticketId: snowEventPropertyImpacts.ticketId })
         .from(snowEventPropertyImpacts)
         .where(and(inArray(snowEventPropertyImpacts.snowEventId, eventIds), eq(snowEventPropertyImpacts.companyId, companyId))),
       userIds.length > 0
         ? db.select({ id: users.id, name: users.name }).from(users).where(inArray(users.id, userIds))
         : Promise.resolve([]),
+      computeStormBilledMap(db, companyId, eventIds),
     ]);
 
     const impactsByEventId = new Map<string, typeof allImpacts>();
@@ -2214,6 +2216,7 @@ export class PgStorage implements IStorage {
       const creator = creatorById.get(event.createdByUserId);
       return {
         ...event,
+        billed: billedMap.get(event.id) ?? false,
         propertyCount: impacts.length,
         ticketCount: impacts.filter(i => i.ticketId).length,
         createdByName: creator?.name ?? 'Unknown',

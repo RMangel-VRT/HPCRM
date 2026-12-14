@@ -384,11 +384,11 @@ describe("SB2 — Step 1 Accumulation check card & Step 3 Review UI", () => {
     expect(screen.getByTestId("review-rates-status").textContent).toContain("Every rate found");
     expect(screen.getByTestId("badge-flat-rate-c-flat").textContent).toContain("Flat rate (monthly)");
 
-    // Disabled "Create snow invoices (2)" with "Coming next"
+    // SB3 now enables creation from the reviewed lines.
     const createBtn = screen.getByTestId("button-create-snow-invoices") as HTMLButtonElement;
-    expect(createBtn.disabled).toBe(true);
+    expect(createBtn.disabled).toBe(false);
     expect(createBtn.textContent).toContain("Create snow invoices (2)");
-    expect(createBtn.textContent).toContain("Coming next");
+    expect(createBtn.textContent).not.toContain("Coming next");
 
     // Untick College Hills accumulation check -> total drops to $4,220.00
     fireEvent.click(screen.getByTestId("checkbox-check-line-c-college"));

@@ -1,6 +1,7 @@
 import type { SnowMethod } from "./snowPlanContracts";
 
 export const DEFAULT_ACCUMULATION_CHECK_CENTS = 7500;
+export const DEFAULT_ACCUMULATION_CHECK_DETAIL = "Storm near the trigger depth; property checked and measured, no service needed";
 export const ACCUMULATION_CHECK_SCOPES = ["unserviced", "all"] as const;
 export type AccumulationCheckScope = typeof ACCUMULATION_CHECK_SCOPES[number];
 
@@ -358,10 +359,11 @@ export function priceIceMeltLine(input: {
 export function buildAccumulationCheckLineSpec(input: {
   stormDate: string;
   rateCents: number;
+  detail?: string | null;
 }): { description: string; detail: string; quantity: string; unit: string; rateCents: number } {
   return {
     description: `Accumulation check \u2013 ${formatStormDateLabel(input.stormDate)}`,
-    detail: "Storm near the trigger depth; property checked and measured, no service needed",
+    detail: input.detail?.trim() || DEFAULT_ACCUMULATION_CHECK_DETAIL,
     quantity: "1.00",
     unit: "EA",
     rateCents: input.rateCents,

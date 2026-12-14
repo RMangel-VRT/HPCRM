@@ -76,7 +76,7 @@ export function InvoiceLineEditor({ invoice, editable, companyId, base, run }: {
   const { user } = useAuth();
   // Billing-tagged users read catalogs through the invoice endpoints; only admin and office may add catalog items.
   const canSave = ["admin", "office"].includes(accessRole(String(user?.activeRole ?? "")));
-  const pickerApi = useMemo(() => invoicePickerApi(invoice.id, canSave), [invoice.id, canSave]);
+  const pickerApi = useMemo(() => invoicePickerApi(invoice.id, canSave, invoice.invoicePrefix), [invoice.id, canSave, invoice.invoicePrefix]);
   const [addFor, setAddFor] = useState<{ type: EstimateLineType; groupId: string; initial: AddLineInitial } | null>(null);
   const allowed = INVOICE_CATEGORIES_BY_PREFIX[invoice.invoicePrefix];
   const umbrellas = useMemo(() => allowed.filter((c): c is InvoiceCategory & EstimateUmbrella =>
@@ -118,8 +118,10 @@ export function InvoiceLineEditor({ invoice, editable, companyId, base, run }: {
     } catch (error) { return { ok: false, error }; }
   }
   function searchAdd(groupId: string, { type, row, ...initial }: SearchHandoff) {
-    if (row?.body) void addLine({ ...row.body, lineType: type, sectionId: groupId, quantity: "1" });
-    else setAddFor({ type, groupId, initial });
+    if (row?.body) {
+      const lineType = (row.body.lineType as EstimateLineType | undefined) ?? type;
+      void addLine({ ...row.body, lineType, sectionId: groupId, quantity: "1" });
+    } else setAddFor({ type, groupId, initial });
   }
   async function replace(line: EstimateLineDto, reference: EstimateCatalogReference, keepPrice: boolean) {
     const detail = await run("POST", `${base}/lines/${encodeURIComponent(line.id)}/replace`,

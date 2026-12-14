@@ -250,6 +250,6 @@ describe("SB1 Storm four-step flow & log mode", () => {
     fireEvent.click(screen.getByTestId("button-confirm-lock"));
     await waitFor(() => expect(calls("POST").some(c => c[1] === "/api/snow-events/e-dec2/lock")).toBe(true));
     expect(await screen.findByTestId("step-panel-review")).toBeTruthy();
-    expect(screen.getByTestId("step-panel-review").textContent).toContain("Coming next");
+    expect(screen.getByTestId("step-panel-review").textContent).toContain("Create snow invoices");
   });
 });

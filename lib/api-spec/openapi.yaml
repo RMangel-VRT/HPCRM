@@ -236,6 +236,48 @@ paths:
       operationId: deleteSnowStormBillingLine
       responses:
         "204": { description: Deleted added billing line }
+  /snow-events/{id}/invoices:
+    parameters: [*stormId]
+    get:
+      operationId: getSnowStormInvoices
+      responses:
+        "200":
+          description: Live storm invoices (drafts, issued, sent) in MonthlySendListRow-compatible shape plus status and title
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/StormSendListRow" } }
+    post:
+      operationId: createSnowStormInvoices
+      responses:
+        "201":
+          description: Atomically created or appended SN draft invoices for included, priced, uninvoiced storm lines
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreateStormInvoicesResult" }
+        "409":
+          description: One or more included lines have no rate
+  /snow/billing-settings:
+    get:
+      operationId: getSnowBillingSettings
+      responses:
+        "200":
+          description: Company snow billing defaults (accumulation check fee and detail)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingSettings" }
+    patch:
+      operationId: updateSnowBillingSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowBillingSettingsPatchInput" }
+      responses:
+        "200":
+          description: Updated company snow billing defaults (admin only)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingSettings" }
   /snow/run-stops/{id}:
     parameters: [*stormId]
     patch:
@@ -2995,9 +3037,55 @@ components:
             includedChecksCount: { type: integer }
             totalChecksCount: { type: integer }
             invoiceableCustomerCount: { type: integer }
+            uninvoicedCustomerCount: { type: integer }
+            liveInvoiceCount: { type: integer }
+            billed: { type: boolean }
             missingRateCount: { type: integer }
             unparsedMinimumCount: { type: integer }
             holidayApplied: { type: boolean }
+    SnowBillingSettings:
+      type: object
+      required: [companyId, accumulationCheckCents, accumulationCheckDetail, updatedById, updatedAt]
+      properties:
+        companyId: { type: string }
+        accumulationCheckCents: { type: integer, minimum: 0 }
+        accumulationCheckDetail: { type: string }
+        updatedById: { type: [string, "null"] }
+        updatedAt: { type: [string, "null"], format: date-time }
+    SnowBillingSettingsPatchInput:
+      type: object
+      additionalProperties: false
+      properties:
+        accumulationCheckCents: { type: integer, minimum: 0 }
+        accumulationCheckDetail: { type: string, minLength: 1, maxLength: 1000 }
+    CreateStormInvoicesResult:
+      type: object
+      required: [created, appended, invoiceIds]
+      properties:
+        created: { type: integer, minimum: 0 }
+        appended: { type: integer, minimum: 0 }
+        invoiceIds: { type: array, items: { type: string } }
+    StormSendListRow:
+      type: object
+      required: [id, number, customerId, customerName, amountCents, contractName, title, status, invoicePrefix, defaultTo, billingCustomerId, billingCustomerName, sendMonthlyStatement, deliveryState, lastSentAt, blocked, lastError]
+      properties:
+        id: { type: string }
+        number: { type: string }
+        customerId: { type: string }
+        customerName: { type: string }
+        amountCents: { type: integer }
+        contractName: { type: string }
+        title: { type: string }
+        status: { type: string, enum: [draft, issued, void, superseded, cancelled] }
+        invoicePrefix: { type: string, enum: [MA, SN, PR] }
+        defaultTo: { type: array, items: { type: string } }
+        billingCustomerId: { type: string }
+        billingCustomerName: { type: string }
+        sendMonthlyStatement: { type: boolean }
+        deliveryState: { type: string }
+        lastSentAt: { type: [string, "null"], format: date-time }
+        blocked: { type: [string, "null"] }
+        lastError: { type: [string, "null"] }
     SnowRunStopInput:
       type: object
       required: [customerId]

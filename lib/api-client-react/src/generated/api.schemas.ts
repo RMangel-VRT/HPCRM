@@ -419,6 +419,9 @@ export type SnowBillingReviewSummary = {
   includedChecksCount: number;
   totalChecksCount: number;
   invoiceableCustomerCount: number;
+  uninvoicedCustomerCount?: number;
+  liveInvoiceCount?: number;
+  billed?: boolean;
   missingRateCount: number;
   unparsedMinimumCount: number;
   holidayApplied: boolean;
@@ -432,6 +435,78 @@ export interface SnowBillingReview {
   customers: SnowBillingCustomerGroup[];
   checks: SnowBillingReviewChecksItem[];
   summary: SnowBillingReviewSummary;
+}
+
+export interface SnowBillingSettings {
+  companyId: string;
+  /** @minimum 0 */
+  accumulationCheckCents: number;
+  accumulationCheckDetail: string;
+  /** @nullable */
+  updatedById: string | null;
+  /** @nullable */
+  updatedAt: string | null;
+}
+
+export interface SnowBillingSettingsPatchInput {
+  /** @minimum 0 */
+  accumulationCheckCents?: number;
+  /**
+   * @minLength 1
+   * @maxLength 1000
+   */
+  accumulationCheckDetail?: string;
+}
+
+export interface CreateStormInvoicesResult {
+  /** @minimum 0 */
+  created: number;
+  /** @minimum 0 */
+  appended: number;
+  invoiceIds: string[];
+}
+
+export type StormSendListRowStatus =
+  (typeof StormSendListRowStatus)[keyof typeof StormSendListRowStatus];
+
+export const StormSendListRowStatus = {
+  draft: "draft",
+  issued: "issued",
+  void: "void",
+  superseded: "superseded",
+  cancelled: "cancelled",
+} as const;
+
+export type StormSendListRowInvoicePrefix =
+  (typeof StormSendListRowInvoicePrefix)[keyof typeof StormSendListRowInvoicePrefix];
+
+export const StormSendListRowInvoicePrefix = {
+  MA: "MA",
+  SN: "SN",
+  PR: "PR",
+} as const;
+
+export interface StormSendListRow {
+  id: string;
+  number: string;
+  customerId: string;
+  customerName: string;
+  amountCents: number;
+  contractName: string;
+  title: string;
+  status: StormSendListRowStatus;
+  invoicePrefix: StormSendListRowInvoicePrefix;
+  defaultTo: string[];
+  billingCustomerId: string;
+  billingCustomerName: string;
+  sendMonthlyStatement: boolean;
+  deliveryState: string;
+  /** @nullable */
+  lastSentAt: string | null;
+  /** @nullable */
+  blocked: string | null;
+  /** @nullable */
+  lastError: string | null;
 }
 
 export type SnowRunStopInputMethod =

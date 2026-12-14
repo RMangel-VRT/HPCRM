@@ -1,14 +1,24 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import {
   customers,
+  invoices,
+  invoiceEvents,
+  invoiceLines,
+  invoiceNumberSequences,
+  invoiceQboPushes,
+  invoiceSends,
   snowBillingLines,
+  snowBillingSettings,
+  snowEvents,
   snowRunStops,
   snowStopWork,
   snowTeams,
   buildAccumulationCheckLineSpec,
   computeLineAmountCents,
   DEFAULT_ACCUMULATION_CHECK_CENTS,
+  DEFAULT_ACCUMULATION_CHECK_DETAIL,
   formatHundredthsDb,
+  formatStormDateLabel,
   parseDecimalToHundredths,
   priceIceMeltLine,
   priceServiceWorkLine,
@@ -16,18 +26,37 @@ import {
   type SnowBillingLine,
   type SnowEvent,
 } from "@workspace/db";
+import { formatInvoiceNumber, type StormSendListRow } from "@workspace/db/invoice-contracts";
 import type { z } from "zod/v4";
-import type { snowBillingLineCreateInput, snowBillingLinePatchInput } from "@workspace/db";
+import type {
+  snowBillingLineCreateInput,
+  snowBillingLinePatchInput,
+  snowBillingSettingsPatchInput,
+} from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
 import { customerContractProjector, loadCustomerContractInputs } from "../lib/customerContractSummary";
-import { appendStormLog, requireStorm } from "./snowRuns";
+import { invoiceLineAmount } from "./invoiceMath";
+import { loadInvoiceRecipients } from "./invoiceRecipients";
+import { mutateDraft } from "./invoices";
+import { appendStormLog, eventScope, requireStorm } from "./snowRuns";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
 type Connection = typeof db | AppTransaction;
 
+export interface SnowBillingSettingsDto {
+  companyId: string;
+  accumulationCheckCents: number;
+  accumulationCheckDetail: string;
+  updatedById: string | null;
+  updatedAt: string | null;
+}
+
 export interface SnowBillingLineDto extends SnowBillingLine {
   amountCents: number | null;
+  invoiced: boolean;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
 }
 
 export interface SnowBillingCustomerGroup {
@@ -51,6 +80,8 @@ export interface SnowBillingReviewPayload {
     enabled: boolean;
     cents: number;
     scope: "unserviced" | "all";
+    defaultCents: number;
+    defaultDetail: string;
   };
   customers: SnowBillingCustomerGroup[];
   checks: Array<SnowBillingLineDto & { customerName: string }>;
@@ -61,21 +92,181 @@ export interface SnowBillingReviewPayload {
     includedChecksCount: number;
     totalChecksCount: number;
     invoiceableCustomerCount: number;
+    uninvoicedCustomerCount: number;
+    liveInvoiceCount: number;
+    billed: boolean;
     missingRateCount: number;
     unparsedMinimumCount: number;
     holidayApplied: boolean;
   };
 }
 
-/** SB3 hook: in SB2 no billing line is linked to a live invoice yet. */
-function isLineInvoiced(_line: SnowBillingLine): boolean {
-  return false;
+export interface CreateStormInvoicesResult {
+  created: number;
+  appended: number;
+  invoiceIds: string[];
 }
 
-function toLineDto(line: SnowBillingLine): SnowBillingLineDto {
+export async function readSnowBillingSettings(
+  companyId: string,
+  connection: Connection = db,
+): Promise<SnowBillingSettingsDto> {
+  const [row] = await connection
+    .select()
+    .from(snowBillingSettings)
+    .where(eq(snowBillingSettings.companyId, companyId));
+  if (!row) {
+    return {
+      companyId,
+      accumulationCheckCents: DEFAULT_ACCUMULATION_CHECK_CENTS,
+      accumulationCheckDetail: DEFAULT_ACCUMULATION_CHECK_DETAIL,
+      updatedById: null,
+      updatedAt: null,
+    };
+  }
+  return {
+    companyId: row.companyId,
+    accumulationCheckCents: row.accumulationCheckCents,
+    accumulationCheckDetail: row.accumulationCheckDetail,
+    updatedById: row.updatedById,
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export async function updateSnowBillingSettings(
+  companyId: string,
+  userId: string,
+  input: z.infer<typeof snowBillingSettingsPatchInput>,
+): Promise<SnowBillingSettingsDto> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const current = await readSnowBillingSettings(companyId, tx);
+    const nextCents = input.accumulationCheckCents ?? current.accumulationCheckCents;
+    const nextDetail = input.accumulationCheckDetail ?? current.accumulationCheckDetail;
+    const now = new Date();
+    const [saved] = await tx
+      .insert(snowBillingSettings)
+      .values({
+        companyId,
+        accumulationCheckCents: nextCents,
+        accumulationCheckDetail: nextDetail,
+        updatedById: userId,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: snowBillingSettings.companyId,
+        set: {
+          accumulationCheckCents: nextCents,
+          accumulationCheckDetail: nextDetail,
+          updatedById: userId,
+          updatedAt: now,
+        },
+      })
+      .returning();
+    return {
+      companyId: saved.companyId,
+      accumulationCheckCents: saved.accumulationCheckCents,
+      accumulationCheckDetail: saved.accumulationCheckDetail,
+      updatedById: saved.updatedById,
+      updatedAt: saved.updatedAt.toISOString(),
+    };
+  });
+}
+
+type LiveSnowInvoiceRef = {
+  invoiceId: string;
+  invoiceNumber: string;
+  status: string;
+  deliveryState: string;
+  customerId: string;
+};
+
+async function loadLiveSnowInvoiceMap(
+  connection: Connection,
+  companyId: string,
+  billingLineIds: string[],
+): Promise<Map<string, LiveSnowInvoiceRef>> {
+  const map = new Map<string, LiveSnowInvoiceRef>();
+  if (!billingLineIds.length) return map;
+  const rows = await connection
+    .select({
+      sourceId: invoiceLines.sourceId,
+      invoiceId: invoices.id,
+      invoicePrefix: invoices.invoicePrefix,
+      invoiceSeq: invoices.invoiceSeq,
+      status: invoices.status,
+      deliveryState: invoices.deliveryState,
+      customerId: invoices.customerId,
+    })
+    .from(invoiceLines)
+    .innerJoin(
+      invoices,
+      and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)),
+    )
+    .where(and(
+      eq(invoiceLines.companyId, companyId),
+      eq(invoiceLines.sourceType, "snow_billing_line"),
+      eq(invoiceLines.live, true),
+      inArray(invoiceLines.sourceId, billingLineIds),
+    ));
+  for (const r of rows) {
+    if (!r.sourceId) continue;
+    map.set(r.sourceId, {
+      invoiceId: r.invoiceId,
+      invoiceNumber: formatInvoiceNumber(r.invoicePrefix, r.invoiceSeq),
+      status: r.status,
+      deliveryState: r.deliveryState,
+      customerId: r.customerId,
+    });
+  }
+  return map;
+}
+
+/** Derive Billed status for one or more storm events: true iff the storm has at least one
+ *  included billing line AND every included billing line is on a live issued + sent invoice. */
+export async function computeStormBilledMap(
+  connection: Connection,
+  companyId: string,
+  eventIds: string[],
+): Promise<Map<string, boolean>> {
+  const result = new Map<string, boolean>();
+  for (const id of eventIds) result.set(id, false);
+  if (!eventIds.length) return result;
+
+  const included = await connection
+    .select({ id: snowBillingLines.id, snowEventId: snowBillingLines.snowEventId })
+    .from(snowBillingLines)
+    .where(and(
+      eq(snowBillingLines.companyId, companyId),
+      inArray(snowBillingLines.snowEventId, eventIds),
+      eq(snowBillingLines.included, true),
+    ));
+  if (!included.length) return result;
+
+  const liveMap = await loadLiveSnowInvoiceMap(connection, companyId, included.map(r => r.id));
+  const byEvent = new Map<string, string[]>();
+  for (const row of included) {
+    const list = byEvent.get(row.snowEventId) ?? [];
+    list.push(row.id);
+    byEvent.set(row.snowEventId, list);
+  }
+  for (const [eid, lineIds] of byEvent) {
+    const allIssuedAndSent = lineIds.length > 0 && lineIds.every(lid => {
+      const ref = liveMap.get(lid);
+      return !!ref && ref.status === "issued" && ref.deliveryState === "sent";
+    });
+    result.set(eid, allIssuedAndSent);
+  }
+  return result;
+}
+
+function toLineDto(line: SnowBillingLine, liveRef?: LiveSnowInvoiceRef): SnowBillingLineDto {
   return {
     ...line,
     amountCents: computeLineAmountCents(line.quantity, line.rateCents),
+    invoiced: !!liveRef,
+    invoiceId: liveRef?.invoiceId ?? null,
+    invoiceNumber: liveRef?.invoiceNumber ?? null,
   };
 }
 
@@ -128,13 +319,19 @@ export async function buildStormBillingLines(
     workByStop.set(row.stopId, list);
   }
 
-  const contractInputs = await loadCustomerContractInputs(tx, companyId, true);
+  const [contractInputs, settings] = await Promise.all([
+    loadCustomerContractInputs(tx, companyId, true),
+    readSnowBillingSettings(companyId, tx),
+  ]);
   const project = customerContractProjector(contractInputs, stormDate);
 
   const existing = await tx.select().from(snowBillingLines).where(and(
     eq(snowBillingLines.companyId, companyId),
     eq(snowBillingLines.snowEventId, event.id),
   )).for("update");
+
+  const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, existing.map(l => l.id));
+  const isLineInvoiced = (line: SnowBillingLine) => liveMap.has(line.id);
 
   const now = new Date();
   const servicedCustomerIds = new Set(doneStops.map(s => s.customerId));
@@ -294,8 +491,12 @@ export async function buildStormBillingLines(
       .map(c => c.id)
     : [];
 
-  const effectiveCheckCents = event.accumulationCheckCents ?? DEFAULT_ACCUMULATION_CHECK_CENTS;
-  const checkSpec = buildAccumulationCheckLineSpec({ stormDate, rateCents: effectiveCheckCents });
+  const effectiveCheckCents = event.accumulationCheckCents ?? settings.accumulationCheckCents;
+  const checkSpec = buildAccumulationCheckLineSpec({
+    stormDate,
+    rateCents: effectiveCheckCents,
+    detail: settings.accumulationCheckDetail,
+  });
   const matchedCheckIds = new Set<string>();
 
   for (let idx = 0; idx < targetCheckCustomerIds.length; idx++) {
@@ -361,7 +562,7 @@ export async function readStormBillingReview(
   const stormDate = companyToday(event.eventStartDateTime);
   const holidayName = snowHolidayName(stormDate);
 
-  const [doneStops, lines, teams, contractInputs] = await Promise.all([
+  const [doneStops, lines, teams, contractInputs, settings] = await Promise.all([
     connection.select().from(snowRunStops).where(and(
       eq(snowRunStops.companyId, companyId),
       eq(snowRunStops.snowEventId, event.id),
@@ -378,14 +579,18 @@ export async function readStormBillingReview(
       ))
       : Promise.resolve([]),
     loadCustomerContractInputs(connection, companyId, true),
+    readSnowBillingSettings(companyId, connection),
   ]);
 
-  const workRows = doneStops.length
-    ? await connection.select().from(snowStopWork).where(and(
-      eq(snowStopWork.companyId, companyId),
-      inArray(snowStopWork.stopId, doneStops.map(s => s.id)),
-    ))
-    : [];
+  const [workRows, liveMap] = await Promise.all([
+    doneStops.length
+      ? connection.select().from(snowStopWork).where(and(
+        eq(snowStopWork.companyId, companyId),
+        inArray(snowStopWork.stopId, doneStops.map(s => s.id)),
+      ))
+      : Promise.resolve([]),
+    loadLiveSnowInvoiceMap(connection, companyId, lines.map(l => l.id)),
+  ]);
 
   const workByStop = new Map<string, typeof workRows>();
   for (const row of workRows) {
@@ -399,9 +604,9 @@ export async function readStormBillingReview(
   const project = customerContractProjector(contractInputs, stormDate);
 
   const servicedIds = new Set(doneStops.map(s => s.customerId));
-  const nonCheckLines = lines.filter(l => l.kind !== "check").map(toLineDto);
+  const nonCheckLines = lines.filter(l => l.kind !== "check").map(l => toLineDto(l, liveMap.get(l.id)));
   const checkLines = lines.filter(l => l.kind === "check").map(l => ({
-    ...toLineDto(l),
+    ...toLineDto(l, liveMap.get(l.id)),
     customerName: customerNames.get(l.customerId) ?? l.customerId,
   })).sort((a, b) => a.customerName.localeCompare(b.customerName) || a.sortOrder - b.sortOrder);
 
@@ -449,7 +654,13 @@ export async function readStormBillingReview(
     ...checkLines.filter(l => l.included),
   ];
   const invoiceableCustomers = new Set(allIncludedLines.map(l => l.customerId));
-  const missingRateCount = allIncludedLines.filter(l => l.flags.includes("no_rate")).length;
+  const uninvoicedCustomers = new Set(allIncludedLines.filter(l => !l.invoiced).map(l => l.customerId));
+  const liveInvoiceIds = new Set([...liveMap.values()].map(r => r.invoiceId));
+  const billed = allIncludedLines.length > 0 && allIncludedLines.every(l => {
+    const ref = liveMap.get(l.id);
+    return !!ref && ref.status === "issued" && ref.deliveryState === "sent";
+  });
+  const missingRateCount = allIncludedLines.filter(l => l.flags.includes("no_rate") || l.rateCents == null).length;
   const unparsedMinimumCount = allIncludedLines.filter(l => l.flags.includes("minimum_unparsed")).length;
   const holidayApplied = holidayName !== null && nonCheckLines.some(l => l.included && l.kind === "service" && !!l.detail?.includes("Holiday rate"));
 
@@ -459,8 +670,10 @@ export async function readStormBillingReview(
     holiday: { isHoliday: holidayName !== null, name: holidayName },
     accumulationCheck: {
       enabled: event.accumulationCheckEnabled,
-      cents: event.accumulationCheckCents ?? DEFAULT_ACCUMULATION_CHECK_CENTS,
+      cents: event.accumulationCheckCents ?? settings.accumulationCheckCents,
       scope: event.accumulationCheckScope,
+      defaultCents: settings.accumulationCheckCents,
+      defaultDetail: settings.accumulationCheckDetail,
     },
     customers: customerGroups,
     checks: checkLines,
@@ -471,6 +684,9 @@ export async function readStormBillingReview(
       includedChecksCount: checkLines.filter(l => l.included).length,
       totalChecksCount: checkLines.length,
       invoiceableCustomerCount: invoiceableCustomers.size,
+      uninvoicedCustomerCount: uninvoicedCustomers.size,
+      liveInvoiceCount: liveInvoiceIds.size,
+      billed,
       missingRateCount,
       unparsedMinimumCount,
       holidayApplied,
@@ -504,6 +720,10 @@ export async function patchStormBillingLine(
     );
     const [existing] = await tx.select().from(snowBillingLines).where(scope).for("update");
     if (!existing) throw new SnowError(404, "Billing line not found");
+    const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, [existing.id]);
+    if (liveMap.has(existing.id)) {
+      throw new SnowError(409, "This billing line is already on a live invoice. Void or cancel the invoice first.");
+    }
 
     const nextQuantity = input.quantity !== undefined
       ? formatHundredthsDb(parseDecimalToHundredths(input.quantity))
@@ -603,10 +823,329 @@ export async function deleteStormBillingLine(
     );
     const [existing] = await tx.select().from(snowBillingLines).where(scope).for("update");
     if (!existing) throw new SnowError(404, "Billing line not found");
+    const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, [existing.id]);
+    if (liveMap.has(existing.id)) {
+      throw new SnowError(409, "This billing line is already on a live invoice. Void or cancel the invoice first.");
+    }
     if (existing.kind !== "added") {
       throw new SnowError(422, "Only added lines can be removed; exclude or edit computed lines instead");
     }
     await tx.delete(snowBillingLines).where(scope);
     await appendStormLog(tx, companyId, eventId, userId, `Removed added billing line "${existing.description}"`);
   });
+}
+
+/** SB3: Atomically create (or append to) one SN standalone draft per customer with
+ *  included, priced, uninvoiced storm billing lines. Fails whole with 409 if any
+ *  included line has no rate. */
+export async function createStormInvoices(
+  companyId: string,
+  eventId: string,
+  userId: string,
+): Promise<CreateStormInvoicesResult> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const [event] = await tx
+      .select()
+      .from(snowEvents)
+      .where(eventScope(companyId, eventId))
+      .for("update");
+    if (!event) throw new SnowError(404, "Snow event not found");
+
+    const lines = await tx
+      .select()
+      .from(snowBillingLines)
+      .where(and(
+        eq(snowBillingLines.companyId, companyId),
+        eq(snowBillingLines.snowEventId, event.id),
+      ))
+      .orderBy(asc(snowBillingLines.sortOrder), asc(snowBillingLines.id))
+      .for("update");
+
+    const included = lines.filter(l => l.included);
+    const unpriced = included.filter(l => l.rateCents == null);
+    if (unpriced.length > 0) {
+      const missingCustomerIds = [...new Set(unpriced.map(l => l.customerId))];
+      const missingCustomers = await tx
+        .select({ id: customers.id, name: customers.name })
+        .from(customers)
+        .where(and(eq(customers.companyId, companyId), inArray(customers.id, missingCustomerIds)));
+      const names = missingCustomers.map(c => c.name).sort((a, b) => a.localeCompare(b));
+      throw new SnowError(
+        409,
+        `Cannot create invoices: missing rates for ${names.join(", ")}. Fix them on Review first.`,
+      );
+    }
+
+    const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, lines.map(l => l.id));
+    const uninvoiced = included.filter(l => !liveMap.has(l.id));
+    if (!uninvoiced.length) {
+      return { created: 0, appended: 0, invoiceIds: [] };
+    }
+
+    // Group uninvoiced lines by customer and sort deterministically by customer name.
+    const customerIds = [...new Set(uninvoiced.map(l => l.customerId))];
+    const customerRows = await tx
+      .select({ id: customers.id, name: customers.name })
+      .from(customers)
+      .where(and(eq(customers.companyId, companyId), inArray(customers.id, customerIds)))
+      .orderBy(asc(customers.name), asc(customers.id))
+      .for("share");
+
+    const existingDraftByCustomer = new Map<string, string>();
+    for (const ref of liveMap.values()) {
+      if (ref.status === "draft" && !existingDraftByCustomer.has(ref.customerId)) {
+        existingDraftByCustomer.set(ref.customerId, ref.invoiceId);
+      }
+    }
+
+    const stormDate = companyToday(event.eventStartDateTime);
+    const dateLabel = formatStormDateLabel(stormDate);
+    const memo = event.eventName ? `${event.eventName} \u2014 ${dateLabel}` : `Snow storm \u2014 ${dateLabel}`;
+    const sourceSummary = event.eventName ? `Snow \u00b7 ${event.eventName}` : `Snow \u00b7 ${dateLabel}`;
+    const sourceLabel = event.eventName || `Snow \u00b7 ${dateLabel}`;
+
+    let created = 0;
+    let appended = 0;
+    const invoiceIds: string[] = [];
+
+    for (const customer of customerRows) {
+      const groupLines = uninvoiced.filter(l => l.customerId === customer.id);
+      if (!groupLines.length) continue;
+
+      for (const line of groupLines) {
+        if (parseDecimalToHundredths(line.quantity) <= 0) {
+          throw new SnowError(
+            409,
+            `Cannot create invoices: ${customer.name} has a zero-quantity line ("${line.description}"). Fix or exclude it on Review first.`,
+          );
+        }
+      }
+
+      const existingDraftId = existingDraftByCustomer.get(customer.id);
+      let invoiceId: string;
+
+      if (existingDraftId) {
+        invoiceId = existingDraftId;
+        appended++;
+      } else {
+        const onlyChecks = groupLines.every(l => l.kind === "check");
+        const title = onlyChecks
+          ? `Accumulation check \u2013 ${dateLabel}`
+          : `Snow service \u2013 ${dateLabel}`;
+
+        const [counter] = await tx
+          .insert(invoiceNumberSequences)
+          .values({ companyId, prefix: "SN", nextValue: 1001 })
+          .onConflictDoUpdate({
+            target: [invoiceNumberSequences.companyId, invoiceNumberSequences.prefix],
+            set: { nextValue: sql`${invoiceNumberSequences.nextValue} + 1` },
+          })
+          .returning();
+
+        const [invoice] = await tx
+          .insert(invoices)
+          .values({
+            companyId,
+            customerId: customer.id,
+            invoicePrefix: "SN",
+            invoiceSeq: counter.nextValue,
+            kind: "standalone",
+            title,
+            memo,
+            txnDate: stormDate,
+            sourceSummary,
+            createdById: userId,
+          })
+          .returning();
+
+        await tx.insert(invoiceEvents).values({
+          companyId,
+          invoiceId: invoice.id,
+          revision: invoice.revision,
+          actorId: userId,
+          kind: "created",
+          detail: { source: "snow_storm", snowEventId: event.id },
+        });
+
+        invoiceId = invoice.id;
+        created++;
+      }
+
+      await mutateDraft(companyId, invoiceId, async ({ tx: innerTx, invoice }) => {
+        const [last] = await innerTx
+          .select({ order: sql<number>`coalesce(max(${invoiceLines.displayOrder}), -1)` })
+          .from(invoiceLines)
+          .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.id)));
+
+        await innerTx.insert(invoiceLines).values(groupLines.map((line, i) => {
+          const isContractRate = (line.kind === "service" || line.kind === "ice_melt") && !!line.rateKey;
+          const description = line.detail?.trim()
+            ? `${line.description} \u2014 ${line.detail.trim()}`
+            : line.description;
+          return {
+            companyId,
+            invoiceId: invoice.id,
+            displayOrder: last.order + i + 1,
+            category: "snow_services" as const,
+            description,
+            quantity: line.quantity,
+            unit: line.unit,
+            rateCents: line.rateCents,
+            amountCents: invoiceLineAmount(line.quantity, line.rateCents),
+            rateKey: line.rateKey,
+            termId: line.termId,
+            rateSource: (isContractRate ? "contract" : "manual") as "contract" | "manual",
+            resolvedRateCents: line.computedRateCents ?? line.rateCents,
+            sourceType: "snow_billing_line" as const,
+            sourceId: line.id,
+            sourceLabel,
+            live: true,
+            addedById: userId,
+          };
+        }));
+
+        await innerTx.insert(invoiceEvents).values({
+          companyId,
+          invoiceId: invoice.id,
+          revision: invoice.revision,
+          actorId: userId,
+          kind: "snow_sources_added",
+          detail: { snowEventId: event.id, billingLineIds: groupLines.map(l => l.id) },
+        });
+      }, tx);
+
+      invoiceIds.push(invoiceId);
+    }
+
+    const parts: string[] = [];
+    if (created) parts.push(`${created} created`);
+    if (appended) parts.push(`${appended} updated`);
+    await appendStormLog(tx, companyId, event.id, userId, `Snow invoices: ${parts.join(", ")}`);
+
+    return { created, appended, invoiceIds };
+  });
+}
+
+/** SB3: Storm send list returning every invoice that has a live line from this storm
+ *  (drafts, issued, and sent), using MonthlySendListRow + status + title. */
+export async function readStormSendList(
+  companyId: string,
+  eventId: string,
+): Promise<StormSendListRow[]> {
+  return db.transaction(async tx => {
+    await requireStorm(tx, companyId, eventId, false);
+
+    const billingLines = await tx
+      .select({ id: snowBillingLines.id })
+      .from(snowBillingLines)
+      .where(and(
+        eq(snowBillingLines.companyId, companyId),
+        eq(snowBillingLines.snowEventId, eventId),
+      ));
+    if (!billingLines.length) return [];
+
+    const liveRefs = await tx
+      .select({ invoiceId: invoiceLines.invoiceId })
+      .from(invoiceLines)
+      .where(and(
+        eq(invoiceLines.companyId, companyId),
+        eq(invoiceLines.sourceType, "snow_billing_line"),
+        eq(invoiceLines.live, true),
+        inArray(invoiceLines.sourceId, billingLines.map(l => l.id)),
+      ));
+    const invoiceIds = [...new Set(liveRefs.map(r => r.invoiceId))];
+    if (!invoiceIds.length) return [];
+
+    const records = await tx
+      .select({ invoice: invoices, customerName: customers.name })
+      .from(invoices)
+      .innerJoin(customers, and(eq(customers.id, invoices.customerId), eq(customers.companyId, companyId)))
+      .where(and(
+        eq(invoices.companyId, companyId),
+        inArray(invoices.id, invoiceIds),
+        inArray(invoices.status, ["draft", "issued"]),
+      ))
+      .orderBy(customers.name, invoices.invoiceSeq);
+    if (!records.length) return [];
+
+    const ids = records.map(r => r.invoice.id);
+    const recipients = await loadInvoiceRecipients(tx, companyId, [...new Set(records.map(r => r.invoice.customerId))]);
+    const history = await tx
+      .select()
+      .from(invoiceSends)
+      .where(and(eq(invoiceSends.companyId, companyId), inArray(invoiceSends.invoiceId, ids)))
+      .orderBy(desc(invoiceSends.createdAt), desc(invoiceSends.id));
+    const events = await tx
+      .select()
+      .from(invoiceEvents)
+      .where(and(
+        eq(invoiceEvents.companyId, companyId),
+        inArray(invoiceEvents.invoiceId, ids),
+        eq(invoiceEvents.kind, "send_failed"),
+      ))
+      .orderBy(desc(invoiceEvents.createdAt), desc(invoiceEvents.id));
+    const revisions = await tx
+      .select({ predecessor: invoices.supersedesInvoiceId })
+      .from(invoices)
+      .where(and(
+        eq(invoices.companyId, companyId),
+        eq(invoices.status, "draft"),
+        inArray(invoices.supersedesInvoiceId, ids),
+      ));
+    const blockedWrites = await tx
+      .select()
+      .from(invoiceQboPushes)
+      .where(and(
+        eq(invoiceQboPushes.companyId, companyId),
+        inArray(invoiceQboPushes.invoiceId, ids),
+        inArray(invoiceQboPushes.operation, ["void", "update"]),
+      ));
+
+    return records.map(({ invoice: i, customerName }) => {
+      const attempts = history.filter(h => h.invoiceId === i.id);
+      const pending = attempts.find(h => h.status === "pending" || h.status === "uncertain");
+      const sent = attempts
+        .filter(h => h.status === "sent" && h.sentAt)
+        .sort((a, b) => b.sentAt!.getTime() - a.sentAt!.getTime())[0];
+
+      const blocked = i.status === "draft"
+        ? null
+        : pending
+          ? pending.status === "uncertain"
+            ? "INVOICE_EMAIL_DELIVERY_UNCERTAIN"
+            : "INVOICE_EMAIL_IN_PROGRESS"
+          : sent || i.deliveryState === "sent"
+            ? "INVOICE_ALREADY_SENT"
+            : revisions.some(r => r.predecessor === i.id)
+              ? "REVISION_IN_PROGRESS"
+              : blockedWrites.some(p => p.invoiceId === i.id && (p.status === "pending" || p.errorCode === "QBO_OUTCOME_UNKNOWN"))
+                ? "INVOICE_NOT_ISSUED"
+                : !i.pdfObjectKey
+                  ? "PDF_NOT_READY"
+                  : i.balanceCents == null || i.taxCents == null || !i.dueDate
+                    ? "INVOICE_EMAIL_MIRROR_MISSING"
+                    : null;
+
+      const failed = events.find(e => e.invoiceId === i.id);
+      const code = (failed?.detail as { errorCode?: string } | null)?.errorCode;
+
+      return {
+        id: i.id,
+        number: formatInvoiceNumber(i.invoicePrefix, i.invoiceSeq),
+        customerId: i.customerId,
+        customerName,
+        amountCents: i.totalCents ?? i.preTaxTotalCents,
+        contractName: i.title,
+        title: i.title,
+        status: i.status,
+        invoicePrefix: i.invoicePrefix,
+        ...recipients.get(i.customerId)!,
+        deliveryState: i.deliveryState,
+        lastSentAt: sent?.sentAt?.toISOString() ?? null,
+        blocked,
+        lastError: i.deliveryState === "failed" ? code ?? "INVOICE_EMAIL_FAILED" : null,
+      };
+    });
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
