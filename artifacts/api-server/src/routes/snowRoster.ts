@@ -11,6 +11,7 @@ import { copySnowTeams, listSnowTeams, lockSnowCompany, requireSnowSeason, saveS
 import { CompanyDocumentObjects } from "../services/companyDocumentObjects";
 import { signDocumentGrant, readDocumentGrant } from "../services/customerDocumentGrants";
 import { CustomerDocumentError, validateCustomerDocument } from "../services/customerDocumentContent";
+import { ImageNormalizeError } from "../services/imageNormalize";
 import { COMPANY_DOCUMENT_MAX_BYTES } from "../../../../lib/db/src/companyDocumentContracts";
 
 type Action = (req: Request, res: Response, companyId: string) => Promise<void>;
@@ -19,6 +20,7 @@ export function snowAction(fn: Action) {
     try { await fn(req, res, (req.user as UserWithContext).activeCompanyId); }
     catch (error) {
       if (error instanceof SnowError) { res.status(error.status).json({ message: error.message }); return; }
+      if (error instanceof ImageNormalizeError) { res.status(error.status).json({ message: error.message }); return; }
       if (error instanceof z.ZodError) { res.status(400).json({ message: "Invalid snow details", errors: error.issues }); return; }
       if (error instanceof CustomerDocumentError) { res.status(error.status).json({ message: error.code }); return; }
       const cause = (error as { cause?: unknown })?.cause ?? error;

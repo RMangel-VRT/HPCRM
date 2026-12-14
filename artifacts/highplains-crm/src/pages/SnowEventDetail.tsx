@@ -44,9 +44,9 @@ import { canViewBilling } from "@/lib/billing";
 import { apiErrorText, canEditSnow, snowJson } from "@/lib/snow";
 import {
   DEFAULT_ACCUMULATION_CHECK_CENTS, LIVE_QUERY, PREVIEW_QUERY, STORM_TIMINGS, formatCentsUsd,
-  invalidateStorm, parseInches, previewKey, runSheetsKey, stormBillingKey, stormEventKey,
+  invalidateStorm, parseInches, previewKey, runSheetsKey, stormBillingKey, stormEventKey, stormPhotosKey,
   teamTriggeredMethods, toLocalInput,
-  type AccumulationCheckScope, type RunSheetsEnvelope, type SnowBillingReview,
+  type AccumulationCheckScope, type RunSheetsEnvelope, type SnowBillingReview, type SnowStormPhoto,
   type StormEntryMode, type StormTiming,
 } from "@/lib/snowRun";
 import { OneOffDialog, RunSheetsCard, StormLogCard } from "@/components/snow/runSheetBits";
@@ -168,6 +168,16 @@ export default function SnowEventDetail() {
     enabled: !!eventId && !!companyId && canBill,
     ...LIVE_QUERY,
   });
+
+  const canEdit = canEditSnow(user);
+  const canEditPhotos = canEdit || canBill;
+  const photosQ = useQuery<SnowStormPhoto[]>({
+    queryKey: stormPhotosKey(companyId, eventId),
+    queryFn: () => snowJson<SnowStormPhoto[]>("GET", `/api/snow-events/${eventId}/photos`, companyId),
+    enabled: !!eventId && !!companyId && canEditPhotos,
+    ...LIVE_QUERY,
+  });
+  const stormPhotos = Array.isArray(photosQ.data) ? photosQ.data : [];
 
   const sheetsQ = useQuery<RunSheetsEnvelope>({
     queryKey: runSheetsKey(companyId, eventId),
@@ -301,7 +311,6 @@ export default function SnowEventDetail() {
   };
 
   const isLocked = event?.status === "locked";
-  const canEdit = canEditSnow(user);
   const canEditRuns = canEdit && !isLocked;
   const entryMode: StormEntryMode = (event?.entryMode as StormEntryMode) || "run_sheets";
   const isLogMode = entryMode === "log";
@@ -811,10 +820,13 @@ export default function SnowEventDetail() {
                   </div>
                 ) : (
                   <StopWorkLanes
+                    eventId={eventId}
                     companyId={companyId}
                     teams={populatedLanes}
                     allTeams={sheets?.teams ?? []}
                     canEdit={canEditRuns}
+                    canEditPhotos={canEditPhotos}
+                    photos={stormPhotos}
                     logMode
                   />
                 )}
@@ -852,10 +864,13 @@ export default function SnowEventDetail() {
                   </CardHeader>
                   <CardContent className="pt-4">
                     <StopWorkLanes
+                      eventId={eventId}
                       companyId={companyId}
                       teams={workEditableLanes}
                       allTeams={sheets?.teams ?? []}
                       canEdit={canEditRuns}
+                      canEditPhotos={canEditPhotos}
+                      photos={stormPhotos}
                       logMode={false}
                     />
                   </CardContent>
@@ -902,6 +917,7 @@ export default function SnowEventDetail() {
           isLoading={billingQ.isLoading || (!companyId && !billingQ.isError)}
           isError={billingQ.isError}
           canBill={canBill}
+          photos={stormPhotos}
           onRetry={() => billingQ.refetch()}
           onBack={() => setStep(1)}
           onCreatedInvoices={() => setStep(3)}

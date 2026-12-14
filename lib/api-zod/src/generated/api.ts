@@ -1304,6 +1304,121 @@ export const CreateSnowStormInvoicesParams = zod.object({
   id: zod.coerce.string(),
 });
 
+export const ListSnowStormPhotosParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const ListSnowStormPhotosResponseItem = zod.object({
+  id: zod.string(),
+  companyId: zod.string(),
+  snowEventId: zod.string(),
+  customerId: zod.string(),
+  mimeType: zod.enum(["image/jpeg"]),
+  fileSize: zod.number(),
+  originalFileName: zod.string().nullish(),
+  caption: zod.string().nullish(),
+  takenAt: zod.string(),
+  uploadedById: zod.string().nullish(),
+  createdAt: zod.string(),
+  url: zod.string(),
+  invoiceIssued: zod.boolean(),
+});
+export const ListSnowStormPhotosResponse = zod.array(
+  ListSnowStormPhotosResponseItem,
+);
+
+export const RegisterSnowStormPhotoParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const registerSnowStormPhotoBodyUploadTokenMax = 4096;
+
+export const registerSnowStormPhotoBodyOriginalFileNameMax = 300;
+
+export const registerSnowStormPhotoBodyCaptionMax = 240;
+
+export const RegisterSnowStormPhotoBody = zod.object({
+  uploadToken: zod
+    .string()
+    .min(1)
+    .max(registerSnowStormPhotoBodyUploadTokenMax),
+  originalFileName: zod
+    .string()
+    .min(1)
+    .max(registerSnowStormPhotoBodyOriginalFileNameMax)
+    .optional(),
+  caption: zod.string().max(registerSnowStormPhotoBodyCaptionMax).nullish(),
+});
+
+export const CreateSnowStormPhotoUploadUrlParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const createSnowStormPhotoUploadUrlBodyContentTypeMax = 200;
+
+export const createSnowStormPhotoUploadUrlBodySizeMax = 26214400;
+
+export const createSnowStormPhotoUploadUrlBodyOriginalFileNameMax = 300;
+
+export const CreateSnowStormPhotoUploadUrlBody = zod.object({
+  customerId: zod.string().min(1),
+  contentType: zod
+    .string()
+    .min(1)
+    .max(createSnowStormPhotoUploadUrlBodyContentTypeMax),
+  size: zod.number().min(1).max(createSnowStormPhotoUploadUrlBodySizeMax),
+  originalFileName: zod
+    .string()
+    .min(1)
+    .max(createSnowStormPhotoUploadUrlBodyOriginalFileNameMax)
+    .optional(),
+});
+
+export const CreateSnowStormPhotoUploadUrlResponse = zod.object({
+  uploadUrl: zod.string(),
+  uploadToken: zod.string(),
+});
+
+export const GetSnowStormPhotoImageParams = zod.object({
+  id: zod.coerce.string(),
+  photoId: zod.coerce.string(),
+});
+
+export const UpdateSnowStormPhotoCaptionParams = zod.object({
+  id: zod.coerce.string(),
+  photoId: zod.coerce.string(),
+});
+
+export const updateSnowStormPhotoCaptionBodyCaptionMax = 240;
+
+export const UpdateSnowStormPhotoCaptionBody = zod.object({
+  caption: zod
+    .string()
+    .max(updateSnowStormPhotoCaptionBodyCaptionMax)
+    .nullable(),
+});
+
+export const UpdateSnowStormPhotoCaptionResponse = zod.object({
+  id: zod.string(),
+  companyId: zod.string(),
+  snowEventId: zod.string(),
+  customerId: zod.string(),
+  mimeType: zod.enum(["image/jpeg"]),
+  fileSize: zod.number(),
+  originalFileName: zod.string().nullish(),
+  caption: zod.string().nullish(),
+  takenAt: zod.string(),
+  uploadedById: zod.string().nullish(),
+  createdAt: zod.string(),
+  url: zod.string(),
+  invoiceIssued: zod.boolean(),
+});
+
+export const DeleteSnowStormPhotoParams = zod.object({
+  id: zod.coerce.string(),
+  photoId: zod.coerce.string(),
+});
+
 export const getSnowBillingSettingsResponseAccumulationCheckCentsMin = 0;
 
 export const GetSnowBillingSettingsResponse = zod.object({

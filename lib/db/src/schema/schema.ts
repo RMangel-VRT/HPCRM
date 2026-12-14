@@ -2629,6 +2629,31 @@ export const snowStormWeather = pgTable("snow_storm_weather", {
 ]);
 export type SnowStormWeather = typeof snowStormWeather.$inferSelect;
 export type InsertSnowStormWeather = typeof snowStormWeather.$inferInsert;
+export const snowStormPhotos = pgTable("snow_storm_photos", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  snowEventId: varchar("snow_event_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  storageObjectPath: text("storage_object_path").notNull(),
+  mimeType: text("mime_type").notNull().default("image/jpeg").$type<"image/jpeg">(),
+  fileSize: integer("file_size").notNull(),
+  originalFileName: text("original_file_name"),
+  caption: text("caption"),
+  takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
+  uploadedById: varchar("uploaded_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique("snow_storm_photos_event_customer_key").on(t.snowEventId, t.customerId),
+  index("snow_storm_photos_company_event_idx").on(t.companyId, t.snowEventId),
+  check("snow_storm_photos_mime_type_check", sql`${t.mimeType} = 'image/jpeg'`),
+  check("snow_storm_photos_file_size_check", sql`${t.fileSize} > 0`),
+  foreignKey({ name: "snow_storm_photos_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_storm_photos_snow_event_id_fkey", columns: [t.snowEventId], foreignColumns: [snowEvents.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_storm_photos_customer_id_fkey", columns: [t.customerId], foreignColumns: [customers.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_storm_photos_uploaded_by_id_fkey", columns: [t.uploadedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+export type SnowStormPhoto = typeof snowStormPhotos.$inferSelect;
+export type InsertSnowStormPhoto = typeof snowStormPhotos.$inferInsert;
 export const snowEventLog = pgTable("snow_event_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
   snowEventId: varchar("snow_event_id").notNull(), at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),

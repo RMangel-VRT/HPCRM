@@ -144,6 +144,30 @@ export interface RunSheetsEnvelope {
   event: RunEvent; companyPhone: string | null; teams: RunTeam[]; propertyCount: number; progress: RunProgress;
 }
 export interface StormLogEntry { id: string; at: string; userId: string | null; text: string }
+export interface SnowStormPhoto {
+  id: string;
+  companyId: string;
+  snowEventId: string;
+  customerId: string;
+  mimeType: "image/jpeg";
+  fileSize: number;
+  originalFileName: string | null;
+  caption: string | null;
+  takenAt: string;
+  uploadedById: string | null;
+  createdAt: string;
+  url: string;
+  invoiceIssued: boolean;
+}
+export const SNOW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+export const SNOW_PHOTO_CAPTION_MAX = 240;
+
+export function formatSnowPhotoFileName(originalFileName: string | null | undefined): string | null {
+  const trimmed = originalFileName?.trim();
+  if (!trimmed) return null;
+  return /\.jpe?g$/i.test(trimmed) ? trimmed : `${trimmed} \u2192 JPG`;
+}
+
 export interface RunningResponse { event: RunEvent | null; sheets: RunSheetsEnvelope | null; readiness: SnowPlanReadiness | null }
 
 export type RunStopAction =
@@ -158,6 +182,8 @@ export const runSheetsKey = (companyId: string | null | undefined, eventId: stri
   ["/api/snow-events", eventId ?? null, "run-sheets", companyId ?? null] as const;
 export const stormLogKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>
   ["/api/snow-events", eventId ?? null, "log", companyId ?? null] as const;
+export const stormPhotosKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>
+  ["/api/snow-events", eventId ?? null, "photos", companyId ?? null] as const;
 export const stormEventKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>
   ["/api/snow-events", eventId ?? null, "event", companyId ?? null] as const;
 export const stormImpactsKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>

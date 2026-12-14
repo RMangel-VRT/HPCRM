@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import {
   campaignItems,
   invoiceEvents,
@@ -7,6 +7,7 @@ import {
   invoicePhotos,
   invoices,
   snowBillingLines,
+  snowStormPhotos,
   ticketPhotos,
   ticketWorkLines,
   type InvoicePhoto,
@@ -114,34 +115,36 @@ async function defaultReadCampaignItemPhotoBytes(storageKey: string): Promise<Bu
   }
 }
 
-async function snowStormPhotosTableExists(tx: Reader): Promise<boolean> {
-  const res = await tx.execute(sql`SELECT to_regclass('public.snow_storm_photos') AS reg`);
-  const row = (res.rows as Array<{ reg?: string | null }>)[0];
-  return Boolean(row?.reg);
-}
-
 async function defaultListSnowStormPhotos(
   tx: Reader,
   companyId: string,
   pairs: Array<{ snowEventId: string; customerId: string }>,
 ): Promise<SnowStormPhotoRecord[]> {
-  if (!pairs.length || !(await snowStormPhotosTableExists(tx))) return [];
+  if (!pairs.length) return [];
   const results: SnowStormPhotoRecord[] = [];
   for (const { snowEventId, customerId } of pairs) {
-    const res = await tx.execute(sql`
-      SELECT id, storage_path, taken_at
-      FROM snow_storm_photos
-      WHERE company_id = ${companyId}
-        AND snow_event_id = ${snowEventId}
-        AND customer_id = ${customerId}
-      ORDER BY created_at ASC, id ASC
-    `);
-    for (const r of res.rows as Array<{ id: string; storage_path: string; taken_at?: string | Date | null }>) {
+    const rows = await tx
+      .select({
+        id: snowStormPhotos.id,
+        storageObjectPath: snowStormPhotos.storageObjectPath,
+        takenAt: snowStormPhotos.takenAt,
+        caption: snowStormPhotos.caption,
+      })
+      .from(snowStormPhotos)
+      .where(
+        and(
+          eq(snowStormPhotos.companyId, companyId),
+          eq(snowStormPhotos.snowEventId, snowEventId),
+          eq(snowStormPhotos.customerId, customerId),
+        ),
+      )
+      .orderBy(asc(snowStormPhotos.createdAt), asc(snowStormPhotos.id));
+    for (const r of rows) {
       results.push({
         id: r.id,
-        storagePath: r.storage_path,
-        takenAt: r.taken_at ? new Date(r.taken_at) : null,
-        label: "Storm photo",
+        storagePath: r.storageObjectPath,
+        takenAt: r.takenAt ?? null,
+        label: r.caption || "Storm photo",
       });
     }
   }
@@ -153,20 +156,22 @@ async function defaultReadSnowStormPhoto(
   companyId: string,
   photoId: string,
 ): Promise<SnowStormPhotoRecord | null> {
-  if (!(await snowStormPhotosTableExists(tx))) return null;
-  const res = await tx.execute(sql`
-    SELECT id, storage_path, taken_at
-    FROM snow_storm_photos
-    WHERE company_id = ${companyId} AND id = ${photoId}
-    LIMIT 1
-  `);
-  const r = (res.rows as Array<{ id: string; storage_path: string; taken_at?: string | Date | null }>)[0];
+  const [r] = await tx
+    .select({
+      id: snowStormPhotos.id,
+      storageObjectPath: snowStormPhotos.storageObjectPath,
+      takenAt: snowStormPhotos.takenAt,
+      caption: snowStormPhotos.caption,
+    })
+    .from(snowStormPhotos)
+    .where(and(eq(snowStormPhotos.companyId, companyId), eq(snowStormPhotos.id, photoId)))
+    .limit(1);
   if (!r) return null;
   return {
     id: r.id,
-    storagePath: r.storage_path,
-    takenAt: r.taken_at ? new Date(r.taken_at) : null,
-    label: "Storm photo",
+    storagePath: r.storageObjectPath,
+    takenAt: r.takenAt ?? null,
+    label: r.caption || "Storm photo",
   };
 }
 
@@ -398,7 +403,7 @@ export async function readInvoicePhotoImage(
     if (!sp) return null;
     try {
       const file = await new ObjectStorageService().getObjectEntityFile(sp.storagePath, {
-        allowInvoicePhoto: true,
+        allowSnowPhoto: true,
       });
       raw = (await file.download())[0] as Buffer;
     } catch (err) {

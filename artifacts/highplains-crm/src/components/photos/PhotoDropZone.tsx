@@ -13,8 +13,12 @@ export interface PhotoDropZoneProps {
    * Throw an Error whose message is the user-facing server error if refused.
    */
   onUploadFile: (file: File, onProgress: (percent: number) => void) => Promise<void>;
-  /** Optional custom helper hint below the prompt. */
+  /** Optional custom helper hint below/beside the prompt. */
   hint?: string;
+  /** Layout density: default (full drop box), compact (single-line bar), or inline (small pill target). */
+  variant?: "default" | "compact" | "inline";
+  /** Optional override for the prompt text in compact/inline variants. */
+  label?: string;
   className?: string;
   testId?: string;
 }
@@ -43,6 +47,8 @@ export function PhotoDropZone({
   disabled = false,
   onUploadFile,
   hint,
+  variant = "default",
+  label,
   className,
   testId = "photo-drop-zone",
 }: PhotoDropZoneProps) {
@@ -128,23 +134,49 @@ export function PhotoDropZone({
           }
         }}
         className={cn(
-          "flex w-full flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-4 py-5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+          variant === "inline"
+            ? "inline-flex items-center gap-1.5 rounded-md border border-dashed px-2.5 py-1 text-xs text-muted-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+            : variant === "compact"
+              ? "flex w-full items-center gap-2 rounded-md border border-dashed px-3 py-1.5 text-xs text-muted-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-60"
+              : "flex w-full flex-col items-center justify-center gap-1 rounded-md border-2 border-dashed px-4 py-5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-60",
           dragOver && !disabled
             ? "border-primary bg-primary/10"
             : "border-muted-foreground/30 bg-muted/20 hover:border-primary/60",
         )}
         data-testid={`${testId}-button`}
       >
-        <ImagePlus aria-hidden className="h-5 w-5 text-muted-foreground" />
-        <span>
-          {t("photos.dropZone.dropHere")}{" "}
-          <strong className="font-semibold text-foreground underline underline-offset-2">
-            {t("photos.dropZone.chooseFile")}
-          </strong>
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {hint ?? t("photos.dropZone.hint")}
-        </span>
+        {variant === "inline" ? (
+          <>
+            <ImagePlus aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span>{label ?? t("photos.dropZone.chooseFile")}</span>
+          </>
+        ) : variant === "compact" ? (
+          <>
+            <ImagePlus aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">
+              {label ?? t("snow.photos.dropShort")}{" "}
+              <strong className="font-semibold text-foreground underline underline-offset-2">
+                {t("photos.dropZone.chooseFile")}
+              </strong>
+            </span>
+            <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
+              {hint ?? t("snow.photos.optionalHint")}
+            </span>
+          </>
+        ) : (
+          <>
+            <ImagePlus aria-hidden className="h-5 w-5 text-muted-foreground" />
+            <span>
+              {t("photos.dropZone.dropHere")}{" "}
+              <strong className="font-semibold text-foreground underline underline-offset-2">
+                {t("photos.dropZone.chooseFile")}
+              </strong>
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {hint ?? t("photos.dropZone.hint")}
+            </span>
+          </>
+        )}
       </button>
 
       {uploads.length > 0 && (

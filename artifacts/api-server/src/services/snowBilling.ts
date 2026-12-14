@@ -5,6 +5,7 @@ import {
   invoiceEvents,
   invoiceLines,
   invoiceNumberSequences,
+  invoicePhotos,
   invoiceQboPushes,
   invoiceSends,
   snowBillingLines,
@@ -13,6 +14,7 @@ import {
   snowRunStops,
   snowStopWork,
   snowTeams,
+  snowStormPhotos,
   snowStormWeather,
   buildAccumulationCheckLineSpec,
   computeLineAmountCents,
@@ -997,6 +999,9 @@ export async function createStormInvoices(
     const dateLabel = formatStormDateLabel(stormDate);
     const weather = await tx.select().from(snowStormWeather).where(and(
       eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id)));
+    const stormPhotos = await tx.select().from(snowStormPhotos).where(and(
+      eq(snowStormPhotos.companyId, companyId), eq(snowStormPhotos.snowEventId, event.id)));
+    const photoByCustomer = new Map(stormPhotos.map(p => [p.customerId, p]));
     const sourceSummary = event.eventName ? `Snow \u00b7 ${event.eventName}` : `Snow \u00b7 ${dateLabel}`;
     const sourceLabel = event.eventName || `Snow \u00b7 ${dateLabel}`;
 
@@ -1108,6 +1113,61 @@ export async function createStormInvoices(
           kind: "snow_sources_added",
           detail: { snowEventId: event.id, billingLineIds: groupLines.map(l => l.id) },
         });
+
+        const stormPhoto = photoByCustomer.get(customer.id);
+        if (stormPhoto) {
+          const [existingLink] = await innerTx
+            .select({ id: invoicePhotos.id })
+            .from(invoicePhotos)
+            .where(and(
+              eq(invoicePhotos.companyId, companyId),
+              eq(invoicePhotos.invoiceId, invoice.id),
+              eq(invoicePhotos.sourceType, "snow_storm_photo"),
+              eq(invoicePhotos.sourceRef, stormPhoto.id),
+            ))
+            .limit(1);
+          if (!existingLink) {
+            await innerTx
+              .update(invoicePhotos)
+              .set({ placement: "pages" })
+              .where(and(
+                eq(invoicePhotos.companyId, companyId),
+                eq(invoicePhotos.invoiceId, invoice.id),
+                eq(invoicePhotos.placement, "memo"),
+              ));
+            const [lastPhoto] = await innerTx
+              .select({ order: sql<number>`coalesce(max(${invoicePhotos.sortOrder}), -1)` })
+              .from(invoicePhotos)
+              .where(and(eq(invoicePhotos.companyId, companyId), eq(invoicePhotos.invoiceId, invoice.id)));
+            const [insertedPhoto] = await innerTx
+              .insert(invoicePhotos)
+              .values({
+                companyId,
+                invoiceId: invoice.id,
+                sourceType: "snow_storm_photo",
+                sourceRef: stormPhoto.id,
+                placement: "memo",
+                caption: stormPhoto.caption,
+                sortOrder: (lastPhoto?.order ?? -1) + 1,
+                takenAt: stormPhoto.takenAt,
+                addedById: userId,
+              })
+              .returning();
+            await innerTx.insert(invoiceEvents).values({
+              companyId,
+              invoiceId: invoice.id,
+              revision: invoice.revision,
+              actorId: userId,
+              kind: "photo_attached",
+              detail: {
+                photoId: insertedPhoto.id,
+                sourceType: "snow_storm_photo",
+                sourceRef: stormPhoto.id,
+                placement: "memo",
+              },
+            });
+          }
+        }
       }, tx);
 
       invoiceIds.push(invoiceId);

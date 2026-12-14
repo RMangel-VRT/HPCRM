@@ -173,6 +173,11 @@ import type {
   SnowStorm,
   SnowStormInput,
   SnowStormLogEntry,
+  SnowStormPhoto,
+  SnowStormPhotoPatchInput,
+  SnowStormPhotoRegisterInput,
+  SnowStormPhotoUploadUrlInput,
+  SnowStormPhotoUploadUrlResult,
   SnowStormWeather,
   SnowStormWeatherRefreshStatus,
   SnowStormWeatherUpdate,
@@ -1849,6 +1854,513 @@ export const useCreateSnowStormInvoices = <
   TContext
 > => {
   return useMutation(getCreateSnowStormInvoicesMutationOptions(options));
+};
+
+export const getListSnowStormPhotosUrl = (id: string) => {
+  return `/api/snow-events/${id}/photos`;
+};
+
+export const listSnowStormPhotos = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SnowStormPhoto[]> => {
+  return customFetch<SnowStormPhoto[]>(getListSnowStormPhotosUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getListSnowStormPhotosQueryKey = (id: string) => {
+  return [`/api/snow-events/${id}/photos`] as const;
+};
+
+export const getListSnowStormPhotosQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSnowStormPhotos>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSnowStormPhotos>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListSnowStormPhotosQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSnowStormPhotos>>
+  > = ({ signal }) => listSnowStormPhotos(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSnowStormPhotos>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSnowStormPhotosQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSnowStormPhotos>>
+>;
+export type ListSnowStormPhotosQueryError = ErrorType<unknown>;
+
+export function useListSnowStormPhotos<
+  TData = Awaited<ReturnType<typeof listSnowStormPhotos>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSnowStormPhotos>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSnowStormPhotosQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getRegisterSnowStormPhotoUrl = (id: string) => {
+  return `/api/snow-events/${id}/photos`;
+};
+
+export const registerSnowStormPhoto = async (
+  id: string,
+  snowStormPhotoRegisterInput: SnowStormPhotoRegisterInput,
+  options?: RequestInit,
+): Promise<SnowStormPhoto> => {
+  return customFetch<SnowStormPhoto>(getRegisterSnowStormPhotoUrl(id), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowStormPhotoRegisterInput),
+  });
+};
+
+export const getRegisterSnowStormPhotoMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof registerSnowStormPhoto>>,
+    TError,
+    { id: string; data: BodyType<SnowStormPhotoRegisterInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof registerSnowStormPhoto>>,
+  TError,
+  { id: string; data: BodyType<SnowStormPhotoRegisterInput> },
+  TContext
+> => {
+  const mutationKey = ["registerSnowStormPhoto"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof registerSnowStormPhoto>>,
+    { id: string; data: BodyType<SnowStormPhotoRegisterInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return registerSnowStormPhoto(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RegisterSnowStormPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof registerSnowStormPhoto>>
+>;
+export type RegisterSnowStormPhotoMutationBody =
+  BodyType<SnowStormPhotoRegisterInput>;
+export type RegisterSnowStormPhotoMutationError = ErrorType<void>;
+
+export const useRegisterSnowStormPhoto = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof registerSnowStormPhoto>>,
+    TError,
+    { id: string; data: BodyType<SnowStormPhotoRegisterInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof registerSnowStormPhoto>>,
+  TError,
+  { id: string; data: BodyType<SnowStormPhotoRegisterInput> },
+  TContext
+> => {
+  return useMutation(getRegisterSnowStormPhotoMutationOptions(options));
+};
+
+export const getCreateSnowStormPhotoUploadUrlUrl = (id: string) => {
+  return `/api/snow-events/${id}/photos/upload-url`;
+};
+
+export const createSnowStormPhotoUploadUrl = async (
+  id: string,
+  snowStormPhotoUploadUrlInput: SnowStormPhotoUploadUrlInput,
+  options?: RequestInit,
+): Promise<SnowStormPhotoUploadUrlResult> => {
+  return customFetch<SnowStormPhotoUploadUrlResult>(
+    getCreateSnowStormPhotoUploadUrlUrl(id),
+    {
+      ...options,
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(snowStormPhotoUploadUrlInput),
+    },
+  );
+};
+
+export const getCreateSnowStormPhotoUploadUrlMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSnowStormPhotoUploadUrl>>,
+    TError,
+    { id: string; data: BodyType<SnowStormPhotoUploadUrlInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createSnowStormPhotoUploadUrl>>,
+  TError,
+  { id: string; data: BodyType<SnowStormPhotoUploadUrlInput> },
+  TContext
+> => {
+  const mutationKey = ["createSnowStormPhotoUploadUrl"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createSnowStormPhotoUploadUrl>>,
+    { id: string; data: BodyType<SnowStormPhotoUploadUrlInput> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return createSnowStormPhotoUploadUrl(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateSnowStormPhotoUploadUrlMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createSnowStormPhotoUploadUrl>>
+>;
+export type CreateSnowStormPhotoUploadUrlMutationBody =
+  BodyType<SnowStormPhotoUploadUrlInput>;
+export type CreateSnowStormPhotoUploadUrlMutationError = ErrorType<void>;
+
+export const useCreateSnowStormPhotoUploadUrl = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createSnowStormPhotoUploadUrl>>,
+    TError,
+    { id: string; data: BodyType<SnowStormPhotoUploadUrlInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof createSnowStormPhotoUploadUrl>>,
+  TError,
+  { id: string; data: BodyType<SnowStormPhotoUploadUrlInput> },
+  TContext
+> => {
+  return useMutation(getCreateSnowStormPhotoUploadUrlMutationOptions(options));
+};
+
+export const getGetSnowStormPhotoImageUrl = (id: string, photoId: string) => {
+  return `/api/snow-events/${id}/photos/${photoId}`;
+};
+
+export const getSnowStormPhotoImage = async (
+  id: string,
+  photoId: string,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getGetSnowStormPhotoImageUrl(id, photoId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowStormPhotoImageQueryKey = (
+  id: string,
+  photoId: string,
+) => {
+  return [`/api/snow-events/${id}/photos/${photoId}`] as const;
+};
+
+export const getGetSnowStormPhotoImageQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowStormPhotoImage>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  photoId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowStormPhotoImage>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSnowStormPhotoImageQueryKey(id, photoId);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSnowStormPhotoImage>>
+  > = ({ signal }) =>
+    getSnowStormPhotoImage(id, photoId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!(id && photoId),
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowStormPhotoImage>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowStormPhotoImageQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowStormPhotoImage>>
+>;
+export type GetSnowStormPhotoImageQueryError = ErrorType<void>;
+
+export function useGetSnowStormPhotoImage<
+  TData = Awaited<ReturnType<typeof getSnowStormPhotoImage>>,
+  TError = ErrorType<void>,
+>(
+  id: string,
+  photoId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowStormPhotoImage>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowStormPhotoImageQueryOptions(
+    id,
+    photoId,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getUpdateSnowStormPhotoCaptionUrl = (
+  id: string,
+  photoId: string,
+) => {
+  return `/api/snow-events/${id}/photos/${photoId}`;
+};
+
+export const updateSnowStormPhotoCaption = async (
+  id: string,
+  photoId: string,
+  snowStormPhotoPatchInput: SnowStormPhotoPatchInput,
+  options?: RequestInit,
+): Promise<SnowStormPhoto> => {
+  return customFetch<SnowStormPhoto>(
+    getUpdateSnowStormPhotoCaptionUrl(id, photoId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(snowStormPhotoPatchInput),
+    },
+  );
+};
+
+export const getUpdateSnowStormPhotoCaptionMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormPhotoCaption>>,
+    TError,
+    { id: string; photoId: string; data: BodyType<SnowStormPhotoPatchInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowStormPhotoCaption>>,
+  TError,
+  { id: string; photoId: string; data: BodyType<SnowStormPhotoPatchInput> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowStormPhotoCaption"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowStormPhotoCaption>>,
+    { id: string; photoId: string; data: BodyType<SnowStormPhotoPatchInput> }
+  > = (props) => {
+    const { id, photoId, data } = props ?? {};
+
+    return updateSnowStormPhotoCaption(id, photoId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowStormPhotoCaptionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowStormPhotoCaption>>
+>;
+export type UpdateSnowStormPhotoCaptionMutationBody =
+  BodyType<SnowStormPhotoPatchInput>;
+export type UpdateSnowStormPhotoCaptionMutationError = ErrorType<void>;
+
+export const useUpdateSnowStormPhotoCaption = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormPhotoCaption>>,
+    TError,
+    { id: string; photoId: string; data: BodyType<SnowStormPhotoPatchInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowStormPhotoCaption>>,
+  TError,
+  { id: string; photoId: string; data: BodyType<SnowStormPhotoPatchInput> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowStormPhotoCaptionMutationOptions(options));
+};
+
+export const getDeleteSnowStormPhotoUrl = (id: string, photoId: string) => {
+  return `/api/snow-events/${id}/photos/${photoId}`;
+};
+
+export const deleteSnowStormPhoto = async (
+  id: string,
+  photoId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getDeleteSnowStormPhotoUrl(id, photoId), {
+    ...options,
+    method: "DELETE",
+  });
+};
+
+export const getDeleteSnowStormPhotoMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowStormPhoto>>,
+    TError,
+    { id: string; photoId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteSnowStormPhoto>>,
+  TError,
+  { id: string; photoId: string },
+  TContext
+> => {
+  const mutationKey = ["deleteSnowStormPhoto"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteSnowStormPhoto>>,
+    { id: string; photoId: string }
+  > = (props) => {
+    const { id, photoId } = props ?? {};
+
+    return deleteSnowStormPhoto(id, photoId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteSnowStormPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteSnowStormPhoto>>
+>;
+
+export type DeleteSnowStormPhotoMutationError = ErrorType<void>;
+
+export const useDeleteSnowStormPhoto = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteSnowStormPhoto>>,
+    TError,
+    { id: string; photoId: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof deleteSnowStormPhoto>>,
+  TError,
+  { id: string; photoId: string },
+  TContext
+> => {
+  return useMutation(getDeleteSnowStormPhotoMutationOptions(options));
 };
 
 export const getGetSnowBillingSettingsUrl = () => {

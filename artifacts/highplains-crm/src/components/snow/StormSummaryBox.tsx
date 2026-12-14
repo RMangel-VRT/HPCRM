@@ -4,18 +4,22 @@ import type { SnowStormWeather } from "@workspace/api-client-react";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { formatSnowPhotoFileName, type SnowStormPhoto } from "@/lib/snowRun";
 
 function formatInchesClean(n: number): string {
   const rounded = Math.round(n * 10) / 10;
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, "");
 }
 
-export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onSave }: {
+export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onSave, photo, showPhotoPreview, onChangePhoto }: {
   weather?: SnowStormWeather;
   customerId: string;
   busy: boolean;
   weatherRunning?: boolean;
   onSave: (customerId: string, input: { summaryText?: string; resetToGenerated?: boolean }) => void;
+  photo?: SnowStormPhoto | null;
+  showPhotoPreview?: boolean;
+  onChangePhoto?: () => void;
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState(weather?.summaryText ?? "");
@@ -103,5 +107,59 @@ export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onS
       hourlyMiles: weather?.obsDistanceMi ?? "—",
       snowfall: snowfallDetail,
     })}</p>
+    {showPhotoPreview && (
+      photo ? (
+        <div
+          className="pt-2 border-t flex items-center gap-2.5"
+          data-testid={`summary-photo-preview-${customerId}`}
+        >
+          <img
+            src={photo.url}
+            alt={photo.caption || t("snow.photos.title")}
+            className="h-14 w-20 shrink-0 rounded border object-cover"
+            data-testid={`summary-photo-thumb-${customerId}`}
+          />
+          <div className="min-w-0 flex-1 text-xs space-y-0.5">
+            {photo.caption && (
+              <div className="text-foreground break-words" data-testid={`summary-photo-caption-${customerId}`}>
+                {photo.caption}
+              </div>
+            )}
+            {formatSnowPhotoFileName(photo.originalFileName) && (
+              <div className="truncate text-[11px] text-muted-foreground" data-testid={`summary-photo-filename-${customerId}`}>
+                {formatSnowPhotoFileName(photo.originalFileName)}
+              </div>
+            )}
+            {onChangePhoto && !photo.invoiceIssued && (
+              <button
+                type="button"
+                className="font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                onClick={onChangePhoto}
+                data-testid={`button-change-storm-photo-${customerId}`}
+              >
+                {t("snow.photos.change")}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="pt-1 text-xs text-muted-foreground" data-testid={`summary-no-photo-${customerId}`}>
+          {t("snow.photos.noPhotoPrefix")}{" "}
+          {onChangePhoto ? (
+            <button
+              type="button"
+              className="underline hover:text-foreground"
+              onClick={onChangePhoto}
+              data-testid={`button-add-storm-photo-${customerId}`}
+            >
+              {t("snow.photos.addOnStep2")}
+            </button>
+          ) : (
+            t("snow.photos.addOnStep2")
+          )}{" "}
+          {t("snow.photos.optionalSuffix")}
+        </p>
+      )
+    )}
   </section>;
 }

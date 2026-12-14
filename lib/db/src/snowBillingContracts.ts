@@ -55,3 +55,23 @@ export const snowEventDatesPatchInput = z.object({
   v => Date.parse(v.eventEndDateTime) > Date.parse(v.eventStartDateTime),
   { message: "End time must be after start time", path: ["eventEndDateTime"] },
 );
+
+export const SNOW_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+export const SNOW_PHOTO_CAPTION_MAX = 240;
+
+export const snowPhotoUploadUrlInput = z.object({
+  customerId: z.string().trim().min(1),
+  contentType: z.string().trim().min(1).max(200).default("application/octet-stream"),
+  size: z.number().int().min(1).max(SNOW_PHOTO_MAX_BYTES),
+  originalFileName: z.string().trim().min(1).max(300).optional(),
+}).strict();
+
+export const snowPhotoRegisterInput = z.object({
+  uploadToken: z.string().trim().min(1).max(4096),
+  originalFileName: z.string().trim().min(1).max(300).optional(),
+  caption: z.string().trim().max(SNOW_PHOTO_CAPTION_MAX).nullable().optional(),
+}).strict();
+
+export const snowPhotoPatchInput = z.object({
+  caption: z.string().trim().max(SNOW_PHOTO_CAPTION_MAX).nullable(),
+}).strict();

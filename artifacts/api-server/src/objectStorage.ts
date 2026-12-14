@@ -161,7 +161,7 @@ export class ObjectStorageService {
     return { uploadUrl, storagePath };
   }
 
-  async getObjectEntityFile(objectPath: string, options?: { allowEstimatePhoto?: boolean; allowInvoicePhoto?: boolean; allowIssuedEstimatePdf?: boolean; allowIssuedInvoicePdf?: boolean; allowStatementPdf?: boolean }): Promise<File> {
+  async getObjectEntityFile(objectPath: string, options?: { allowEstimatePhoto?: boolean; allowInvoicePhoto?: boolean; allowSnowPhoto?: boolean; allowIssuedEstimatePdf?: boolean; allowIssuedInvoicePdf?: boolean; allowStatementPdf?: boolean }): Promise<File> {
     if (!objectPath.startsWith("/objects/")) {
       throw new ObjectNotFoundError();
     }
@@ -172,10 +172,11 @@ export class ObjectStorageService {
     }
 
     const entityId = parts.slice(1).join("/");
-    // Estimate and invoice uploads have dedicated, row-scoped readers.
+    // Estimate, invoice, and snow photo uploads have dedicated, row-scoped readers.
     // Legacy registration and generic object routes cannot claim these paths.
     if (isEstimatePhotoObject(objectPath) && !options?.allowEstimatePhoto) throw new ObjectNotFoundError();
     if (isInvoicePhotoObject(objectPath) && !options?.allowInvoicePhoto) throw new ObjectNotFoundError();
+    if (isSnowPhotoObject(objectPath) && !options?.allowSnowPhoto) throw new ObjectNotFoundError();
     if (entityId.startsWith(ESTIMATE_ISSUED_PDF_PREFIX) && !options?.allowIssuedEstimatePdf) throw new ObjectNotFoundError();
     if (entityId.startsWith(INVOICE_ISSUED_PDF_PREFIX) && !options?.allowIssuedInvoicePdf) throw new ObjectNotFoundError();
     if (entityId.startsWith("statements/") && !options?.allowStatementPdf) throw new ObjectNotFoundError();
@@ -274,7 +275,7 @@ export class ObjectStorageService {
   private isReservedEstimatePath(fullGcsPath: string): boolean {
     const directory = process.env.PRIVATE_OBJECT_DIR?.replace(/^\/|\/$/g, "");
     const path = fullGcsPath.replace(/^\//, "");
-    return !!directory && [ESTIMATE_PHOTO_PREFIX, INVOICE_PHOTO_PREFIX, ESTIMATE_ISSUED_PDF_PREFIX, INVOICE_ISSUED_PDF_PREFIX].some(prefix => path.startsWith(`${directory}/${prefix}`));
+    return !!directory && [ESTIMATE_PHOTO_PREFIX, INVOICE_PHOTO_PREFIX, SNOW_PHOTO_PREFIX, ESTIMATE_ISSUED_PDF_PREFIX, INVOICE_ISSUED_PDF_PREFIX].some(prefix => path.startsWith(`${directory}/${prefix}`));
   }
 
   /** Only for newly allocated private paths whose owner is rolling back a write. */
@@ -289,10 +290,12 @@ export class ObjectStorageService {
 
 export const ESTIMATE_PHOTO_PREFIX = "estimate-version-photos/";
 export const INVOICE_PHOTO_PREFIX = "invoice-photos/";
+export const SNOW_PHOTO_PREFIX = "snow-photos/";
 export const ESTIMATE_ISSUED_PDF_PREFIX = "estimate-issued-pdfs/";
 export const INVOICE_ISSUED_PDF_PREFIX = "invoices/";
 export const isEstimatePhotoObject = (path: string) => path.startsWith(`/objects/${ESTIMATE_PHOTO_PREFIX}`);
 export const isInvoicePhotoObject = (path: string) => path.startsWith(`/objects/${INVOICE_PHOTO_PREFIX}`);
+export const isSnowPhotoObject = (path: string) => path.startsWith(`/objects/${SNOW_PHOTO_PREFIX}`);
 
 function parseObjectPath(path: string): {
   bucketName: string;

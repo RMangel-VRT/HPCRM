@@ -9,10 +9,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { MethodChip, teamColor } from "@/components/snow/teamBits";
+import { SnowPropertyPhotoSlot } from "@/components/snow/SnowPropertyPhotoSlot";
 import { apiErrorText, snowJson, type TeamMethod } from "@/lib/snow";
 import {
   OUR_CREW_TEAM_ID, canMoveTo, invalidateStorm, teamKindKey,
-  type RunStop, type RunStopAction, type RunTeam,
+  type RunStop, type RunStopAction, type RunTeam, type SnowStormPhoto,
 } from "@/lib/snowRun";
 
 function fmtNum(n: number | string | null | undefined): string {
@@ -118,9 +119,11 @@ function WorkMethodRow({
 
 function StopCard({
   stop, team, allTeams, canEdit, logMode, onAction, isPending,
+  eventId, companyId, photo, canEditPhotos,
 }: {
   stop: RunStop; team: RunTeam; allTeams: RunTeam[]; canEdit: boolean; logMode: boolean;
   onAction: (stopId: string, body: RunStopAction) => void; isPending: boolean;
+  eventId?: string; companyId: string | null; photo: SnowStormPhoto | null; canEditPhotos: boolean;
 }) {
   const { t } = useTranslation();
   const [iceStr, setIceStr] = useState(stop.iceMeltLbs != null ? fmtNum(stop.iceMeltLbs) : "");
@@ -275,6 +278,16 @@ function StopCard({
               </div>
             )}
           </div>
+          {eventId && (
+            <SnowPropertyPhotoSlot
+              eventId={eventId}
+              customerId={stop.customerId}
+              companyId={companyId}
+              photo={photo}
+              canEdit={canEditPhotos}
+              mode="stop"
+            />
+          )}
         </div>
       )}
     </div>
@@ -282,12 +295,20 @@ function StopCard({
 }
 
 export function StopWorkLanes({
-  companyId, teams, allTeams, canEdit, logMode,
+  eventId, companyId, teams, allTeams, canEdit, canEditPhotos, photos = [], logMode,
 }: {
-  companyId: string | null; teams: RunTeam[]; allTeams: RunTeam[]; canEdit: boolean; logMode: boolean;
+  eventId?: string;
+  companyId: string | null;
+  teams: RunTeam[];
+  allTeams: RunTeam[];
+  canEdit: boolean;
+  canEditPhotos?: boolean;
+  photos?: SnowStormPhoto[];
+  logMode: boolean;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const photoByCustomer = new Map((Array.isArray(photos) ? photos : []).map(p => [p.customerId, p]));
 
   const act = useMutation({
     mutationFn: ({ id, body }: { id: string; body: RunStopAction }) =>
@@ -332,6 +353,10 @@ export function StopWorkLanes({
                   logMode={logMode}
                   isPending={act.isPending}
                   onAction={(id, body) => act.mutate({ id, body })}
+                  eventId={eventId}
+                  companyId={companyId}
+                  photo={photoByCustomer.get(s.customerId) ?? null}
+                  canEditPhotos={canEditPhotos ?? canEdit}
                 />
               ))}
             </div>

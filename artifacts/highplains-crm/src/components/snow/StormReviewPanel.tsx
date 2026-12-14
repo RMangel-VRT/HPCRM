@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { SnowStormWeather } from "@workspace/api-client-react";
 import { StormSummaryBox } from "./StormSummaryBox";
+import { SnowPropertyPhotoSlot } from "./SnowPropertyPhotoSlot";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { useTranslation } from "react-i18next";
@@ -18,9 +19,11 @@ import {
   formatCentsUsd,
   formatQtyClean,
   invalidateStorm,
+  stormPhotosKey,
   type CreateStormInvoicesResult,
   type SnowBillingLine,
   type SnowBillingReview,
+  type SnowStormPhoto,
 } from "@/lib/snowRun";
 import { INVOICES_API } from "@/lib/invoices";
 
@@ -31,6 +34,7 @@ interface StormReviewPanelProps {
   isLoading: boolean;
   isError: boolean;
   canBill: boolean;
+  photos?: SnowStormPhoto[];
   onRetry: () => void;
   onBack: () => void;
   onCreatedInvoices?: () => void;
@@ -286,6 +290,7 @@ export function StormReviewPanel({
   isLoading,
   isError,
   canBill,
+  photos: externalPhotos,
   onRetry,
   onBack,
   onCreatedInvoices,
@@ -379,10 +384,25 @@ export function StormReviewPanel({
     },
     onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
   });
-  const summaryBox = (customerId: string) => <StormSummaryBox customerId={customerId}
+  const photosQ = useQuery<SnowStormPhoto[]>({
+    queryKey: stormPhotosKey(companyId, eventId),
+    queryFn: () => snowJson<SnowStormPhoto[]>("GET", `/api/snow-events/${eventId}/photos`, companyId),
+    enabled: externalPhotos === undefined && canBill && !!companyId,
+  });
+  const safePhotos = Array.isArray(externalPhotos)
+    ? externalPhotos
+    : Array.isArray(photosQ.data)
+      ? photosQ.data
+      : [];
+  const photoByCustomer = new Map(safePhotos.map(p => [p.customerId, p]));
+
+  const summaryBox = (customerId: string, serviced: boolean) => <StormSummaryBox customerId={customerId}
     weather={weatherRows.find(w => w.customerId === customerId)}
     weatherRunning={isWeatherRunning}
     busy={saveSummary.isPending || refreshWeather.isPending}
+    photo={photoByCustomer.get(customerId) ?? null}
+    showPhotoPreview={serviced}
+    onChangePhoto={serviced ? onBack : undefined}
     onSave={(id, input) => saveSummary.mutate({ customerId: id, input })} />;
   const invoiceableIds = new Set([
     ...(review?.customers ?? []).filter(g => g.lines.some(l => l.included && !l.invoiced)).map(g => g.customerId),
@@ -638,7 +658,7 @@ export function StormReviewPanel({
                             {t("snow.review.doneBySummary", { summary: group.teamSummary })}
                           </div>
                         )}
-                        {summaryBox(group.customerId)}
+                        {summaryBox(group.customerId, true)}
                       </td>
                     );
 
@@ -825,7 +845,15 @@ export function StormReviewPanel({
                                 </Badge>
                               )}
                             </label>
-                            {!validReview.customers.some(g => g.customerId === chk.customerId) && summaryBox(chk.customerId)}
+                            <SnowPropertyPhotoSlot
+                              eventId={eventId}
+                              customerId={chk.customerId}
+                              companyId={companyId}
+                              photo={photoByCustomer.get(chk.customerId) ?? null}
+                              canEdit={canBill}
+                              mode="check"
+                            />
+                            {!validReview.customers.some(g => g.customerId === chk.customerId) && summaryBox(chk.customerId, false)}
                           </td>
                           <td className="px-3 py-2">
                             <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">

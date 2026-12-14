@@ -311,6 +311,86 @@ paths:
               schema: { $ref: "#/components/schemas/CreateStormInvoicesResult" }
         "409":
           description: One or more included lines have no rate
+  /snow-events/{id}/photos:
+    parameters: [*stormId]
+    get:
+      operationId: listSnowStormPhotos
+      responses:
+        "200":
+          description: Optional per-property measurement photos for this storm
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SnowStormPhoto" }
+    post:
+      operationId: registerSnowStormPhoto
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowStormPhotoRegisterInput" }
+      responses:
+        "201":
+          description: Normalized JPEG measurement photo saved for the property (replaces existing photo if any)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowStormPhoto" }
+        "409": { description: Property snow invoice is already issued }
+        "415": { description: Unsupported or invalid image file }
+        "422": { description: Customer is not on this storm }
+  /snow-events/{id}/photos/upload-url:
+    parameters: [*stormId]
+    post:
+      operationId: createSnowStormPhotoUploadUrl
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowStormPhotoUploadUrlInput" }
+      responses:
+        "200":
+          description: Session-bound signed upload URL and token
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowStormPhotoUploadUrlResult" }
+        "409": { description: Property snow invoice is already issued }
+        "422": { description: Customer is not on this storm }
+  /snow-events/{id}/photos/{photoId}:
+    parameters:
+      - *stormId
+      - in: path
+        name: photoId
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSnowStormPhotoImage
+      responses:
+        "200":
+          description: Normalized JPEG image bytes
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+        "404": { description: Photo not found }
+    patch:
+      operationId: updateSnowStormPhotoCaption
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowStormPhotoPatchInput" }
+      responses:
+        "200":
+          description: Updated measurement photo caption (and synced draft invoice link)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowStormPhoto" }
+        "409": { description: Property snow invoice is already issued }
+    delete:
+      operationId: deleteSnowStormPhoto
+      responses:
+        "204": { description: Deleted measurement photo (and removed draft invoice link) }
+        "409": { description: Property snow invoice is already issued }
   /snow/billing-settings:
     get:
       operationId: getSnowBillingSettings
@@ -2877,6 +2957,52 @@ components:
         errorCode: { type: [string, "null"], enum: [no_location, weather_failed, null] }
         errorMessage: { type: [string, "null"] }
         fetchedAt: { type: string }
+    SnowStormPhotoUploadUrlInput:
+      type: object
+      additionalProperties: false
+      required: [customerId, contentType, size]
+      properties:
+        customerId: { type: string, minLength: 1 }
+        contentType: { type: string, minLength: 1, maxLength: 200 }
+        size: { type: integer, minimum: 1, maximum: 26214400 }
+        originalFileName: { type: string, minLength: 1, maxLength: 300 }
+    SnowStormPhotoUploadUrlResult:
+      type: object
+      required: [uploadUrl, uploadToken]
+      properties:
+        uploadUrl: { type: string }
+        uploadToken: { type: string }
+    SnowStormPhotoRegisterInput:
+      type: object
+      additionalProperties: false
+      required: [uploadToken]
+      properties:
+        uploadToken: { type: string, minLength: 1, maxLength: 4096 }
+        originalFileName: { type: string, minLength: 1, maxLength: 300 }
+        caption: { type: [string, "null"], maxLength: 240 }
+    SnowStormPhotoPatchInput:
+      type: object
+      additionalProperties: false
+      required: [caption]
+      properties:
+        caption: { type: [string, "null"], maxLength: 240 }
+    SnowStormPhoto:
+      type: object
+      required: [id, companyId, snowEventId, customerId, mimeType, fileSize, takenAt, createdAt, url, invoiceIssued]
+      properties:
+        id: { type: string }
+        companyId: { type: string }
+        snowEventId: { type: string }
+        customerId: { type: string }
+        mimeType: { type: string, enum: [image/jpeg] }
+        fileSize: { type: integer }
+        originalFileName: { type: [string, "null"] }
+        caption: { type: [string, "null"] }
+        takenAt: { type: string }
+        uploadedById: { type: [string, "null"] }
+        createdAt: { type: string }
+        url: { type: string }
+        invoiceIssued: { type: boolean }
     InvoiceTestRecipients:
       type: object
       additionalProperties: false

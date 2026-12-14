@@ -4,6 +4,9 @@ import {
   snowBillingLinePatchInput,
   snowBillingSettingsPatchInput,
   snowEventDatesPatchInput,
+  snowPhotoPatchInput,
+  snowPhotoRegisterInput,
+  snowPhotoUploadUrlInput,
   snowStormWeatherPatchInput,
 } from "@workspace/db";
 import type { UserWithContext } from "../auth";
@@ -15,6 +18,15 @@ import {
   readStormWeatherWithStatus,
   triggerStormWeatherRefreshInBackground,
 } from "../services/snowStormWeather";
+import {
+  deleteSnowStormPhoto,
+  listSnowStormPhotos,
+  patchSnowStormPhotoCaption,
+  readSnowStormPhotoImage,
+  registerSnowStormPhoto,
+  startSnowStormPhotoUpload,
+  type SnowStormPhotoDeps,
+} from "../services/snowStormPhotos";
 import {
   addStormBillingLine,
   createStormInvoices,
@@ -71,7 +83,22 @@ const snowSettingsAdminGate: RequestHandler = (req, res, next) => {
   next();
 };
 
-export function registerSnowBillingRoutes(app: Express): void {
+export const snowPhotoGate: RequestHandler = (req, res, next) => {
+  if (!req.isAuthenticated?.()) { res.status(401).send("Not authenticated"); return; }
+  const user = req.user as UserWithContext;
+  const role = accessRole(user.activeRole);
+  if (!user.activeCompanyId || (!["admin", "office"].includes(role) && !canSeeBilling(user))) {
+    res.status(403).send("Insufficient permissions"); return;
+  }
+  const expected = req.get("X-Company-Id");
+  if (expected && expected !== user.activeCompanyId) {
+    res.status(409).json({ message: "Active company changed. Reload and try again." }); return;
+  }
+  res.setHeader("Cache-Control", "private, no-store");
+  next();
+};
+
+export function registerSnowBillingRoutes(app: Express, photoDeps?: SnowStormPhotoDeps): void {
   app.get("/api/snow/billing-settings", snowSettingsReadGate, snowAction(async (_req, res, companyId) => {
     res.json(await readSnowBillingSettings(companyId));
   }));
@@ -154,5 +181,55 @@ export function registerSnowBillingRoutes(app: Express): void {
 
   app.get("/api/snow-events/:id/invoices", snowBillingGate, snowAction(async (req, res, companyId) => {
     res.json(await readStormSendList(companyId, String(req.params.id)));
+  }));
+
+  // ── SB5: Optional measurement photo per property ───────────────────────────
+  app.get("/api/snow-events/:id/photos", snowPhotoGate, snowAction(async (req, res, companyId) => {
+    res.json(await listSnowStormPhotos(companyId, String(req.params.id)));
+  }));
+
+  app.post("/api/snow-events/:id/photos/upload-url", snowPhotoGate, snowAction(async (req, res, companyId) => {
+    const user = req.user as UserWithContext;
+    const input = snowPhotoUploadUrlInput.parse(req.body);
+    res.json(await startSnowStormPhotoUpload(
+      { companyId, eventId: String(req.params.id), userId: user.id, sessionId: req.sessionID },
+      input,
+      photoDeps,
+    ));
+  }));
+
+  app.post("/api/snow-events/:id/photos", snowPhotoGate, snowAction(async (req, res, companyId) => {
+    const user = req.user as UserWithContext;
+    const input = snowPhotoRegisterInput.parse(req.body);
+    res.status(201).json(await registerSnowStormPhoto(
+      { companyId, eventId: String(req.params.id), userId: user.id, sessionId: req.sessionID },
+      input,
+      photoDeps,
+    ));
+  }));
+
+  app.patch("/api/snow-events/:id/photos/:photoId", snowPhotoGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    const input = snowPhotoPatchInput.parse(req.body);
+    res.json(await patchSnowStormPhotoCaption(companyId, String(req.params.id), String(req.params.photoId), userId, input));
+  }));
+
+  app.delete("/api/snow-events/:id/photos/:photoId", snowPhotoGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    await deleteSnowStormPhoto(companyId, String(req.params.id), String(req.params.photoId), userId, photoDeps);
+    res.sendStatus(204);
+  }));
+
+  app.get("/api/snow-events/:id/photos/:photoId", snowPhotoGate, snowAction(async (req, res, companyId) => {
+    if (req.query.company !== undefined && req.query.company !== companyId) {
+      res.status(404).json({ message: "Measurement photo not found" });
+      return;
+    }
+    const image = await readSnowStormPhotoImage(companyId, String(req.params.id), String(req.params.photoId), photoDeps);
+    res
+      .set("X-Content-Type-Options", "nosniff")
+      .set("Cache-Control", "private, max-age=300")
+      .type(image.contentType)
+      .send(image.bytes);
   }));
 }

@@ -87,6 +87,83 @@ export interface SnowStormWeather {
   fetchedAt: string;
 }
 
+export interface SnowStormPhotoUploadUrlInput {
+  /** @minLength 1 */
+  customerId: string;
+  /**
+   * @minLength 1
+   * @maxLength 200
+   */
+  contentType: string;
+  /**
+   * @minimum 1
+   * @maximum 26214400
+   */
+  size: number;
+  /**
+   * @minLength 1
+   * @maxLength 300
+   */
+  originalFileName?: string;
+}
+
+export interface SnowStormPhotoUploadUrlResult {
+  uploadUrl: string;
+  uploadToken: string;
+}
+
+export interface SnowStormPhotoRegisterInput {
+  /**
+   * @minLength 1
+   * @maxLength 4096
+   */
+  uploadToken: string;
+  /**
+   * @minLength 1
+   * @maxLength 300
+   */
+  originalFileName?: string;
+  /**
+   * @maxLength 240
+   * @nullable
+   */
+  caption?: string | null;
+}
+
+export interface SnowStormPhotoPatchInput {
+  /**
+   * @maxLength 240
+   * @nullable
+   */
+  caption: string | null;
+}
+
+export type SnowStormPhotoMimeType =
+  (typeof SnowStormPhotoMimeType)[keyof typeof SnowStormPhotoMimeType];
+
+export const SnowStormPhotoMimeType = {
+  "image/jpeg": "image/jpeg",
+} as const;
+
+export interface SnowStormPhoto {
+  id: string;
+  companyId: string;
+  snowEventId: string;
+  customerId: string;
+  mimeType: SnowStormPhotoMimeType;
+  fileSize: number;
+  /** @nullable */
+  originalFileName?: string | null;
+  /** @nullable */
+  caption?: string | null;
+  takenAt: string;
+  /** @nullable */
+  uploadedById?: string | null;
+  createdAt: string;
+  url: string;
+  invoiceIssued: boolean;
+}
+
 export interface InvoiceTestRecipients {
   /**
    * @minItems 1
