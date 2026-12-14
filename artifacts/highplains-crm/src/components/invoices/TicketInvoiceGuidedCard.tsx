@@ -6,6 +6,7 @@ import {
   Check,
   ExternalLink,
   Eye,
+  ImagePlus,
   Mail,
   Plus,
   RefreshCw,
@@ -58,13 +59,16 @@ import { invalidateInvoiceSources } from "@/lib/invoiceSources";
 import { InvoiceDetailsCard } from "./InvoiceDetailsCard";
 import { InvoiceLineEditor } from "./InvoiceLineEditor";
 import { InvoiceTotalsCard } from "./InvoiceTotalsCard";
+import { InvoiceAvailablePhotosDialog } from "./InvoicePhotosCard";
 import { ReadinessCard } from "./InvoiceSideRail";
 import { PushDialog, PushErrorBanner } from "./InvoiceQbo";
 import { EstimateMismatchBanner } from "./InvoiceSourceJob";
 import { parseTestRecipients, sameList, validEmail } from "./monthlySend/sendModel";
 import {
   INVOICE_MARK_SENT_METHODS,
+  type InvoiceAvailablePhotoDto,
   type InvoiceMarkSentMethod,
+  type InvoicePhotosResponseDto,
   type InvoiceSendPreviewDto,
   type PatchInvoiceInput,
 } from "@shared/schema";
@@ -149,7 +153,43 @@ function TicketInvoiceGuidedCardBody({
   const base = `${INVOICES_API}/${encodeURIComponent(invoiceId)}`;
 
   const [pushOpen, setPushOpen] = useState(false);
+  const [photoPickerOpen, setPhotoPickerOpen] = useState(false);
+  const [attachingPhotos, setAttachingPhotos] = useState(false);
   const [markSentOpen, setMarkSentOpen] = useState(false);
+
+  const photosKey = invoiceKeys.photos(companyId, userId, invoiceId);
+  const photosQuery = useQuery<InvoicePhotosResponseDto>({
+    queryKey: photosKey,
+    queryFn: ({ signal }) => invoiceGet<InvoicePhotosResponseDto>(`${base}/photos`, companyId, signal),
+    enabled: !!invoice && invoice.status === "draft",
+    staleTime: 10_000,
+  });
+  const availablePhotos = photosQuery.data?.available ?? [];
+  const attachedPhotoCount = photosQuery.data?.photos?.length ?? 0;
+
+  async function handleAttachJobPhotos(items: InvoiceAvailablePhotoDto[]) {
+    const captured = companyId;
+    setAttachingPhotos(true);
+    try {
+      let latest: InvoicePhotosResponseDto | null = null;
+      for (const item of items) {
+        latest = await invoiceSend<InvoicePhotosResponseDto>("POST", `${base}/photos/attach`, captured, {
+          sourceType: item.sourceType,
+          sourceRef: item.sourceRef,
+        });
+      }
+      if (latest && sameCompany(captured)) {
+        queryClient.setQueryData(photosKey, latest);
+        void queryClient.invalidateQueries({ queryKey: invoiceKeys.events(captured, userId, invoiceId) });
+      }
+    } catch (err) {
+      if (sameCompany(captured)) {
+        toast({ title: invoiceErrorMessage(err, t, invoice?.invoicePrefix), variant: "destructive" });
+      }
+    } finally {
+      if (sameCompany(captured)) setAttachingPhotos(false);
+    }
+  }
   const [markSentMethod, setMarkSentMethod] = useState<InvoiceMarkSentMethod>("ariba_or_portal");
   const [markSentNote, setMarkSentNote] = useState("");
   const [markingSent, setMarkingSent] = useState(false);
@@ -509,6 +549,29 @@ function TicketInvoiceGuidedCardBody({
               </div>
               <aside className="space-y-3">
                 <ReadinessCard invoice={invoice} />
+                {(availablePhotos.length > 0 || attachedPhotoCount > 0) && (
+                  <div className="space-y-1.5 rounded-md border bg-muted/20 p-2.5 text-xs" data-testid="guided-invoice-photos-box">
+                    {attachedPhotoCount > 0 && (
+                      <p className="text-muted-foreground" data-testid="text-guided-photos-count">
+                        {t("ticketInvoice.photosAttachedCount", { count: attachedPhotoCount })}
+                      </p>
+                    )}
+                    {availablePhotos.length > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="w-full"
+                        disabled={attachingPhotos}
+                        onClick={() => setPhotoPickerOpen(true)}
+                        data-testid="button-guided-add-job-photos"
+                      >
+                        <ImagePlus className="mr-1.5 h-3.5 w-3.5" />
+                        {t("ticketInvoice.addPhotosFromJob", { count: availablePhotos.length })}
+                      </Button>
+                    )}
+                  </div>
+                )}
                 <Button
                   className="w-full"
                   disabled={!canPush}
@@ -735,15 +798,25 @@ function TicketInvoiceGuidedCardBody({
 
       {/* Push dialog (reused from Invoice Center) */}
       {editable && (
-        <PushDialog
-          canConfirm={pushReady && busy === 0}
-          open={pushOpen}
-          onOpenChange={setPushOpen}
-          invoice={invoice}
-          onPush={async (acknowledgeWarnings) =>
-            !!(await runRef.current("POST", `${base}/push`, { acknowledgeWarnings }, { refetchOnError: true }))
-          }
-        />
+        <>
+          <InvoiceAvailablePhotosDialog
+            open={photoPickerOpen}
+            onOpenChange={setPhotoPickerOpen}
+            available={availablePhotos}
+            isStorm={false}
+            attaching={attachingPhotos}
+            onAttach={handleAttachJobPhotos}
+          />
+          <PushDialog
+            canConfirm={pushReady && busy === 0}
+            open={pushOpen}
+            onOpenChange={setPushOpen}
+            invoice={invoice}
+            onPush={async (acknowledgeWarnings) =>
+              !!(await runRef.current("POST", `${base}/push`, { acknowledgeWarnings }, { refetchOnError: true }))
+            }
+          />
+        </>
       )}
 
       {/* Email preview sheet */}

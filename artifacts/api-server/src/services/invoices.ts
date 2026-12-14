@@ -1,5 +1,5 @@
 import { and, asc, eq, sql, inArray } from "drizzle-orm";
-import { invoices, invoiceLines, invoiceNumberSequences, invoiceEvents, invoiceSends, customers, users, type Invoice } from "@workspace/db";
+import { invoices, invoiceLines, invoicePhotos, invoiceNumberSequences, invoiceEvents, invoiceSends, customers, users, type Invoice } from "@workspace/db";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
   reorderInvoiceLinesSchema, cancelInvoiceSchema, categoryAllowedOnPrefix, type CreateInvoiceInput, type PatchInvoiceInput,
   type CreateInvoiceLineInput, type PatchInvoiceLineInput, isInvoiceCatalogLineBody, parseCreateInvoiceCatalogLine,
@@ -399,6 +399,14 @@ export async function reviseInvoice(companyId: string, userId: string, id: strin
       const { id: oldId, createdAt: _c, updatedAt: _u, ...fields } = line;
       const [added] = await tx.insert(invoiceLines).values({ ...fields, invoiceId: draft.id, live: true }).returning();
       lineIds[oldId] = added.id;
+    }
+    // IC18: copy photo links onto the new revision draft (one source of truth; no object duplication).
+    const originalPhotos = await tx.select().from(invoicePhotos)
+      .where(and(eq(invoicePhotos.companyId, companyId), eq(invoicePhotos.invoiceId, old.id)))
+      .orderBy(asc(invoicePhotos.sortOrder), asc(invoicePhotos.createdAt), asc(invoicePhotos.id));
+    for (const photo of originalPhotos) {
+      const { id: _pid, createdAt: _pc, ...photoFields } = photo;
+      await tx.insert(invoicePhotos).values({ ...photoFields, invoiceId: draft.id });
     }
     // Preserve source-owner snapshots/acknowledgements used by IC7/IC8 readers.
     const provenance = await tx.select().from(invoiceEvents).where(and(eq(invoiceEvents.companyId, companyId),

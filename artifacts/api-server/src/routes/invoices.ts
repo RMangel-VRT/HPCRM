@@ -5,6 +5,7 @@ import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patch
    reorderInvoiceLinesSchema, cancelInvoiceSchema, isInvoiceCatalogLineBody, replaceInvoiceLineSchema, invoiceListQuerySchema, invoiceIdSchema, pushInvoiceSchema, voidInvoiceSchema } from "@workspace/db/invoice-contracts";
 import { readSnowBillingSettings } from "../services/snowBilling";
 import type { UserWithContext } from "../auth";
+import { db } from "../db";
 import { invoiceAccess } from "../lib/invoiceAccess";
 import { logger } from "../lib/logger";
 import { InvoiceError } from "../services/invoiceErrors";
@@ -36,14 +37,38 @@ import { createDraftFromJob, rebuildInvoiceFromWork, waitingInvoiceJobs } from "
 import { sourceInvoicePanel } from "../services/invoiceJobSources";
 import { applyInvoiceQuote, acknowledgeEstimateTotal } from "../services/invoiceJobActions";
 import { previewMonthlyRun, createMonthlyRun, saveComponentCategories, monthlyRunReminder } from "../services/invoiceMonthly";
+import { ImageNormalizeError } from "../services/imageNormalize";
+import {
+  attachInvoicePhoto,
+  deleteInvoicePhoto,
+  listInvoicePhotos,
+  patchInvoicePhoto,
+  readInvoicePhotoImage,
+  readInvoicePhotoRow,
+  registerInvoicePhoto,
+  reorderInvoicePhotos,
+  resolveInvoiceSourcePhotos,
+  startInvoicePhotoUpload,
+} from "../services/invoicePhotos";
+import {
+  attachInvoicePhotoSchema,
+  invoicePhotoUploadUrlSchema,
+  patchInvoicePhotoSchema,
+  registerInvoicePhotoSchema,
+  reorderInvoicePhotosSchema,
+} from "@workspace/db/invoice-contracts";
 
 const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) => {
   try { await fn(req, res, next); } catch (error) {
     if (error instanceof DocumentRendererUnavailable) {
       res.status(503).json({ error: "DOCUMENT_RENDERER_UNAVAILABLE" }); return;
     }
+    if (error instanceof ImageNormalizeError) {
+      res.status(error.status).json({ error: "INVALID_PHOTO", message: error.message }); return;
+    }
     if (error instanceof z.ZodError) { res.status(400).json({ error: "INVALID_REQUEST" }); return; }
     if (error instanceof InvoiceError) { res.status(error.status).json({ error: error.error,
+      ...(error.detailMessage ? { message: error.detailMessage } : {}),
       ...(error.error === "INVOICE_PAID" ? { message: "Paid invoices can't be revised. Ask the bookkeeper about a credit." } : {}) }); return; }
     // Shared estimate resolvers (IC12 snapshots and catalog saves) keep their own safe codes.
     if (error instanceof EstimateError) { res.status(error.status).json({ error: error.error, ...error.extra }); return; }
@@ -242,6 +267,7 @@ export function registerInvoiceRoutes(app: Express) {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `${req.query.download === "1" ? "attachment" : "inline"}; filename="${result.filename.replace(/[^A-Za-z0-9_.-]/g, "_")}"`);
     res.setHeader("X-Content-Type-Options", "nosniff");
+    if (result.missingPhotoCount > 0) res.setHeader("X-Invoice-Missing-Photos", String(result.missingPhotoCount));
     res.send(result.buffer);
   }));
   router.patch("/:id", handle(async (req, res) => {
@@ -309,6 +335,93 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/:id/events", handle(async (req, res) => {
     res.json(await readInvoiceEvents((req.user as UserWithContext).activeCompanyId, path.parse(req.params).id));
+  }));
+  // ── IC18: Invoice photos ───────────────────────────────────────────────────
+  router.get("/:id/photos", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    res.json(await listInvoicePhotos(u.activeCompanyId, path.parse(req.params).id));
+  }));
+  router.get("/:id/photos/available-preview", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const companyId = u.activeCompanyId;
+    if (req.query.company !== undefined && req.query.company !== companyId) throw new InvoiceError(404, "NOT_FOUND");
+    const invoiceId = path.parse(req.params).id;
+    const { sourceType, sourceRef } = z.object({
+      sourceType: z.enum(["ticket_photo", "campaign_item_photo", "snow_storm_photo"]),
+      sourceRef: z.string().trim().min(1).max(1000),
+    }).parse(req.query);
+    const allowed = await resolveInvoiceSourcePhotos(db, companyId, invoiceId);
+    if (!allowed.some(a => a.sourceType === sourceType && a.sourceRef === sourceRef)) {
+      throw new InvoiceError(404, "NOT_FOUND");
+    }
+    const image = await readInvoicePhotoImage({ companyId, sourceType, sourceRef }, { mode: "screen" });
+    if (!image) throw new InvoiceError(404, "PHOTO_SOURCE_MISSING");
+    res.set("X-Content-Type-Options", "nosniff").set("Cache-Control", "private, max-age=300").type(image.contentType).send(image.bytes);
+  }));
+  router.get("/:id/photos/:photoId/image", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const companyId = u.activeCompanyId;
+    if (req.query.company !== undefined && req.query.company !== companyId) throw new InvoiceError(404, "NOT_FOUND");
+    const invoiceId = path.parse(req.params).id;
+    const photoId = invoiceIdSchema.parse(req.params.photoId);
+    const photo = await readInvoicePhotoRow(companyId, invoiceId, photoId);
+    const image = await readInvoicePhotoImage(photo, { mode: "screen" });
+    if (!image) throw new InvoiceError(404, "PHOTO_SOURCE_MISSING");
+    res.set("X-Content-Type-Options", "nosniff").set("Cache-Control", "private, max-age=300").type(image.contentType).send(image.bytes);
+  }));
+  router.post("/:id/photos/upload-url", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const invoiceId = path.parse(req.params).id;
+    res.json(await startInvoicePhotoUpload(
+      { companyId: u.activeCompanyId, invoiceId, userId: u.id, sessionId: req.sessionID },
+      invoicePhotoUploadUrlSchema.parse(req.body),
+    ));
+  }));
+  router.post("/:id/photos", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const invoiceId = path.parse(req.params).id;
+    res.status(201).json(await registerInvoicePhoto(
+      { companyId: u.activeCompanyId, invoiceId, userId: u.id, sessionId: req.sessionID },
+      registerInvoicePhotoSchema.parse(req.body),
+    ));
+  }));
+  router.post("/:id/photos/attach", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const invoiceId = path.parse(req.params).id;
+    res.status(201).json(await attachInvoicePhoto(
+      u.activeCompanyId,
+      u.id,
+      invoiceId,
+      attachInvoicePhotoSchema.parse(req.body),
+    ));
+  }));
+  router.put("/:id/photos/order", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const invoiceId = path.parse(req.params).id;
+    res.json(await reorderInvoicePhotos(
+      u.activeCompanyId,
+      u.id,
+      invoiceId,
+      reorderInvoicePhotosSchema.parse(req.body).photoIds,
+    ));
+  }));
+  router.patch("/:id/photos/:photoId", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const invoiceId = path.parse(req.params).id;
+    const photoId = invoiceIdSchema.parse(req.params.photoId);
+    res.json(await patchInvoicePhoto(
+      u.activeCompanyId,
+      u.id,
+      invoiceId,
+      photoId,
+      patchInvoicePhotoSchema.parse(req.body),
+    ));
+  }));
+  router.delete("/:id/photos/:photoId", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const invoiceId = path.parse(req.params).id;
+    const photoId = invoiceIdSchema.parse(req.params.photoId);
+    res.json(await deleteInvoicePhoto(u.activeCompanyId, u.id, invoiceId, photoId));
   }));
   app.use("/api/invoices", router);
 }

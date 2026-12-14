@@ -1,9 +1,10 @@
 import { escapeHtml as e, quantity, tableHead } from "./layout";
 import { safeExhibitImage } from "./exhibitImage";
+import { documentPhotoPagesCss, documentPhotosFragment, type DocumentPhotoItem } from "./photoPages";
 
 export interface EstimateDocumentExhibits {
   plants: { quantity: string; name: string; botanicalName: string | null; size: string | null; dataUri: string | null }[];
-  photos: { caption: string | null; dataUri: string }[];
+  photos: DocumentPhotoItem[];
 }
 
 export function estimatePlantsFragment(rows: EstimateDocumentExhibits["plants"]) {
@@ -16,11 +17,7 @@ export function estimatePlantsFragment(rows: EstimateDocumentExhibits["plants"])
     }).join("")}</tbody></table></section>`;
 }
 
-export function estimatePhotosFragment(photos: EstimateDocumentExhibits["photos"]) {
-  return Array.from({ length: Math.ceil(photos.length / 2) }, (_, page) =>
-    `<section class="content estimate-photo-page"><h2>${page ? "Photos (continued)" : "Photos"}</h2>${photos.slice(page * 2, page * 2 + 2).map(photo =>
-      `<figure class="keep">${photo.caption ? `<figcaption>${e(photo.caption.replace(/\s+/g, " "))}</figcaption>` : ""}<img alt="" src="${safeExhibitImage(photo.dataUri) ?? ""}"></figure>`).join("")}</section>`).join("");
-}
+export const estimatePhotosFragment = documentPhotosFragment;
 
 export const estimateExhibitCss = `<style>
   .estimate-plants{margin-top:28px}.estimate-plants h2{break-after:avoid}
@@ -28,8 +25,5 @@ export const estimateExhibitCss = `<style>
   .estimate-plants td{vertical-align:middle;padding-top:5px;padding-bottom:5px}
   .estimate-plants img{display:block;width:84px;height:62px;object-fit:cover;border-radius:3px}
   .estimate-plants .botanical{font-style:italic}
-  .estimate-photo-page{break-before:page}
-  .estimate-photo-page figure{height:375px;margin:0 0 18px;display:flex;flex-direction:column}
-  .estimate-photo-page figcaption{margin-bottom:8px;overflow-wrap:anywhere;flex:none}
-  .estimate-photo-page img{display:block;width:100%;object-fit:contain;min-height:0;flex:1;height:0}
+  ${documentPhotoPagesCss}
 </style>`;

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
-import { communications, customers, invoices, invoiceSends, invoiceEvents, invoiceQboPushes, tickets, invoiceLines, type Invoice } from "@workspace/db";
+import { communications, customers, invoices, invoicePhotos, invoiceSends, invoiceEvents, invoiceQboPushes, tickets, invoiceLines, type Invoice } from "@workspace/db";
 import { invoiceEmailInput, invoiceEmailPreviewInput, invoiceEmailTestInput, markInvoiceSentSchema, formatInvoiceNumber,
   type InvoiceSendDto, type InvoiceSendPreviewDto } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
@@ -86,8 +86,11 @@ export async function previewInvoiceEmail(user: UserWithContext, id: string, bod
       communicationId: invoiceSends.communicationId }).from(invoiceSends).where(attempts(companyId, id))
       .orderBy(desc(invoiceSends.createdAt), desc(invoiceSends.id));
     const claim = history.find(h => h.status === "pending" || h.status === "uncertain");
+    const photoRows = await tx.select({ id: invoicePhotos.id }).from(invoicePhotos)
+      .where(and(eq(invoicePhotos.companyId, companyId), eq(invoicePhotos.invoiceId, id)));
     return { ...job.rendered, defaultTo: recipients.defaultTo,
-      sender: (await approvedSender(user, deps))?.emailAddress ?? null, attachment: { ...job.attachment, size: job.pdf.length },
+      sender: (await approvedSender(user, deps))?.emailAddress ?? null,
+      attachment: { ...job.attachment, size: job.pdf.length, photoCount: photoRows.length },
       history: JSON.parse(JSON.stringify(history)) as InvoiceSendDto[],
       blocked: claim ? claim.status === "uncertain" ? "INVOICE_EMAIL_DELIVERY_UNCERTAIN" : "INVOICE_EMAIL_IN_PROGRESS" : null };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });

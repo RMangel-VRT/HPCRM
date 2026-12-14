@@ -13,9 +13,14 @@ import { customerSafeDetail } from "./documents/customerSafeDetail";
 import { categoryLabel } from "./documents/categories";
 import { invoiceDocumentHtml } from "./documents/invoice";
 import { renderDocumentPdf } from "./documents/render";
+import { chromiumPdf } from "./documents/browser";
+import { stampDocument } from "./documents/stamp";
+import { PDFDocument } from "pdf-lib";
 import { isCalendarDate } from "@workspace/db/estimate-contracts";
 import { basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { propertyAddress } from "./invoiceReads";
+import { readInvoicePhotoImage, readInvoicePhotoRows, type InvoicePhotoDeps } from "./invoicePhotos";
+import type { DocumentPhotoItem } from "./documents/photoPages";
 
 interface InvoiceDisplay {
   companyName: string; customerName: string; customerAddress: string;
@@ -31,6 +36,8 @@ export interface InvoiceDocumentModel {
   taxCents: number | null; totalCents: number | null; balanceCents: number | null;
   groups: { label: string; lines: { description: string; detail?: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null }[] }[];
   sectioned?: boolean;
+  memoPhoto?: DocumentPhotoItem | null;
+  pagePhotos?: DocumentPhotoItem[];
 }
 function snapshot(value: unknown): { name: string; address: string } | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -78,7 +85,53 @@ export function buildInvoiceDocumentModel(detail: InvoiceDetailDto, display: Inv
     totalCents: draft ? null : detail.totalCents, balanceCents: draft ? null : detail.balanceCents, groups,
   };
 }
-export async function renderInvoicePdf(companyId: string, invoiceId: string): Promise<{ buffer: Buffer; filename: string }> {
+export async function loadInvoiceDocumentPhotos(
+  companyId: string,
+  invoiceId: string,
+  deps: InvoicePhotoDeps = {},
+  tx: Parameters<typeof readInvoicePhotoRows>[0] = db,
+): Promise<{ memoPhoto: DocumentPhotoItem | null; pagePhotos: DocumentPhotoItem[]; missingPhotoCount: number }> {
+  const rows = await readInvoicePhotoRows(tx, companyId, invoiceId);
+  if (!rows.length) return { memoPhoto: null, pagePhotos: [], missingPhotoCount: 0 };
+  let memoPhoto: DocumentPhotoItem | null = null;
+  const pagePhotos: DocumentPhotoItem[] = [];
+  let missingPhotoCount = 0;
+  for (const row of rows) {
+    const img = await readInvoicePhotoImage(row, { mode: "pdf", deps, tx });
+    if (!img) {
+      missingPhotoCount++;
+      continue;
+    }
+    const item: DocumentPhotoItem = {
+      caption: row.caption,
+      dataUri: `data:${img.contentType};base64,${img.bytes.toString("base64")}`,
+    };
+    if (row.placement === "memo" && !memoPhoto) memoPhoto = item;
+    else pagePhotos.push(item);
+  }
+  return { memoPhoto, pagePhotos, missingPhotoCount };
+}
+
+export async function renderInvoiceDocument(model: InvoiceDocumentModel): Promise<Buffer> {
+  const number = `${model.number}${model.revision > 0 ? ` · Rev ${model.revision}` : ""}`;
+  const stamp = {
+    shortHeaderNumber: number,
+    draft: model.draft,
+    footerLabel: `Invoice ${model.number} · ${model.customerName} · ${model.companyDocument.invoiceFooterNote || "Thank you for your business"}`,
+  };
+  if (!model.pagePhotos?.length) {
+    return renderDocumentPdf({ ...stamp, html: invoiceDocumentHtml(model) });
+  }
+  const prefix = await chromiumPdf(invoiceDocumentHtml(model, false));
+  const endOfDocumentPage = (await PDFDocument.load(prefix)).getPageCount() - 1;
+  return chromiumPdf(invoiceDocumentHtml(model, true), bytes => stampDocument(bytes, { ...stamp, endOfDocumentPage }));
+}
+
+export async function renderInvoicePdf(
+  companyId: string,
+  invoiceId: string,
+  deps: InvoicePhotoDeps = {},
+): Promise<{ buffer: Buffer; filename: string; missingPhotoCount: number }> {
   const model = await db.transaction(async tx => {
     const invoice = requireInvoice((await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.id, invoiceId))))[0]);
     // This endpoint is a draft preview, not an issued-document regeneration mechanism.
@@ -93,8 +146,12 @@ export async function renderInvoicePdf(companyId: string, invoiceId: string): Pr
       workLocation: propertyAddress(customer),
       companyDocument: await readDocumentSettings(companyId, tx) }, coloradoDate(new Date()));
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
-  const number = `${model.number}${model.revision > 0 ? ` · Rev ${model.revision}` : ""}`;
-  return { buffer: await renderDocumentPdf({ html: invoiceDocumentHtml(model), shortHeaderNumber: number, draft: model.draft,
-    footerLabel: `Invoice ${model.number} · ${model.customerName} · ${model.companyDocument.invoiceFooterNote || "Thank you for your business"}` }),
-    filename: `${model.number}${model.revision > 0 ? `-rev${model.revision}` : ""}.pdf` };
+  const { memoPhoto, pagePhotos, missingPhotoCount } = await loadInvoiceDocumentPhotos(companyId, invoiceId, deps);
+  if (memoPhoto) model.memoPhoto = memoPhoto;
+  if (pagePhotos.length) model.pagePhotos = pagePhotos;
+  return {
+    buffer: await renderInvoiceDocument(model),
+    filename: `${model.number}${model.revision > 0 ? `-rev${model.revision}` : ""}.pdf`,
+    missingPhotoCount,
+  };
 }

@@ -30,6 +30,6 @@ export interface InvoiceSendDto {
 }
 export interface InvoiceSendPreviewDto {
   subject: string; preview: string; html: string; text: string; defaultTo: string[]; sender: string | null;
-  attachment: { filename: string; size: number }; history: InvoiceSendDto[];
+  attachment: { filename: string; size: number; photoCount?: number }; history: InvoiceSendDto[];
   blocked: "INVOICE_EMAIL_IN_PROGRESS" | "INVOICE_EMAIL_DELIVERY_UNCERTAIN" | null;
 }

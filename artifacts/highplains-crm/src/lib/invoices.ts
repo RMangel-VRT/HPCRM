@@ -50,6 +50,7 @@ export const invoiceKeys = {
   list: (companyId: string, userId: string) => [INVOICES_API, companyId, userId, "list"] as const,
   detail: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "detail", id] as const,
   events: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "events", id] as const,
+  photos: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "photos", id] as const,
   laborRates: (companyId: string, userId: string, id: string) => [INVOICES_API, companyId, userId, "labor-rates", id] as const,
 };
 

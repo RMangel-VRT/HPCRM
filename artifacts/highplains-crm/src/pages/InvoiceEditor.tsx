@@ -14,6 +14,7 @@ import { InvoiceStatusPill, Pill } from "@/components/invoices/InvoiceStatusPill
 import { InvoiceDetailsCard } from "@/components/invoices/InvoiceDetailsCard";
 import { InvoiceLineEditor } from "@/components/invoices/InvoiceLineEditor";
 import { InvoiceTotalsCard } from "@/components/invoices/InvoiceTotalsCard";
+import { InvoicePhotosCard } from "@/components/invoices/InvoicePhotosCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
 import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
 import { EstimateMismatchBanner, SourceJobCard } from "@/components/invoices/InvoiceSourceJob";
@@ -254,6 +255,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
             run={(method, url, body, opts) => runRef.current(method, url, body, opts)} />
           <InvoiceTotalsCard invoice={invoice} editable={editable}
             onDiscount={(scope, input) => patch(scope === "fuel" ? { fuelSurcharge: input } : scope === "labor" ? { laborDiscount: input } : { totalDiscount: input } as PatchInvoiceInput)} />
+          <InvoicePhotosCard invoiceId={invoice.id} invoicePrefix={invoice.invoicePrefix} companyId={companyId} userId={userId} editable={editable} />
         </div>
         <aside className="space-y-4">
           {editable && <ReadinessCard invoice={invoice} />}

@@ -5,7 +5,7 @@ import { irrigationCatalogItems } from "./irrigation";
 import { estimateQuickItems } from "./estimateSetup";
 import type { ESTIMATE_LINE_TYPES } from "../estimateContracts";
 import type { EstimateDiscountKind } from "../estimateContracts";
-import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES, type InvoiceRateSource } from "../invoiceContracts";
+import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES, type InvoiceRateSource, type InvoicePhotoSourceType, type InvoicePhotoPlacement } from "../invoiceContracts";
 export * from "../invoiceContracts";
 
 const id = () => varchar("id").notNull().default(sql`gen_random_uuid()`);
@@ -174,8 +174,33 @@ export const invoiceEvents = pgTable("invoice_events", {
   foreignKey({ name: "invoice_events_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "invoice_events_invoice_id_fkey", columns: [t.invoiceId], foreignColumns: [invoices.id] }).onDelete("cascade"),
 ]);
+export const invoicePhotos = pgTable("invoice_photos", {
+  id: id(),
+  companyId: company(),
+  invoiceId: invoiceRef(),
+  sourceType: text("source_type").notNull().$type<InvoicePhotoSourceType>(),
+  sourceRef: text("source_ref").notNull(),
+  placement: text("placement").notNull().default("pages").$type<InvoicePhotoPlacement>(),
+  caption: text("caption"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  takenAt: timestamp("taken_at", { withTimezone: true }),
+  addedById: user("added_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ name: "invoice_photos_pkey", columns: [t.id] }),
+  unique("invoice_photos_invoice_source_unique").on(t.invoiceId, t.sourceType, t.sourceRef),
+  uniqueIndex("invoice_photos_one_memo_per_invoice_idx").on(t.invoiceId).where(sql`${t.placement} = 'memo'`),
+  index("invoice_photos_company_invoice_order_idx").on(t.companyId, t.invoiceId, t.sortOrder, t.createdAt, t.id),
+  check("invoice_photos_source_type_check", sql`${t.sourceType} IN ('upload', 'ticket_photo', 'campaign_item_photo', 'snow_storm_photo')`),
+  check("invoice_photos_placement_check", sql`${t.placement} IN ('memo', 'pages')`),
+  check("invoice_photos_sort_order_check", sql`${t.sortOrder} >= 0`),
+  foreignKey({ name: "invoice_photos_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "invoice_photos_invoice_id_fkey", columns: [t.invoiceId], foreignColumns: [invoices.id] }).onDelete("cascade"),
+  foreignKey({ name: "invoice_photos_added_by_id_fkey", columns: [t.addedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
 export type Invoice = typeof invoices.$inferSelect;
 export type InvoiceLine = typeof invoiceLines.$inferSelect;
+export type InvoicePhoto = typeof invoicePhotos.$inferSelect;
 /** Sole owner of successful company payment-pull timing. */
 export const invoicePaymentPulls = pgTable("invoice_payment_pulls", {
   companyId: company().primaryKey(),

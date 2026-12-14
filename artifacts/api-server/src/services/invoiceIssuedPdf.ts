@@ -2,13 +2,12 @@ import { and, eq } from "drizzle-orm";
 import { invoices, settings } from "@workspace/db";
 import { db } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
-import { buildInvoiceDocumentModel } from "./invoicePdf";
+import { buildInvoiceDocumentModel, loadInvoiceDocumentPhotos, renderInvoiceDocument } from "./invoicePdf";
 import { invoicePayload } from "./invoiceReads";
 import { readDocumentSettings } from "./documentSettings";
 import { coloradoDate } from "./estimatePdf";
-import { invoiceDocumentHtml } from "./documents/invoice";
-import { renderDocumentPdf } from "./documents/render";
 import { ObjectStorageService, ObjectNotFoundError } from "../objectStorage";
+import type { InvoicePhotoDeps } from "./invoicePhotos";
 
 // Company namespaces are essential: each company has its own PR-1001 sequence.
 const objectKey = (companyId: string, number: string, revision: number) =>
@@ -24,7 +23,7 @@ export const issuedInvoicePdfs = {
     await new ObjectStorageService().saveBufferToPrivatePath(key, bytes, "application/pdf");
   },
 };
-export async function ensureIssuedInvoicePdf(companyId: string, id: string) {
+export async function ensureIssuedInvoicePdf(companyId: string, id: string, photoDeps?: InvoicePhotoDeps) {
   // Row lock serializes render/retry/void. An existing object is adopted before
   // rendering, including after a successful upload followed by a DB rollback.
   await db.transaction(async tx => {
@@ -38,8 +37,10 @@ export async function ensureIssuedInvoicePdf(companyId: string, id: string) {
       const [company] = await tx.select({ name: settings.companyName }).from(settings).where(eq(settings.companyId, companyId));
       const model = buildInvoiceDocumentModel(detail, { companyName: company?.name || "High Plains Property Maintenance",
         customerName: "", customerAddress: "", companyDocument: await readDocumentSettings(companyId, tx) }, coloradoDate(new Date()));
-      const buffer = await renderDocumentPdf({ html: invoiceDocumentHtml(model), shortHeaderNumber: `${detail.number}${invoice.revision ? ` · Rev ${invoice.revision}` : ""}`, draft: false,
-        footerLabel: `Invoice ${detail.number} · ${model.customerName} · ${model.companyDocument.invoiceFooterNote || "Thank you for your business"}` });
+      const { memoPhoto, pagePhotos } = await loadInvoiceDocumentPhotos(companyId, id, photoDeps, tx);
+      if (memoPhoto) model.memoPhoto = memoPhoto;
+      if (pagePhotos.length) model.pagePhotos = pagePhotos;
+      const buffer = await renderInvoiceDocument(model);
       await issuedInvoicePdfs.save(key, buffer);
     }
     await tx.update(invoices).set({ pdfObjectKey: key, updatedAt: new Date() }).where(condition);

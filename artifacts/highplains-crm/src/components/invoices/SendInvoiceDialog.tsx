@@ -224,7 +224,14 @@ function SendBody({ invoiceId, companyId, userId, onClose, sendingRef }: {
             {preview && (
               <div className="flex items-center gap-2.5 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="card-send-attachment">
                 <FileText aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate" data-testid="text-attachment-name">{preview.attachment.filename}</span>
+                <span className="min-w-0 flex-1 truncate" data-testid="text-attachment-name">
+                  {preview.attachment.filename}
+                  {(preview.attachment.photoCount ?? 0) > 0 && (
+                    <span className="text-muted-foreground" data-testid="text-attachment-photo-count">
+                      {" · "}{t("invoiceCenter.photos.includesCount", { count: preview.attachment.photoCount })}
+                    </span>
+                  )}
+                </span>
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtSize(preview.attachment.size)}</span>
               </div>
             )}

@@ -199,6 +199,78 @@ export interface InvoiceEventDto {
   id: string; companyId: string; invoiceId: string; revision: number; kind: string;
   detail: unknown; actorId: string | null; createdAt: string;
 }
+
+export const INVOICE_PHOTO_SOURCE_TYPES = ["upload", "ticket_photo", "campaign_item_photo", "snow_storm_photo"] as const;
+export type InvoicePhotoSourceType = typeof INVOICE_PHOTO_SOURCE_TYPES[number];
+export const INVOICE_PHOTO_PLACEMENTS = ["memo", "pages"] as const;
+export type InvoicePhotoPlacement = typeof INVOICE_PHOTO_PLACEMENTS[number];
+export const INVOICE_PHOTO_MAX_BYTES = 25 * 1024 * 1024;
+export const INVOICE_PHOTO_CAPTION_MAX = 240;
+
+export const invoicePhotoUploadUrlSchema = z.object({
+  filename: z.string().trim().min(1).max(255),
+  mimeType: z.string().trim().max(200).optional().default("application/octet-stream"),
+  fileSize: z.number().int().min(1).max(INVOICE_PHOTO_MAX_BYTES),
+}).strict();
+
+export const registerInvoicePhotoSchema = z.object({
+  uploadToken: z.string().trim().min(1).max(4096),
+  caption: z.string().trim().max(INVOICE_PHOTO_CAPTION_MAX).nullable().optional(),
+  placement: z.enum(INVOICE_PHOTO_PLACEMENTS).optional(),
+}).strict();
+
+export const attachInvoicePhotoSchema = z.object({
+  sourceType: z.enum(["ticket_photo", "campaign_item_photo", "snow_storm_photo"]),
+  sourceRef: z.string().trim().min(1).max(1000),
+  caption: z.string().trim().max(INVOICE_PHOTO_CAPTION_MAX).nullable().optional(),
+  placement: z.enum(INVOICE_PHOTO_PLACEMENTS).optional(),
+}).strict();
+
+export const patchInvoicePhotoSchema = z.object({
+  caption: z.string().trim().max(INVOICE_PHOTO_CAPTION_MAX).nullable().optional(),
+  placement: z.enum(INVOICE_PHOTO_PLACEMENTS).optional(),
+  sortOrder: z.number().int().min(0).max(100000).optional(),
+}).strict().refine(nonempty, "Empty PATCH");
+
+export const reorderInvoicePhotosSchema = z.object({
+  photoIds: z.array(invoiceIdSchema),
+}).strict();
+
+export type InvoicePhotoUploadUrlInput = z.infer<typeof invoicePhotoUploadUrlSchema>;
+export type RegisterInvoicePhotoInput = z.infer<typeof registerInvoicePhotoSchema>;
+export type AttachInvoicePhotoInput = z.infer<typeof attachInvoicePhotoSchema>;
+export type PatchInvoicePhotoInput = z.infer<typeof patchInvoicePhotoSchema>;
+
+export interface InvoicePhotoDto {
+  id: string;
+  companyId: string;
+  invoiceId: string;
+  sourceType: InvoicePhotoSourceType;
+  sourceRef: string;
+  placement: InvoicePhotoPlacement;
+  caption: string | null;
+  sortOrder: number;
+  takenAt: string | null;
+  addedById: string | null;
+  createdAt: string;
+  url: string;
+  available: boolean;
+}
+
+export interface InvoiceAvailablePhotoDto {
+  sourceType: Exclude<InvoicePhotoSourceType, "upload">;
+  sourceRef: string;
+  label: string;
+  takenAt: string | null;
+  url: string;
+}
+
+export interface InvoicePhotosResponseDto {
+  photos: InvoicePhotoDto[];
+  available: InvoiceAvailablePhotoDto[];
+  missingCount: number;
+}
+
 /** Commercial goods only: accepted estimates never contain invoice-owned surcharges. */
 export function invoiceGoodsTotalCents(invoice: { preTaxTotalCents: number; fuelSurchargeCents?: number }): number {
   return invoice.preTaxTotalCents - (invoice.fuelSurchargeCents ?? 0);
