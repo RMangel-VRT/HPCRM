@@ -172,6 +172,8 @@ import type {
   SnowStorm,
   SnowStormInput,
   SnowStormLogEntry,
+  SnowStormWeather,
+  SnowStormWeatherUpdate,
   SnowSubcontractor,
   SnowSubcontractorInput,
   SnowSubcontractorUpdate,
@@ -942,6 +944,253 @@ export function useGetSnowStormLog<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+export const getGetSnowStormWeatherUrl = (id: string) => {
+  return `/api/snow-events/${id}/weather`;
+};
+
+export const getSnowStormWeather = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SnowStormWeather[]> => {
+  return customFetch<SnowStormWeather[]>(getGetSnowStormWeatherUrl(id), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowStormWeatherQueryKey = (id: string) => {
+  return [`/api/snow-events/${id}/weather`] as const;
+};
+
+export const getGetSnowStormWeatherQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowStormWeather>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowStormWeather>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSnowStormWeatherQueryKey(id);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSnowStormWeather>>
+  > = ({ signal }) => getSnowStormWeather(id, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!id,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowStormWeather>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowStormWeatherQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowStormWeather>>
+>;
+export type GetSnowStormWeatherQueryError = ErrorType<unknown>;
+
+export function useGetSnowStormWeather<
+  TData = Awaited<ReturnType<typeof getSnowStormWeather>>,
+  TError = ErrorType<unknown>,
+>(
+  id: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowStormWeather>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowStormWeatherQueryOptions(id, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getRefreshSnowStormWeatherUrl = (id: string) => {
+  return `/api/snow-events/${id}/weather/refresh`;
+};
+
+export const refreshSnowStormWeather = async (
+  id: string,
+  options?: RequestInit,
+): Promise<SnowStormWeather[]> => {
+  return customFetch<SnowStormWeather[]>(getRefreshSnowStormWeatherUrl(id), {
+    ...options,
+    method: "POST",
+  });
+};
+
+export const getRefreshSnowStormWeatherMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshSnowStormWeather>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof refreshSnowStormWeather>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  const mutationKey = ["refreshSnowStormWeather"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof refreshSnowStormWeather>>,
+    { id: string }
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return refreshSnowStormWeather(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RefreshSnowStormWeatherMutationResult = NonNullable<
+  Awaited<ReturnType<typeof refreshSnowStormWeather>>
+>;
+
+export type RefreshSnowStormWeatherMutationError = ErrorType<unknown>;
+
+export const useRefreshSnowStormWeather = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof refreshSnowStormWeather>>,
+    TError,
+    { id: string },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof refreshSnowStormWeather>>,
+  TError,
+  { id: string },
+  TContext
+> => {
+  return useMutation(getRefreshSnowStormWeatherMutationOptions(options));
+};
+
+export const getUpdateSnowStormWeatherUrl = (
+  id: string,
+  customerId: string,
+) => {
+  return `/api/snow-events/${id}/weather/${customerId}`;
+};
+
+export const updateSnowStormWeather = async (
+  id: string,
+  customerId: string,
+  snowStormWeatherUpdate: SnowStormWeatherUpdate,
+  options?: RequestInit,
+): Promise<SnowStormWeather> => {
+  return customFetch<SnowStormWeather>(
+    getUpdateSnowStormWeatherUrl(id, customerId),
+    {
+      ...options,
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(snowStormWeatherUpdate),
+    },
+  );
+};
+
+export const getUpdateSnowStormWeatherMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormWeather>>,
+    TError,
+    { id: string; customerId: string; data: BodyType<SnowStormWeatherUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowStormWeather>>,
+  TError,
+  { id: string; customerId: string; data: BodyType<SnowStormWeatherUpdate> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowStormWeather"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowStormWeather>>,
+    { id: string; customerId: string; data: BodyType<SnowStormWeatherUpdate> }
+  > = (props) => {
+    const { id, customerId, data } = props ?? {};
+
+    return updateSnowStormWeather(id, customerId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowStormWeatherMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowStormWeather>>
+>;
+export type UpdateSnowStormWeatherMutationBody =
+  BodyType<SnowStormWeatherUpdate>;
+export type UpdateSnowStormWeatherMutationError = ErrorType<unknown>;
+
+export const useUpdateSnowStormWeather = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormWeather>>,
+    TError,
+    { id: string; customerId: string; data: BodyType<SnowStormWeatherUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowStormWeather>>,
+  TError,
+  { id: string; customerId: string; data: BodyType<SnowStormWeatherUpdate> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowStormWeatherMutationOptions(options));
+};
 
 export const getGetSnowStormBillingUrl = (id: string) => {
   return `/api/snow-events/${id}/billing`;

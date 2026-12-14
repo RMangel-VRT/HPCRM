@@ -3869,6 +3869,14 @@ const es = {
       accumulationCheckHint: "El valor predeterminado es $75 por propiedad y se puede cambiar aqu\u00ed para una tormenta. En Revisi\u00f3n puede desmarcar cualquier propiedad.",
       saveCheckSettings: "Guardar configuraci\u00f3n",
     },
+    weather: {
+      title: "Resumen de la tormenta", refresh: "Actualizar clima", pulled: "Clima consultado {{time}} MT",
+      waiting: "Esperando reportes de nieve", noLocation: "Sin ubicación", failed: "Falló la consulta del clima",
+      edited: "Editado", reset: "Restablecer texto generado", updated: "El clima cambió desde su edición.", useNew: "Usar texto nuevo",
+      sources: "NOAA · por hora: {{hourly}} ({{hourlyMiles}} mi) · nieve: {{snowfall}} ({{snowfallMiles}} mi)",
+      createAnyway: "¿Crear de todos modos?", warning: "Estas propiedades tienen resúmenes pendientes, faltantes o fallidos. Puede crear sus facturas de todos modos.",
+      source: "Fuente: {{station}}, {{miles}} mi",
+    },
     review: {
       subtitle: "Precios calculados seg\u00fan cada contrato. Cambie cualquier cantidad o tarifa, o agregue una l\u00ednea; los cambios se marcan y pasan a la factura.",
       rebuildFromContracts: "Recalcular desde contratos",

@@ -6,6 +6,11 @@ import { invoiceSurchargeLabel } from "./invoiceSurcharge";
 
 /** QuickBooks' line Description limit. */
 export const QBO_DESCRIPTION_MAX = 4000;
+/** Include the ellipsis inside QuickBooks' 1,000-character limit; do not split surrogate pairs. */
+export function qboCustomerMemo(value: string): string {
+  if (value.length <= 1000) return value;
+  return `${value.slice(0, 999).replace(/[\uD800-\uDBFF]$/, "")}…`;
+}
 /** Lines without a customer-safe detail are sent byte for byte as before IC12. */
 export function qboLineDescription(description: string, detail: string | null | undefined, lineType: string | null | undefined): string {
   const safe = customerSafeDetail(detail ?? null, lineType ?? undefined);
@@ -57,7 +62,7 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
     centsDollars(d.fuelSurchargeCents), d.fuelSurchargeCents));
   return { CustomerRef: { value: customerId }, DocNumber: d.number, TxnDate: d.txnDate ?? today, Line,
     ApplyTaxAfterDiscount: true,
-    CustomerMemo: { value: [d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n") },
+    CustomerMemo: { value: qboCustomerMemo([d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n")) },
     // Ownership marker distinguishes our timed-out writes from unrelated number collisions.
     PrivateNote: `CRM invoice ${d.id} revision ${d.revision}`,
     EmailStatus: "NotSet" };

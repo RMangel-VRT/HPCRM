@@ -65,6 +65,12 @@ describe("exact shared invoice QuickBooks body", () => {
     const body = buildInvoiceQboBody(detail({ laborDiscountCents: 0, totalDiscountCents: 0, memo: "  ", poNumber: null }), "c", items, "2026-11-25");
     expect(body.Line).toHaveLength(3); expect(body.CustomerMemo.value).toBe("Property work");
   });
+  it("caps CustomerMemo at 1,000 characters with a trailing ellipsis", () => {
+    const longMemo = "A".repeat(1200);
+    const body = buildInvoiceQboBody(detail({ memo: longMemo }), "c", items, "2026-11-25");
+    expect(body.CustomerMemo.value.length).toBe(1000);
+    expect(body.CustomerMemo.value.endsWith("…")).toBe(true);
+  });
   it("round-trips exact cents at the JSON boundary and rejects unsupported remote values", () => {
     for (const cents of [0, 1, 29, 10001, 2147483647]) expect(dollarsCents(centsDollars(cents))).toBe(cents);
     for (const invalid of [undefined, null, "1.005", "-0.01", "NaN", Infinity, "1e4"]) expect(() => dollarsCents(invalid)).toThrow();

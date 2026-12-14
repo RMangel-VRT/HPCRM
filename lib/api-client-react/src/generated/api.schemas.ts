@@ -5,6 +5,81 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export interface SnowStormWeatherUpdate {
+  /** @maxLength 2000 */
+  summaryText?: string;
+  resetToGenerated?: boolean;
+}
+
+export type SnowStormWeatherSnowfallStatus =
+  (typeof SnowStormWeatherSnowfallStatus)[keyof typeof SnowStormWeatherSnowfallStatus];
+
+export const SnowStormWeatherSnowfallStatus = {
+  reported: "reported",
+  trace: "trace",
+  waiting: "waiting",
+  none_nearby: "none_nearby",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowStormWeatherErrorCode =
+  | (typeof SnowStormWeatherErrorCode)[keyof typeof SnowStormWeatherErrorCode]
+  | null;
+
+export const SnowStormWeatherErrorCode = {
+  no_location: "no_location",
+  weather_failed: "weather_failed",
+} as const;
+
+export interface SnowStormWeather {
+  id: string;
+  companyId: string;
+  snowEventId: string;
+  customerId: string;
+  /** @nullable */
+  lat?: number | null;
+  /** @nullable */
+  lng?: number | null;
+  /** @nullable */
+  obsStationId?: string | null;
+  /** @nullable */
+  obsStationName?: string | null;
+  /** @nullable */
+  obsDistanceMi?: number | null;
+  /** @nullable */
+  snowStationId?: string | null;
+  /** @nullable */
+  snowStationName?: string | null;
+  /** @nullable */
+  snowDistanceMi?: number | null;
+  /** @nullable */
+  snowfallIn?: number | null;
+  snowfallStatus: SnowStormWeatherSnowfallStatus;
+  /** @nullable */
+  snowStartedAt?: string | null;
+  /** @nullable */
+  snowEndedAt?: string | null;
+  /** @nullable */
+  lowTempF?: number | null;
+  /** @nullable */
+  peakGustMph?: number | null;
+  /** @nullable */
+  refreeze?: boolean | null;
+  /** @nullable */
+  summaryText?: string | null;
+  /** @nullable */
+  generatedSummaryText?: string | null;
+  summaryEdited: boolean;
+  weatherUpdatedAfterEdit: boolean;
+  /** @nullable */
+  errorCode?: SnowStormWeatherErrorCode;
+  /** @nullable */
+  errorMessage?: string | null;
+  fetchedAt: string;
+}
+
 export interface InvoiceTestRecipients {
   /**
    * @minItems 1

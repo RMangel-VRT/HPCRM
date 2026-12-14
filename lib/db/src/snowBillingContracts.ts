@@ -36,3 +36,11 @@ export const snowBillingSettingsPatchInput = z.object({
   v => v.accumulationCheckCents !== undefined || v.accumulationCheckDetail !== undefined,
   "At least one setting field is required",
 );
+
+export const snowStormWeatherPatchInput = z.object({
+  summaryText: z.string().trim().max(2000).optional(),
+  resetToGenerated: z.boolean().optional(),
+}).strict().refine(
+  v => v.summaryText !== undefined || v.resetToGenerated === true,
+  "Either summaryText or resetToGenerated is required",
+);

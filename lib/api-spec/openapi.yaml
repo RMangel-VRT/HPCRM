@@ -177,6 +177,46 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/SnowStormLogEntry" } }
+  /snow-events/{id}/weather:
+    parameters: [*stormId]
+    get:
+      operationId: getSnowStormWeather
+      responses:
+        "200":
+          description: Property weather and invoice summaries
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SnowStormWeather" } }
+  /snow-events/{id}/weather/refresh:
+    parameters: [*stormId]
+    post:
+      operationId: refreshSnowStormWeather
+      responses:
+        "200":
+          description: Refreshed weather with isolated property failures
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/SnowStormWeather" } }
+  /snow-events/{id}/weather/{customerId}:
+    parameters:
+      - *stormId
+      - in: path
+        name: customerId
+        required: true
+        schema: { type: string }
+    patch:
+      operationId: updateSnowStormWeather
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowStormWeatherUpdate" }
+      responses:
+        "200":
+          description: Updated summary and linked live draft memo only
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowStormWeather" }
   /snow-events/{id}/billing:
     parameters: [*stormId]
     get:
@@ -2780,6 +2820,42 @@ components:
       scheme: bearer
       bearerFormat: opaque
   schemas:
+    SnowStormWeatherUpdate:
+      type: object
+      additionalProperties: false
+      properties:
+        summaryText: { type: string, maxLength: 2000 }
+        resetToGenerated: { type: boolean }
+    SnowStormWeather:
+      type: object
+      required: [id, companyId, snowEventId, customerId, snowfallStatus, summaryEdited, weatherUpdatedAfterEdit, fetchedAt]
+      properties:
+        id: { type: string }
+        companyId: { type: string }
+        snowEventId: { type: string }
+        customerId: { type: string }
+        lat: { type: [number, "null"] }
+        lng: { type: [number, "null"] }
+        obsStationId: { type: [string, "null"] }
+        obsStationName: { type: [string, "null"] }
+        obsDistanceMi: { type: [number, "null"] }
+        snowStationId: { type: [string, "null"] }
+        snowStationName: { type: [string, "null"] }
+        snowDistanceMi: { type: [number, "null"] }
+        snowfallIn: { type: [number, "null"] }
+        snowfallStatus: { type: string, enum: [reported, trace, waiting, none_nearby] }
+        snowStartedAt: { type: [string, "null"] }
+        snowEndedAt: { type: [string, "null"] }
+        lowTempF: { type: [number, "null"] }
+        peakGustMph: { type: [number, "null"] }
+        refreeze: { type: [boolean, "null"] }
+        summaryText: { type: [string, "null"] }
+        generatedSummaryText: { type: [string, "null"] }
+        summaryEdited: { type: boolean }
+        weatherUpdatedAfterEdit: { type: boolean }
+        errorCode: { type: [string, "null"], enum: [no_location, weather_failed, null] }
+        errorMessage: { type: [string, "null"] }
+        fetchedAt: { type: string }
     InvoiceTestRecipients:
       type: object
       additionalProperties: false

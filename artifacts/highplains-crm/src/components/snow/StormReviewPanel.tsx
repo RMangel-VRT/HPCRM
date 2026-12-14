@@ -1,5 +1,8 @@
 import { useState, useEffect } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import type { SnowStormWeather } from "@workspace/api-client-react";
+import { StormSummaryBox } from "./StormSummaryBox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -260,6 +263,42 @@ export function StormReviewPanel({
   const [addQty, setAddQty] = useState("1");
   const [addUnit, setAddUnit] = useState("HR");
   const [addRate, setAddRate] = useState("75.00");
+  const [showWeatherWarning, setShowWeatherWarning] = useState(false);
+  const weatherKey = ["/api/snow-events", eventId, "weather", companyId] as const;
+  const weatherQ = useQuery<SnowStormWeather[]>({
+    queryKey: weatherKey,
+    queryFn: () => snowJson("GET", `/api/snow-events/${eventId}/weather`, companyId),
+    enabled: canBill && !!companyId,
+  });
+  const weatherRows = weatherQ.data ?? [];
+  const refreshWeather = useMutation({
+    mutationFn: () => snowJson<SnowStormWeather[]>("POST", `/api/snow-events/${eventId}/weather/refresh`, companyId),
+    onSuccess: rows => queryClient.setQueryData(weatherKey, rows),
+    onError: (err: Error) => toast({ title: t("snow.weather.failed"), description: apiErrorText(err), variant: "destructive" }),
+  });
+  const saveSummary = useMutation({
+    mutationFn: ({ customerId, input }: { customerId: string; input: { summaryText?: string; resetToGenerated?: boolean } }) =>
+      snowJson<SnowStormWeather>("PATCH", `/api/snow-events/${eventId}/weather/${customerId}`, companyId, input),
+    onSuccess: row => {
+      queryClient.setQueryData<SnowStormWeather[]>(weatherKey, old => [...(old ?? []).filter(w => w.customerId !== row.customerId), row]);
+      void queryClient.invalidateQueries({ queryKey: [INVOICES_API] });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
+  const summaryBox = (customerId: string) => <StormSummaryBox customerId={customerId}
+    weather={weatherRows.find(w => w.customerId === customerId)}
+    busy={saveSummary.isPending || refreshWeather.isPending}
+    onSave={(id, input) => saveSummary.mutate({ customerId: id, input })} />;
+  const invoiceableIds = new Set([
+    ...(review?.customers ?? []).filter(g => g.lines.some(l => l.included && !l.invoiced)).map(g => g.customerId),
+    ...(review?.checks ?? []).filter(l => l.included && !l.invoiced).map(l => l.customerId),
+  ]);
+  const weatherWarnings = [...(review?.customers ?? []), ...(review?.checks ?? [])]
+    .filter((g, i, all) => invoiceableIds.has(g.customerId) && all.findIndex(x => x.customerId === g.customerId) === i)
+    .filter(g => {
+      const w = weatherRows.find(w => w.customerId === g.customerId);
+      return !w?.summaryText || !!w.errorCode || w.snowfallStatus === "waiting";
+    });
 
   const rebuildMutation = useMutation({
     mutationFn: () => snowJson<SnowBillingReview>("POST", `/api/snow-events/${eventId}/billing/build`, companyId),
@@ -337,7 +376,7 @@ export function StormReviewPanel({
     addLineMutation.isPending ||
     deleteLineMutation.isPending ||
     rebuildMutation.isPending ||
-    createInvoicesMutation.isPending;
+    createInvoicesMutation.isPending || saveSummary.isPending || refreshWeather.isPending;
 
   const submitAddedLine = (customerId: string) => {
     const desc = addDesc.trim();
@@ -378,6 +417,17 @@ export function StormReviewPanel({
             <div>
               <CardTitle className="text-base">{t("snow.steps.step3Title")}</CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">{t("snow.review.subtitle")}</p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" disabled={isBusy} onClick={() => refreshWeather.mutate()}
+                data-testid="button-refresh-storm-weather">
+                <RefreshCw className={`h-3.5 w-3.5 mr-1 ${refreshWeather.isPending ? "animate-spin" : ""}`} />
+                {t("snow.weather.refresh")}
+              </Button>
+              {weatherRows.length > 0 && <span className="text-xs text-muted-foreground">
+                {t("snow.weather.pulled", { time: new Date(Math.max(...weatherRows.map(w => Date.parse(w.fetchedAt))))
+                  .toLocaleString(undefined, { timeZone: "America/Denver" }) })}
+              </span>}
             </div>
             <Button
               type="button"
@@ -440,6 +490,7 @@ export function StormReviewPanel({
                             {t("snow.review.doneBySummary", { summary: group.teamSummary })}
                           </div>
                         )}
+                        {summaryBox(group.customerId)}
                       </td>
                     );
 
@@ -626,6 +677,7 @@ export function StormReviewPanel({
                                 </Badge>
                               )}
                             </label>
+                            {!validReview.customers.some(g => g.customerId === chk.customerId) && summaryBox(chk.customerId)}
                           </td>
                           <td className="px-3 py-2">
                             <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
@@ -732,7 +784,8 @@ export function StormReviewPanel({
                 disabled={isBusy || (!onlyViewExisting && uninvoiced === 0)}
                 onClick={() => {
                   if (onlyViewExisting) onCreatedInvoices?.();
-                  else createInvoicesMutation.mutate();
+                   else if (weatherWarnings.length > 0) setShowWeatherWarning(true);
+                   else createInvoicesMutation.mutate();
                 }}
                 data-testid="button-create-snow-invoices"
               >
@@ -746,6 +799,21 @@ export function StormReviewPanel({
           })()}
         </div>
       </div>
+      <Dialog open={showWeatherWarning} onOpenChange={setShowWeatherWarning}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t("snow.weather.createAnyway")}</DialogTitle>
+            <DialogDescription>{t("snow.weather.warning")}</DialogDescription>
+          </DialogHeader>
+          <ul className="text-sm list-disc pl-5">{weatherWarnings.map(g =>
+            <li key={g.customerId}>{g.customerName}</li>)}</ul>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowWeatherWarning(false)}>{t("common.cancel")}</Button>
+            <Button onClick={() => { setShowWeatherWarning(false); createInvoicesMutation.mutate(); }}>
+              {t("snow.weather.createAnyway")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

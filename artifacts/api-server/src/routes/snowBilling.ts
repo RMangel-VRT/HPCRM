@@ -8,6 +8,8 @@ import type { UserWithContext } from "../auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import { canSeeBilling } from "../lib/billing";
 import { snowAction } from "./snowRoster";
+import { snowStormWeatherPatchInput } from "@workspace/db";
+import { patchStormWeatherSummary, readStormWeatherRows, refreshStormWeather } from "../services/snowStormWeather";
 import {
   addStormBillingLine,
   createStormInvoices,
@@ -80,7 +82,22 @@ export function registerSnowBillingRoutes(app: Express): void {
 
   app.post("/api/snow-events/:id/billing/build", snowBillingGate, snowAction(async (req, res, companyId) => {
     const userId = (req.user as UserWithContext).id;
-    res.json(await runStormBillingBuild(companyId, String(req.params.id), userId));
+    const id = String(req.params.id);
+    await runStormBillingBuild(companyId, id, userId);
+    // HTTP pulls begin only after the billing transaction has committed.
+    await refreshStormWeather(companyId, id);
+    res.json(await readStormBillingReview(companyId, id));
+  }));
+
+  app.get("/api/snow-events/:id/weather", snowBillingGate, snowAction(async (req, res, companyId) => {
+    res.json(await readStormWeatherRows(companyId, String(req.params.id)));
+  }));
+  app.post("/api/snow-events/:id/weather/refresh", snowBillingGate, snowAction(async (req, res, companyId) => {
+    res.json(await refreshStormWeather(companyId, String(req.params.id)));
+  }));
+  app.patch("/api/snow-events/:id/weather/:customerId", snowBillingGate, snowAction(async (req, res, companyId) => {
+    res.json(await patchStormWeatherSummary(companyId, String(req.params.id), String(req.params.customerId),
+      snowStormWeatherPatchInput.parse(req.body), (req.user as UserWithContext).id));
   }));
 
   app.post("/api/snow-events/:id/billing/lines", snowBillingGate, snowAction(async (req, res, companyId) => {

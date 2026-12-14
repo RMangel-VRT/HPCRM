@@ -26,6 +26,8 @@ interface WeatherData {
   humidity: number | null;
   conditions: string;
   recordedAt: string;
+  stationName?: string | null;
+  stationDistanceMi?: number | null;
 }
 
 export interface WeatherCapturableItem {
@@ -257,12 +259,17 @@ export default function WeatherCapturePanel({ item, campaignId, customerId, cust
         {preview && (
           <div className="space-y-3">
             <WeatherPreviewCard weather={preview} />
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground flex-wrap">
               <Cloud className="w-3 h-3" />
               <span>{preview.conditions}</span>
               <Clock className="w-3 h-3 ml-2" />
               <span>{new Date(preview.recordedAt).toLocaleString()}</span>
             </div>
+            {preview.stationName && (
+              <div className="text-xs text-muted-foreground" data-testid="text-weather-source">
+                {t("snow.weather.source", { station: preview.stationName, miles: preview.stationDistanceMi ?? "—" })}
+              </div>
+            )}
             <Button
               onClick={() => saveMutation.mutate(preview)}
               disabled={saveMutation.isPending}

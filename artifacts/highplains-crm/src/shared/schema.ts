@@ -2320,6 +2320,54 @@ export const snowBillingSettings = pgTable("snow_billing_settings", {
   foreignKey({ name: "snow_billing_settings_updated_by_fk", columns: [t.updatedById], foreignColumns: [users.id] }).onDelete("set null"),
 ]);
 export type SnowBillingSettings = typeof snowBillingSettings.$inferSelect;
+export const weatherStationCache = pgTable("weather_station_cache", {
+  lat4: numeric("lat4", { precision: 8, scale: 4 }).notNull(),
+  lng4: numeric("lng4", { precision: 9, scale: 4 }).notNull(),
+  stations: jsonb("stations").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t: any) => [
+  primaryKey({ columns: [t.lat4, t.lng4], name: "weather_station_cache_pkey" }),
+]);
+export const snowStormWeather = pgTable("snow_storm_weather", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  snowEventId: varchar("snow_event_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  lat: real("lat"),
+  lng: real("lng"),
+  obsStationId: text("obs_station_id"),
+  obsStationName: text("obs_station_name"),
+  obsDistanceMi: numeric("obs_distance_mi", { precision: 5, scale: 1, mode: "number" }),
+  snowStationId: text("snow_station_id"),
+  snowStationName: text("snow_station_name"),
+  snowDistanceMi: numeric("snow_distance_mi", { precision: 5, scale: 1, mode: "number" }),
+  snowfallIn: numeric("snowfall_in", { precision: 5, scale: 1, mode: "number" }),
+  snowfallStatus: text("snowfall_status").notNull().default("none_nearby"),
+  snowStartedAt: timestamp("snow_started_at", { withTimezone: true }),
+  snowEndedAt: timestamp("snow_ended_at", { withTimezone: true }),
+  lowTempF: integer("low_temp_f"),
+  peakGustMph: integer("peak_gust_mph"),
+  refreeze: boolean("refreeze"),
+  facts: jsonb("facts"),
+  summaryText: text("summary_text"),
+  generatedSummaryText: text("generated_summary_text"),
+  summaryEdited: boolean("summary_edited").notNull().default(false),
+  weatherUpdatedAfterEdit: boolean("weather_updated_after_edit").notNull().default(false),
+  errorCode: text("error_code"),
+  errorMessage: text("error_message"),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t: any) => [
+  unique("snow_storm_weather_event_customer_key").on(t.snowEventId, t.customerId),
+  index("snow_storm_weather_company_event_idx").on(t.companyId, t.snowEventId),
+  check("snow_storm_weather_snowfall_status_check", sql`${t.snowfallStatus} IN ('reported','trace','waiting','none_nearby')`),
+  check("snow_storm_weather_error_code_check", sql`${t.errorCode} IS NULL OR ${t.errorCode} IN ('no_location','weather_failed')`),
+  foreignKey({ name: "snow_storm_weather_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_storm_weather_event_fk", columns: [t.snowEventId], foreignColumns: [snowEvents.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_storm_weather_customer_fk", columns: [t.customerId], foreignColumns: [customers.id] }).onDelete("cascade"),
+]);
+export type SnowStormWeather = typeof snowStormWeather.$inferSelect;
 export const snowEventLog = pgTable("snow_event_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
   snowEventId: varchar("snow_event_id").notNull(), at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),

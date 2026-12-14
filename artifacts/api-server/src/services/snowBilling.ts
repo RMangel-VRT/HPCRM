@@ -13,6 +13,7 @@ import {
   snowRunStops,
   snowStopWork,
   snowTeams,
+  snowStormWeather,
   buildAccumulationCheckLineSpec,
   computeLineAmountCents,
   DEFAULT_ACCUMULATION_CHECK_CENTS,
@@ -901,7 +902,8 @@ export async function createStormInvoices(
 
     const stormDate = companyToday(event.eventStartDateTime);
     const dateLabel = formatStormDateLabel(stormDate);
-    const memo = event.eventName ? `${event.eventName} \u2014 ${dateLabel}` : `Snow storm \u2014 ${dateLabel}`;
+    const weather = await tx.select().from(snowStormWeather).where(and(
+      eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id)));
     const sourceSummary = event.eventName ? `Snow \u00b7 ${event.eventName}` : `Snow \u00b7 ${dateLabel}`;
     const sourceLabel = event.eventName || `Snow \u00b7 ${dateLabel}`;
 
@@ -952,7 +954,7 @@ export async function createStormInvoices(
             invoiceSeq: counter.nextValue,
             kind: "standalone",
             title,
-            memo,
+            memo: weather.find(w => w.customerId === customer.id)?.summaryText ?? null,
             txnDate: stormDate,
             sourceSummary,
             createdById: userId,

@@ -3867,6 +3867,14 @@ const en = {
       accumulationCheckHint: "Default is $75 per property and can be changed here for one storm. On Review you can untick any property.",
       saveCheckSettings: "Save check settings",
     },
+    weather: {
+      title: "Storm summary", refresh: "Refresh weather", pulled: "Weather pulled {{time}} MT",
+      waiting: "Snowfall waiting for observer reports", noLocation: "No location", failed: "Weather failed",
+      edited: "Edited", reset: "Reset to generated", updated: "Weather updated since you edited this.", useNew: "Use new text",
+      sources: "NOAA · hourly: {{hourly}} ({{hourlyMiles}} mi) · snowfall: {{snowfall}} ({{snowfallMiles}} mi)",
+      createAnyway: "Create anyway?", warning: "These properties have missing, waiting, or failed weather summaries. You can still create their invoices.",
+      source: "Source: {{station}}, {{miles}} mi",
+    },
     review: {
       subtitle: "Priced from each contract. Change any quantity or rate, or add a line; edits are marked and carry to the invoice.",
       rebuildFromContracts: "Rebuild from contracts",

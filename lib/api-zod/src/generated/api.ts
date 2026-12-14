@@ -671,6 +671,140 @@ export const GetSnowStormLogResponseItem = zod.object({
 });
 export const GetSnowStormLogResponse = zod.array(GetSnowStormLogResponseItem);
 
+export const GetSnowStormWeatherParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const GetSnowStormWeatherResponseItem = zod.object({
+  id: zod.string(),
+  companyId: zod.string(),
+  snowEventId: zod.string(),
+  customerId: zod.string(),
+  lat: zod.number().nullish(),
+  lng: zod.number().nullish(),
+  obsStationId: zod.string().nullish(),
+  obsStationName: zod.string().nullish(),
+  obsDistanceMi: zod.number().nullish(),
+  snowStationId: zod.string().nullish(),
+  snowStationName: zod.string().nullish(),
+  snowDistanceMi: zod.number().nullish(),
+  snowfallIn: zod.number().nullish(),
+  snowfallStatus: zod.enum(["reported", "trace", "waiting", "none_nearby"]),
+  snowStartedAt: zod.string().nullish(),
+  snowEndedAt: zod.string().nullish(),
+  lowTempF: zod.number().nullish(),
+  peakGustMph: zod.number().nullish(),
+  refreeze: zod.boolean().nullish(),
+  summaryText: zod.string().nullish(),
+  generatedSummaryText: zod.string().nullish(),
+  summaryEdited: zod.boolean(),
+  weatherUpdatedAfterEdit: zod.boolean(),
+  errorCode: zod
+    .union([
+      zod.literal("no_location"),
+      zod.literal("weather_failed"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  errorMessage: zod.string().nullish(),
+  fetchedAt: zod.string(),
+});
+export const GetSnowStormWeatherResponse = zod.array(
+  GetSnowStormWeatherResponseItem,
+);
+
+export const RefreshSnowStormWeatherParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const RefreshSnowStormWeatherResponseItem = zod.object({
+  id: zod.string(),
+  companyId: zod.string(),
+  snowEventId: zod.string(),
+  customerId: zod.string(),
+  lat: zod.number().nullish(),
+  lng: zod.number().nullish(),
+  obsStationId: zod.string().nullish(),
+  obsStationName: zod.string().nullish(),
+  obsDistanceMi: zod.number().nullish(),
+  snowStationId: zod.string().nullish(),
+  snowStationName: zod.string().nullish(),
+  snowDistanceMi: zod.number().nullish(),
+  snowfallIn: zod.number().nullish(),
+  snowfallStatus: zod.enum(["reported", "trace", "waiting", "none_nearby"]),
+  snowStartedAt: zod.string().nullish(),
+  snowEndedAt: zod.string().nullish(),
+  lowTempF: zod.number().nullish(),
+  peakGustMph: zod.number().nullish(),
+  refreeze: zod.boolean().nullish(),
+  summaryText: zod.string().nullish(),
+  generatedSummaryText: zod.string().nullish(),
+  summaryEdited: zod.boolean(),
+  weatherUpdatedAfterEdit: zod.boolean(),
+  errorCode: zod
+    .union([
+      zod.literal("no_location"),
+      zod.literal("weather_failed"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  errorMessage: zod.string().nullish(),
+  fetchedAt: zod.string(),
+});
+export const RefreshSnowStormWeatherResponse = zod.array(
+  RefreshSnowStormWeatherResponseItem,
+);
+
+export const UpdateSnowStormWeatherParams = zod.object({
+  id: zod.coerce.string(),
+  customerId: zod.coerce.string(),
+});
+
+export const updateSnowStormWeatherBodySummaryTextMax = 2000;
+
+export const UpdateSnowStormWeatherBody = zod.object({
+  summaryText: zod
+    .string()
+    .max(updateSnowStormWeatherBodySummaryTextMax)
+    .optional(),
+  resetToGenerated: zod.boolean().optional(),
+});
+
+export const UpdateSnowStormWeatherResponse = zod.object({
+  id: zod.string(),
+  companyId: zod.string(),
+  snowEventId: zod.string(),
+  customerId: zod.string(),
+  lat: zod.number().nullish(),
+  lng: zod.number().nullish(),
+  obsStationId: zod.string().nullish(),
+  obsStationName: zod.string().nullish(),
+  obsDistanceMi: zod.number().nullish(),
+  snowStationId: zod.string().nullish(),
+  snowStationName: zod.string().nullish(),
+  snowDistanceMi: zod.number().nullish(),
+  snowfallIn: zod.number().nullish(),
+  snowfallStatus: zod.enum(["reported", "trace", "waiting", "none_nearby"]),
+  snowStartedAt: zod.string().nullish(),
+  snowEndedAt: zod.string().nullish(),
+  lowTempF: zod.number().nullish(),
+  peakGustMph: zod.number().nullish(),
+  refreeze: zod.boolean().nullish(),
+  summaryText: zod.string().nullish(),
+  generatedSummaryText: zod.string().nullish(),
+  summaryEdited: zod.boolean(),
+  weatherUpdatedAfterEdit: zod.boolean(),
+  errorCode: zod
+    .union([
+      zod.literal("no_location"),
+      zod.literal("weather_failed"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  errorMessage: zod.string().nullish(),
+  fetchedAt: zod.string(),
+});
+
 export const GetSnowStormBillingParams = zod.object({
   id: zod.coerce.string(),
 });
