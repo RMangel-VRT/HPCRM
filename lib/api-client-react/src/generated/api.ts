@@ -157,6 +157,7 @@ import type {
   SnowBillingReview,
   SnowBillingSettings,
   SnowBillingSettingsPatchInput,
+  SnowEventDatesUpdate,
   SnowInsuranceAcceptance,
   SnowInsuranceUpload,
   SnowInsuranceUploadInput,
@@ -173,6 +174,7 @@ import type {
   SnowStormInput,
   SnowStormLogEntry,
   SnowStormWeather,
+  SnowStormWeatherRefreshStatus,
   SnowStormWeatherUpdate,
   SnowSubcontractor,
   SnowSubcontractorInput,
@@ -1032,11 +1034,14 @@ export const getRefreshSnowStormWeatherUrl = (id: string) => {
 export const refreshSnowStormWeather = async (
   id: string,
   options?: RequestInit,
-): Promise<SnowStormWeather[]> => {
-  return customFetch<SnowStormWeather[]>(getRefreshSnowStormWeatherUrl(id), {
-    ...options,
-    method: "POST",
-  });
+): Promise<SnowStormWeatherRefreshStatus> => {
+  return customFetch<SnowStormWeatherRefreshStatus>(
+    getRefreshSnowStormWeatherUrl(id),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
 };
 
 export const getRefreshSnowStormWeatherMutationOptions = <
@@ -1101,6 +1106,87 @@ export const useRefreshSnowStormWeather = <
   TContext
 > => {
   return useMutation(getRefreshSnowStormWeatherMutationOptions(options));
+};
+
+export const getUpdateSnowStormDatesUrl = (id: string) => {
+  return `/api/snow-events/${id}/dates`;
+};
+
+export const updateSnowStormDates = async (
+  id: string,
+  snowEventDatesUpdate: SnowEventDatesUpdate,
+  options?: RequestInit,
+): Promise<SnowBillingReview> => {
+  return customFetch<SnowBillingReview>(getUpdateSnowStormDatesUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowEventDatesUpdate),
+  });
+};
+
+export const getUpdateSnowStormDatesMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormDates>>,
+    TError,
+    { id: string; data: BodyType<SnowEventDatesUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowStormDates>>,
+  TError,
+  { id: string; data: BodyType<SnowEventDatesUpdate> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowStormDates"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowStormDates>>,
+    { id: string; data: BodyType<SnowEventDatesUpdate> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateSnowStormDates(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowStormDatesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowStormDates>>
+>;
+export type UpdateSnowStormDatesMutationBody = BodyType<SnowEventDatesUpdate>;
+export type UpdateSnowStormDatesMutationError = ErrorType<unknown>;
+
+export const useUpdateSnowStormDates = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowStormDates>>,
+    TError,
+    { id: string; data: BodyType<SnowEventDatesUpdate> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowStormDates>>,
+  TError,
+  { id: string; data: BodyType<SnowEventDatesUpdate> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowStormDatesMutationOptions(options));
 };
 
 export const getUpdateSnowStormWeatherUrl = (

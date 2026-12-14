@@ -86,6 +86,10 @@ export interface SnowBillingCustomerGroup {
 export interface SnowBillingReview {
   eventId: string;
   stormDate: string;
+  eventStartDateTime?: string;
+  eventEndDateTime?: string | null;
+  weatherStatus?: "idle" | "running" | "done" | "failed";
+  weatherStatusAt?: string | null;
   holiday: { isHoliday: boolean; name: string | null };
   accumulationCheck: {
     enabled: boolean;

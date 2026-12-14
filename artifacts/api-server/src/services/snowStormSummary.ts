@@ -5,6 +5,7 @@ export type StormWorkMethod = "hand" | "snowblower" | "atv" | "plow" | "skid" | 
 export interface StormSummaryFacts {
   snowStartedAt?: Date | string | null;
   snowEndedAt?: Date | string | null;
+  obsStationName?: string | null;
   snowStationName?: string | null;
   snowDistanceMi?: number | null;
   snowfallIn?: number | null;
@@ -13,6 +14,9 @@ export interface StormSummaryFacts {
   peakGustMph?: number | null;
   refreeze?: boolean | null;
   walkTriggerInches?: number | null;
+  hasRain?: boolean | null;
+  hasSnow?: boolean | null;
+  rainBeforeSnow?: boolean | null;
 }
 
 export interface StormSummaryWorkRow {
@@ -193,6 +197,16 @@ export function buildStormSummary(
     sentences.push(`Snow began around ${startTime} on ${startDate} and ended near ${endPart}.`);
   } else if (start) {
     sentences.push(`Snow began around ${formatMountainTime(start)} on ${formatMountainDate(start)}.`);
+  }
+
+  // 1b. Rain / rain-snow mix sentence (§C)
+  const hasRain = facts.hasRain === true;
+  const hasSnow = facts.hasSnow === true || start != null;
+  if (hasRain && hasSnow) {
+    sentences.push(facts.rainBeforeSnow ? "Rain changed to snow." : "Rain and snow mixed.");
+  } else if (hasRain && !hasSnow) {
+    const station = facts.obsStationName ? formatObserverName(facts.obsStationName) : "";
+    sentences.push(station ? `Precipitation fell mostly as rain at ${station}.` : "Precipitation fell mostly as rain.");
   }
 
   // 2. Snowfall sentence

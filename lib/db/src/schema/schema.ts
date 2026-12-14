@@ -2373,6 +2373,8 @@ export const snowEvents = pgTable("snow_events", {
   accumulationCheckEnabled: boolean("accumulation_check_enabled").notNull().default(false),
   accumulationCheckCents: integer("accumulation_check_cents"),
   accumulationCheckScope: text("accumulation_check_scope").notNull().default("unserviced").$type<"unserviced" | "all">(),
+  weatherStatus: text("weather_status").notNull().default("idle").$type<"idle" | "running" | "done" | "failed">(),
+  weatherStatusAt: timestamp("weather_status_at", { withTimezone: true }),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull(),
   eventName: text("event_name"),
@@ -2393,6 +2395,7 @@ export const snowEvents = pgTable("snow_events", {
   check("snow_events_depth_check", sql`${table.triggerInches} >= 0`),
   check("snow_events_accumulation_check_cents_check", sql`${table.accumulationCheckCents} >= 0`),
   check("snow_events_accumulation_check_scope_check", sql`${table.accumulationCheckScope} IN ('unserviced','all')`),
+  check("snow_events_weather_status_check", sql`${table.weatherStatus} IN ('idle','running','done','failed')`),
   foreignKey({ name: "snow_events_company_season_fk", columns: [table.companyId, table.seasonId], foreignColumns: [seasons.companyId, seasons.id] }),
   foreignKey({ name: "snow_events_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "snow_events_created_by_user_id_fkey", columns: [table.createdByUserId], foreignColumns: [users.id] }).onDelete("cascade"),
@@ -2575,7 +2578,7 @@ export type InsertSnowBillingSettings = typeof snowBillingSettings.$inferInsert;
 export const weatherStationCache = pgTable("weather_station_cache", {
   lat4: numeric("lat4", { precision: 8, scale: 4 }).notNull(),
   lng4: numeric("lng4", { precision: 9, scale: 4 }).notNull(),
-  stations: jsonb("stations").$type<Array<{ id: string; name: string; lat: number; lng: number; distanceMi: number }>>().notNull(),
+  stations: jsonb("stations").$type<Array<{ id: string; name: string; lat: number; lng: number; distanceMi: number; icao?: string | null }>>().notNull(),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
   primaryKey({ columns: [t.lat4, t.lng4], name: "weather_station_cache_pkey" }),

@@ -2197,6 +2197,8 @@ export const snowEvents = pgTable("snow_events", {
   accumulationCheckEnabled: boolean("accumulation_check_enabled").notNull().default(false),
   accumulationCheckCents: integer("accumulation_check_cents"),
   accumulationCheckScope: text("accumulation_check_scope").notNull().default("unserviced").$type<"unserviced" | "all">(),
+  weatherStatus: text("weather_status").notNull().default("idle").$type<"idle" | "running" | "done" | "failed">(),
+  weatherStatusAt: timestamp("weather_status_at", { withTimezone: true }),
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
   eventName: text("event_name"),
@@ -2217,6 +2219,7 @@ export const snowEvents = pgTable("snow_events", {
   check("snow_events_depth_check", sql`${t.triggerInches} >= 0`),
   check("snow_events_accumulation_check_cents_check", sql`${t.accumulationCheckCents} >= 0`),
   check("snow_events_accumulation_check_scope_check", sql`${t.accumulationCheckScope} IN ('unserviced','all')`),
+  check("snow_events_weather_status_check", sql`${t.weatherStatus} IN ('idle','running','done','failed')`),
   foreignKey({ name: "snow_events_company_season_fk", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }),
 ]);
 

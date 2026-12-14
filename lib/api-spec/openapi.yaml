@@ -192,11 +192,26 @@ paths:
     post:
       operationId: refreshSnowStormWeather
       responses:
-        "200":
-          description: Refreshed weather with isolated property failures
+        "202":
+          description: Started background NOAA weather refresh
           content:
             application/json:
-              schema: { type: array, items: { $ref: "#/components/schemas/SnowStormWeather" } }
+              schema: { $ref: "#/components/schemas/SnowStormWeatherRefreshStatus" }
+  /snow-events/{id}/dates:
+    parameters: [*stormId]
+    patch:
+      operationId: updateSnowStormDates
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowEventDatesUpdate" }
+      responses:
+        "200":
+          description: Updated storm dates, rebuilt billing lines, and started background weather refresh
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingReview" }
   /snow-events/{id}/weather/{customerId}:
     parameters:
       - *stormId
@@ -3074,12 +3089,29 @@ components:
         teamSummary: { type: [string, "null"] }
         lines: { type: array, items: { $ref: "#/components/schemas/SnowBillingLine" } }
         subtotalCents: { type: integer }
+    SnowStormWeatherRefreshStatus:
+      type: object
+      required: [weatherStatus, weatherStatusAt]
+      properties:
+        weatherStatus: { type: string, enum: [idle, running, done, failed] }
+        weatherStatusAt: { type: [string, "null"], format: date-time }
+    SnowEventDatesUpdate:
+      type: object
+      required: [eventStartDateTime, eventEndDateTime, reason]
+      properties:
+        eventStartDateTime: { type: string, format: date-time }
+        eventEndDateTime: { type: string, format: date-time }
+        reason: { type: string }
     SnowBillingReview:
       type: object
-      required: [eventId, stormDate, holiday, accumulationCheck, customers, checks, summary]
+      required: [eventId, stormDate, eventStartDateTime, eventEndDateTime, weatherStatus, weatherStatusAt, holiday, accumulationCheck, customers, checks, summary]
       properties:
         eventId: { type: string }
         stormDate: { type: string }
+        eventStartDateTime: { type: string, format: date-time }
+        eventEndDateTime: { type: [string, "null"], format: date-time }
+        weatherStatus: { type: string, enum: [idle, running, done, failed] }
+        weatherStatusAt: { type: [string, "null"], format: date-time }
         holiday:
           type: object
           required: [isHoliday, name]

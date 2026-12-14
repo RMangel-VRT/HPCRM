@@ -3,13 +3,18 @@ import {
   snowBillingLineCreateInput,
   snowBillingLinePatchInput,
   snowBillingSettingsPatchInput,
+  snowEventDatesPatchInput,
+  snowStormWeatherPatchInput,
 } from "@workspace/db";
 import type { UserWithContext } from "../auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import { canSeeBilling } from "../lib/billing";
 import { snowAction } from "./snowRoster";
-import { snowStormWeatherPatchInput } from "@workspace/db";
-import { patchStormWeatherSummary, readStormWeatherRows, refreshStormWeather } from "../services/snowStormWeather";
+import {
+  patchStormWeatherSummary,
+  readStormWeatherWithStatus,
+  triggerStormWeatherRefreshInBackground,
+} from "../services/snowStormWeather";
 import {
   addStormBillingLine,
   createStormInvoices,
@@ -20,6 +25,7 @@ import {
   readStormSendList,
   runStormBillingBuild,
   updateSnowBillingSettings,
+  updateStormDates,
 } from "../services/snowBilling";
 
 export const snowBillingGate: RequestHandler = (req, res, next) => {
@@ -83,17 +89,41 @@ export function registerSnowBillingRoutes(app: Express): void {
   app.post("/api/snow-events/:id/billing/build", snowBillingGate, snowAction(async (req, res, companyId) => {
     const userId = (req.user as UserWithContext).id;
     const id = String(req.params.id);
-    await runStormBillingBuild(companyId, id, userId);
-    // HTTP pulls begin only after the billing transaction has committed.
-    await refreshStormWeather(companyId, id);
-    res.json(await readStormBillingReview(companyId, id));
+    const review = await runStormBillingBuild(companyId, id, userId);
+    // HTTP pulls begin in the background only after the billing transaction has committed.
+    const weather = await triggerStormWeatherRefreshInBackground(companyId, id, { ignoreIfRunning: true });
+    res.json({
+      ...review,
+      weatherStatus: weather.weatherStatus,
+      weatherStatusAt: weather.weatherStatusAt,
+    });
+  }));
+
+  app.patch("/api/snow-events/:id/dates", snowBillingGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    const id = String(req.params.id);
+    const input = snowEventDatesPatchInput.parse(req.body);
+    const review = await updateStormDates(companyId, id, userId, input);
+    const weather = await triggerStormWeatherRefreshInBackground(companyId, id, { ignoreIfRunning: true });
+    res.json({
+      ...review,
+      weatherStatus: weather.weatherStatus,
+      weatherStatusAt: weather.weatherStatusAt,
+    });
   }));
 
   app.get("/api/snow-events/:id/weather", snowBillingGate, snowAction(async (req, res, companyId) => {
-    res.json(await readStormWeatherRows(companyId, String(req.params.id)));
+    const { rows, weatherStatus, weatherStatusAt } = await readStormWeatherWithStatus(companyId, String(req.params.id));
+    res.setHeader("X-Weather-Status", weatherStatus);
+    if (weatherStatusAt) res.setHeader("X-Weather-Status-At", weatherStatusAt);
+    res.json(rows);
   }));
   app.post("/api/snow-events/:id/weather/refresh", snowBillingGate, snowAction(async (req, res, companyId) => {
-    res.json(await refreshStormWeather(companyId, String(req.params.id)));
+    const started = await triggerStormWeatherRefreshInBackground(companyId, String(req.params.id));
+    res.status(202).json({
+      weatherStatus: started.weatherStatus,
+      weatherStatusAt: started.weatherStatusAt,
+    });
   }));
   app.patch("/api/snow-events/:id/weather/:customerId", snowBillingGate, snowAction(async (req, res, companyId) => {
     res.json(await patchStormWeatherSummary(companyId, String(req.params.id), String(req.params.customerId),

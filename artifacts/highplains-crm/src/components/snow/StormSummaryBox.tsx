@@ -5,10 +5,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 
-export function StormSummaryBox({ weather, customerId, busy, onSave }: {
+export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onSave }: {
   weather?: SnowStormWeather;
   customerId: string;
   busy: boolean;
+  weatherRunning?: boolean;
   onSave: (customerId: string, input: { summaryText?: string; resetToGenerated?: boolean }) => void;
 }) {
   const { t } = useTranslation();
@@ -17,16 +18,30 @@ export function StormSummaryBox({ weather, customerId, busy, onSave }: {
   useEffect(() => {
     if (!dirty) setDraft(weather?.summaryText ?? "");
   }, [weather?.summaryText, dirty]);
+  const showWaiting = !!weatherRunning && !weather?.summaryText;
+  const showError = !weatherRunning && (!weather || !!weather.errorCode);
   return <section className="mt-3 space-y-2 min-w-64 max-w-xl rounded-md border bg-muted/20 p-3"
     aria-label={t("snow.weather.title")} data-testid={`storm-summary-${customerId}`}>
     <div className="flex flex-wrap items-center gap-2">
       <span className="font-medium text-sm">{t("snow.weather.title")}</span>
-      {weather?.snowfallStatus === "waiting" && <Badge variant="outline" className="text-amber-800 border-amber-300">
+      {showWaiting && <Badge variant="outline" className="text-muted-foreground" data-testid={`badge-weather-waiting-${customerId}`}>
+        {t("snow.weather.waitingForWeather")}</Badge>}
+      {!showWaiting && weather?.snowfallStatus === "waiting" && <Badge variant="outline" className="text-amber-800 border-amber-300">
         {t("snow.weather.waiting")}</Badge>}
-      {(!weather || weather.errorCode) && <Badge variant="destructive">
+      {showError && <Badge variant="destructive" data-testid={`badge-weather-error-${customerId}`}>
         {t(weather?.errorCode === "no_location" ? "snow.weather.noLocation" : "snow.weather.failed")}</Badge>}
       {weather?.summaryEdited && <Badge variant="secondary">{t("snow.weather.edited")}</Badge>}
     </div>
+    {showError && weather?.errorCode && weather.errorMessage && (
+      <p className="text-xs text-destructive" data-testid={`text-weather-error-${customerId}`}>
+        {t(weather.errorCode === "no_location" ? "snow.weather.noLocation" : "snow.weather.failed")} · {weather.errorMessage}
+      </p>
+    )}
+    {!weather?.errorCode && weather?.errorMessage && (
+      <p className="text-xs text-amber-800" data-testid={`text-weather-warning-${customerId}`}>
+        {weather.errorMessage}
+      </p>
+    )}
     <Textarea aria-label={t("snow.weather.title")} value={draft} maxLength={2000} disabled={busy}
       onChange={e => { setDraft(e.target.value); setDirty(true); }}
       className="text-sm min-h-32" data-testid={`input-storm-summary-${customerId}`} />

@@ -5,8 +5,14 @@ import { db } from "../db";
 export const NOAA_USER_AGENT = "HighPlainsCRM (info@highplainsprop.com)";
 export const NOAA_ACCEPT_HEADER = "application/geo+json";
 export const NOAA_TIMEOUT_MS = 10_000;
+export const GHCNH_DOWNLOAD_TIMEOUT_MS = 60_000;
 export const STATION_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const NWS_RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const GHCNH_STATION_LIST_URL =
+  "https://www.ncei.noaa.gov/oa/global-historical-climatology-network/hourly/doc/ghcnh-station-list.csv";
+export const GHCNH_STATION_CACHE_LAT4 = "999.0000";
+export const GHCNH_STATION_CACHE_LNG4 = "999.0000";
+export const GHCNH_MAX_FALLBACK_DISTANCE_MI = 15;
 
 export interface NoaaStation {
   id: string;
@@ -14,6 +20,7 @@ export interface NoaaStation {
   lat: number;
   lng: number;
   distanceMi: number;
+  icao?: string | null;
 }
 
 export interface NormalizedHourlyObservation {
@@ -23,8 +30,10 @@ export interface NormalizedHourlyObservation {
   windGustMph: number | null;
   windDirDeg: number | null;
   humidityPct: number | null;
+  precipMm?: number | null;
   conditions: string | null;
   snowing: boolean;
+  raining?: boolean;
 }
 
 export interface DailySnowfallValue {
@@ -245,6 +254,8 @@ interface NwsPresentWeather {
 
 const SNOW_TEXT_RE = /\bsnow\b|snow\s+shower|blowing\s+snow|drifting\s+snow|blizzard|flurr/i;
 const SNOW_PW_VALUES = new Set(["snow", "snow_grains", "snow_pellets", "snow_showers", "blowing_snow"]);
+const RAIN_TEXT_RE = /\brain\b|drizzle|rain\s+shower/i;
+const RAIN_PW_VALUES = new Set(["rain", "drizzle", "rain_showers", "freezing_rain", "freezing_drizzle"]);
 
 function isSnowingFromNws(textDescription: string | null | undefined, presentWeather?: NwsPresentWeather[] | null): boolean {
   if (textDescription && SNOW_TEXT_RE.test(textDescription)) return true;
@@ -252,6 +263,17 @@ function isSnowingFromNws(textDescription: string | null | undefined, presentWea
     for (const pw of presentWeather) {
       if (pw.weather && SNOW_PW_VALUES.has(pw.weather.toLowerCase())) return true;
       if (pw.rawString && /(?:^|[-+])(?:BL|DR|SH)?(?:SN|SG)\b/i.test(pw.rawString)) return true;
+    }
+  }
+  return false;
+}
+
+function isRainingFromNws(textDescription: string | null | undefined, presentWeather?: NwsPresentWeather[] | null): boolean {
+  if (textDescription && RAIN_TEXT_RE.test(textDescription)) return true;
+  if (Array.isArray(presentWeather)) {
+    for (const pw of presentWeather) {
+      if (pw.weather && RAIN_PW_VALUES.has(pw.weather.toLowerCase())) return true;
+      if (pw.rawString && /(?:^|[-+])(?:SH|FZ)?(?:RA|DZ)\b/i.test(pw.rawString)) return true;
     }
   }
   return false;
@@ -304,184 +326,491 @@ function normalizeNwsFeature(feature: {
     humidityPct,
     conditions,
     snowing: isSnowingFromNws(text, p.presentWeather),
+    raining: isRainingFromNws(text, p.presentWeather),
   };
 }
 
-// -------------------- NCEI global-hourly (ISD) parsing --------------------
+// -------------------- GHCNh (hourly archive) parsing & station mapping --------------------
 
-const BAD_ISD_QUALITY = new Set(["2", "3", "6", "7"]);
+/** Streaming fetch with NOAA User-Agent, configurable timeout (60s for GHCNh PSV), and one retry on 5xx. */
+async function noaaFetchStreaming(
+  url: string,
+  init: RequestInit = {},
+  options: NoaaFetchOptions = {},
+): Promise<{ response: Response; cleanup: () => void }> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? NOAA_TIMEOUT_MS;
+  const headers = new Headers(init.headers);
+  if (!headers.has("User-Agent")) headers.set("User-Agent", NOAA_USER_AGENT);
+  if (!headers.has("Accept")) headers.set("Accept", NOAA_ACCEPT_HEADER);
 
-function isAcceptableQuality(q: string | undefined): boolean {
-  return !q || !BAD_ISD_QUALITY.has(q.trim());
-}
-
-/** Parse ISD signed tenths-of-°C field like "+0012,1" or "-0094,5". Missing is 9999. */
-export function parseIsdTempC(raw: string | null | undefined): number | null {
-  if (!raw) return null;
-  const [valStr, q] = raw.split(",");
-  if (!isAcceptableQuality(q)) return null;
-  const n = Number(valStr);
-  if (!Number.isFinite(n) || Math.abs(n) === 9999) return null;
-  return n / 10;
-}
-
-/** Derive relative humidity (%) from temperature (°C) and dew point (°C) via Magnus formula. */
-export function deriveRelativeHumidityPct(tempC: number | null, dewC: number | null): number | null {
-  if (tempC == null || dewC == null) return null;
-  const sat = Math.exp((17.625 * tempC) / (243.04 + tempC));
-  const act = Math.exp((17.625 * dewC) / (243.04 + dewC));
-  const rh = Math.max(0, Math.min(100, (100 * act) / sat));
-  return round1(rh);
-}
-
-/** Parse ISD WND field: "dir,dirQ,type,speedTenthsMs,speedQ" e.g. "310,1,N,0051,1". */
-export function parseIsdWind(raw: string | null | undefined): { windDirDeg: number | null; windMph: number | null } {
-  if (!raw) return { windDirDeg: null, windMph: null };
-  const parts = raw.split(",");
-  if (parts.length < 5) return { windDirDeg: null, windMph: null };
-  const [dirStr, dirQ, typeCode, speedStr, speedQ] = parts;
-
-  let windDirDeg: number | null = null;
-  const dirNum = Number(dirStr);
-  if (Number.isFinite(dirNum) && dirNum !== 999 && isAcceptableQuality(dirQ)) {
-    windDirDeg = Math.round(dirNum);
-  }
-
-  let windMph: number | null = null;
-  const speedNum = Number(speedStr);
-  if (typeCode === "C" && speedNum === 0 && isAcceptableQuality(speedQ)) {
-    windMph = 0;
-  } else if (Number.isFinite(speedNum) && speedNum !== 9999 && isAcceptableQuality(speedQ)) {
-    windMph = round1((speedNum / 10) * 2.236936);
-  }
-
-  return { windDirDeg, windMph };
-}
-
-/** Parse ISD OC1 gust field: "gustTenthsMs,q" e.g. "0113,1". */
-export function parseIsdGustMph(raw: string | null | undefined): number | null {
-  if (!raw) return null;
-  const [valStr, q] = raw.split(",");
-  if (!isAcceptableQuality(q)) return null;
-  const n = Number(valStr);
-  if (!Number.isFinite(n) || n === 9999) return null;
-  return round1((n / 10) * 2.236936);
-}
-
-/** Decode WMO present weather code from ISD MW1 (manual) or AW1 (automated). */
-export function decodeIsdPresentWeather(
-  mw1: string | null | undefined,
-  aw1: string | null | undefined,
-): { conditions: string | null; snowing: boolean } {
-  const parseCode = (raw: string | null | undefined): number | null => {
-    if (!raw) return null;
-    const [codeStr, q] = raw.split(",");
-    if (!isAcceptableQuality(q)) return null;
-    const n = Number(codeStr);
-    return Number.isFinite(n) && n >= 0 && n <= 99 ? n : null;
-  };
-
-  const mw = parseCode(mw1);
-  if (mw !== null) {
-    if (mw === 36 || mw === 37) return { conditions: "Drifting snow", snowing: true };
-    if (mw === 38 || mw === 39) return { conditions: "Blowing snow", snowing: true };
-    if (mw === 22) return { conditions: "Snow during the preceding hour", snowing: false };
-    if (mw >= 70 && mw <= 78) return { conditions: "Snow", snowing: true };
-    if (mw === 26) return { conditions: "Snow showers during the preceding hour", snowing: false };
-    if (mw >= 83 && mw <= 86) return { conditions: "Snow showers", snowing: true };
-    if (mw === 68 || mw === 69) return { conditions: "Rain and snow", snowing: true };
-    if (mw === 0) return { conditions: "Clear", snowing: false };
-    if (mw >= 1 && mw <= 3) return { conditions: "Partly cloudy", snowing: false };
-    if (mw >= 4 && mw <= 5) return { conditions: "Haze", snowing: false };
-    if (mw === 10) return { conditions: "Mist", snowing: false };
-    if (mw >= 40 && mw <= 49) return { conditions: "Fog", snowing: false };
-    if (mw >= 50 && mw <= 59) return { conditions: "Drizzle", snowing: false };
-    if (mw >= 60 && mw <= 67) return { conditions: "Rain", snowing: false };
-    if (mw >= 80 && mw <= 82) return { conditions: "Rain showers", snowing: false };
-    if (mw >= 95 && mw <= 99) return { conditions: "Thunderstorm", snowing: false };
-    return { conditions: "Cloudy", snowing: false };
-  }
-
-  const aw = parseCode(aw1);
-  if (aw !== null) {
-    if (aw === 24) return { conditions: "Snow during the preceding hour", snowing: false };
-    if (aw >= 70 && aw <= 78) return { conditions: "Snow", snowing: true };
-    if (aw >= 85 && aw <= 87) return { conditions: "Snow showers", snowing: true };
-    if (aw === 0) return { conditions: "Clear", snowing: false };
-    if (aw >= 1 && aw <= 3) return { conditions: "Partly cloudy", snowing: false };
-    if (aw === 4 || aw === 5) return { conditions: "Haze", snowing: false };
-    if (aw === 10) return { conditions: "Mist", snowing: false };
-    if (aw >= 30 && aw <= 35) return { conditions: "Fog", snowing: false };
-    if (aw >= 50 && aw <= 58) return { conditions: "Drizzle", snowing: false };
-    if (aw >= 60 && aw <= 68) return { conditions: "Rain", snowing: false };
-    if (aw >= 80 && aw <= 84) return { conditions: "Rain showers", snowing: false };
-    if (aw >= 90 && aw <= 96) return { conditions: "Thunderstorm", snowing: false };
-    return { conditions: "Cloudy", snowing: false };
-  }
-
-  return { conditions: null, snowing: false };
-}
-
-interface NceiRow {
-  DATE?: string;
-  STATION?: string;
-  CALL_SIGN?: string;
-  TMP?: string;
-  DEW?: string;
-  RH?: string;
-  WND?: string;
-  OC1?: string;
-  MW1?: string;
-  AW1?: string;
-}
-
-function normalizeNceiRow(row: NceiRow): NormalizedHourlyObservation | null {
-  if (!row.DATE) return null;
-  const isoInput = /(?:Z|[+-]\d{2}:?\d{2})$/.test(row.DATE) ? row.DATE : `${row.DATE}Z`;
-  const d = new Date(isoInput);
-  if (Number.isNaN(d.getTime())) return null;
-
-  const tempC = parseIsdTempC(row.TMP);
-  const dewC = parseIsdTempC(row.DEW);
-  const tempF = tempC != null ? round1((tempC * 9) / 5 + 32) : null;
-
-  let humidityPct: number | null = null;
-  if (row.RH) {
-    const [rhVal, rhQ] = row.RH.split(",");
-    const n = Number(rhVal);
-    if (Number.isFinite(n) && n >= 0 && n <= 100 && isAcceptableQuality(rhQ)) {
-      humidityPct = round1(n);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const response = await fetchImpl(url, {
+        ...init,
+        headers,
+        signal: controller.signal,
+      });
+      if (response.status >= 500 && response.status < 600 && attempt === 0) {
+        clearTimeout(timer);
+        try { await response.body?.cancel(); } catch { /* ignore */ }
+        continue;
+      }
+      return { response, cleanup: () => clearTimeout(timer) };
+    } catch (err) {
+      clearTimeout(timer);
+      throw err;
     }
   }
-  if (humidityPct == null) {
-    humidityPct = deriveRelativeHumidityPct(tempC, dewC);
+  throw new Error(`NOAA streaming fetch failed for ${url}`);
+}
+
+function parseCsvLine(line: string): string[] {
+  const fields: string[] = [];
+  let cur = "";
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (inQuotes) {
+      if (ch === '"' && line[i + 1] === '"') {
+        cur += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cur += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ",") {
+      fields.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  fields.push(cur.trim());
+  return fields;
+}
+
+export interface GhcnhStation {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  icao: string | null;
+}
+
+/**
+ * Parses NOAA's ghcnh-station-list.csv (headered or headerless) and keeps only
+ * US (ISO_CODE === "US") stations, optionally filtered within ~1° of (refLat, refLng).
+ */
+export function parseGhcnhStationListCsv(
+  csvText: string,
+  refLat?: number,
+  refLng?: number,
+  radiusDeg = 1.2,
+): GhcnhStation[] {
+  const lines = csvText.split(/\r?\n/);
+  let idxId = 0;
+  let idxLat = 1;
+  let idxLng = 2;
+  let idxName = 5;
+  let idxIcao = 9;
+  let idxIso = 10;
+  let startRow = 0;
+
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw) continue;
+    const cols = parseCsvLine(raw).map(c => c.toUpperCase());
+    if (cols.includes("GHCN_ID")) {
+      idxId = cols.indexOf("GHCN_ID");
+      idxLat = cols.indexOf("LATITUDE");
+      idxLng = cols.indexOf("LONGITUDE");
+      idxName = cols.indexOf("NAME");
+      idxIcao = cols.indexOf("ICAO");
+      idxIso = cols.indexOf("ISO_CODE");
+      startRow = i + 1;
+    } else {
+      startRow = i;
+    }
+    break;
   }
 
-  const { windDirDeg, windMph } = parseIsdWind(row.WND);
-  const windGustMph = parseIsdGustMph(row.OC1);
-  const { conditions, snowing } = decodeIsdPresentWeather(row.MW1, row.AW1);
+  const out: GhcnhStation[] = [];
+  for (let i = startRow; i < lines.length; i++) {
+    const raw = lines[i].trim();
+    if (!raw) continue;
+    const cols = parseCsvLine(raw);
+    const iso = (cols[idxIso] ?? "").trim().toUpperCase();
+    if (iso !== "US") continue;
 
-  return {
-    at: d.toISOString(),
-    tempF,
-    windMph,
-    windGustMph,
-    windDirDeg,
-    humidityPct,
-    conditions,
-    snowing,
+    const id = (cols[idxId] ?? "").trim();
+    const lat = Number(cols[idxLat]);
+    const lng = Number(cols[idxLng]);
+    if (!id || !Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+
+    if (refLat != null && refLng != null) {
+      if (Math.abs(lat - refLat) > radiusDeg || Math.abs(lng - refLng) > radiusDeg) continue;
+    }
+
+    const name = (cols[idxName] ?? "").trim() || id;
+    const icaoRaw = (cols[idxIcao] ?? "").trim().toUpperCase();
+    out.push({
+      id,
+      name,
+      lat,
+      lng,
+      icao: icaoRaw || null,
+    });
+  }
+  return out;
+}
+
+/**
+ * Resolves an NWS station (ICAO id + optional coordinates) to a GHCNh station ID.
+ * Uses cached regional US stations in weather_station_cache (lat4=999, lng4=999) for 30 days.
+ */
+export async function resolveGhcnhStation(
+  stationId: string,
+  lat: number | undefined,
+  lng: number | undefined,
+  options: NoaaFetchOptions & { cache?: StationCacheStore | null } = {},
+): Promise<GhcnhStation | null> {
+  const now = options.now ?? new Date();
+  const cache = options.cache === undefined ? defaultStationCacheStore : options.cache;
+  const upperIcao = stationId.trim().toUpperCase();
+
+  let stations: GhcnhStation[] | null = null;
+  if (cache) {
+    try {
+      const cached = await cache.get(GHCNH_STATION_CACHE_LAT4, GHCNH_STATION_CACHE_LNG4);
+      if (cached && now.getTime() - cached.fetchedAt.getTime() < STATION_CACHE_TTL_MS && cached.stations.length > 0) {
+        stations = cached.stations.map(s => ({
+          id: s.id,
+          name: s.name,
+          lat: s.lat,
+          lng: s.lng,
+          icao: s.icao ?? null,
+        }));
+      }
+    } catch {
+      // Cache read failure must not block lookup.
+    }
+  }
+
+  if (!stations) {
+    const res = await noaaFetch(
+      GHCNH_STATION_LIST_URL,
+      { method: "GET", headers: { Accept: "text/csv,text/plain,*/*" } },
+      options,
+    );
+    if (!res.ok) {
+      throw new Error(`GHCNh station list download failed (${res.status})`);
+    }
+    const csvText = await res.text();
+    stations = parseGhcnhStationListCsv(csvText, lat, lng);
+
+    if (cache && stations.length > 0) {
+      try {
+        await cache.set(
+          GHCNH_STATION_CACHE_LAT4,
+          GHCNH_STATION_CACHE_LNG4,
+          stations.map(s => ({
+            id: s.id,
+            name: s.name,
+            lat: s.lat,
+            lng: s.lng,
+            distanceMi: 0,
+            icao: s.icao,
+          })),
+          now,
+        );
+      } catch {
+        // Cache write failure must not fail lookup.
+      }
+    }
+  }
+
+  // 1. Exact ICAO match (e.g. KDEN -> USW00003017)
+  const exact = stations.find(s => s.icao && s.icao.toUpperCase() === upperIcao);
+  if (exact) return exact;
+
+  // Also allow passing a GHCN_ID directly
+  const byId = stations.find(s => s.id.toUpperCase() === upperIcao);
+  if (byId) return byId;
+
+  // 2. Fallback: nearest GHCNh station within 15 miles of the NWS station's coordinates
+  if (lat != null && lng != null) {
+    let best: GhcnhStation | null = null;
+    let bestDist = Infinity;
+    for (const s of stations) {
+      const d = haversineMiles(lat, lng, s.lat, s.lng);
+      if (d <= GHCNH_MAX_FALLBACK_DISTANCE_MI && d < bestDist) {
+        bestDist = d;
+        best = s;
+      }
+    }
+    if (best) return best;
+  }
+
+  return null;
+}
+
+/**
+ * Decodes GHCNh present-weather tokens like "SN:71", "-SN:03", "SHSN:86", "RA:61", "TS:95", "FG:49".
+ */
+export function decodeGhcnhPresentWeather(
+  ...rawTokens: Array<string | null | undefined>
+): { conditions: string | null; snowing: boolean; raining: boolean } {
+  let snowing = false;
+  let raining = false;
+  const labels: string[] = [];
+
+  for (const raw of rawTokens) {
+    if (!raw) continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    // Split on spaces/commas if multiple phenomena appear in one cell
+    for (const part of trimmed.split(/[\s,]+/)) {
+      const token = part.trim();
+      if (!token) continue;
+      const code = token.split(":")[0].toUpperCase();
+      if (!code) continue;
+
+      const isLight = code.startsWith("-");
+      const isHeavy = code.startsWith("+");
+      const base = code.replace(/^[-+]/, "");
+
+      if (base.includes("SN") || base === "SG") {
+        snowing = true;
+        if (base.includes("BLSN")) labels.push("Blowing snow");
+        else if (base.includes("DRSN")) labels.push("Drifting snow");
+        else if (base.includes("SHSN")) labels.push("Snow showers");
+        else if (isLight) labels.push("Light snow");
+        else if (isHeavy) labels.push("Heavy snow");
+        else labels.push("Snow");
+      } else if (base.includes("RA") || base.includes("DZ")) {
+        raining = true;
+        if (base.includes("FZRA")) labels.push("Freezing rain");
+        else if (base.includes("FZDZ")) labels.push("Freezing drizzle");
+        else if (base.includes("SHRA")) labels.push("Rain showers");
+        else if (base.includes("DZ")) labels.push(isLight ? "Light drizzle" : "Drizzle");
+        else if (isLight) labels.push("Light rain");
+        else if (isHeavy) labels.push("Heavy rain");
+        else labels.push("Rain");
+      } else if (base.includes("TS")) {
+        labels.push("Thunderstorm");
+      } else if (base.includes("FG")) {
+        labels.push("Fog");
+      } else if (base === "BR") {
+        labels.push("Mist");
+      } else if (base === "HZ") {
+        labels.push("Haze");
+      } else if (base.includes("PL") || base.includes("IP")) {
+        labels.push("Sleet");
+      } else if (base.includes("GR") || base.includes("GS")) {
+        labels.push("Hail");
+      }
+    }
+  }
+
+  const unique = [...new Set(labels)];
+  let conditions: string | null = null;
+  if (snowing && raining) {
+    conditions = "Rain and snow";
+  } else if (unique.length > 0) {
+    conditions = unique[0];
+  }
+  return { conditions, snowing, raining };
+}
+
+function parseOptionalNumber(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const s = raw.trim();
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+interface GhcnhCandidateRow {
+  ms: number;
+  isFm15: boolean;
+  obs: NormalizedHourlyObservation;
+}
+
+/**
+ * Streams a GHCNh pipe-separated (PSV) response line by line, looking up columns by header name
+ * and keeping only non-empty rows inside [startUtc, endUtc]. Prefers FM15 rows per UTC hour.
+ */
+export async function parseGhcnhPsvStream(
+  response: Response,
+  startUtc: Date,
+  endUtc: Date,
+): Promise<NormalizedHourlyObservation[]> {
+  const startMs = startUtc.getTime();
+  const endMs = endUtc.getTime();
+
+  let headerParsed = false;
+  let idxDate = -1;
+  let idxReportType = -1;
+  let idxTemp = -1;
+  let idxWindSpeed = -1;
+  let idxWindGust = -1;
+  let idxWindDir = -1;
+  let idxRh = -1;
+  let idxPrecip = -1;
+  let idxMw1 = -1;
+  let idxAw1 = -1;
+  let idxAu1 = -1;
+
+  const candidates: GhcnhCandidateRow[] = [];
+
+  const processLine = (rawLine: string) => {
+    const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+    if (!line.trim()) return;
+
+    if (!headerParsed) {
+      headerParsed = true;
+      const headers = line.split("|").map(h => h.trim().toLowerCase());
+      const findCol = (name: string) => headers.indexOf(name.toLowerCase());
+      idxDate = findCol("date");
+      idxReportType = findCol("report_type");
+      idxTemp = findCol("temperature");
+      idxWindSpeed = findCol("wind_speed");
+      idxWindGust = findCol("wind_gust");
+      idxWindDir = findCol("wind_direction");
+      idxRh = findCol("relative_humidity");
+      idxPrecip = findCol("precipitation");
+      idxMw1 = findCol("pres_wx_mw1");
+      idxAw1 = findCol("pres_wx_aw1");
+      idxAu1 = findCol("pres_wx_au1");
+      return;
+    }
+
+    if (idxDate < 0) return;
+    const cols = line.split("|");
+    const dateRaw = (cols[idxDate] ?? "").trim();
+    if (!dateRaw) return;
+    const isoInput = /(?:Z|[+-]\d{2}:?\d{2})$/.test(dateRaw) ? dateRaw : `${dateRaw}Z`;
+    const ms = Date.parse(isoInput);
+    if (Number.isNaN(ms) || ms < startMs || ms > endMs) return;
+
+    const tempC = idxTemp >= 0 ? parseOptionalNumber(cols[idxTemp]) : null;
+    const windMs = idxWindSpeed >= 0 ? parseOptionalNumber(cols[idxWindSpeed]) : null;
+    const gustMs = idxWindGust >= 0 ? parseOptionalNumber(cols[idxWindGust]) : null;
+    const windDir = idxWindDir >= 0 ? parseOptionalNumber(cols[idxWindDir]) : null;
+    const rh = idxRh >= 0 ? parseOptionalNumber(cols[idxRh]) : null;
+    const precipMm = idxPrecip >= 0 ? parseOptionalNumber(cols[idxPrecip]) : null;
+
+    const wx = decodeGhcnhPresentWeather(
+      idxMw1 >= 0 ? cols[idxMw1] : null,
+      idxAw1 >= 0 ? cols[idxAw1] : null,
+      idxAu1 >= 0 ? cols[idxAu1] : null,
+    );
+
+    const tempF = tempC != null ? round1((tempC * 9) / 5 + 32) : null;
+    const windMph = windMs != null ? round1(windMs * 2.236936) : null;
+    const windGustMph = gustMs != null ? round1(gustMs * 2.236936) : null;
+    const windDirDeg = windDir != null ? Math.round(windDir) : null;
+    const humidityPct = rh != null ? round1(rh) : null;
+
+    // Skip rows where every value is empty
+    if (
+      tempF == null &&
+      windMph == null &&
+      windGustMph == null &&
+      windDirDeg == null &&
+      humidityPct == null &&
+      precipMm == null &&
+      wx.conditions == null &&
+      !wx.snowing &&
+      !wx.raining
+    ) {
+      return;
+    }
+
+    const reportTypeRaw = idxReportType >= 0 ? (cols[idxReportType] ?? "").trim().toUpperCase().replace(/-/g, "") : "";
+    const isFm15 = reportTypeRaw === "FM15";
+
+    candidates.push({
+      ms,
+      isFm15,
+      obs: {
+        at: new Date(ms).toISOString(),
+        tempF,
+        windMph,
+        windGustMph,
+        windDirDeg,
+        humidityPct,
+        precipMm,
+        conditions: wx.conditions,
+        snowing: wx.snowing,
+        raining: wx.raining,
+      },
+    });
   };
+
+  if (response.body && typeof response.body.getReader === "function") {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let carry = "";
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        carry += decoder.decode(value, { stream: true });
+        let nl = carry.indexOf("\n");
+        while (nl !== -1) {
+          processLine(carry.slice(0, nl));
+          carry = carry.slice(nl + 1);
+          nl = carry.indexOf("\n");
+        }
+      }
+      carry += decoder.decode();
+      if (carry) processLine(carry);
+    } finally {
+      reader.releaseLock();
+    }
+  } else {
+    const text = await response.text();
+    for (const line of text.split("\n")) {
+      processLine(line);
+    }
+  }
+
+  // Prefer FM15 (hourly METAR) rows; use FM16 and 5-minute rows only to fill hours that have no FM15.
+  const byHour = new Map<number, GhcnhCandidateRow[]>();
+  for (const row of candidates) {
+    const hourBucket = Math.floor(row.ms / 3600000);
+    const list = byHour.get(hourBucket);
+    if (list) list.push(row);
+    else byHour.set(hourBucket, [row]);
+  }
+
+  const kept: NormalizedHourlyObservation[] = [];
+  for (const rows of byHour.values()) {
+    const fm15Rows = rows.filter(r => r.isFm15);
+    const chosen = fm15Rows.length > 0 ? fm15Rows : rows;
+    for (const r of chosen) kept.push(r.obs);
+  }
+
+  kept.sort((a, b) => a.at.localeCompare(b.at));
+  return kept;
 }
 
 /**
  * Fetches normalized hourly observations for a station between startUtc and endUtc.
- * Uses NWS API within the last 7 days, falling back to NCEI global-hourly for older dates.
+ * Uses NWS API within the last 7 days, falling back to NOAA GHCNh yearly PSV files for older dates.
  */
 export async function hourlyObservations(
   stationId: string,
   startUtc: Date,
   endUtc: Date,
-  options: NoaaFetchOptions & { lat?: number; lng?: number } = {},
+  options: NoaaFetchOptions & { lat?: number; lng?: number; cache?: StationCacheStore | null } = {},
 ): Promise<NormalizedHourlyObservation[]> {
   const now = options.now ?? new Date();
   const sevenDaysAgoMs = now.getTime() - NWS_RECENT_WINDOW_MS;
@@ -507,72 +836,39 @@ export async function hourlyObservations(
     return obs;
   }
 
-  // Older than 7 days: NCEI Access Data Service global-hourly
-  // Step 1: resolve 11-digit USAF-WBAN station IDs via NCEI search when coordinates are given.
-  let nceiStationIds: string[] = [];
-  if (options.lat != null && options.lng != null) {
-    const pad = 0.15;
-    const searchParams = new URLSearchParams({
-      dataset: "global-hourly",
-      startDate: startUtc.toISOString().slice(0, 19),
-      endDate: endUtc.toISOString().slice(0, 19),
-      // NCEI bbox order: north,west,south,east
-      bbox: `${(options.lat + pad).toFixed(4)},${(options.lng - pad).toFixed(4)},${(options.lat - pad).toFixed(4)},${(options.lng + pad).toFixed(4)}`,
-      limit: "10",
-    });
-    const searchUrl = `https://www.ncei.noaa.gov/access/services/search/v1/data?${searchParams.toString()}`;
-    const searchRes = await noaaFetch(searchUrl, { method: "GET" }, options);
-    if (!searchRes.ok) {
-      throw new Error(`NCEI station search failed (${searchRes.status}) for ${stationId}`);
-    }
-    const searchData = (await searchRes.json()) as {
-      stations?: { buckets?: Array<{ key?: string }> };
-      results?: Array<{ stations?: Array<{ id?: string }> }>;
-    };
-    const idSet = new Set<string>();
-    for (const b of searchData.stations?.buckets ?? []) {
-      if (b.key?.trim()) idSet.add(b.key.trim());
-    }
-    for (const r of searchData.results ?? []) {
-      for (const s of r.stations ?? []) {
-        if (s.id?.trim()) idSet.add(s.id.trim());
+  // Older than 7 days: GHCNh yearly PSV archive
+  const ghcnhStation = await resolveGhcnhStation(stationId, options.lat, options.lng, options);
+  if (!ghcnhStation) return [];
+
+  const startYear = startUtc.getUTCFullYear();
+  const endYear = endUtc.getUTCFullYear();
+  const allObs: NormalizedHourlyObservation[] = [];
+
+  for (let year = startYear; year <= endYear; year++) {
+    const url = `https://www.ncei.noaa.gov/oa/global-historical-climatology-network/hourly/access/by-year/${year}/psv/GHCNh_${encodeURIComponent(ghcnhStation.id)}_${year}.psv`;
+    const { response, cleanup } = await noaaFetchStreaming(
+      url,
+      { method: "GET", headers: { Accept: "text/plain,*/*" } },
+      { ...options, timeoutMs: options.timeoutMs ?? GHCNH_DOWNLOAD_TIMEOUT_MS },
+    );
+    try {
+      if (response.status === 404) {
+        try { await response.body?.cancel(); } catch { /* ignore */ }
+        continue;
       }
+      if (!response.ok) {
+        try { await response.body?.cancel(); } catch { /* ignore */ }
+        throw new Error(`GHCNh observations lookup failed (${response.status}) for ${ghcnhStation.id} (${year})`);
+      }
+      const yearObs = await parseGhcnhPsvStream(response, startUtc, endUtc);
+      allObs.push(...yearObs);
+    } finally {
+      cleanup();
     }
-    nceiStationIds = [...idSet].slice(0, 10);
-    if (nceiStationIds.length === 0) return [];
-  } else {
-    nceiStationIds = [stationId];
   }
 
-  // Step 2: fetch hourly observations for the resolved NCEI station IDs.
-  const params = new URLSearchParams({
-    dataset: "global-hourly",
-    stations: nceiStationIds.join(","),
-    startDate: startUtc.toISOString().slice(0, 19),
-    endDate: endUtc.toISOString().slice(0, 19),
-    format: "json",
-    dataTypes: "TMP,DEW,WND,OC1,MW1,AW1,CALL_SIGN",
-  });
-
-  const url = `https://www.ncei.noaa.gov/access/services/data/v1?${params.toString()}`;
-  const res = await noaaFetch(url, { method: "GET" }, options);
-  if (!res.ok) {
-    throw new Error(`NCEI global-hourly lookup failed (${res.status}) for ${stationId}`);
-  }
-  const rows = (await res.json()) as NceiRow[];
-  if (!Array.isArray(rows) || rows.length === 0) return [];
-
-  // Prefer rows matching the exact ICAO CALL_SIGN when bbox returned multiple stations.
-  const upperId = stationId.trim().toUpperCase();
-  const matched = rows.filter(r => r.CALL_SIGN?.trim().toUpperCase() === upperId);
-  // Never label observations from a different bbox station as this station.
-  const selected = matched;
-
-  const obs = selected
-    .map(normalizeNceiRow)
-    .filter((o): o is NormalizedHourlyObservation => o !== null);
-  obs.sort((a, b) => a.at.localeCompare(b.at));
-  return obs;
+  allObs.sort((a, b) => a.at.localeCompare(b.at));
+  return allObs;
 }
 
 // -------------------- ACIS daily snowfall --------------------

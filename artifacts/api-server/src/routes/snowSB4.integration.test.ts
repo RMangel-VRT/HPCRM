@@ -61,12 +61,15 @@ describe("SB4 storm weather pure helpers", () => {
       { at: "2026-12-02T14:00:00Z", tempF: 20, windMph: 12, windGustMph: null, windDirDeg: 330, humidityPct: 75, conditions: "Cloudy", snowing: false },
       { at: "2026-12-02T15:00:00Z", tempF: 14, windMph: 8, windGustMph: null, windDirDeg: 340, humidityPct: 70, conditions: "Clear", snowing: false },
     ]);
-    expect(refreezeTrue).toEqual({
+    expect(refreezeTrue).toMatchObject({
       snowStartedAt: new Date("2026-12-02T11:00:00Z"),
       snowEndedAt: new Date("2026-12-02T13:00:00Z"),
       lowTempF: 14,
       peakGustMph: 26,
       refreeze: true,
+      hasRain: false,
+      hasSnow: true,
+      rainBeforeSnow: false,
     });
 
     const refreezeFalse = extractHourlyStormFacts([
@@ -291,18 +294,26 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
             ],
           });
         }
-        if (url.includes("ncei.noaa.gov") || url.includes("/observations")) {
-          if (url.includes("/search/v1/data")) {
-            return jsonResponse({ stations: { buckets: [{ key: "72565003017" }] } });
-          }
-          if (url.includes("ncei.noaa.gov")) {
-            return jsonResponse([
-              { DATE: "2026-12-02T11:10:00", CALL_SIGN: "KDEN", TMP: "-0050,1", WND: "320,1,N,0050,1", OC1: "0112,1", MW1: "71,1" },
-              { DATE: "2026-12-02T20:30:00", CALL_SIGN: "KDEN", TMP: "-0100,1", WND: "320,1,N,0040,1", MW1: "71,1" },
-              { DATE: "2026-12-02T22:00:00", CALL_SIGN: "KDEN", TMP: "-0080,1", WND: "320,1,N,0030,1", MW1: "02,1" },
-              { DATE: "2026-12-02T23:00:00", CALL_SIGN: "KDEN", TMP: "-0090,1", WND: "320,1,N,0030,1", MW1: "02,1" },
-            ]);
-          }
+        if (url.includes("ghcnh-station-list.csv")) {
+          return new Response(
+            [
+              "GHCN_ID,LATITUDE,LONGITUDE,ELEVATION,STATE,NAME,GSN,(US)HCN_(US)CRN,WMO_ID,ICAO,ISO_CODE",
+              "USW00003017,39.7400,-104.8800,1650.2,CO,\"DENVER INTL AP\",,,72565,KDEN,US",
+            ].join("\n"),
+            { status: 200 },
+          );
+        }
+        if (url.includes("GHCNh_USW00003017_")) {
+          const psv = [
+            "DATE|Report_Type|temperature|wind_speed|wind_gust|wind_direction|relative_humidity|precipitation|pres_wx_MW1|pres_wx_AW1|pres_wx_AU1",
+            "2026-12-02T11:10:00|FM-15|-5.0|5.0|11.2|320|82|1.0|SN:71||",
+            "2026-12-02T20:30:00|FM-15|-10.0|4.0||320|85|0.8|SN:71||",
+            "2026-12-02T22:00:00|FM-15|-8.0|3.0||320|80|0.0|||",
+            "2026-12-02T23:00:00|FM-15|-9.0|3.0||320|78|0.0|||",
+          ].join("\n");
+          return new Response(psv, { status: 200 });
+        }
+        if (url.includes("/observations")) {
           return jsonResponse({
             features: [
               { properties: { timestamp: "2026-12-02T11:10:00Z", temperature: { value: -5, unitCode: "wmoUnit:degC" }, windGust: { value: 40.23, unitCode: "wmoUnit:km_h-1" }, textDescription: "Snow" } },
@@ -324,13 +335,25 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
     );
 
     const app = buildApp();
-    const refreshRes = await request(app).post(`/api/snow-events/${event.id}/weather/refresh`);
-    expect(refreshRes.status, JSON.stringify(refreshRes.body)).toBe(200);
-    expect(refreshRes.body).toHaveLength(3);
+    const waitForWeather = async () => {
+      for (let i = 0; i < 60; i++) {
+        const res = await request(app).get(`/api/snow-events/${event.id}/weather`);
+        if (res.headers["x-weather-status"] === "done" || res.headers["x-weather-status"] === "failed") {
+          return res.body;
+        }
+        await new Promise(r => setTimeout(r, 50));
+      }
+      throw new Error("Timed out waiting for background weather refresh");
+    };
 
-    const aspenWeather = refreshRes.body.find((r: any) => r.customerId === aspen);
-    const checkWeather = refreshRes.body.find((r: any) => r.customerId === checkCust);
-    const noAddrWeather = refreshRes.body.find((r: any) => r.customerId === noAddr);
+    const refreshRes = await request(app).post(`/api/snow-events/${event.id}/weather/refresh`);
+    expect(refreshRes.status, JSON.stringify(refreshRes.body)).toBe(202);
+    const weatherRows = await waitForWeather();
+    expect(weatherRows).toHaveLength(3);
+
+    const aspenWeather = weatherRows.find((r: any) => r.customerId === aspen);
+    const checkWeather = weatherRows.find((r: any) => r.customerId === checkCust);
+    const noAddrWeather = weatherRows.find((r: any) => r.customerId === noAddr);
 
     expect(aspenWeather).toMatchObject({
       errorCode: null,
@@ -379,8 +402,9 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
     // Refresh weather again with updated snowfall: edited Aspen summary must NOT be overwritten.
     snowDepth = "4.2";
     const refresh2 = await request(app).post(`/api/snow-events/${event.id}/weather/refresh`);
-    expect(refresh2.status).toBe(200);
-    const aspenAfterRefresh = refresh2.body.find((r: any) => r.customerId === aspen);
+    expect(refresh2.status).toBe(202);
+    const weatherRows2 = await waitForWeather();
+    const aspenAfterRefresh = weatherRows2.find((r: any) => r.customerId === aspen);
     expect(aspenAfterRefresh.summaryText).toBe("Custom edited Aspen storm summary.");
     expect(aspenAfterRefresh.summaryEdited).toBe(true);
     expect(aspenAfterRefresh.weatherUpdatedAfterEdit).toBe(true);

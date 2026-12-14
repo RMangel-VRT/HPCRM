@@ -10,10 +10,17 @@ import type { SnowBillingReviewAccumulationCheck } from "./snowBillingReviewAccu
 import type { SnowBillingReviewChecksItem } from "./snowBillingReviewChecksItem";
 import type { SnowBillingReviewHoliday } from "./snowBillingReviewHoliday";
 import type { SnowBillingReviewSummary } from "./snowBillingReviewSummary";
+import type { SnowBillingReviewWeatherStatus } from "./snowBillingReviewWeatherStatus";
 
 export interface SnowBillingReview {
   eventId: string;
   stormDate: string;
+  eventStartDateTime: Date;
+  /** @nullable */
+  eventEndDateTime: Date | null;
+  weatherStatus: SnowBillingReviewWeatherStatus;
+  /** @nullable */
+  weatherStatusAt: Date | null;
   holiday: SnowBillingReviewHoliday;
   accumulationCheck: SnowBillingReviewAccumulationCheck;
   customers: SnowBillingCustomerGroup[];

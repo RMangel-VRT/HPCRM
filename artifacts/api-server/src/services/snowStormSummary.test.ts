@@ -136,4 +136,60 @@ describe("buildStormSummary", () => {
     expect(text.length).toBeLessThanOrEqual(STORM_SUMMARY_MAX_CHARS);
     expect(text.toLowerCase()).not.toContain("null");
   });
+
+  it("includes rain-changed-to-snow, rain-and-snow-mixed, and rain-only sentences while keeping snowfall inches", () => {
+    const rainToSnow = buildStormSummary(
+      {
+        snowStartedAt: "2026-12-05T13:00:00Z",
+        snowEndedAt: "2026-12-05T18:00:00Z",
+        obsStationName: "Denver Intl",
+        snowStationName: "THORNTON 2.1 NE",
+        snowDistanceMi: 1.4,
+        snowfallIn: 2.2,
+        snowfallStatus: "reported",
+        hasRain: true,
+        hasSnow: true,
+        rainBeforeSnow: true,
+      },
+      null,
+      "check",
+    );
+    expect(rainToSnow).toContain("Rain changed to snow.");
+    expect(rainToSnow).toContain('measured about 2.2" of snow');
+
+    const mixed = buildStormSummary(
+      {
+        snowStartedAt: "2026-12-05T13:00:00Z",
+        snowEndedAt: "2026-12-05T18:00:00Z",
+        obsStationName: "Denver Intl",
+        snowStationName: "THORNTON 2.1 NE",
+        snowDistanceMi: 1.4,
+        snowfallIn: 1.5,
+        snowfallStatus: "reported",
+        hasRain: true,
+        hasSnow: true,
+        rainBeforeSnow: false,
+      },
+      null,
+      "check",
+    );
+    expect(mixed).toContain("Rain and snow mixed.");
+    expect(mixed).toContain('measured about 1.5" of snow');
+
+    const rainOnly = buildStormSummary(
+      {
+        obsStationName: "Denver Intl",
+        snowStationName: "THORNTON 2.1 NE",
+        snowDistanceMi: 1.4,
+        snowfallIn: 0.5,
+        snowfallStatus: "reported",
+        hasRain: true,
+        hasSnow: false,
+      },
+      null,
+      "check",
+    );
+    expect(rainOnly).toContain("Precipitation fell mostly as rain at Denver Intl.");
+    expect(rainOnly).toContain('measured about 0.5" of snow');
+  });
 });

@@ -717,43 +717,142 @@ export const RefreshSnowStormWeatherParams = zod.object({
   id: zod.coerce.string(),
 });
 
-export const RefreshSnowStormWeatherResponseItem = zod.object({
-  id: zod.string(),
-  companyId: zod.string(),
-  snowEventId: zod.string(),
-  customerId: zod.string(),
-  lat: zod.number().nullish(),
-  lng: zod.number().nullish(),
-  obsStationId: zod.string().nullish(),
-  obsStationName: zod.string().nullish(),
-  obsDistanceMi: zod.number().nullish(),
-  snowStationId: zod.string().nullish(),
-  snowStationName: zod.string().nullish(),
-  snowDistanceMi: zod.number().nullish(),
-  snowfallIn: zod.number().nullish(),
-  snowfallStatus: zod.enum(["reported", "trace", "waiting", "none_nearby"]),
-  snowStartedAt: zod.string().nullish(),
-  snowEndedAt: zod.string().nullish(),
-  lowTempF: zod.number().nullish(),
-  peakGustMph: zod.number().nullish(),
-  refreeze: zod.boolean().nullish(),
-  summaryText: zod.string().nullish(),
-  generatedSummaryText: zod.string().nullish(),
-  summaryEdited: zod.boolean(),
-  weatherUpdatedAfterEdit: zod.boolean(),
-  errorCode: zod
-    .union([
-      zod.literal("no_location"),
-      zod.literal("weather_failed"),
-      zod.literal(null),
-    ])
-    .nullish(),
-  errorMessage: zod.string().nullish(),
-  fetchedAt: zod.string(),
+export const UpdateSnowStormDatesParams = zod.object({
+  id: zod.coerce.string(),
 });
-export const RefreshSnowStormWeatherResponse = zod.array(
-  RefreshSnowStormWeatherResponseItem,
-);
+
+export const UpdateSnowStormDatesBody = zod.object({
+  eventStartDateTime: zod.coerce.date(),
+  eventEndDateTime: zod.coerce.date(),
+  reason: zod.string(),
+});
+
+export const UpdateSnowStormDatesResponse = zod.object({
+  eventId: zod.string(),
+  stormDate: zod.string(),
+  eventStartDateTime: zod.coerce.date(),
+  eventEndDateTime: zod.coerce.date().nullable(),
+  weatherStatus: zod.enum(["idle", "running", "done", "failed"]),
+  weatherStatusAt: zod.coerce.date().nullable(),
+  holiday: zod.object({
+    isHoliday: zod.boolean(),
+    name: zod.string().nullable(),
+  }),
+  accumulationCheck: zod.object({
+    enabled: zod.boolean(),
+    cents: zod.number(),
+    scope: zod.enum(["unserviced", "all"]),
+  }),
+  customers: zod.array(
+    zod.object({
+      customerId: zod.string(),
+      customerName: zod.string(),
+      termId: zod.string().nullish(),
+      seasonLabel: zod.string().nullish(),
+      termStatus: zod.string().nullish(),
+      billingBasis: zod.enum([
+        "time_and_materials",
+        "flat_rate",
+        "no_contract",
+      ]),
+      serviced: zod.boolean(),
+      teamSummary: zod.string().nullish(),
+      lines: zod.array(
+        zod.object({
+          id: zod.string(),
+          companyId: zod.string(),
+          snowEventId: zod.string(),
+          customerId: zod.string(),
+          termId: zod.string().nullish(),
+          kind: zod.enum(["service", "ice_melt", "check", "added"]),
+          stopWorkId: zod.string().nullish(),
+          stopId: zod.string().nullish(),
+          method: zod
+            .union([
+              zod.literal("hand"),
+              zod.literal("snowblower"),
+              zod.literal("atv"),
+              zod.literal("plow"),
+              zod.literal("skid"),
+              zod.literal("ice_melt"),
+              zod.literal(null),
+            ])
+            .nullish(),
+          rateKey: zod.string().nullish(),
+          description: zod.string(),
+          detail: zod.string().nullish(),
+          quantity: zod.string(),
+          unit: zod.string(),
+          rateCents: zod.number().nullish(),
+          computedQuantity: zod.string().nullish(),
+          computedRateCents: zod.number().nullish(),
+          edited: zod.boolean(),
+          included: zod.boolean(),
+          flags: zod.array(zod.string()),
+          sortOrder: zod.number(),
+          amountCents: zod.number().nullish(),
+        }),
+      ),
+      subtotalCents: zod.number(),
+    }),
+  ),
+  checks: zod.array(
+    zod
+      .object({
+        id: zod.string(),
+        companyId: zod.string(),
+        snowEventId: zod.string(),
+        customerId: zod.string(),
+        termId: zod.string().nullish(),
+        kind: zod.enum(["service", "ice_melt", "check", "added"]),
+        stopWorkId: zod.string().nullish(),
+        stopId: zod.string().nullish(),
+        method: zod
+          .union([
+            zod.literal("hand"),
+            zod.literal("snowblower"),
+            zod.literal("atv"),
+            zod.literal("plow"),
+            zod.literal("skid"),
+            zod.literal("ice_melt"),
+            zod.literal(null),
+          ])
+          .nullish(),
+        rateKey: zod.string().nullish(),
+        description: zod.string(),
+        detail: zod.string().nullish(),
+        quantity: zod.string(),
+        unit: zod.string(),
+        rateCents: zod.number().nullish(),
+        computedQuantity: zod.string().nullish(),
+        computedRateCents: zod.number().nullish(),
+        edited: zod.boolean(),
+        included: zod.boolean(),
+        flags: zod.array(zod.string()),
+        sortOrder: zod.number(),
+        amountCents: zod.number().nullish(),
+      })
+      .and(
+        zod.object({
+          customerName: zod.string(),
+        }),
+      ),
+  ),
+  summary: zod.object({
+    includedTotalCents: zod.number(),
+    servicedTotalCents: zod.number(),
+    checksTotalCents: zod.number(),
+    includedChecksCount: zod.number(),
+    totalChecksCount: zod.number(),
+    invoiceableCustomerCount: zod.number(),
+    uninvoicedCustomerCount: zod.number().optional(),
+    liveInvoiceCount: zod.number().optional(),
+    billed: zod.boolean().optional(),
+    missingRateCount: zod.number(),
+    unparsedMinimumCount: zod.number(),
+    holidayApplied: zod.boolean(),
+  }),
+});
 
 export const UpdateSnowStormWeatherParams = zod.object({
   id: zod.coerce.string(),
@@ -812,6 +911,10 @@ export const GetSnowStormBillingParams = zod.object({
 export const GetSnowStormBillingResponse = zod.object({
   eventId: zod.string(),
   stormDate: zod.string(),
+  eventStartDateTime: zod.coerce.date(),
+  eventEndDateTime: zod.coerce.date().nullable(),
+  weatherStatus: zod.enum(["idle", "running", "done", "failed"]),
+  weatherStatusAt: zod.coerce.date().nullable(),
   holiday: zod.object({
     isHoliday: zod.boolean(),
     name: zod.string().nullable(),
@@ -939,6 +1042,10 @@ export const BuildSnowStormBillingParams = zod.object({
 export const BuildSnowStormBillingResponse = zod.object({
   eventId: zod.string(),
   stormDate: zod.string(),
+  eventStartDateTime: zod.coerce.date(),
+  eventEndDateTime: zod.coerce.date().nullable(),
+  weatherStatus: zod.enum(["idle", "running", "done", "failed"]),
+  weatherStatusAt: zod.coerce.date().nullable(),
   holiday: zod.object({
     isHoliday: zod.boolean(),
     name: zod.string().nullable(),

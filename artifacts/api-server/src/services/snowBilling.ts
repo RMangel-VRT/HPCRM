@@ -33,6 +33,7 @@ import type {
   snowBillingLineCreateInput,
   snowBillingLinePatchInput,
   snowBillingSettingsPatchInput,
+  snowEventDatesPatchInput,
 } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
@@ -40,7 +41,7 @@ import { customerContractProjector, loadCustomerContractInputs } from "../lib/cu
 import { invoiceLineAmount } from "./invoiceMath";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
 import { mutateDraft } from "./invoices";
-import { appendStormLog, eventScope, requireStorm } from "./snowRuns";
+import { appendStormLog, eventScope, requireStorm, stormSeason } from "./snowRuns";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
 type Connection = typeof db | AppTransaction;
@@ -76,6 +77,10 @@ export interface SnowBillingCustomerGroup {
 export interface SnowBillingReviewPayload {
   eventId: string;
   stormDate: string;
+  eventStartDateTime: string;
+  eventEndDateTime: string | null;
+  weatherStatus: "idle" | "running" | "done" | "failed";
+  weatherStatusAt: string | null;
   holiday: { isHoliday: boolean; name: string | null };
   accumulationCheck: {
     enabled: boolean;
@@ -297,7 +302,7 @@ export async function buildStormBillingLines(
   tx: AppTransaction,
   companyId: string,
   event: SnowEvent,
-  options: { checksOnly?: boolean } = {},
+  options: { checksOnly?: boolean; dateChanged?: boolean } = {},
 ): Promise<void> {
   const stormDate = companyToday(event.eventStartDateTime);
   const doneStops = await tx.select().from(snowRunStops).where(and(
@@ -445,6 +450,10 @@ export async function buildStormBillingLines(
             sortOrder: item.sortOrder,
             updatedAt: now,
           }).where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, match.id)));
+        } else if (options.dateChanged && match.edited && !isLineInvoiced(match)) {
+          const nextFlags = [...new Set([...(match.flags ?? []), "storm_date_changed"])];
+          await tx.update(snowBillingLines).set({ flags: nextFlags, updatedAt: now })
+            .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, match.id)));
         }
       } else {
         await tx.insert(snowBillingLines).values({
@@ -517,6 +526,10 @@ export async function buildStormBillingLines(
           sortOrder: idx,
           updatedAt: now,
         }).where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, match.id)));
+      } else if (options.dateChanged && match.edited && !isLineInvoiced(match)) {
+        const nextFlags = [...new Set([...(match.flags ?? []), "storm_date_changed"])];
+        await tx.update(snowBillingLines).set({ flags: nextFlags, updatedAt: now })
+          .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, match.id)));
       }
     } else {
       await tx.insert(snowBillingLines).values({
@@ -550,6 +563,14 @@ export async function buildStormBillingLines(
         eq(snowBillingLines.companyId, companyId),
         eq(snowBillingLines.id, stale.id),
       ));
+    }
+  }
+
+  if (options.dateChanged) {
+    for (const added of existing.filter(l => l.kind === "added" && !isLineInvoiced(l))) {
+      const nextFlags = [...new Set([...(added.flags ?? []), "storm_date_changed"])];
+      await tx.update(snowBillingLines).set({ flags: nextFlags, updatedAt: now })
+        .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, added.id)));
     }
   }
 }
@@ -668,6 +689,10 @@ export async function readStormBillingReview(
   return {
     eventId: event.id,
     stormDate,
+    eventStartDateTime: event.eventStartDateTime.toISOString(),
+    eventEndDateTime: event.eventEndDateTime ? event.eventEndDateTime.toISOString() : null,
+    weatherStatus: (event.weatherStatus ?? "idle") as "idle" | "running" | "done" | "failed",
+    weatherStatusAt: event.weatherStatusAt ? event.weatherStatusAt.toISOString() : null,
     holiday: { isHoliday: holidayName !== null, name: holidayName },
     accumulationCheck: {
       enabled: event.accumulationCheckEnabled,
@@ -705,6 +730,74 @@ export async function runStormBillingBuild(companyId: string, eventId: string, u
   });
 }
 
+function formatStormRangeForLog(start: Date, end: Date | null): string {
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return end ? `${fmt.format(start)} – ${fmt.format(end)}` : fmt.format(start);
+}
+
+/**
+ * Corrects a storm's start/end dates (allowed on locked storms ONLY while no live invoice
+ * references any of the storm's billing lines). Recomputes season_id, logs the change,
+ * and rebuilds billing lines while preserving edits/adds/unticks and flagging edited lines.
+ */
+export async function updateStormDates(
+  companyId: string,
+  eventId: string,
+  userId: string,
+  input: z.infer<typeof snowEventDatesPatchInput>,
+): Promise<SnowBillingReviewPayload> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+
+    const existingLines = await tx
+      .select({ id: snowBillingLines.id })
+      .from(snowBillingLines)
+      .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.snowEventId, event.id)));
+    const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, existingLines.map(l => l.id));
+    if (liveMap.size > 0) {
+      throw new SnowError(409, "Invoices already exist for this storm");
+    }
+
+    const nextStart = new Date(input.eventStartDateTime);
+    const nextEnd = new Date(input.eventEndDateTime);
+    const nextSeasonId = await stormSeason(tx, companyId, nextStart);
+    const now = new Date();
+
+    const [updatedEvent] = await tx
+      .update(snowEvents)
+      .set({
+        eventStartDateTime: nextStart,
+        eventEndDateTime: nextEnd,
+        seasonId: nextSeasonId ?? null,
+        updatedAt: now,
+      })
+      .where(eventScope(companyId, event.id))
+      .returning();
+
+    const oldRange = formatStormRangeForLog(event.eventStartDateTime, event.eventEndDateTime);
+    const newRange = formatStormRangeForLog(nextStart, nextEnd);
+    await appendStormLog(
+      tx,
+      companyId,
+      event.id,
+      userId,
+      `Storm dates changed from ${oldRange} to ${newRange} — ${input.reason}`,
+    );
+
+    await buildStormBillingLines(tx, companyId, updatedEvent, { dateChanged: true });
+    return readStormBillingReview(companyId, event.id, tx);
+  });
+}
+
 export async function patchStormBillingLine(
   companyId: string,
   eventId: string,
@@ -738,7 +831,7 @@ export async function patchStormBillingLine(
       : (existing.computedQuantity != null && nextQuantity !== existing.computedQuantity)
         || nextRateCents !== existing.computedRateCents;
 
-    let nextFlags = existing.flags.filter(f => f !== "no_rate");
+    let nextFlags = existing.flags.filter(f => f !== "no_rate" && f !== "storm_date_changed");
     if (nextRateCents == null && existing.kind !== "added") {
       nextFlags = [...nextFlags, "no_rate"];
     }

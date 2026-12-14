@@ -4,6 +4,7 @@ import {
   invoiceLines,
   invoices,
   snowBillingLines,
+  snowEvents,
   snowRunStops,
   snowStopWork,
   snowStormWeather,
@@ -38,6 +39,9 @@ type Connection = typeof db | AppTransaction;
 
 export const SNOWFALL_MAX_DISTANCE_MI = 10;
 export const SNOWFALL_WAITING_HOURS = 36;
+export const STORM_WEATHER_CONCURRENCY = 4;
+
+export type StormWeatherStatus = "idle" | "running" | "done" | "failed";
 
 let stormWeatherFetchOverride: typeof fetch | null = null;
 export function setStormWeatherFetchOverride(fn: typeof fetch | null): void {
@@ -50,6 +54,7 @@ export function getStormWeatherFetchOverride(): typeof fetch | null {
 export interface StormWeatherRefreshOptions extends NoaaFetchOptions {
   cache?: StationCacheStore | null;
   mapboxToken?: string;
+  alreadyClaimed?: boolean;
 }
 
 export interface SnowStormWeatherDto {
@@ -165,6 +170,9 @@ export function extractHourlyStormFacts(observations: NormalizedHourlyObservatio
   lowTempF: number | null;
   peakGustMph: number | null;
   refreeze: boolean | null;
+  hasRain: boolean;
+  hasSnow: boolean;
+  rainBeforeSnow: boolean;
 } {
   if (!observations.length) {
     return {
@@ -173,13 +181,24 @@ export function extractHourlyStormFacts(observations: NormalizedHourlyObservatio
       lowTempF: null,
       peakGustMph: null,
       refreeze: null,
+      hasRain: false,
+      hasSnow: false,
+      rainBeforeSnow: false,
     };
   }
 
   const sorted = [...observations].sort((a, b) => a.at.localeCompare(b.at));
   const snowObs = sorted.filter(o => o.snowing);
+  const rainObs = sorted.filter(o => o.raining);
   const snowStartedAt = snowObs.length > 0 ? new Date(snowObs[0].at) : null;
   const snowEndedAt = snowObs.length > 0 ? new Date(snowObs[snowObs.length - 1].at) : null;
+  const hasSnow = snowObs.length > 0;
+  const hasRain = rainObs.length > 0;
+  const rainBeforeSnow =
+    hasRain &&
+    hasSnow &&
+    Date.parse(rainObs[0].at) < Date.parse(snowObs[0].at) &&
+    Date.parse(rainObs[rainObs.length - 1].at) <= Date.parse(snowObs[snowObs.length - 1].at);
 
   let lowTemp: number | null = null;
   let maxGust: number | null = null;
@@ -221,6 +240,9 @@ export function extractHourlyStormFacts(observations: NormalizedHourlyObservatio
     lowTempF: lowTemp != null ? Math.round(lowTemp) : null,
     peakGustMph: effectivePeakWind != null ? Math.round(effectivePeakWind) : null,
     refreeze,
+    hasRain,
+    hasSnow,
+    rainBeforeSnow,
   };
 }
 
@@ -295,18 +317,120 @@ export async function readStormWeatherRows(
   eventId: string,
   connection: Connection = db,
 ): Promise<SnowStormWeatherDto[]> {
-  const rows = await connection
-    .select()
-    .from(snowStormWeather)
-    .where(and(eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, eventId)))
-    .orderBy(asc(snowStormWeather.customerId));
-  await requireStorm(connection, companyId, eventId, false);
-  return rows.map(toStormWeatherDto);
+  const { rows } = await readStormWeatherWithStatus(companyId, eventId, connection);
+  return rows;
+}
+
+export async function readStormWeatherWithStatus(
+  companyId: string,
+  eventId: string,
+  connection: Connection = db,
+): Promise<{
+  rows: SnowStormWeatherDto[];
+  weatherStatus: StormWeatherStatus;
+  weatherStatusAt: string | null;
+}> {
+  const [rows, event] = await Promise.all([
+    connection
+      .select()
+      .from(snowStormWeather)
+      .where(and(eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, eventId)))
+      .orderBy(asc(snowStormWeather.customerId)),
+    requireStorm(connection, companyId, eventId, false),
+  ]);
+  return {
+    rows: rows.map(toStormWeatherDto),
+    weatherStatus: (event.weatherStatus ?? "idle") as StormWeatherStatus,
+    weatherStatusAt: event.weatherStatusAt ? event.weatherStatusAt.toISOString() : null,
+  };
+}
+
+/**
+ * Atomically transitions snow_events.weather_status -> 'running'.
+ * Throws 409 "Weather is already being pulled" if already running.
+ */
+export async function claimStormWeatherRefresh(
+  companyId: string,
+  eventId: string,
+  now = new Date(),
+): Promise<{ weatherStatus: "running"; weatherStatusAt: string }> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+    if (event.weatherStatus === "running") {
+      throw new SnowError(409, "Weather is already being pulled");
+    }
+    await tx
+      .update(snowEvents)
+      .set({ weatherStatus: "running", weatherStatusAt: now, updatedAt: now })
+      .where(and(eq(snowEvents.companyId, companyId), eq(snowEvents.id, event.id)));
+    return { weatherStatus: "running", weatherStatusAt: now.toISOString() };
+  });
+}
+
+async function finishStormWeatherRefresh(
+  companyId: string,
+  eventId: string,
+  status: "done" | "failed",
+  now = new Date(),
+): Promise<void> {
+  await db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    await tx
+      .update(snowEvents)
+      .set({ weatherStatus: status, weatherStatusAt: now, updatedAt: now })
+      .where(and(eq(snowEvents.companyId, companyId), eq(snowEvents.id, eventId)));
+  });
+}
+
+/**
+ * Claims 'running' (throwing 409 if already running unless ignoreIfRunning=true)
+ * and kicks off refreshStormWeather in the background without awaiting it.
+ */
+export async function triggerStormWeatherRefreshInBackground(
+  companyId: string,
+  eventId: string,
+  options: StormWeatherRefreshOptions & { ignoreIfRunning?: boolean } = {},
+): Promise<{ started: boolean; weatherStatus: StormWeatherStatus; weatherStatusAt: string }> {
+  const now = options.now ?? new Date();
+  try {
+    const claimed = await claimStormWeatherRefresh(companyId, eventId, now);
+    void refreshStormWeather(companyId, eventId, { ...options, alreadyClaimed: true }).catch(err => {
+      console.error(`[snowStormWeather] background refresh failed for storm ${eventId}:`, err);
+    });
+    return { started: true, ...claimed };
+  } catch (err) {
+    if (options.ignoreIfRunning && err instanceof SnowError && err.status === 409) {
+      return { started: false, weatherStatus: "running", weatherStatusAt: now.toISOString() };
+    }
+    throw err;
+  }
+}
+
+async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const idx = nextIndex++;
+        if (idx >= items.length) break;
+        results[idx] = await worker(items[idx], idx);
+      }
+    }),
+  );
+  return results;
 }
 
 /**
  * Refreshes NOAA weather & storm summaries for every customer with billing lines on the storm.
- * All outbound HTTP requests run OUTSIDE database transactions, and writes are isolated per customer.
+ * All outbound HTTP requests run OUTSIDE database transactions, memoized per run across up to
+ * 4 concurrent property workers, with writes isolated per customer.
  */
 export async function refreshStormWeather(
   companyId: string,
@@ -317,250 +441,301 @@ export async function refreshStormWeather(
   const fetchImpl = options.fetchImpl ?? stormWeatherFetchOverride ?? fetch;
   const mapboxToken = options.mapboxToken ?? process.env.MAPBOX_PUBLIC_KEY;
 
-  // Read inputs outside any long-lived transaction.
-  const event = await requireStorm(db, companyId, eventId, false);
-  const stormDate = companyToday(event.eventStartDateTime);
-
-  const [lines, doneStops, teams, contractInputs, existingWeatherRows] = await Promise.all([
-    db
-      .select()
-      .from(snowBillingLines)
-      .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.snowEventId, event.id))),
-    db
-      .select()
-      .from(snowRunStops)
-      .where(and(
-        eq(snowRunStops.companyId, companyId),
-        eq(snowRunStops.snowEventId, event.id),
-        eq(snowRunStops.status, "done"),
-      )),
-    event.seasonId
-      ? db
-        .select({ id: snowTeams.id, kind: snowTeams.kind })
-        .from(snowTeams)
-        .where(and(eq(snowTeams.companyId, companyId), eq(snowTeams.seasonId, event.seasonId)))
-      : Promise.resolve([]),
-    loadCustomerContractInputs(db, companyId, true),
-    db
-      .select()
-      .from(snowStormWeather)
-      .where(and(eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id))),
-  ]);
-
-  const customerIds = [...new Set(lines.map(l => l.customerId))];
-  if (!customerIds.length) {
-    return existingWeatherRows.map(toStormWeatherDto);
+  if (!options.alreadyClaimed) {
+    await claimStormWeatherRefresh(companyId, eventId, now);
   }
 
-  const [customerRows, workRows] = await Promise.all([
-    db
-      .select()
-      .from(customers)
-      .where(and(eq(customers.companyId, companyId), inArray(customers.id, customerIds)))
-      .orderBy(asc(customers.name), asc(customers.id)),
-    doneStops.length
-      ? db
+  try {
+    // Read inputs outside any long-lived transaction.
+    const event = await requireStorm(db, companyId, eventId, false);
+    const stormDate = companyToday(event.eventStartDateTime);
+
+    const [lines, doneStops, teams, contractInputs, existingWeatherRows] = await Promise.all([
+      db
         .select()
-        .from(snowStopWork)
-        .where(and(eq(snowStopWork.companyId, companyId), inArray(snowStopWork.stopId, doneStops.map(s => s.id))))
-      : Promise.resolve([]),
-  ]);
+        .from(snowBillingLines)
+        .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.snowEventId, event.id))),
+      db
+        .select()
+        .from(snowRunStops)
+        .where(and(
+          eq(snowRunStops.companyId, companyId),
+          eq(snowRunStops.snowEventId, event.id),
+          eq(snowRunStops.status, "done"),
+        )),
+      event.seasonId
+        ? db
+          .select({ id: snowTeams.id, kind: snowTeams.kind })
+          .from(snowTeams)
+          .where(and(eq(snowTeams.companyId, companyId), eq(snowTeams.seasonId, event.seasonId)))
+        : Promise.resolve([]),
+      loadCustomerContractInputs(db, companyId, true),
+      db
+        .select()
+        .from(snowStormWeather)
+        .where(and(eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id))),
+    ]);
 
-  const teamKindById = new Map(teams.map(t => [t.id, t.kind]));
-  const existingByCustomer = new Map(existingWeatherRows.map(r => [r.customerId, r]));
-  const project = customerContractProjector(contractInputs, stormDate);
-  const { startUtc, endUtc, effectiveEndUtc } = computeStormWeatherWindow(event);
-  const observerDates = computeSnowfallObserverDates(event);
-
-  const results: SnowStormWeatherDto[] = [];
-
-  for (const customer of customerRows) {
-    const existing = existingByCustomer.get(customer.id);
-    const customerLines = lines.filter(l => l.customerId === customer.id);
-    const customerStops = doneStops.filter(s => s.customerId === customer.id);
-    const isServiced =
-      customerStops.length > 0 || customerLines.some(l => l.kind === "service" || l.kind === "ice_melt");
-    const kind = isServiced ? "serviced" : "check";
-
-    const contractSummary = project(customer.id);
-    const term =
-      contractSummary?.current.find(t => t.line === "snow")
-      ?? contractSummary?.current.find(t => t.line === "both")
-      ?? null;
-    const walkTriggerInches = term?.snowWalksInches ?? null;
-
-    // Build work summary from stop work rows + ice melt lbs
-    const stopIds = new Set(customerStops.map(s => s.id));
-    const customerWorkRows = workRows.filter(w => stopIds.has(w.stopId));
-    const totalIceMeltLbs = customerStops.reduce((sum, s) => sum + (Number(s.iceMeltLbs) || 0), 0);
-    const isSubTeam =
-      customerStops.length > 0 &&
-      customerStops.every(s => s.teamId != null && teamKindById.get(s.teamId) === "subcontractor");
-    const work: StormSummaryWork = {
-      isSubTeam,
-      rows: customerWorkRows.map(w => ({
-        method: w.method as StormWorkMethod,
-        people: w.people,
-        hours: Number(w.hours) || 0,
-      })),
-      iceMeltLbs: totalIceMeltLbs > 0 ? totalIceMeltLbs : null,
-    };
-
-    // 1. Resolve coordinates (outside DB tx)
-    let coords: { lat: number; lng: number };
-    try {
-      coords = await resolveCustomerWeatherLocation({
-        customer,
-        mapboxToken,
-        fetchImpl,
-        persistCoordinates: async ({ lat, lng }) => {
-          await db
-            .update(customers)
-            .set({ locationLat: lat, locationLng: lng })
-            .where(and(eq(customers.companyId, companyId), eq(customers.id, customer.id)));
-        },
-      });
-    } catch (err) {
-      const isNoLocation = err instanceof WeatherLocationError && err.status === 422;
-      const errorCode = isNoLocation ? "no_location" : "weather_failed";
-      const errorMessage = err instanceof Error ? err.message : "Could not locate property";
-      const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
-        lat: customer.locationLat ?? null,
-        lng: customer.locationLng ?? null,
-        obsStationId: null,
-        obsStationName: null,
-        obsDistanceMi: null,
-        snowStationId: null,
-        snowStationName: null,
-        snowDistanceMi: null,
-        snowfallIn: null,
-        snowfallStatus: "none_nearby",
-        snowStartedAt: null,
-        snowEndedAt: null,
-        lowTempF: null,
-        peakGustMph: null,
-        refreeze: null,
-        facts: null,
-        generatedSummaryText: null,
-        errorCode,
-        errorMessage,
-        fetchedAt: now,
-      });
-      results.push(toStormWeatherDto(saved));
-      continue;
+    const customerIds = [...new Set(lines.map(l => l.customerId))];
+    if (!customerIds.length) {
+      await finishStormWeatherRefresh(companyId, eventId, "done", new Date());
+      return existingWeatherRows.map(toStormWeatherDto);
     }
 
-    // 2. Pull NOAA hourly observations + ACIS daily snowfall (outside DB tx)
-    try {
-      const [stations, snowfallStations] = await Promise.all([
-        nearestStations(coords.lat, coords.lng, {
+    const [customerRows, workRows] = await Promise.all([
+      db
+        .select()
+        .from(customers)
+        .where(and(eq(customers.companyId, companyId), inArray(customers.id, customerIds)))
+        .orderBy(asc(customers.name), asc(customers.id)),
+      doneStops.length
+        ? db
+          .select()
+          .from(snowStopWork)
+          .where(and(eq(snowStopWork.companyId, companyId), inArray(snowStopWork.stopId, doneStops.map(s => s.id))))
+        : Promise.resolve([]),
+    ]);
+
+    const teamKindById = new Map(teams.map(t => [t.id, t.kind]));
+    const existingByCustomer = new Map(existingWeatherRows.map(r => [r.customerId, r]));
+    const project = customerContractProjector(contractInputs, stormDate);
+    const { startUtc, endUtc, effectiveEndUtc } = computeStormWeatherWindow(event);
+    const observerDates = computeSnowfallObserverDates(event);
+
+    // Per-refresh memoization maps (storing Promises prevents duplicate concurrent downloads)
+    const stationsMemo = new Map<string, ReturnType<typeof nearestStations>>();
+    const hourlyMemo = new Map<string, ReturnType<typeof hourlyObservations>>();
+
+    const getMemoizedStations = (lat: number, lng: number) => {
+      const key = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+      let pending = stationsMemo.get(key);
+      if (!pending) {
+        pending = nearestStations(lat, lng, {
           fetchImpl,
           now,
           timeoutMs: options.timeoutMs,
           cache: options.cache,
-        }),
-        dailySnowfall(coords.lat, coords.lng, observerDates, {
+        });
+        stationsMemo.set(key, pending);
+      }
+      return pending;
+    };
+
+    const getMemoizedHourly = (st: { id: string; lat: number; lng: number }) => {
+      const key = `${st.id}|${startUtc.toISOString()}|${endUtc.toISOString()}`;
+      let pending = hourlyMemo.get(key);
+      if (!pending) {
+        pending = hourlyObservations(st.id, startUtc, endUtc, {
           fetchImpl,
           now,
           timeoutMs: options.timeoutMs,
-        }),
-      ]);
+          lat: st.lat,
+          lng: st.lng,
+          cache: options.cache,
+        });
+        hourlyMemo.set(key, pending);
+      }
+      return pending;
+    };
 
-      let chosenStation: { id: string; name: string; distanceMi: number } | null = null;
-      let hourlySeries: NormalizedHourlyObservation[] = [];
+    const results = await runWithConcurrency(customerRows, STORM_WEATHER_CONCURRENCY, async customer => {
+      const existing = existingByCustomer.get(customer.id);
+      const customerLines = lines.filter(l => l.customerId === customer.id);
+      const customerStops = doneStops.filter(s => s.customerId === customer.id);
+      const isServiced =
+        customerStops.length > 0 || customerLines.some(l => l.kind === "service" || l.kind === "ice_melt");
+      const kind = isServiced ? "serviced" : "check";
 
-      for (const st of stations) {
-        try {
-          const obs = await hourlyObservations(st.id, startUtc, endUtc, {
+      const contractSummary = project(customer.id);
+      const term =
+        contractSummary?.current.find(t => t.line === "snow")
+        ?? contractSummary?.current.find(t => t.line === "both")
+        ?? null;
+      const walkTriggerInches = term?.snowWalksInches ?? null;
+
+      // Build work summary from stop work rows + ice melt lbs
+      const stopIds = new Set(customerStops.map(s => s.id));
+      const customerWorkRows = workRows.filter(w => stopIds.has(w.stopId));
+      const totalIceMeltLbs = customerStops.reduce((sum, s) => sum + (Number(s.iceMeltLbs) || 0), 0);
+      const isSubTeam =
+        customerStops.length > 0 &&
+        customerStops.every(s => s.teamId != null && teamKindById.get(s.teamId) === "subcontractor");
+      const work: StormSummaryWork = {
+        isSubTeam,
+        rows: customerWorkRows.map(w => ({
+          method: w.method as StormWorkMethod,
+          people: w.people,
+          hours: Number(w.hours) || 0,
+        })),
+        iceMeltLbs: totalIceMeltLbs > 0 ? totalIceMeltLbs : null,
+      };
+
+      // 1. Resolve coordinates (outside DB tx)
+      let coords: { lat: number; lng: number };
+      try {
+        coords = await resolveCustomerWeatherLocation({
+          customer,
+          mapboxToken,
+          fetchImpl,
+          persistCoordinates: async ({ lat, lng }) => {
+            await db
+              .update(customers)
+              .set({ locationLat: lat, locationLng: lng })
+              .where(and(eq(customers.companyId, companyId), eq(customers.id, customer.id)));
+          },
+        });
+      } catch (err) {
+        const isNoLocation = err instanceof WeatherLocationError && err.status === 422;
+        const errorCode = isNoLocation ? "no_location" : "weather_failed";
+        const errorMessage = err instanceof Error ? err.message : "Could not locate property";
+        const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
+          lat: customer.locationLat ?? null,
+          lng: customer.locationLng ?? null,
+          obsStationId: null,
+          obsStationName: null,
+          obsDistanceMi: null,
+          snowStationId: null,
+          snowStationName: null,
+          snowDistanceMi: null,
+          snowfallIn: null,
+          snowfallStatus: "none_nearby",
+          snowStartedAt: null,
+          snowEndedAt: null,
+          lowTempF: null,
+          peakGustMph: null,
+          refreeze: null,
+          facts: null,
+          generatedSummaryText: null,
+          errorCode,
+          errorMessage,
+          fetchedAt: now,
+        });
+        return toStormWeatherDto(saved);
+      }
+
+      // 2. Pull NOAA hourly observations + ACIS daily snowfall (outside DB tx)
+      // ACIS failing no longer fails the whole property (§B).
+      try {
+        let acisError: string | null = null;
+        const [stations, snowfallStations] = await Promise.all([
+          getMemoizedStations(coords.lat, coords.lng),
+          dailySnowfall(coords.lat, coords.lng, observerDates, {
             fetchImpl,
             now,
             timeoutMs: options.timeoutMs,
-            lat: st.lat,
-            lng: st.lng,
-          });
-          if (obs.length > 0) {
-            chosenStation = { id: st.id, name: st.name, distanceMi: st.distanceMi };
-            hourlySeries = obs;
-            break;
+          }).catch(err => {
+            acisError = err instanceof Error ? err.message : "ACIS snowfall lookup failed";
+            return null as DailySnowfallStation[] | null;
+          }),
+        ]);
+
+        let chosenStation: { id: string; name: string; distanceMi: number } | null = null;
+        let hourlySeries: NormalizedHourlyObservation[] = [];
+
+        for (const st of stations) {
+          try {
+            const obs = await getMemoizedHourly(st);
+            if (obs.length > 0) {
+              chosenStation = { id: st.id, name: st.name, distanceMi: st.distanceMi };
+              hourlySeries = obs;
+              break;
+            }
+          } catch {
+            // Try next nearest station
           }
-        } catch {
-          // Try next nearest station
         }
-      }
 
-      if (!chosenStation) throw new Error("No official hourly observations available for this storm");
-      const hourlyFacts = extractHourlyStormFacts(hourlySeries);
-      const snowfall = selectStormSnowfall(snowfallStations, observerDates, effectiveEndUtc, now);
+        if (!chosenStation) throw new Error("No official hourly observations available for this storm");
+        const hourlyFacts = extractHourlyStormFacts(hourlySeries);
+        const snowfall = snowfallStations
+          ? selectStormSnowfall(snowfallStations, observerDates, effectiveEndUtc, now)
+          : {
+              snowStationId: null,
+              snowStationName: null,
+              snowDistanceMi: null,
+              snowfallIn: null,
+              snowfallStatus: "none_nearby" as SnowfallStatus,
+            };
 
-      const generated = buildStormSummary(
-        {
-          snowStartedAt: hourlyFacts.snowStartedAt,
-          snowEndedAt: hourlyFacts.snowEndedAt,
+        const generated = buildStormSummary(
+          {
+            snowStartedAt: hourlyFacts.snowStartedAt,
+            snowEndedAt: hourlyFacts.snowEndedAt,
+            obsStationName: chosenStation.name,
+            snowStationName: snowfall.snowStationName,
+            snowDistanceMi: snowfall.snowDistanceMi,
+            snowfallIn: snowfall.snowfallIn,
+            snowfallStatus: snowfall.snowfallStatus,
+            lowTempF: hourlyFacts.lowTempF,
+            peakGustMph: hourlyFacts.peakGustMph,
+            refreeze: hourlyFacts.refreeze,
+            walkTriggerInches,
+            hasRain: hourlyFacts.hasRain,
+            hasSnow: hourlyFacts.hasSnow,
+            rainBeforeSnow: hourlyFacts.rainBeforeSnow,
+          },
+          work,
+          kind,
+        );
+
+        const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
+          lat: coords.lat,
+          lng: coords.lng,
+          obsStationId: chosenStation.id,
+          obsStationName: chosenStation.name,
+          obsDistanceMi: Math.round(chosenStation.distanceMi * 10) / 10,
+          snowStationId: snowfall.snowStationId,
           snowStationName: snowfall.snowStationName,
           snowDistanceMi: snowfall.snowDistanceMi,
           snowfallIn: snowfall.snowfallIn,
           snowfallStatus: snowfall.snowfallStatus,
+          snowStartedAt: hourlyFacts.snowStartedAt,
+          snowEndedAt: hourlyFacts.snowEndedAt,
           lowTempF: hourlyFacts.lowTempF,
           peakGustMph: hourlyFacts.peakGustMph,
           refreeze: hourlyFacts.refreeze,
-          walkTriggerInches,
-        },
-        work,
-        kind,
-      );
+          facts: hourlySeries as unknown as Array<Record<string, unknown>>,
+          generatedSummaryText: generated,
+          errorCode: null,
+          errorMessage: acisError,
+          fetchedAt: now,
+        });
+        return toStormWeatherDto(saved);
+      } catch (err) {
+        const errorMessage = err instanceof Error ? err.message : "NOAA weather fetch failed";
+        const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
+          lat: coords.lat,
+          lng: coords.lng,
+          obsStationId: existing?.obsStationId ?? null,
+          obsStationName: existing?.obsStationName ?? null,
+          obsDistanceMi: existing?.obsDistanceMi ?? null,
+          snowStationId: existing?.snowStationId ?? null,
+          snowStationName: existing?.snowStationName ?? null,
+          snowDistanceMi: existing?.snowDistanceMi ?? null,
+          snowfallIn: existing?.snowfallIn ?? null,
+          snowfallStatus: existing?.snowfallStatus ?? "none_nearby",
+          snowStartedAt: existing?.snowStartedAt ?? null,
+          snowEndedAt: existing?.snowEndedAt ?? null,
+          lowTempF: existing?.lowTempF ?? null,
+          peakGustMph: existing?.peakGustMph ?? null,
+          refreeze: existing?.refreeze ?? null,
+          facts: existing?.facts ?? null,
+          generatedSummaryText: existing?.generatedSummaryText ?? null,
+          errorCode: "weather_failed",
+          errorMessage,
+          fetchedAt: now,
+        });
+        return toStormWeatherDto(saved);
+      }
+    });
 
-      const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
-        lat: coords.lat,
-        lng: coords.lng,
-        obsStationId: chosenStation?.id ?? null,
-        obsStationName: chosenStation?.name ?? null,
-        obsDistanceMi: chosenStation ? Math.round(chosenStation.distanceMi * 10) / 10 : null,
-        snowStationId: snowfall.snowStationId,
-        snowStationName: snowfall.snowStationName,
-        snowDistanceMi: snowfall.snowDistanceMi,
-        snowfallIn: snowfall.snowfallIn,
-        snowfallStatus: snowfall.snowfallStatus,
-        snowStartedAt: hourlyFacts.snowStartedAt,
-        snowEndedAt: hourlyFacts.snowEndedAt,
-        lowTempF: hourlyFacts.lowTempF,
-        peakGustMph: hourlyFacts.peakGustMph,
-        refreeze: hourlyFacts.refreeze,
-        facts: hourlySeries as unknown as Array<Record<string, unknown>>,
-        generatedSummaryText: generated,
-        errorCode: null,
-        errorMessage: null,
-        fetchedAt: now,
-      });
-      results.push(toStormWeatherDto(saved));
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "NOAA weather fetch failed";
-      const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {
-        lat: coords.lat,
-        lng: coords.lng,
-        obsStationId: existing?.obsStationId ?? null,
-        obsStationName: existing?.obsStationName ?? null,
-        obsDistanceMi: existing?.obsDistanceMi ?? null,
-        snowStationId: existing?.snowStationId ?? null,
-        snowStationName: existing?.snowStationName ?? null,
-        snowDistanceMi: existing?.snowDistanceMi ?? null,
-        snowfallIn: existing?.snowfallIn ?? null,
-        snowfallStatus: existing?.snowfallStatus ?? "none_nearby",
-        snowStartedAt: existing?.snowStartedAt ?? null,
-        snowEndedAt: existing?.snowEndedAt ?? null,
-        lowTempF: existing?.lowTempF ?? null,
-        peakGustMph: existing?.peakGustMph ?? null,
-        refreeze: existing?.refreeze ?? null,
-        facts: existing?.facts ?? null,
-        generatedSummaryText: existing?.generatedSummaryText ?? null,
-        errorCode: "weather_failed",
-        errorMessage,
-        fetchedAt: now,
-      });
-      results.push(toStormWeatherDto(saved));
-    }
+    const allFailed = results.length > 0 && results.every(r => r.errorCode != null);
+    await finishStormWeatherRefresh(companyId, eventId, allFailed ? "failed" : "done", new Date());
+    return results;
+  } catch (err) {
+    await finishStormWeatherRefresh(companyId, eventId, "failed", new Date()).catch(() => {});
+    throw err;
   }
-
-  return results;
 }
 
 async function upsertStormWeatherRow(

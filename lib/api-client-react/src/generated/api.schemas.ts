@@ -463,6 +463,38 @@ export interface SnowBillingCustomerGroup {
   subtotalCents: number;
 }
 
+export type SnowStormWeatherRefreshStatusWeatherStatus =
+  (typeof SnowStormWeatherRefreshStatusWeatherStatus)[keyof typeof SnowStormWeatherRefreshStatusWeatherStatus];
+
+export const SnowStormWeatherRefreshStatusWeatherStatus = {
+  idle: "idle",
+  running: "running",
+  done: "done",
+  failed: "failed",
+} as const;
+
+export interface SnowStormWeatherRefreshStatus {
+  weatherStatus: SnowStormWeatherRefreshStatusWeatherStatus;
+  /** @nullable */
+  weatherStatusAt: string | null;
+}
+
+export interface SnowEventDatesUpdate {
+  eventStartDateTime: string;
+  eventEndDateTime: string;
+  reason: string;
+}
+
+export type SnowBillingReviewWeatherStatus =
+  (typeof SnowBillingReviewWeatherStatus)[keyof typeof SnowBillingReviewWeatherStatus];
+
+export const SnowBillingReviewWeatherStatus = {
+  idle: "idle",
+  running: "running",
+  done: "done",
+  failed: "failed",
+} as const;
+
 export type SnowBillingReviewHoliday = {
   isHoliday: boolean;
   /** @nullable */
@@ -505,6 +537,12 @@ export type SnowBillingReviewSummary = {
 export interface SnowBillingReview {
   eventId: string;
   stormDate: string;
+  eventStartDateTime: string;
+  /** @nullable */
+  eventEndDateTime: string | null;
+  weatherStatus: SnowBillingReviewWeatherStatus;
+  /** @nullable */
+  weatherStatusAt: string | null;
   holiday: SnowBillingReviewHoliday;
   accumulationCheck: SnowBillingReviewAccumulationCheck;
   customers: SnowBillingCustomerGroup[];

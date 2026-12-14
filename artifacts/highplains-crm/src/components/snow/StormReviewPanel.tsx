@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { SnowStormWeather } from "@workspace/api-client-react";
 import { StormSummaryBox } from "./StormSummaryBox";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, CheckCircle2, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -46,6 +47,32 @@ function parseDollarsToCents(raw: string): number | null {
 function centsToDollarInput(cents: number | null): string {
   if (cents == null) return "";
   return (cents / 100).toFixed(2);
+}
+
+function formatStormRangeLabel(startIso: string, endIso?: string | null): string {
+  const start = new Date(startIso);
+  if (Number.isNaN(start.getTime())) return "";
+  const fmt = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Denver",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  });
+  if (!endIso) return fmt.format(start);
+  const end = new Date(endIso);
+  if (Number.isNaN(end.getTime())) return fmt.format(start);
+  return `${fmt.format(start)} – ${fmt.format(end)}`;
+}
+
+function toDateTimeLocalInput(iso?: string | null): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 interface EditableLineRowProps {
@@ -111,6 +138,7 @@ function EditableLineRow({
 
   const hasNoRate = line.flags.includes("no_rate");
   const hasMinUnparsed = line.flags.includes("minimum_unparsed");
+  const hasDateChanged = line.flags.includes("storm_date_changed");
   const lockedByInvoice = !!line.invoiced;
   const lineDisabled = !canBill || isBusy || lockedByInvoice;
 
@@ -157,7 +185,7 @@ function EditableLineRow({
             {t("snow.review.addedByOffice")}
           </div>
         )}
-        {(hasNoRate || hasMinUnparsed) && (
+        {(hasNoRate || hasMinUnparsed || hasDateChanged) && (
           <div className="flex flex-wrap gap-1.5 mt-1">
             {hasNoRate && (
               <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-no-rate-${line.id}`}>
@@ -169,6 +197,12 @@ function EditableLineRow({
               <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-min-unparsed-${line.id}`}>
                 <AlertTriangle className="h-3 w-3 mr-1" />
                 {t("snow.review.flagMinUnparsed")}
+              </Badge>
+            )}
+            {hasDateChanged && (
+              <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-storm-date-changed-${line.id}`}>
+                <AlertTriangle className="h-3 w-3 mr-1" />
+                {t("snow.review.flagStormDateChanged")}
               </Badge>
             )}
           </div>
@@ -264,18 +298,76 @@ export function StormReviewPanel({
   const [addUnit, setAddUnit] = useState("HR");
   const [addRate, setAddRate] = useState("75.00");
   const [showWeatherWarning, setShowWeatherWarning] = useState(false);
+  const [showDatesDialog, setShowDatesDialog] = useState(false);
+  const [startDraft, setStartDraft] = useState("");
+  const [endDraft, setEndDraft] = useState("");
+  const [datesReason, setDatesReason] = useState("");
+  const [polledWeatherStatus, setPolledWeatherStatus] = useState<"idle" | "running" | "done" | "failed" | null>(null);
+  const prevRunningRef = useRef(false);
+
+  const effectiveWeatherStatus = polledWeatherStatus ?? review?.weatherStatus ?? "idle";
   const weatherKey = ["/api/snow-events", eventId, "weather", companyId] as const;
-  const weatherQ = useQuery<SnowStormWeather[]>({
-    queryKey: weatherKey,
-    queryFn: () => snowJson("GET", `/api/snow-events/${eventId}/weather`, companyId),
-    enabled: canBill && !!companyId,
-  });
-  const weatherRows = weatherQ.data ?? [];
+
   const refreshWeather = useMutation({
-    mutationFn: () => snowJson<SnowStormWeather[]>("POST", `/api/snow-events/${eventId}/weather/refresh`, companyId),
-    onSuccess: rows => queryClient.setQueryData(weatherKey, rows),
+    mutationFn: () =>
+      snowJson<{ weatherStatus: "idle" | "running" | "done" | "failed"; weatherStatusAt: string | null }>(
+        "POST",
+        `/api/snow-events/${eventId}/weather/refresh`,
+        companyId,
+      ),
+    onSuccess: res => {
+      setPolledWeatherStatus(res.weatherStatus);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
+    },
     onError: (err: Error) => toast({ title: t("snow.weather.failed"), description: apiErrorText(err), variant: "destructive" }),
   });
+
+  const isWeatherRunning = effectiveWeatherStatus === "running" || refreshWeather.isPending;
+
+  const weatherQ = useQuery<SnowStormWeather[]>({
+    queryKey: weatherKey,
+    queryFn: async () => {
+      const res = await fetch(`/api/snow-events/${eventId}/weather`, {
+        credentials: "include",
+        headers: companyId ? { "X-Company-Id": companyId } : undefined,
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        throw new Error(`${res.status}: ${text}`);
+      }
+      const headerStatus = res.headers.get("X-Weather-Status");
+      if (headerStatus === "idle" || headerStatus === "running" || headerStatus === "done" || headerStatus === "failed") {
+        setPolledWeatherStatus(headerStatus);
+      }
+      return (await res.json()) as SnowStormWeather[];
+    },
+    enabled: canBill && !!companyId,
+    refetchInterval: isWeatherRunning ? 5000 : false,
+  });
+
+  useEffect(() => {
+    if (prevRunningRef.current && !isWeatherRunning) {
+      invalidateStorm(queryClient);
+    }
+    prevRunningRef.current = isWeatherRunning;
+  }, [isWeatherRunning]);
+
+  const weatherRows = weatherQ.data ?? [];
+
+  const updateDatesMutation = useMutation({
+    mutationFn: (body: { eventStartDateTime: string; eventEndDateTime: string; reason: string }) =>
+      snowJson<SnowBillingReview>("PATCH", `/api/snow-events/${eventId}/dates`, companyId, body),
+    onSuccess: res => {
+      setShowDatesDialog(false);
+      setDatesReason("");
+      if (res.weatherStatus) setPolledWeatherStatus(res.weatherStatus);
+      invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
+      toast({ title: t("snow.review.datesUpdated") });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
+
   const saveSummary = useMutation({
     mutationFn: ({ customerId, input }: { customerId: string; input: { summaryText?: string; resetToGenerated?: boolean } }) =>
       snowJson<SnowStormWeather>("PATCH", `/api/snow-events/${eventId}/weather/${customerId}`, companyId, input),
@@ -287,6 +379,7 @@ export function StormReviewPanel({
   });
   const summaryBox = (customerId: string) => <StormSummaryBox customerId={customerId}
     weather={weatherRows.find(w => w.customerId === customerId)}
+    weatherRunning={isWeatherRunning}
     busy={saveSummary.isPending || refreshWeather.isPending}
     onSave={(id, input) => saveSummary.mutate({ customerId: id, input })} />;
   const invoiceableIds = new Set([
@@ -302,8 +395,10 @@ export function StormReviewPanel({
 
   const rebuildMutation = useMutation({
     mutationFn: () => snowJson<SnowBillingReview>("POST", `/api/snow-events/${eventId}/billing/build`, companyId),
-    onSuccess: () => {
+    onSuccess: res => {
+      if (res.weatherStatus) setPolledWeatherStatus(res.weatherStatus);
       invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
       toast({ title: t("snow.review.rebuilt") });
     },
     onError: (err: Error) => {
@@ -417,17 +512,50 @@ export function StormReviewPanel({
             <div>
               <CardTitle className="text-base">{t("snow.steps.step3Title")}</CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">{t("snow.review.subtitle")}</p>
+              {validReview?.eventStartDateTime && (
+                <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1.5" data-testid="text-review-storm-dates">
+                  <span>
+                    {t("snow.review.stormRange", {
+                      range: formatStormRangeLabel(validReview.eventStartDateTime, validReview.eventEndDateTime),
+                    })}
+                  </span>
+                  {canBill && (validReview.summary.liveInvoiceCount ?? 0) === 0 && (
+                    <>
+                      <span>·</span>
+                      <button
+                        type="button"
+                        className="font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                        onClick={() => {
+                          setStartDraft(toDateTimeLocalInput(validReview.eventStartDateTime));
+                          setEndDraft(toDateTimeLocalInput(validReview.eventEndDateTime ?? validReview.eventStartDateTime));
+                          setDatesReason("");
+                          setShowDatesDialog(true);
+                        }}
+                        data-testid="button-change-storm-dates"
+                      >
+                        {t("snow.review.changeDates")}
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" size="sm" disabled={isBusy} onClick={() => refreshWeather.mutate()}
+              <Button variant="outline" size="sm" disabled={isBusy || isWeatherRunning} onClick={() => refreshWeather.mutate()}
                 data-testid="button-refresh-storm-weather">
-                <RefreshCw className={`h-3.5 w-3.5 mr-1 ${refreshWeather.isPending ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-3.5 w-3.5 mr-1 ${isWeatherRunning ? "animate-spin" : ""}`} />
                 {t("snow.weather.refresh")}
               </Button>
-              {weatherRows.length > 0 && <span className="text-xs text-muted-foreground">
-                {t("snow.weather.pulled", { time: new Date(Math.max(...weatherRows.map(w => Date.parse(w.fetchedAt))))
-                  .toLocaleString(undefined, { timeZone: "America/Denver" }) })}
-              </span>}
+              {isWeatherRunning ? (
+                <span className="text-xs text-muted-foreground" data-testid="text-weather-pulling">
+                  {t("snow.weather.pulling")}
+                </span>
+              ) : weatherRows.length > 0 && (
+                <span className="text-xs text-muted-foreground">
+                  {t("snow.weather.pulled", { time: new Date(Math.max(...weatherRows.map(w => Date.parse(w.fetchedAt))))
+                    .toLocaleString(undefined, { timeZone: "America/Denver" }) })}
+                </span>
+              )}
             </div>
             <Button
               type="button"
@@ -811,6 +939,65 @@ export function StormReviewPanel({
             <Button variant="outline" onClick={() => setShowWeatherWarning(false)}>{t("common.cancel")}</Button>
             <Button onClick={() => { setShowWeatherWarning(false); createInvoicesMutation.mutate(); }}>
               {t("snow.weather.createAnyway")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showDatesDialog} onOpenChange={setShowDatesDialog}>
+        <DialogContent data-testid="dialog-change-storm-dates">
+          <DialogHeader>
+            <DialogTitle>{t("snow.review.changeDatesTitle")}</DialogTitle>
+            <DialogDescription>{t("snow.review.changeDatesDesc")}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div className="space-y-1">
+              <Label htmlFor="storm-date-start">{t("snow.review.startDateLabel")}</Label>
+              <Input
+                id="storm-date-start"
+                type="datetime-local"
+                value={startDraft}
+                onChange={e => setStartDraft(e.target.value)}
+                data-testid="input-change-storm-start"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="storm-date-end">{t("snow.review.endDateLabel")}</Label>
+              <Input
+                id="storm-date-end"
+                type="datetime-local"
+                value={endDraft}
+                onChange={e => setEndDraft(e.target.value)}
+                data-testid="input-change-storm-end"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="storm-date-reason">{t("snow.review.reasonLabel")}</Label>
+              <Input
+                id="storm-date-reason"
+                value={datesReason}
+                onChange={e => setDatesReason(e.target.value)}
+                placeholder={t("snow.review.reasonPlaceholder")}
+                data-testid="input-change-storm-reason"
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowDatesDialog(false)}>{t("common.cancel")}</Button>
+            <Button
+              disabled={updateDatesMutation.isPending || !startDraft || !endDraft || !datesReason.trim()}
+              onClick={() => {
+                const startIso = new Date(startDraft).toISOString();
+                const endIso = new Date(endDraft).toISOString();
+                updateDatesMutation.mutate({
+                  eventStartDateTime: startIso,
+                  eventEndDateTime: endIso,
+                  reason: datesReason.trim(),
+                });
+              }}
+              data-testid="button-save-storm-dates"
+            >
+              {t("common.save")}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -44,3 +44,14 @@ export const snowStormWeatherPatchInput = z.object({
   v => v.summaryText !== undefined || v.resetToGenerated === true,
   "Either summaryText or resetToGenerated is required",
 );
+
+const isoDateTime = z.string().trim().min(1).refine(v => !Number.isNaN(Date.parse(v)), "Invalid date/time");
+
+export const snowEventDatesPatchInput = z.object({
+  eventStartDateTime: isoDateTime,
+  eventEndDateTime: isoDateTime,
+  reason: z.string().trim().min(1, "Reason is required").max(500),
+}).strict().refine(
+  v => Date.parse(v.eventEndDateTime) > Date.parse(v.eventStartDateTime),
+  { message: "End time must be after start time", path: ["eventEndDateTime"] },
+);
