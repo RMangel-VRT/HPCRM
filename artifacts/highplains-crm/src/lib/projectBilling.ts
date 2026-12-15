@@ -137,12 +137,12 @@ export function projectBillingPanelHref(ticketId: string | null | undefined, est
   return `/dashboard/estimates/${encodeURIComponent(estimateId)}${billWork ? "?bill=work" : ""}#project-billing`;
 }
 
-/** Lines whose unit is lot / ls / job or whose quantity is 1 are entered as %. */
+const LUMP_SUM_UNITS = new Set(["lot", "ls", "l.s.", "job", "lump sum"]);
+
+/** Only lump-sum units (lot / ls / l.s. / job / lump sum, case-insensitive) are entered as %. */
 export function isLumpSumLine(line: Pick<ProjectLedgerLineDto, "unit" | "quantity">): boolean {
   const unit = (line.unit ?? "").trim().toLowerCase();
-  if (unit === "lot" || unit === "ls" || unit === "job") return true;
-  const qty = Number(line.quantity);
-  return Number.isFinite(qty) && qty === 1;
+  return LUMP_SUM_UNITS.has(unit);
 }
 
 export function formatPct(fraction: number): string {

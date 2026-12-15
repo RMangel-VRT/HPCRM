@@ -746,6 +746,9 @@ export const UpdateSnowStormDatesResponse = zod.object({
     enabled: zod.boolean(),
     cents: zod.number(),
     scope: zod.enum(["unserviced", "all"]),
+    defaultCents: zod.number().optional(),
+    defaultDetail: zod.string().optional(),
+    memo: zod.string().optional(),
   }),
   customers: zod.array(
     zod.object({
@@ -931,6 +934,9 @@ export const GetSnowStormBillingResponse = zod.object({
     enabled: zod.boolean(),
     cents: zod.number(),
     scope: zod.enum(["unserviced", "all"]),
+    defaultCents: zod.number().optional(),
+    defaultDetail: zod.string().optional(),
+    memo: zod.string().optional(),
   }),
   customers: zod.array(
     zod.object({
@@ -1062,6 +1068,9 @@ export const BuildSnowStormBillingResponse = zod.object({
     enabled: zod.boolean(),
     cents: zod.number(),
     scope: zod.enum(["unserviced", "all"]),
+    defaultCents: zod.number().optional(),
+    defaultDetail: zod.string().optional(),
+    memo: zod.string().optional(),
   }),
   customers: zod.array(
     zod.object({
@@ -1427,6 +1436,7 @@ export const GetSnowBillingSettingsResponse = zod.object({
     .number()
     .min(getSnowBillingSettingsResponseAccumulationCheckCentsMin),
   accumulationCheckDetail: zod.string(),
+  accumulationCheckMemo: zod.string(),
   updatedById: zod.string().nullable(),
   updatedAt: zod.coerce.date().nullable(),
 });
@@ -1434,6 +1444,8 @@ export const GetSnowBillingSettingsResponse = zod.object({
 export const updateSnowBillingSettingsBodyAccumulationCheckCentsMin = 0;
 
 export const updateSnowBillingSettingsBodyAccumulationCheckDetailMax = 1000;
+
+export const updateSnowBillingSettingsBodyAccumulationCheckMemoMax = 2000;
 
 export const UpdateSnowBillingSettingsBody = zod.object({
   accumulationCheckCents: zod
@@ -1445,6 +1457,12 @@ export const UpdateSnowBillingSettingsBody = zod.object({
     .min(1)
     .max(updateSnowBillingSettingsBodyAccumulationCheckDetailMax)
     .optional(),
+  accumulationCheckMemo: zod
+    .string()
+    .min(1)
+    .max(updateSnowBillingSettingsBodyAccumulationCheckMemoMax)
+    .optional(),
+  snowEventId: zod.string().min(1).optional(),
 });
 
 export const updateSnowBillingSettingsResponseAccumulationCheckCentsMin = 0;
@@ -1455,6 +1473,7 @@ export const UpdateSnowBillingSettingsResponse = zod.object({
     .number()
     .min(updateSnowBillingSettingsResponseAccumulationCheckCentsMin),
   accumulationCheckDetail: zod.string(),
+  accumulationCheckMemo: zod.string(),
   updatedById: zod.string().nullable(),
   updatedAt: zod.coerce.date().nullable(),
 });

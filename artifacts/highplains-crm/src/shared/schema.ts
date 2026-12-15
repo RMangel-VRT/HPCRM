@@ -2315,6 +2315,7 @@ export const snowBillingSettings = pgTable("snow_billing_settings", {
   companyId: varchar("company_id").primaryKey(),
   accumulationCheckCents: integer("accumulation_check_cents").notNull().default(7500),
   accumulationCheckDetail: text("accumulation_check_detail").notNull().default("Storm near the trigger depth; property checked and measured, no service needed"),
+  accumulationCheckMemo: text("accumulation_check_memo").notNull().default("Accumulation check: our crew visited and measured the property during this storm. Snow depth was not confirmed to meet your contract's trigger at the time of the visit, so no plowing or shoveling was performed."),
   updatedById: varchar("updated_by_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t: any) => [

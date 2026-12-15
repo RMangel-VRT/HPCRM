@@ -56,6 +56,7 @@ export interface SnowBillingSettings {
   companyId: string;
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
+  accumulationCheckMemo: string;
   updatedById: string | null;
   updatedAt: string | null;
 }
@@ -97,6 +98,7 @@ export interface SnowBillingReview {
     scope: AccumulationCheckScope;
     defaultCents?: number;
     defaultDetail?: string;
+    memo?: string;
   };
   customers: SnowBillingCustomerGroup[];
   checks: SnowBillingCheckLine[];

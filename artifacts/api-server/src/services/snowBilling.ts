@@ -20,6 +20,7 @@ import {
   computeLineAmountCents,
   DEFAULT_ACCUMULATION_CHECK_CENTS,
   DEFAULT_ACCUMULATION_CHECK_DETAIL,
+  DEFAULT_ACCUMULATION_CHECK_MEMO,
   formatHundredthsDb,
   formatStormDateLabel,
   parseDecimalToHundredths,
@@ -52,6 +53,7 @@ export interface SnowBillingSettingsDto {
   companyId: string;
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
+  accumulationCheckMemo: string;
   updatedById: string | null;
   updatedAt: string | null;
 }
@@ -90,6 +92,7 @@ export interface SnowBillingReviewPayload {
     scope: "unserviced" | "all";
     defaultCents: number;
     defaultDetail: string;
+    memo: string;
   };
   customers: SnowBillingCustomerGroup[];
   checks: Array<SnowBillingLineDto & { customerName: string }>;
@@ -128,6 +131,7 @@ export async function readSnowBillingSettings(
       companyId,
       accumulationCheckCents: DEFAULT_ACCUMULATION_CHECK_CENTS,
       accumulationCheckDetail: DEFAULT_ACCUMULATION_CHECK_DETAIL,
+      accumulationCheckMemo: DEFAULT_ACCUMULATION_CHECK_MEMO,
       updatedById: null,
       updatedAt: null,
     };
@@ -136,6 +140,7 @@ export async function readSnowBillingSettings(
     companyId: row.companyId,
     accumulationCheckCents: row.accumulationCheckCents,
     accumulationCheckDetail: row.accumulationCheckDetail,
+    accumulationCheckMemo: row.accumulationCheckMemo,
     updatedById: row.updatedById,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -151,6 +156,7 @@ export async function updateSnowBillingSettings(
     const current = await readSnowBillingSettings(companyId, tx);
     const nextCents = input.accumulationCheckCents ?? current.accumulationCheckCents;
     const nextDetail = input.accumulationCheckDetail ?? current.accumulationCheckDetail;
+    const nextMemo = input.accumulationCheckMemo ?? current.accumulationCheckMemo;
     const now = new Date();
     const [saved] = await tx
       .insert(snowBillingSettings)
@@ -158,6 +164,7 @@ export async function updateSnowBillingSettings(
         companyId,
         accumulationCheckCents: nextCents,
         accumulationCheckDetail: nextDetail,
+        accumulationCheckMemo: nextMemo,
         updatedById: userId,
         updatedAt: now,
       })
@@ -166,15 +173,88 @@ export async function updateSnowBillingSettings(
         set: {
           accumulationCheckCents: nextCents,
           accumulationCheckDetail: nextDetail,
+          accumulationCheckMemo: nextMemo,
           updatedById: userId,
           updatedAt: now,
         },
       })
       .returning();
+
+    if (input.accumulationCheckMemo !== undefined) {
+      if (input.snowEventId) {
+        const event = await requireStorm(tx, companyId, input.snowEventId, false);
+        await appendStormLog(tx, companyId, event.id, userId, "Updated accumulation check invoice wording");
+      }
+
+      // Sync memo on check-only draft invoices (scoped to snowEventId if provided); issued invoices never change.
+      const stormLines = await tx
+        .select({
+          id: snowBillingLines.id,
+          snowEventId: snowBillingLines.snowEventId,
+          customerId: snowBillingLines.customerId,
+          kind: snowBillingLines.kind,
+        })
+        .from(snowBillingLines)
+        .where(input.snowEventId
+          ? and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.snowEventId, input.snowEventId))
+          : eq(snowBillingLines.companyId, companyId));
+
+      if (stormLines.length > 0) {
+        const eventIds = [...new Set(stormLines.map(l => l.snowEventId))];
+        const doneStops = await tx
+          .select({ snowEventId: snowRunStops.snowEventId, customerId: snowRunStops.customerId })
+          .from(snowRunStops)
+          .where(and(
+            eq(snowRunStops.companyId, companyId),
+            inArray(snowRunStops.snowEventId, eventIds),
+            eq(snowRunStops.status, "done"),
+          ));
+
+        const servicedKeys = new Set<string>();
+        for (const s of doneStops) servicedKeys.add(`${s.snowEventId}:${s.customerId}`);
+        for (const l of stormLines) {
+          if (l.kind === "service" || l.kind === "ice_melt") {
+            servicedKeys.add(`${l.snowEventId}:${l.customerId}`);
+          }
+        }
+
+        const checkOnlyLineIds = stormLines
+          .filter(l => !servicedKeys.has(`${l.snowEventId}:${l.customerId}`))
+          .map(l => l.id);
+
+        if (checkOnlyLineIds.length > 0) {
+          const draftLinks = await tx
+            .select({ invoiceId: invoices.id })
+            .from(invoiceLines)
+            .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
+            .where(and(
+              eq(invoiceLines.companyId, companyId),
+              eq(invoiceLines.sourceType, "snow_billing_line"),
+              eq(invoiceLines.live, true),
+              inArray(invoiceLines.sourceId, checkOnlyLineIds),
+              eq(invoices.companyId, companyId),
+              eq(invoices.status, "draft"),
+            ));
+          const draftInvoiceIds = [...new Set(draftLinks.map(r => r.invoiceId))];
+          if (draftInvoiceIds.length > 0) {
+            await tx
+              .update(invoices)
+              .set({ memo: nextMemo, updatedAt: now })
+              .where(and(
+                eq(invoices.companyId, companyId),
+                inArray(invoices.id, draftInvoiceIds),
+                eq(invoices.status, "draft"),
+              ));
+          }
+        }
+      }
+    }
+
     return {
       companyId: saved.companyId,
       accumulationCheckCents: saved.accumulationCheckCents,
       accumulationCheckDetail: saved.accumulationCheckDetail,
+      accumulationCheckMemo: saved.accumulationCheckMemo,
       updatedById: saved.updatedById,
       updatedAt: saved.updatedAt.toISOString(),
     };
@@ -702,6 +782,7 @@ export async function readStormBillingReview(
       scope: event.accumulationCheckScope,
       defaultCents: settings.accumulationCheckCents,
       defaultDetail: settings.accumulationCheckDetail,
+      memo: settings.accumulationCheckMemo,
     },
     customers: customerGroups,
     checks: checkLines,
@@ -997,10 +1078,19 @@ export async function createStormInvoices(
 
     const stormDate = companyToday(event.eventStartDateTime);
     const dateLabel = formatStormDateLabel(stormDate);
-    const weather = await tx.select().from(snowStormWeather).where(and(
-      eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id)));
-    const stormPhotos = await tx.select().from(snowStormPhotos).where(and(
-      eq(snowStormPhotos.companyId, companyId), eq(snowStormPhotos.snowEventId, event.id)));
+    const [settings, weather, stormPhotos, doneStops] = await Promise.all([
+      readSnowBillingSettings(companyId, tx),
+      tx.select().from(snowStormWeather).where(and(
+        eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id))),
+      tx.select().from(snowStormPhotos).where(and(
+        eq(snowStormPhotos.companyId, companyId), eq(snowStormPhotos.snowEventId, event.id))),
+      tx.select({ customerId: snowRunStops.customerId }).from(snowRunStops).where(and(
+        eq(snowRunStops.companyId, companyId),
+        eq(snowRunStops.snowEventId, event.id),
+        eq(snowRunStops.status, "done"),
+      )),
+    ]);
+    const doneStopCustomerIds = new Set(doneStops.map(s => s.customerId));
     const photoByCustomer = new Map(stormPhotos.map(p => [p.customerId, p]));
     const sourceSummary = event.eventName ? `Snow \u00b7 ${event.eventName}` : `Snow \u00b7 ${dateLabel}`;
     const sourceLabel = event.eventName || `Snow \u00b7 ${dateLabel}`;
@@ -1029,7 +1119,11 @@ export async function createStormInvoices(
         invoiceId = existingDraftId;
         appended++;
       } else {
-        const onlyChecks = groupLines.every(l => l.kind === "check");
+        const allCustomerLines = lines.filter(l => l.customerId === customer.id);
+        const isServiced =
+          doneStopCustomerIds.has(customer.id) ||
+          allCustomerLines.some(l => l.kind === "service" || l.kind === "ice_melt");
+        const onlyChecks = !isServiced;
         const title = onlyChecks
           ? `Accumulation check \u2013 ${dateLabel}`
           : `Snow service \u2013 ${dateLabel}`;
@@ -1052,7 +1146,9 @@ export async function createStormInvoices(
             invoiceSeq: counter.nextValue,
             kind: "standalone",
             title,
-            memo: weather.find(w => w.customerId === customer.id)?.summaryText ?? null,
+            memo: onlyChecks
+              ? settings.accumulationCheckMemo
+              : (weather.find(w => w.customerId === customer.id)?.summaryText ?? null),
             txnDate: stormDate,
             sourceSummary,
             createdById: userId,

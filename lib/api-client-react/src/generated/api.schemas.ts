@@ -597,6 +597,9 @@ export type SnowBillingReviewAccumulationCheck = {
   enabled: boolean;
   cents: number;
   scope: SnowBillingReviewAccumulationCheckScope;
+  defaultCents?: number;
+  defaultDetail?: string;
+  memo?: string;
 };
 
 export type SnowBillingReviewChecksItem = SnowBillingLine & {
@@ -639,6 +642,7 @@ export interface SnowBillingSettings {
   /** @minimum 0 */
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
+  accumulationCheckMemo: string;
   /** @nullable */
   updatedById: string | null;
   /** @nullable */
@@ -653,6 +657,13 @@ export interface SnowBillingSettingsPatchInput {
    * @maxLength 1000
    */
   accumulationCheckDetail?: string;
+  /**
+   * @minLength 1
+   * @maxLength 2000
+   */
+  accumulationCheckMemo?: string;
+  /** @minLength 1 */
+  snowEventId?: string;
 }
 
 export interface CreateStormInvoicesResult {

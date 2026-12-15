@@ -11,4 +11,7 @@ export type SnowBillingReviewAccumulationCheck = {
   enabled: boolean;
   cents: number;
   scope: SnowBillingReviewAccumulationCheckScope;
+  defaultCents?: number;
+  defaultDetail?: string;
+  memo?: string;
 };

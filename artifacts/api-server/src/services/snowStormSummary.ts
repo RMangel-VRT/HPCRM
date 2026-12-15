@@ -1,5 +1,4 @@
 export type SnowfallStatus = "reported" | "trace" | "waiting" | "none_nearby";
-export type StormSummaryKind = "serviced" | "check";
 export type StormWorkMethod = "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt";
 
 export interface StormSummaryFacts {
@@ -98,6 +97,12 @@ export function formatCleanNumber(n: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace(/\.0$/, "");
 }
 
+/** Formats snowfall inches with one decimal place always (e.g. 6.0, 2.7). */
+export function formatSnowfallInches(n: number): string {
+  const rounded = Math.round(n * 10) / 10;
+  return rounded.toFixed(1);
+}
+
 function formatHours(hours: number): string {
   const rounded = Math.round(hours * 100) / 100;
   const label = Number.isInteger(rounded) ? String(rounded) : String(rounded);
@@ -116,10 +121,7 @@ function joinClauses(clauses: string[]): string {
   return `${clauses.slice(0, -1).join(", ")}, and ${clauses[clauses.length - 1]}`;
 }
 
-function buildWorkSentence(work: StormSummaryWork | null | undefined, kind: StormSummaryKind): string | null {
-  if (kind === "check") {
-    return "Our crew checked and measured the property; no plowing or shoveling was needed.";
-  }
+function buildWorkSentence(work: StormSummaryWork | null | undefined): string | null {
   if (!work) return null;
 
   const subject = work.isSubTeam ? "Our snow team" : "Our crew";
@@ -185,7 +187,6 @@ function truncateAtWordBoundary(text: string, maxChars: number): string {
 export function buildStormSummary(
   facts: StormSummaryFacts,
   work: StormSummaryWork | null | undefined,
-  kind: StormSummaryKind,
 ): string {
   const sentences: string[] = [];
 
@@ -213,13 +214,9 @@ export function buildStormSummary(
     sentences.push(station ? `Precipitation fell mostly as rain at ${station}.` : "Precipitation fell mostly as rain.");
   }
 
-  // 2. Snowfall sentence (SB4b: area range, no station names or distances)
+  // 2. Snowfall sentence (SB4b/SB4c: area range, one decimal always, no station names/distances/check trigger)
   const isPartial = Array.isArray(facts.snowfallFlags) && facts.snowfallFlags.includes("partial_reports");
   const partialClause = isPartial ? " (not every observer reported the full storm)" : "";
-  const triggerClause =
-    kind === "check" && facts.walkTriggerInches != null && Number.isFinite(facts.walkTriggerInches)
-      ? `, close to the ${formatCleanNumber(facts.walkTriggerInches)}" trigger in your contract`
-      : "";
 
   const low =
     facts.snowfallLowIn != null && Number.isFinite(facts.snowfallLowIn)
@@ -232,7 +229,7 @@ export function buildStormSummary(
   const observerCount =
     facts.snowfallObserverCount != null && Number.isFinite(facts.snowfallObserverCount)
       ? facts.snowfallObserverCount
-      : low != null && high != null && formatCleanNumber(low) !== formatCleanNumber(high)
+      : low != null && high != null && formatSnowfallInches(low) !== formatSnowfallInches(high)
         ? 2
         : 1;
 
@@ -243,15 +240,15 @@ export function buildStormSummary(
     high != null &&
     Number.isFinite(high)
   ) {
-    const lowStr = formatCleanNumber(low);
-    const highStr = formatCleanNumber(high);
+    const lowStr = formatSnowfallInches(low);
+    const highStr = formatSnowfallInches(high);
     if (observerCount >= 2 && lowStr !== highStr) {
       sentences.push(
-        `Official snowfall reports in the area ranged from about ${lowStr}" to ${highStr}"${triggerClause}${partialClause}.`,
+        `Official snowfall reports in the area ranged from about ${lowStr}" to ${highStr}"${partialClause}.`,
       );
     } else {
       sentences.push(
-        `Official snowfall reports in the area measured about ${lowStr}"${triggerClause}${partialClause}.`,
+        `Official snowfall reports in the area measured about ${lowStr}"${partialClause}.`,
       );
     }
   } else if (facts.snowfallStatus === "trace") {
@@ -278,8 +275,8 @@ export function buildStormSummary(
     sentences.push(`Winds gusted to about ${Math.round(facts.peakGustMph!)} mph.`);
   }
 
-  // 4. Work sentence
-  const workSentence = buildWorkSentence(work, kind);
+  // 4. Work sentence (serviced properties only)
+  const workSentence = buildWorkSentence(work);
   if (workSentence) {
     sentences.push(workSentence);
   }

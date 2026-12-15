@@ -865,4 +865,16 @@ describe("PB2 Invoice Center list tags & Projects in progress", () => {
     expect((await screen.findByTestId("text-project-billing-title")).textContent).toBe("Facturación del proyecto");
     expect(screen.getByTestId("button-bill-deposit").textContent).toBe("Facturar depósito");
   });
+
+  it("treats 1 EA as a quantity input and only lump-sum units (lot, ls, l.s., job, lump sum) as % (SB4c §E.2)", async () => {
+    const { isLumpSumLine } = await import("@/lib/projectBilling");
+    expect(isLumpSumLine({ unit: "EA", quantity: "1.00" })).toBe(false);
+    expect(isLumpSumLine({ unit: "ea", quantity: "1" })).toBe(false);
+    expect(isLumpSumLine({ unit: "HR", quantity: "1.00" })).toBe(false);
+    expect(isLumpSumLine({ unit: "lot", quantity: "1.00" })).toBe(true);
+    expect(isLumpSumLine({ unit: "LS", quantity: "1.00" })).toBe(true);
+    expect(isLumpSumLine({ unit: "L.S.", quantity: "1.00" })).toBe(true);
+    expect(isLumpSumLine({ unit: "Job", quantity: "1.00" })).toBe(true);
+    expect(isLumpSumLine({ unit: "Lump Sum", quantity: "1.00" })).toBe(true);
+  });
 });

@@ -2,6 +2,8 @@ import type { SnowMethod } from "./snowPlanContracts";
 
 export const DEFAULT_ACCUMULATION_CHECK_CENTS = 7500;
 export const DEFAULT_ACCUMULATION_CHECK_DETAIL = "Storm near the trigger depth; property checked and measured, no service needed";
+export const DEFAULT_ACCUMULATION_CHECK_MEMO =
+  "Accumulation check: our crew visited and measured the property during this storm. Snow depth was not confirmed to meet your contract's trigger at the time of the visit, so no plowing or shoveling was performed.";
 export const ACCUMULATION_CHECK_SCOPES = ["unserviced", "all"] as const;
 export type AccumulationCheckScope = typeof ACCUMULATION_CHECK_SCOPES[number];
 

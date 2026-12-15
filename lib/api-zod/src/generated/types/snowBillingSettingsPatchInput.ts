@@ -14,4 +14,11 @@ export interface SnowBillingSettingsPatchInput {
    * @maxLength 1000
    */
   accumulationCheckDetail?: string;
+  /**
+   * @minLength 1
+   * @maxLength 2000
+   */
+  accumulationCheckMemo?: string;
+  /** @minLength 1 */
+  snowEventId?: string;
 }

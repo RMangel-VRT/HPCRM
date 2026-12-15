@@ -8,6 +8,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import {
   companies,
   customers,
+  DEFAULT_ACCUMULATION_CHECK_MEMO,
   invoices,
   settings,
   snowBillingLines,
@@ -276,10 +277,10 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
         companyId: company,
         snowEventId: event.id,
         customerId: noAddr,
-        kind: "check",
-        description: "Accumulation check",
-        quantity: "1",
-        unit: "EA",
+        kind: "service",
+        description: "Hand shovel",
+        quantity: "2",
+        unit: "HR",
         rateCents: 7500,
       },
     ]);
@@ -353,7 +354,8 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
     const refreshRes = await request(app).post(`/api/snow-events/${event.id}/weather/refresh`);
     expect(refreshRes.status, JSON.stringify(refreshRes.body)).toBe(202);
     const weatherRows = await waitForWeather();
-    expect(weatherRows).toHaveLength(3);
+    // SB4c: only serviced properties (aspen + noAddr) get weather rows; checkCust is check-only
+    expect(weatherRows).toHaveLength(2);
 
     const aspenWeather = weatherRows.find((r: any) => r.customerId === aspen);
     const checkWeather = weatherRows.find((r: any) => r.customerId === checkCust);
@@ -368,10 +370,10 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
       summaryEdited: false,
     });
     expect(aspenWeather.summaryText).toContain("Our crew of 8 cleared walks and entries for 6 hours and applied 400 lb of ice melt.");
-    expect(checkWeather.summaryText).toContain("Our crew checked and measured the property; no plowing or shoveling was needed.");
+    expect(checkWeather).toBeUndefined();
     expect(noAddrWeather).toMatchObject({ errorCode: "no_location" });
 
-    // Create snow invoices: memo should come from summaryText.
+    // Create snow invoices: serviced memo comes from summaryText; check-only gets fixed setting memo.
     const createRes = await request(app).post(`/api/snow-events/${event.id}/invoices`);
     expect(createRes.status, JSON.stringify(createRes.body)).toBe(201);
     expect(createRes.body.created).toBe(3);
@@ -380,28 +382,22 @@ describe("SB4 storm weather refresh, summary edits, and invoice memo wiring", ()
     const aspenInv = createdInvoices.find(i => i.customerId === aspen)!;
     const checkInv = createdInvoices.find(i => i.customerId === checkCust)!;
     expect(aspenInv.memo).toBe(aspenWeather.summaryText);
-    expect(checkInv.memo).toBe(checkWeather.summaryText);
+    expect(checkInv.memo).toBe(DEFAULT_ACCUMULATION_CHECK_MEMO);
 
     // Simulate issuing College Hills' invoice; Aspen remains a draft.
     await db.update(invoices).set({ status: "issued" }).where(eq(invoices.id, checkInv.id));
 
-    // Edit both summaries on Review.
+    // Edit Aspen's summary on Review; draft invoice memo is synced, issued invoice is untouched.
     const editAspen = await request(app)
       .patch(`/api/snow-events/${event.id}/weather/${aspen}`)
       .send({ summaryText: "Custom edited Aspen storm summary." });
     expect(editAspen.status).toBe(200);
     expect(editAspen.body).toMatchObject({ summaryText: "Custom edited Aspen storm summary.", summaryEdited: true });
 
-    const editCheck = await request(app)
-      .patch(`/api/snow-events/${event.id}/weather/${checkCust}`)
-      .send({ summaryText: "Attempted edit after issue." });
-    expect(editCheck.status).toBe(200);
-
-    // Draft invoice memo is synced; issued invoice memo is untouched!
     const [aspenInvAfter] = await db.select().from(invoices).where(eq(invoices.id, aspenInv.id));
     const [checkInvAfter] = await db.select().from(invoices).where(eq(invoices.id, checkInv.id));
     expect(aspenInvAfter.memo).toBe("Custom edited Aspen storm summary.");
-    expect(checkInvAfter.memo).toBe(checkWeather.summaryText);
+    expect(checkInvAfter.memo).toBe(DEFAULT_ACCUMULATION_CHECK_MEMO);
 
     // Refresh weather again with updated snowfall: edited Aspen summary must NOT be overwritten.
     snowDepth = "4.2";

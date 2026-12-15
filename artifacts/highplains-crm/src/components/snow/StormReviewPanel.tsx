@@ -11,7 +11,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { queryClient } from "@/lib/queryClient";
 import { apiErrorText, snowJson } from "@/lib/snow";
@@ -297,6 +299,8 @@ export function StormReviewPanel({
 }: StormReviewPanelProps) {
   const { t } = useTranslation();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isAdmin = (user?.activeRole ?? user?.role) === "admin";
   const [addingCustomerId, setAddingCustomerId] = useState<string | null>(null);
   const [addDesc, setAddDesc] = useState("");
   const [addQty, setAddQty] = useState("1");
@@ -307,6 +311,8 @@ export function StormReviewPanel({
   const [startDraft, setStartDraft] = useState("");
   const [endDraft, setEndDraft] = useState("");
   const [datesReason, setDatesReason] = useState("");
+  const [showWordingDialog, setShowWordingDialog] = useState(false);
+  const [wordingDraft, setWordingDraft] = useState("");
   const [polledWeatherStatus, setPolledWeatherStatus] = useState<"idle" | "running" | "done" | "failed" | null>(null);
   const prevRunningRef = useRef(false);
 
@@ -404,12 +410,28 @@ export function StormReviewPanel({
     showPhotoPreview={serviced}
     onChangePhoto={serviced ? onBack : undefined}
     onSave={(id, input) => saveSummary.mutate({ customerId: id, input })} />;
-  const invoiceableIds = new Set([
-    ...(review?.customers ?? []).filter(g => g.lines.some(l => l.included && !l.invoiced)).map(g => g.customerId),
-    ...(review?.checks ?? []).filter(l => l.included && !l.invoiced).map(l => l.customerId),
-  ]);
-  const weatherWarnings = [...(review?.customers ?? []), ...(review?.checks ?? [])]
-    .filter((g, i, all) => invoiceableIds.has(g.customerId) && all.findIndex(x => x.customerId === g.customerId) === i)
+  const saveCheckWordingMutation = useMutation({
+    mutationFn: (memo: string) =>
+      snowJson("PATCH", "/api/snow/billing-settings", companyId, {
+        accumulationCheckMemo: memo,
+        snowEventId: eventId,
+      }),
+    onSuccess: () => {
+      setShowWordingDialog(false);
+      invalidateStorm(queryClient);
+      toast({ title: t("snow.review.wordingSaved") });
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
+  // SB4c: "Create anyway?" list for waiting or failed weather only names serviced customers.
+  const servicedInvoiceableIds = new Set(
+    (review?.customers ?? []).filter(g => g.lines.some(l => l.included && !l.invoiced)).map(g => g.customerId),
+  );
+  const weatherWarnings = (review?.customers ?? [])
+    .filter(g => servicedInvoiceableIds.has(g.customerId))
     .filter(g => {
       const w = weatherRows.find(w => w.customerId === g.customerId);
       return !w?.summaryText || !!w.errorCode || w.snowfallStatus === "waiting";
@@ -824,6 +846,27 @@ export function StormReviewPanel({
                           </span>
                         </td>
                       </tr>
+                      {validReview.accumulationCheck.memo && (
+                        <tr className="border-t bg-muted/20" data-testid="review-checks-memo-note">
+                          <td colSpan={6} className="px-3 py-2 text-xs text-muted-foreground">
+                            <span className="font-semibold text-foreground">{t("snow.review.onEveryCheckInvoice")}</span>{" "}
+                            <span data-testid="text-check-invoice-memo">{validReview.accumulationCheck.memo}</span>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                className="ml-2 font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                                onClick={() => {
+                                  setWordingDraft(validReview.accumulationCheck.memo ?? "");
+                                  setShowWordingDialog(true);
+                                }}
+                                data-testid="button-edit-check-wording"
+                              >
+                                {t("snow.review.editWording")}
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      )}
                       {validReview.checks.map(chk => (
                         <tr key={chk.id} className="border-t align-top" data-testid={`check-line-row-${chk.customerId}`}>
                           <td className="px-3 py-2">
@@ -853,7 +896,6 @@ export function StormReviewPanel({
                               canEdit={canBill}
                               mode="check"
                             />
-                            {!validReview.customers.some(g => g.customerId === chk.customerId) && summaryBox(chk.customerId, false)}
                           </td>
                           <td className="px-3 py-2">
                             <span className="inline-block rounded px-2 py-0.5 text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
@@ -1043,6 +1085,33 @@ export function StormReviewPanel({
                 });
               }}
               data-testid="button-save-storm-dates"
+            >
+              {t("common.save")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showWordingDialog} onOpenChange={setShowWordingDialog}>
+        <DialogContent data-testid="dialog-edit-check-wording">
+          <DialogHeader>
+            <DialogTitle>{t("snow.review.editCheckWordingTitle")}</DialogTitle>
+            <DialogDescription>{t("snow.review.editCheckWordingHint")}</DialogDescription>
+          </DialogHeader>
+          <div className="py-1">
+            <Textarea
+              rows={4}
+              value={wordingDraft}
+              onChange={e => setWordingDraft(e.target.value)}
+              data-testid="textarea-check-wording"
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowWordingDialog(false)}>{t("common.cancel")}</Button>
+            <Button
+              disabled={saveCheckWordingMutation.isPending || !wordingDraft.trim()}
+              onClick={() => saveCheckWordingMutation.mutate(wordingDraft.trim())}
+              data-testid="button-save-check-wording"
             >
               {t("common.save")}
             </Button>

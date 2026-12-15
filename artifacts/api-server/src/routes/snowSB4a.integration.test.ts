@@ -156,19 +156,19 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
       })
       .returning();
 
-    // Seed one check line per customer so refreshStormWeather processes all 12
+    // Seed one service line per customer so refreshStormWeather processes all 12 serviced properties
     await db.insert(snowBillingLines).values(
       custIds.map((cid, idx) => ({
         companyId,
         snowEventId: event.id,
         customerId: cid,
-        kind: "check" as const,
-        description: "Accumulation check – Dec 5, 2026",
-        detail: "Storm near trigger",
-        quantity: "1.00",
-        unit: "EA",
+        kind: "service" as const,
+        description: "Hand shovel",
+        detail: "Serviced",
+        quantity: "2.00",
+        unit: "HR",
         rateCents: 7500,
-        computedQuantity: "1.00",
+        computedQuantity: "2.00",
         computedRateCents: 7500,
         edited: false,
         included: true,

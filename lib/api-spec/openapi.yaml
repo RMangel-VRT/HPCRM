@@ -3257,6 +3257,9 @@ components:
             enabled: { type: boolean }
             cents: { type: integer }
             scope: { type: string, enum: [unserviced, all] }
+            defaultCents: { type: integer }
+            defaultDetail: { type: string }
+            memo: { type: string }
         customers: { type: array, items: { $ref: "#/components/schemas/SnowBillingCustomerGroup" } }
         checks:
           type: array
@@ -3285,11 +3288,12 @@ components:
             holidayApplied: { type: boolean }
     SnowBillingSettings:
       type: object
-      required: [companyId, accumulationCheckCents, accumulationCheckDetail, updatedById, updatedAt]
+      required: [companyId, accumulationCheckCents, accumulationCheckDetail, accumulationCheckMemo, updatedById, updatedAt]
       properties:
         companyId: { type: string }
         accumulationCheckCents: { type: integer, minimum: 0 }
         accumulationCheckDetail: { type: string }
+        accumulationCheckMemo: { type: string }
         updatedById: { type: [string, "null"] }
         updatedAt: { type: [string, "null"], format: date-time }
     SnowBillingSettingsPatchInput:
@@ -3298,6 +3302,8 @@ components:
       properties:
         accumulationCheckCents: { type: integer, minimum: 0 }
         accumulationCheckDetail: { type: string, minLength: 1, maxLength: 1000 }
+        accumulationCheckMemo: { type: string, minLength: 1, maxLength: 2000 }
+        snowEventId: { type: string, minLength: 1 }
     CreateStormInvoicesResult:
       type: object
       required: [created, appended, invoiceIds]

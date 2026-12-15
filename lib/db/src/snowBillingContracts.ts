@@ -32,8 +32,13 @@ export const snowBillingLineCreateInput = z.object({
 export const snowBillingSettingsPatchInput = z.object({
   accumulationCheckCents: z.number().int().min(0).max(2147483647).optional(),
   accumulationCheckDetail: z.string().trim().min(1).max(1000).optional(),
+  accumulationCheckMemo: z.string().trim().min(1).max(2000).optional(),
+  snowEventId: z.string().trim().min(1).optional(),
 }).strict().refine(
-  v => v.accumulationCheckCents !== undefined || v.accumulationCheckDetail !== undefined,
+  v =>
+    v.accumulationCheckCents !== undefined ||
+    v.accumulationCheckDetail !== undefined ||
+    v.accumulationCheckMemo !== undefined,
   "At least one setting field is required",
 );
 

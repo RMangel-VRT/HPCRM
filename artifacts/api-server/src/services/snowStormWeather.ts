@@ -633,10 +633,63 @@ export async function refreshStormWeather(
         .where(and(eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id))),
     ]);
 
-    const customerIds = [...new Set(lines.map(l => l.customerId))];
+    // SB4c: A property counts as serviced when it has at least one done stop, or a billing line of kind
+    // 'service' or 'ice_melt'. Check-only properties are skipped entirely (no NOAA/ACIS calls), and stale
+    // check-only weather rows are removed unless that customer's storm invoice is already issued.
+    const doneStopCustomerIds = new Set(doneStops.map(s => s.customerId));
+    const servicedCustomerIds = new Set<string>();
+    for (const cid of doneStopCustomerIds) servicedCustomerIds.add(cid);
+    for (const l of lines) {
+      if (l.kind === "service" || l.kind === "ice_melt") servicedCustomerIds.add(l.customerId);
+    }
+
+    const staleCheckOnlyRows = existingWeatherRows.filter(r => !servicedCustomerIds.has(r.customerId));
+    const keptCheckOnlyRows: SnowStormWeather[] = [];
+    if (staleCheckOnlyRows.length > 0) {
+      const issuedCheckOnlyCustomerIds = new Set<string>();
+      const allLineIds = lines.map(l => l.id);
+      if (allLineIds.length > 0) {
+        const issuedRows = await db
+          .select({ customerId: invoices.customerId })
+          .from(invoiceLines)
+          .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
+          .where(and(
+            eq(invoiceLines.companyId, companyId),
+            eq(invoiceLines.sourceType, "snow_billing_line"),
+            eq(invoiceLines.live, true),
+            inArray(invoiceLines.sourceId, allLineIds),
+            eq(invoices.companyId, companyId),
+            eq(invoices.status, "issued"),
+          ));
+        for (const r of issuedRows) issuedCheckOnlyCustomerIds.add(r.customerId);
+      }
+
+      const toDeleteIds: string[] = [];
+      for (const row of staleCheckOnlyRows) {
+        if (issuedCheckOnlyCustomerIds.has(row.customerId)) {
+          keptCheckOnlyRows.push(row);
+        } else {
+          toDeleteIds.push(row.id);
+        }
+      }
+      if (toDeleteIds.length > 0) {
+        await db.transaction(async tx => {
+          await lockSnowCompany(tx, companyId);
+          await tx
+            .delete(snowStormWeather)
+            .where(and(
+              eq(snowStormWeather.companyId, companyId),
+              eq(snowStormWeather.snowEventId, event.id),
+              inArray(snowStormWeather.id, toDeleteIds),
+            ));
+        });
+      }
+    }
+
+    const customerIds = [...new Set(lines.map(l => l.customerId))].filter(cid => servicedCustomerIds.has(cid));
     if (!customerIds.length) {
       await finishStormWeatherRefresh(companyId, eventId, "done", new Date());
-      return existingWeatherRows.map(toStormWeatherDto);
+      return keptCheckOnlyRows.map(toStormWeatherDto);
     }
 
     const [customerRows, workRows] = await Promise.all([
@@ -767,18 +820,7 @@ export async function refreshStormWeather(
     const results = await runWithConcurrency(resolvedCustomers, STORM_WEATHER_CONCURRENCY, async entry => {
       const { customer, coords, locationError } = entry;
       const existing = existingByCustomer.get(customer.id);
-      const customerLines = lines.filter(l => l.customerId === customer.id);
       const customerStops = doneStops.filter(s => s.customerId === customer.id);
-      const isServiced =
-        customerStops.length > 0 || customerLines.some(l => l.kind === "service" || l.kind === "ice_melt");
-      const kind = isServiced ? "serviced" : "check";
-
-      const contractSummary = project(customer.id);
-      const term =
-        contractSummary?.current.find(t => t.line === "snow")
-        ?? contractSummary?.current.find(t => t.line === "both")
-        ?? null;
-      const walkTriggerInches = term?.snowWalksInches ?? null;
 
       // Build work summary from stop work rows + ice melt lbs
       const stopIds = new Set(customerStops.map(s => s.id));
@@ -894,13 +936,11 @@ export async function refreshStormWeather(
             lowTempF: hourlyFacts.lowTempF,
             peakGustMph: hourlyFacts.peakGustMph,
             refreeze: hourlyFacts.refreeze,
-            walkTriggerInches,
             hasRain: hourlyFacts.hasRain,
             hasSnow: hourlyFacts.hasSnow,
             rainBeforeSnow: hourlyFacts.rainBeforeSnow,
           },
           work,
-          kind,
         );
 
         const saved = await upsertStormWeatherRow(companyId, event.id, customer.id, existing, {

@@ -11,6 +11,7 @@ export interface SnowBillingSettings {
   /** @minimum 0 */
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
+  accumulationCheckMemo: string;
   /** @nullable */
   updatedById: string | null;
   /** @nullable */
