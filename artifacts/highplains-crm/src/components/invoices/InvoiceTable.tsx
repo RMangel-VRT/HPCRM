@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { FileText, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SendInvoiceDialog } from "./SendInvoiceDialog";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { formatDenver, invoiceEditorPath, type InvoiceListItemDto } from "@/lib/invoices";
+import { projectBillingPanelHref } from "@/lib/projectBilling";
 import { InvoiceStatusPill, Pill } from "./InvoiceStatusPill";
 import { invoiceOverdue } from "@/lib/invoicePayments";
 
@@ -38,6 +39,30 @@ export function SentPill({ row }: { row: Pick<InvoiceListItemDto, "id" | "delive
   if (row.deliveryState === "failed") return <Pill tone="warn" testId={testId}>{t("invoiceCenter.issued.delivery.failed")}</Pill>;
   if (row.deliveryState === "sent" || row.lastSentAt) return <Pill tone="ok" testId={testId}>{row.lastSentAt ? t("invoiceCenter.send.sentOn", { date: formatDenver(row.lastSentAt, i18n.language, false) }) : t("invoiceCenter.issued.delivery.sent")}</Pill>;
   return <Pill tone="muted" testId={testId}>{t("invoiceCenter.issued.delivery.not_sent")}</Pill>;
+}
+
+function ProgressTag({ row }: { row: InvoiceListItemDto }) {
+  const { t } = useTranslation();
+  const badge = row.progressBadge;
+  if (!badge) return null;
+  const stageText =
+    badge.stage === "deposit"
+      ? t("projectBilling.stage.deposit")
+      : badge.stage === "final"
+        ? t("projectBilling.stage.final")
+        : t("projectBilling.stage.progress", { n: badge.progressNumber ?? 1 });
+  const href = projectBillingPanelHref(badge.ticketId, badge.estimateId, false);
+  return (
+    <Link
+      href={href}
+      onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()}
+      data-testid={`tag-progress-invoice-${row.id}`}
+      className="inline-flex items-center rounded-full border border-blue-200 bg-blue-50 px-2 py-px text-[11px] font-medium text-[#005caa] hover:border-blue-400 hover:underline dark:border-blue-800 dark:bg-blue-950/50 dark:text-blue-300"
+    >
+      {stageText} · {badge.estimateNumber}
+    </Link>
+  );
 }
 
 export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
@@ -76,10 +101,22 @@ export function InvoiceTable({ rows, compact = false, qbo = false, send }: {
               data-testid={`row-invoice-${r.id}`}>
               <td className="whitespace-nowrap px-3 py-2 font-mono text-[13px] font-medium" data-testid={`text-invoice-number-${r.id}`}>{r.number}</td>
               <td className="max-w-[200px] truncate px-3 py-2">{r.customerName}</td>
-              <td className="max-w-[260px] truncate px-3 py-2 text-foreground/90">{r.title}</td>
+              <td className="max-w-[260px] px-3 py-2 text-foreground/90">
+                <div className="truncate">{r.title}</div>
+                {(compact || qbo) && r.progressBadge && (
+                  <div className="mt-0.5"><ProgressTag row={r} /></div>
+                )}
+              </td>
               {qbo ? <><td className="whitespace-nowrap px-3 py-2">{formatDenver(r.txnDate ? `${r.txnDate}T12:00:00Z` : null, lang, false) || "—"}</td>
                 <td className={`whitespace-nowrap px-3 py-2 ${invoiceOverdue(r.dueDate, r.paymentState) ? "text-destructive" : ""}`} data-testid={`text-invoice-due-${r.id}`}>{formatDenver(r.dueDate ? `${r.dueDate}T12:00:00Z` : null, lang, false) || "—"}</td></>
-                : <>{!compact && <td className="max-w-[180px] truncate px-3 py-2 text-muted-foreground">{r.sourceSummary}</td>}
+                : <>{!compact && (
+                  <td className="max-w-[240px] px-3 py-2 text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="truncate">{r.sourceSummary}</span>
+                      <ProgressTag row={r} />
+                    </div>
+                  </td>
+                )}
               <td className="whitespace-nowrap px-3 py-2 tabular-nums" data-testid={`text-invoice-lines-${r.id}`}>
                 {r.lineCount}
                 {r.unpricedCount > 0 && <span className="text-[hsl(var(--est-warn))]"> · {t("invoiceCenter.unpricedCount", { count: r.unpricedCount })}</span>}

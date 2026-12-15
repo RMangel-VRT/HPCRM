@@ -1,6 +1,6 @@
 import { and, eq, desc, asc, or, ilike, sql, inArray } from "drizzle-orm";
-import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, invoiceSends, customers, type Invoice } from "@workspace/db";
-import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto } from "@workspace/db/invoice-contracts";
+import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, invoiceSends, customers, estimates, type Invoice } from "@workspace/db";
+import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto, type InvoiceProgressBadgeDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { requireInvoice } from "./invoiceErrors";
 import { pushReadiness, computeInvoiceTotals } from "./invoiceMath";
@@ -169,6 +169,40 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   for (const line of lines) {
     const group = byInvoice.get(line.invoiceId) ?? []; group.push(line); byInvoice.set(line.invoiceId, group);
   }
+  const progressEstimateIds = [...new Set(
+    rows
+      .filter(r => r.invoice.billingStage != null && r.invoice.progressEstimateId != null)
+      .map(r => r.invoice.progressEstimateId!),
+  )];
+  const progressEstById = new Map<string, { estimateNumber: string; ticketId: string | null }>();
+  const progressOrdinalByInvoiceId = new Map<string, number>();
+  if (progressEstimateIds.length) {
+    const estRows = await db.select({
+      id: estimates.id,
+      estimateNumber: estimates.estimateNumber,
+      ticketId: estimates.ticketId,
+    }).from(estimates).where(and(eq(estimates.companyId, companyId), inArray(estimates.id, progressEstimateIds)));
+    for (const e of estRows) progressEstById.set(e.id, { estimateNumber: e.estimateNumber, ticketId: e.ticketId });
+
+    const seqRows = await db.select({
+      id: invoices.id,
+      progressEstimateId: invoices.progressEstimateId,
+      billingStage: invoices.billingStage,
+    }).from(invoices).where(and(
+      eq(invoices.companyId, companyId),
+      inArray(invoices.progressEstimateId, progressEstimateIds),
+      currentInvoiceRow(),
+      inArray(invoices.status, ["draft", "issued"]),
+      eq(invoices.billingStage, "progress"),
+    )).orderBy(asc(invoices.invoiceSeq), asc(invoices.revision), asc(invoices.id));
+    const countByEst = new Map<string, number>();
+    for (const s of seqRows) {
+      if (!s.progressEstimateId) continue;
+      const next = (countByEst.get(s.progressEstimateId) ?? 0) + 1;
+      countByEst.set(s.progressEstimateId, next);
+      progressOrdinalByInvoiceId.set(s.id, next);
+    }
+  }
   return Promise.all(rows.map(async ({ invoice, customerName, qboCustomerId, lastSent, sourceTotalProblem }) => {
     const members = byInvoice.get(invoice.id) ?? [];
     const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines: members,
@@ -177,12 +211,26 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
       ? await estimateTotalProblem(db, companyId, invoice.id, invoiceGoodsTotalCents(invoice))
       : sourceTotalProblem ? { code: "ESTIMATE_TOTAL_MISMATCH" as const, ...sourceTotalProblem } : null;
     if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
+    let progressBadge: InvoiceProgressBadgeDto | null = null;
+    if (invoice.billingStage && invoice.progressEstimateId) {
+      const estMeta = progressEstById.get(invoice.progressEstimateId);
+      if (estMeta) {
+        progressBadge = {
+          stage: invoice.billingStage,
+          progressNumber: invoice.billingStage === "progress" ? (progressOrdinalByInvoiceId.get(invoice.id) ?? 1) : null,
+          estimateId: invoice.progressEstimateId,
+          estimateNumber: estMeta.estimateNumber,
+          ticketId: estMeta.ticketId,
+        };
+      }
+    }
     return json<InvoiceListItemDto>({
     ...invoice, customerName, lineCount: members.length, unpricedCount: members.filter(l => l.amountCents === null).length,
     lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
     // The list retains its two-query draft summary. Authoritative push gates are
     // evaluated on the detail and again inside the serialized push claim.
     pushReadiness: readiness,
+    progressBadge,
     number: formatInvoiceNumber(invoice.invoicePrefix, invoice.invoiceSeq),
   });
   }));

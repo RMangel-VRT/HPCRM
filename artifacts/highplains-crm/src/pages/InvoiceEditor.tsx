@@ -18,6 +18,7 @@ import { InvoicePhotosCard } from "@/components/invoices/InvoicePhotosCard";
 import { ActivityCard, CancelDraftDialog, ReadinessCard } from "@/components/invoices/InvoiceSideRail";
 import { IssuedTiles, PushDialog, PushErrorBanner, VoidDialog } from "@/components/invoices/InvoiceQbo";
 import { EstimateMismatchBanner, SourceJobCard } from "@/components/invoices/InvoiceSourceJob";
+import { ProjectBillingInvoiceBox } from "@/components/projectBilling/ProjectBillingInvoiceBox";
 import { SendInvoiceDialog } from "@/components/invoices/SendInvoiceDialog";
 import { InvoiceDriftBanner } from "@/components/invoices/InvoicePayments";
 import { RevisionBanner, RevisionHistory } from "@/components/invoices/InvoiceRevisions";
@@ -250,6 +251,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
 
       <div className="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1fr)_300px]">
         <div className="min-w-0 space-y-4">
+          <ProjectBillingInvoiceBox invoice={invoice} companyId={companyId} userId={userId} />
           <InvoiceDetailsCard invoice={invoice} editable={editable} companyId={companyId} userId={userId} onPatch={patch} />
           <InvoiceLineEditor invoice={invoice} editable={editable} companyId={companyId} base={base}
             run={(method, url, body, opts) => runRef.current(method, url, body, opts)} />

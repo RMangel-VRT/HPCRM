@@ -158,7 +158,21 @@ export type InvoiceReadinessProblem =
 export type InvoiceReadinessWarning = { code: "RATE_DIFFERS_FROM_CONTRACT"; lineIds: string[] }
   | { code: "LABOR_DISCOUNT_NO_LABOR_LINES" | "DISCOUNT_CAPPED" | "NO_BILLING_EMAIL" };
 export interface InvoicePushReadiness { ready: boolean; problems: InvoiceReadinessProblem[]; warnings: InvoiceReadinessWarning[] }
-export interface InvoiceListItemDto extends InvoiceDto { number: string; customerName: string; lineCount: number; unpricedCount: number; pushReadiness: InvoicePushReadiness }
+export interface InvoiceProgressBadgeDto {
+  stage: InvoiceBillingStage;
+  progressNumber: number | null;
+  estimateId: string;
+  estimateNumber: string;
+  ticketId: string | null;
+}
+export interface InvoiceListItemDto extends InvoiceDto {
+  number: string;
+  customerName: string;
+  lineCount: number;
+  unpricedCount: number;
+  pushReadiness: InvoicePushReadiness;
+  progressBadge?: InvoiceProgressBadgeDto | null;
+}
 export interface InvoiceDetailDto extends InvoiceListItemDto {
   supplementalContext?: { original: InvoiceSourceLinkDto; estimateId: string; estimateNumber: string; version: number };
   supplementalInvoices?: InvoiceSourceLinkDto[];
@@ -345,6 +359,8 @@ export interface ProjectLedgerInvoiceDto {
   deliveryState: "not_sent" | "sent" | "failed";
   paymentState: "unpaid" | "partial" | "paid" | "voided_in_qbo";
   invoiceDate: string | null;
+  paidAt?: string | null;
+  pdfObjectKey?: string | null;
   estimateGrossCents: number;
   laborDiscountCents: number;
   totalDiscountCents: number;
@@ -391,4 +407,35 @@ export interface ProjectLedgerDto {
   lines: ProjectLedgerLineDto[];
   extras: ProjectLedgerExtraLineDto[];
   totals: ProjectLedgerTotalsDto;
+}
+
+export interface ProjectInProgressItemDto {
+  estimateId: string;
+  estimateNumber: string;
+  estimateTitle: string;
+  versionNumber: number;
+  customerId: string;
+  customerName: string;
+  ticketId: string | null;
+  ticketTitle: string | null;
+  estimateNetCents: number;
+  billedCents: number;
+  paidCents: number;
+  draftCents: number;
+  leftToBillCents: number;
+  billedPercent: number;
+  paidPercent: number;
+  lastInvoice: {
+    id: string;
+    number: string;
+    stage: InvoiceBillingStage;
+    status: "draft" | "issued";
+    invoiceDate: string | null;
+  } | null;
+  draft: {
+    id: string;
+    number: string;
+    totalCents: number;
+  } | null;
+  finished: boolean;
 }

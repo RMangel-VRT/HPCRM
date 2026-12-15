@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
   customers,
   estimateLines,
@@ -22,6 +22,7 @@ import {
   type InvoiceCategory,
   type ProgressBillInput,
   type ProgressDepositInput,
+  type ProjectInProgressItemDto,
   type ProjectLedgerCellDto,
   type ProjectLedgerDto,
   type ProjectLedgerExtraLineDto,
@@ -390,6 +391,8 @@ export async function projectLedger(
       deliveryState: inv.deliveryState,
       paymentState: inv.paymentState,
       invoiceDate: inv.txnDate,
+      paidAt: inv.paidAt ? inv.paidAt.toISOString() : null,
+      pdfObjectKey: inv.pdfObjectKey ?? null,
       estimateGrossCents: gross,
       laborDiscountCents: inv.laborDiscountCents,
       totalDiscountCents: inv.totalDiscountCents,
@@ -913,4 +916,115 @@ export async function billProjectRemaining(
     buildProgressBillInTx(tx, companyId, actorId, estimateId, { kind: "remaining" }),
   );
   return readInvoice(companyId, id);
+}
+
+/** Lists estimates with at least one live progress invoice, computed from PB1's projectLedger. */
+export async function listProjectsInProgress(
+  companyId: string,
+  includeFinished = false,
+): Promise<ProjectInProgressItemDto[]> {
+  if (!await isInvoiceCenterEnabled(companyId)) throw new InvoiceError(404, "INVOICE_CENTER_DISABLED");
+  return db.transaction(async tx => {
+    const progressRows = await tx
+      .select({ estimateId: invoices.progressEstimateId })
+      .from(invoices)
+      .where(and(
+        eq(invoices.companyId, companyId),
+        currentInvoiceRow(),
+        inArray(invoices.status, ["draft", "issued"]),
+        isNotNull(invoices.billingStage),
+        isNotNull(invoices.progressEstimateId),
+      ));
+
+    const estimateIds = [...new Set(progressRows.map(r => r.estimateId).filter((id): id is string => !!id))];
+    if (!estimateIds.length) return [];
+
+    const estRows = await tx
+      .select({
+        id: estimates.id,
+        customerId: estimates.customerId,
+        customerName: customers.name,
+        ticketId: estimates.ticketId,
+        voidedAt: estimates.voidedAt,
+      })
+      .from(estimates)
+      .innerJoin(customers, and(eq(customers.id, estimates.customerId), eq(customers.companyId, companyId)))
+      .where(and(eq(estimates.companyId, companyId), inArray(estimates.id, estimateIds), isNull(estimates.voidedAt)));
+
+    const ticketIds = [...new Set(estRows.map(e => e.ticketId).filter((id): id is string => !!id))];
+    const ticketTitleById = new Map<string, string>();
+    if (ticketIds.length) {
+      const tRows = await tx
+        .select({ id: tickets.id, title: tickets.title })
+        .from(tickets)
+        .where(and(eq(tickets.companyId, companyId), inArray(tickets.id, ticketIds)));
+      for (const t of tRows) ticketTitleById.set(t.id, t.title);
+    }
+
+    const items: ProjectInProgressItemDto[] = [];
+    for (const est of estRows) {
+      let ledger: ProjectLedgerDto;
+      try {
+        ledger = await projectLedger(tx, companyId, est.id);
+      } catch (err) {
+        if (err instanceof InvoiceError && (err.error === "NO_ACCEPTED_ESTIMATE" || err.error === "NOT_FOUND")) {
+          continue;
+        }
+        throw err;
+      }
+      if (!ledger.hasProgressInvoices) continue;
+
+      const net = ledger.totals.estimateNetCents;
+      const billedPercent = net > 0 ? Math.round((ledger.totals.billedCents / net) * 1000) / 10 : 0;
+      const paidPercent = net > 0 ? Math.round((ledger.totals.paidCents / net) * 1000) / 10 : 0;
+      const finished = ledger.totals.leftToBillCents <= 0
+        && ledger.totals.draftCents === 0
+        && ledger.totals.billedCents >= net
+        && ledger.totals.paidCents >= net;
+
+      if (!includeFinished && finished) continue;
+
+      const issuedInvs = ledger.invoices.filter(i => i.status === "issued");
+      const last = issuedInvs[issuedInvs.length - 1] ?? ledger.invoices[ledger.invoices.length - 1] ?? null;
+      const draftInv = ledger.invoices.find(i => i.status === "draft") ?? null;
+
+      items.push({
+        estimateId: ledger.estimate.estimateId,
+        estimateNumber: ledger.estimate.estimateNumber,
+        estimateTitle: ledger.estimate.title,
+        versionNumber: ledger.estimate.versionNumber,
+        customerId: est.customerId,
+        customerName: est.customerName,
+        ticketId: est.ticketId,
+        ticketTitle: est.ticketId ? (ticketTitleById.get(est.ticketId) ?? null) : null,
+        estimateNetCents: net,
+        billedCents: ledger.totals.billedCents,
+        paidCents: ledger.totals.paidCents,
+        draftCents: ledger.totals.draftCents,
+        leftToBillCents: ledger.totals.leftToBillCents,
+        billedPercent,
+        paidPercent,
+        lastInvoice: last ? {
+          id: last.id,
+          number: last.number,
+          stage: last.stage,
+          status: last.status,
+          invoiceDate: last.invoiceDate,
+        } : null,
+        draft: draftInv ? {
+          id: draftInv.id,
+          number: draftInv.number,
+          totalCents: draftInv.estimateNetCents,
+        } : null,
+        finished,
+      });
+    }
+
+    items.sort((a, b) =>
+      b.leftToBillCents - a.leftToBillCents
+      || a.estimateNumber.localeCompare(b.estimateNumber)
+      || a.estimateId.localeCompare(b.estimateId),
+    );
+    return items;
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }

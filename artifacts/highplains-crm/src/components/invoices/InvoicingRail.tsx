@@ -4,10 +4,10 @@ import { SectionRail, SectionRailLayout, type RailSection } from "@/components/n
 import { useInvoicingCounts } from "@/hooks/use-invoicing-counts";
 import { INVOICING_STATEMENTS_PATH } from "@/lib/statements";
 import {
-  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH,
+  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_PROJECTS_PATH, INVOICING_QBO_REVIEW_PATH,
 } from "@/lib/invoices";
 
-export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review" | "monthly_run" | "statements";
+export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "projects" | "quickbooks_review" | "monthly_run" | "statements";
 
 export function invoicingRailSections(t: (k: string) => string, counts: { drafts: number; billing: number }): RailSection[] {
   return [
@@ -16,6 +16,7 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
       { key: "drafts", label: t("invoiceCenter.rail.drafts"), href: INVOICING_DRAFTS_PATH, badge: counts.drafts || undefined },
       { key: "in_quickbooks", label: t("invoiceCenter.rail.inQuickBooks"), href: INVOICING_IN_QBO_PATH },
       { key: "paid", label: t("invoiceCenter.rail.paid"), href: INVOICING_PAID_PATH },
+      { key: "projects", label: t("invoiceCenter.rail.projectsInProgress"), href: INVOICING_PROJECTS_PATH },
     ] },
     { label: t("invoiceCenter.rail.runs"), items: [
       { key: "monthly_run", label: t("invoiceCenter.rail.monthlyRun"), href: INVOICING_MONTHLY_RUN_PATH },

@@ -86,6 +86,7 @@ import { RfpLostDialog } from "@/components/tickets/RfpLostDialog";
 import { RfpOnboardingChecklist } from "@/components/tickets/RfpOnboardingChecklist";
 import { TicketEstimatePanel } from "@/components/estimates/TicketEstimatePanel";
 import { EditQuotedPriceField, TicketInvoicingCard, TicketInvoiceGuidedCard, guidedInvoiceStep } from "@/components/invoices/TicketInvoicing";
+import { ProjectBillingPanel } from "@/components/projectBilling/ProjectBillingPanel";
 import {
   centsToInput,
   dollarsToCents,
@@ -264,6 +265,22 @@ export default function TicketDetail() {
   );
   const livePrInvoice =
     ticketInvoicePanel.data?.invoices.find((i) => i.status === "draft" || i.status === "issued") ?? null;
+  const acceptedTicketEstimate = ticketInvoicePanel.data?.acceptedEstimate ?? null;
+  const [autoOpenProjectBilling, setAutoOpenProjectBilling] = useState<"work" | null>(() =>
+    new URLSearchParams(search).get("bill") === "work" ? "work" : null,
+  );
+  useEffect(() => {
+    if (new URLSearchParams(search).get("bill") === "work") {
+      setAutoOpenProjectBilling("work");
+    }
+  }, [search]);
+  useEffect(() => {
+    if (!acceptedTicketEstimate) return;
+    if (typeof window !== "undefined" && (window.location.hash === "#project-billing" || autoOpenProjectBilling === "work")) {
+      const el = document.getElementById("project-billing");
+      el?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    }
+  }, [acceptedTicketEstimate, autoOpenProjectBilling]);
   
   const [showStatusDialog, setShowStatusDialog] = useState(false);
   const [pendingStatusId, setPendingStatusId] = useState<string | null>(null);
@@ -1923,6 +1940,14 @@ export default function TicketDetail() {
               </div>
             );
           })()}
+          {acceptedTicketEstimate && (
+            <ProjectBillingPanel
+              estimateId={acceptedTicketEstimate.id}
+              ticketId={ticket.id}
+              autoOpenDialog={autoOpenProjectBilling}
+              onOpenDialogConsumed={() => setAutoOpenProjectBilling(null)}
+            />
+          )}
           {livePrInvoice && (
             <TicketInvoiceGuidedCard ticketId={ticket.id} invoiceId={livePrInvoice.id} />
           )}

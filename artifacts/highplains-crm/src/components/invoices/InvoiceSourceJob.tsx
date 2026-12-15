@@ -48,7 +48,15 @@ export function SourceJobCard({ invoice, editable, busy, onApplyQuote }: {
             <dt className="text-muted-foreground">{t("invoiceCenter.ic8.completed")}</dt>
             <dd data-testid="text-source-job-completed">{done ? formatDenver(done, lang, false) : t("invoiceCenter.ic8.notCompleted")}</dd>
           </dl>
-          {invoice.status === "draft" && <p className="text-xs text-muted-foreground" data-testid="text-source-job-closes">{t("invoiceCenter.ic8.closesOnPush")}</p>}
+          {invoice.billingStage != null || invoice.progressEstimateId != null ? (
+            <p className="text-xs text-muted-foreground" data-testid="text-source-job-closes">
+              {t("projectBilling.sourceJobStaysOpen")}
+            </p>
+          ) : invoice.status === "draft" ? (
+            <p className="text-xs text-muted-foreground" data-testid="text-source-job-closes">
+              {t("invoiceCenter.ic8.closesOnPush")}
+            </p>
+          ) : null}
         </div>
         <div className="border-t px-4 py-3 text-sm" data-testid="box-quoted-price">
           <div className="text-xs font-medium text-muted-foreground">{t("invoiceCenter.ic8.quotedPrice")}</div>
