@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { invoices, settings } from "@workspace/db";
 import { db } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
-import { buildInvoiceDocumentModel, loadInvoiceDocumentPhotos, renderInvoiceDocument } from "./invoicePdf";
+import { buildInvoiceDocumentModel, loadInvoiceDocumentPhotos, loadInvoiceProgressLedger, renderInvoiceDocument } from "./invoicePdf";
 import { invoicePayload } from "./invoiceReads";
 import { readDocumentSettings } from "./documentSettings";
 import { coloradoDate } from "./estimatePdf";
@@ -35,8 +35,9 @@ export async function ensureIssuedInvoicePdf(companyId: string, id: string, phot
     const key = objectKey(companyId, detail.number, invoice.revision);
     if (!await issuedInvoicePdfs.read(key)) {
       const [company] = await tx.select({ name: settings.companyName }).from(settings).where(eq(settings.companyId, companyId));
+      const progressLedger = await loadInvoiceProgressLedger(tx, companyId, detail);
       const model = buildInvoiceDocumentModel(detail, { companyName: company?.name || "High Plains Property Maintenance",
-        customerName: "", customerAddress: "", companyDocument: await readDocumentSettings(companyId, tx) }, coloradoDate(new Date()));
+        customerName: "", customerAddress: "", companyDocument: await readDocumentSettings(companyId, tx) }, coloradoDate(new Date()), progressLedger);
       const { memoPhoto, pagePhotos } = await loadInvoiceDocumentPhotos(companyId, id, photoDeps, tx);
       if (memoPhoto) model.memoPhoto = memoPhoto;
       if (pagePhotos.length) model.pagePhotos = pagePhotos;
