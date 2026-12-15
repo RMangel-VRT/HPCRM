@@ -167,6 +167,7 @@ import { listMigrations, applyMigrations, baselineMigrations, getAuditLog, MIGRA
 import { registerCatalogRoutes } from "./catalog";
 import { registerEstimateRoutes } from "./estimates";
 import { registerInvoiceRoutes } from "./invoices";
+import { registerProjectBillingRoutes } from "./projectBilling";
 import { registerStatementRoutes } from "./statements";
 import { registerDocumentSettingsRoutes } from "./documentSettings";
 import { registerRequiredSqlObjectsRoutes } from "./requiredSqlObjects";
@@ -2090,6 +2091,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerBidsBoardRoutes(app);
   registerDashboardSectionsRoutes(app);
   registerCatalogRoutes(app);
+  registerProjectBillingRoutes(app);
   registerEstimateRoutes(app);
   registerInvoiceRoutes(app);
   registerStatementRoutes(app);

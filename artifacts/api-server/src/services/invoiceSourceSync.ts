@@ -2,7 +2,8 @@ import { and, eq } from "drizzle-orm";
 import { tickets, ticketTypes, ticketTypeStatuses, ticketStatusHistory, ticketNotifications, campaignItems, type Invoice } from "@workspace/db";
 import { formatInvoiceNumber } from "@workspace/db/invoice-contracts";
 import type { AppTransaction } from "../db";
-import { invoiceJobIds, jobInvoiceLinks } from "./invoiceJobSources";
+import { acceptedJobEstimate, invoiceJobIds, jobInvoiceLinks } from "./invoiceJobSources";
+import { projectLedger } from "./projectBilling";
 import { lockVisitTickets } from "../lib/visitLocks";
 import { assertSchedulingGate } from "../lib/schedulingTransition";
 import { invoiceJobCompletionTarget } from "../lib/invoiceCompletion";
@@ -26,10 +27,29 @@ export async function invoiceSourceSync(tx: AppTransaction, invoice: Invoice, ac
     const current = statuses.find(s => s.id === job.currentStatusId);
     const ready = statuses.find(s => s.statusKey === "ready_for_billing")
       ?? statuses.find(s => ["Ready for Billing", "Ready to invoice"].includes(s.name));
-    const target = action === "void" || action === "supplement" ? ready
-      : action === "deliver" && live.length && live.every(i => i.status === "issued" && i.deliveryState === "sent")
-        ? invoiceJobCompletionTarget(statuses, job.currentStatusId) : undefined;
-    const lifecycle = target && (action === "void" || action === "supplement" || current?.statusKey === "ready_for_billing" || current?.statusKey === "invoicing"
+    const isProgressJob = invoice.billingStage != null || live.some(i => i.billingStage != null);
+    let target: typeof statuses[number] | undefined;
+    if (isProgressJob) {
+      if (action === "void") {
+        // Voiding a progress bill reopens the job only if it is currently complete.
+        if (current?.isFinal === "true" || job.completedAt != null) target = ready;
+      } else if (action === "supplement") {
+        target = ready;
+      } else if (action === "deliver" && live.length && live.every(i => i.status === "issued" && i.deliveryState === "sent")) {
+        const accepted = await acceptedJobEstimate(tx, companyId, job.id);
+        if (accepted) {
+          const ledger = await projectLedger(tx, companyId, accepted.estimate.id);
+          const fullyBilled = ledger.totals.leftToBillCents <= 0
+            && ledger.lines.filter(l => !l.removed).every(l => l.leftCents <= 0);
+          if (fullyBilled) target = invoiceJobCompletionTarget(statuses, job.currentStatusId);
+        }
+      }
+    } else {
+      target = action === "void" || action === "supplement" ? ready
+        : action === "deliver" && live.length && live.every(i => i.status === "issued" && i.deliveryState === "sent")
+          ? invoiceJobCompletionTarget(statuses, job.currentStatusId) : undefined;
+    }
+    const lifecycle = target && (action === "void" || action === "supplement" || isProgressJob || current?.statusKey === "ready_for_billing" || current?.statusKey === "invoicing"
       || current?.name === "Ready for Billing" || current?.name === "Ready to invoice");
     if (lifecycle) await assertSchedulingGate(tx, job, type, statuses, target.id);
     await tx.update(tickets).set({

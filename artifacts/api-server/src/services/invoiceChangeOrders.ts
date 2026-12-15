@@ -46,7 +46,8 @@ export async function estimateInvoiceAccounting(tx: Reader, companyId: string, e
     .map(r => [r.invoice.id, r.invoice])).values()].sort((a, b) => a.invoiceSeq - b.invoiceSeq || a.id.localeCompare(b.id));
   const revisable = originals.find(i => i.paymentState === "unpaid" && i.qboInvoiceId
     && !rows.some(n => n.supersedesInvoiceId === i.id && n.status === "draft"));
-  const changeOrder: InvoiceChangeOrderDto | null = accepted && originals.length && difference != null ? {
+  const hasProgress = live.some(i => i.billingStage != null);
+  const changeOrder: InvoiceChangeOrderDto | null = !hasProgress && accepted && originals.length && difference != null ? {
     estimateId, estimateNumber: estimate.estimateNumber, versionId: accepted.id, version: accepted.versionNumber,
     differenceCents: difference, originals: originals.map(invoiceSourceLink),
     reviseInvoice: revisable ? { id: revisable.id, number: formatInvoiceNumber(revisable.invoicePrefix, revisable.invoiceSeq) } : null,

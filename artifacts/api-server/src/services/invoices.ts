@@ -245,6 +245,8 @@ export async function patchInvoiceLine(companyId: string, userId: string | null,
   const input = patchInvoiceLineSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     const line = await lineFor(tx, companyId, id, lineId);
+    if (line.progressFraction != null && (input.quantity !== undefined || input.rateCents !== undefined))
+      throw new InvoiceError(409, "PROGRESS_LINE_LOCKED");
     if (catalogLocked(line) && ["unit", "description", "category"].some(k => Object.hasOwn(input, k) && (input as Record<string, unknown>)[k] !== undefined))
       throw new InvoiceError(400, "FIELD_NOT_EDITABLE");
     checkCategory(invoice, input.category ?? line.category);
@@ -272,6 +274,7 @@ export async function replaceInvoiceLine(companyId: string, userId: string | nul
   const input = replaceInvoiceLineSchema.parse(raw);
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     const line = await lineFor(tx, companyId, id, lineId);
+    if (line.progressFraction != null) throw new InvoiceError(409, "PROGRESS_LINE_LOCKED");
     const { keepPrice, priceOnly, ...reference } = input;
     const sameReference = sameCatalogReference(line, reference);
     if (priceOnly && keepPrice !== false) throw new InvoiceError(400, "INVALID_REQUEST");
@@ -311,6 +314,7 @@ export async function duplicateInvoiceLine(companyId: string, userId: string | n
     await tx.update(invoiceLines).set({ displayOrder: sql`CASE ${invoiceLines.id} ${cases} END`, updatedAt: new Date() }).where(linesWhere(companyId, id));
     const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = line;
     const [added] = await tx.insert(invoiceLines).values({ ...copy, displayOrder: next, live: true,
+      progressFraction: null, progressDoneToDate: null, progressLaborDiscountCents: null, progressTotalDiscountCents: null,
       sourceType: "manual", sourceId: null, sourceLabel: await addedByLabel(tx, userId), addedById: userId }).returning();
     await event(tx, invoice, userId, "line_added", { lineId: added.id, duplicateOf: lineId });
   });
@@ -318,7 +322,8 @@ export async function duplicateInvoiceLine(companyId: string, userId: string | n
 export async function deleteInvoiceLine(companyId: string, userId: string | null, id: string, lineId: string) {
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     const line = await lineFor(tx, companyId, id, lineId);
-    if (line.sourceType === "ticket" || line.sourceType === "estimate_line"
+    const isRemovableProgressLine = line.sourceType === "estimate_line" && line.progressFraction != null && !invoice.supersedesInvoiceId;
+    if (line.sourceType === "ticket" || (line.sourceType === "estimate_line" && !isRemovableProgressLine)
       || (invoice.supersedesInvoiceId && line.sourceType !== "manual")) throw new InvoiceError(409, "SOURCE_LINE_REQUIRED");
     await tx.delete(invoiceLines).where(and(linesWhere(companyId, id), eq(invoiceLines.id, lineId)));
     await event(tx, invoice, userId, "line_removed", { lineId });

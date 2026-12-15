@@ -97,6 +97,46 @@ function marginPct(revenue: bigint, cost: bigint): number | null {
 }
 const groupTotals = (values: Record<string, bigint>) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, bounded(v)]));
 
+export type DiscountShareLine = Pick<TotalsLine, "quantity" | "unitPriceCents" | "lineType" | "sortOrder" | "id"> & {
+  extendedCents?: number;
+};
+
+function computeDiscountSharesBigInt(lines: readonly DiscountShareLine[], discounts: VersionDiscounts = {}) {
+  let subtotal = 0n, laborBase = 0n, hasLabor = false;
+  const revenues: bigint[] = [];
+  for (const line of lines) {
+    const revenue = BigInt(line.extendedCents ?? calculateExtendedCents(line.quantity, line.unitPriceCents));
+    revenues.push(revenue);
+    subtotal += revenue;
+    if (line.lineType === "labor") { laborBase += revenue; hasLabor = true; }
+  }
+  const labor = applyDiscount(laborBase, discounts.labor);
+  const laborShares = allocate(labor.cents, lines.map((l, i) => l.lineType === "labor" ? revenues[i] : 0n), lines);
+  const afterLabor = subtotal - labor.cents;
+  const total = applyDiscount(afterLabor, discounts.total);
+  const afterLaborLines = revenues.map((r, i) => r - laborShares[i]);
+  const totalShares = allocate(total.cents, afterLaborLines, lines);
+  return { revenues, subtotal, laborBase, hasLabor, labor, laborShares, afterLabor, total, afterLaborLines, totalShares };
+}
+
+/** Per-line labor and total discount shares using the exact estimate allocation. */
+export function versionDiscountShares(lines: readonly DiscountShareLine[], discounts: VersionDiscounts = {}) {
+  const s = computeDiscountSharesBigInt(lines, discounts);
+  return {
+    revenues: s.revenues.map(r => bounded(r)),
+    subtotalCents: bounded(s.subtotal),
+    laborBaseCents: bounded(s.laborBase),
+    laborDiscountCents: bounded(s.labor.cents),
+    totalDiscountCents: bounded(s.total.cents),
+    totalCents: bounded(s.afterLabor - s.total.cents),
+    laborShares: s.laborShares.map(v => bounded(v)),
+    totalShares: s.totalShares.map(v => bounded(v)),
+    laborDiscountCapped: s.labor.capped && s.hasLabor,
+    totalDiscountCapped: s.total.capped,
+    laborDiscountNoLaborLines: !!discounts.labor && !s.hasLabor,
+  };
+}
+
 /** Integer/BigInt throughout money arithmetic; every output fits int32 so frozen
  * columns can persist it. Margins are percentages rounded half-up to 4 decimals;
  * a zero known-cost revenue denominator returns null (undefined margin), not NaN.
@@ -107,23 +147,15 @@ const groupTotals = (values: Record<string, bigint>) => Object.fromEntries(Objec
  * carry the deterministic per-line allocation. Without discounts net === gross.
  */
 export function computeVersionTotals(lines: readonly TotalsLine[], discounts: VersionDiscounts = {}) {
-  let subtotal = 0n, cost = 0n, knownRevenue = 0n, laborBase = 0n, unknown = 0, hasLabor = false;
-  const revenues: bigint[] = [];
+  let cost = 0n, knownRevenue = 0n, unknown = 0;
   for (const line of lines) {
     if (!(ESTIMATE_UMBRELLAS as readonly string[]).includes(line.umbrellaKey)) throw new RangeError("Invalid umbrella");
     const revenue = BigInt(calculateExtendedCents(line.quantity, line.unitPriceCents));
-    revenues.push(revenue);
-    subtotal += revenue;
-    if (line.lineType === "labor") { laborBase += revenue; hasLabor = true; }
     if (line.unitCostCents === null) unknown++;
     else { cost += BigInt(calculateExtendedCents(line.quantity, line.unitCostCents)); knownRevenue += revenue; }
   }
-  const labor = applyDiscount(laborBase, discounts.labor);
-  const laborShares = allocate(labor.cents, lines.map((l, i) => l.lineType === "labor" ? revenues[i] : 0n), lines);
-  const afterLabor = subtotal - labor.cents;
-  const total = applyDiscount(afterLabor, discounts.total);
-  const afterLaborLines = revenues.map((r, i) => r - laborShares[i]);
-  const totalShares = allocate(total.cents, afterLaborLines, lines);
+  const { revenues, subtotal, laborBase, hasLabor, labor, afterLabor, total, afterLaborLines, totalShares } =
+    computeDiscountSharesBigInt(lines, discounts);
 
   const zero = () => Object.fromEntries(ESTIMATE_UMBRELLAS.map(k => [k, 0n])) as Record<EstimateUmbrella, bigint>;
   const umbrellas = zero(), umbrellasNet = zero();

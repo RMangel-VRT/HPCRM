@@ -10,6 +10,8 @@ export * from "./invoiceMonthlyContracts";
 export const INVOICE_PREFIXES = ["MA", "SN", "PR"] as const;
 export const INVOICE_KINDS = ["standalone", "monthly"] as const;
 export const INVOICE_STATUSES = ["draft", "issued", "void", "superseded", "cancelled"] as const;
+export const INVOICE_BILLING_STAGES = ["deposit", "progress", "final"] as const;
+export type InvoiceBillingStage = typeof INVOICE_BILLING_STAGES[number];
 export const INVOICE_CATEGORIES = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges", "grounds_contract", "chemical_contract", "snow_contract", "snow_services"] as const;
 export const INVOICE_SOURCE_TYPES = ["estimate_line", "term_billing_month", "ticket", "ticket_work_line", "campaign_item", "snow_impact", "snow_billing_line", "manual"] as const;
 export const INVOICE_MARK_SENT_METHODS = ["ariba_or_portal", "on_statement", "handed_or_mailed", "other"] as const;
@@ -125,6 +127,9 @@ export interface InvoiceDto {
   qboInvoiceId: string | null; qboSyncToken: string | null; qboDocNumber: string | null; qboLastSyncedAt: string | null;
   supersedesInvoiceId: string | null; pdfObjectKey: string | null; sourceSummary: string;
   supplementsInvoiceId?: string | null;
+  billingStage?: InvoiceBillingStage | null;
+  progressEstimateId?: string | null;
+  progressExpectedCents?: number | null;
   createdById: string | null; issuedById: string | null; issuedAt: string | null;
   cancelledAt: string | null; cancelReason: string | null; createdAt: string; updatedAt: string;
 }
@@ -139,6 +144,10 @@ export interface InvoiceLineDto {
   lineType?: typeof ESTIMATE_LINE_TYPES[number] | null; detail?: string | null;
   plantCatalogItemId?: string | null; hardscapeCatalogItemId?: string | null; irrigationCatalogItemId?: string | null;
   quickItemId?: string | null; unitCostCents?: number | null;
+  progressFraction?: string | null;
+  progressDoneToDate?: string | null;
+  progressLaborDiscountCents?: number | null;
+  progressTotalDiscountCents?: number | null;
   live: boolean; addedById: string | null; createdAt: string; updatedAt: string;
 }
 export type InvoiceReadinessProblem =
@@ -274,4 +283,112 @@ export interface InvoicePhotosResponseDto {
 /** Commercial goods only: accepted estimates never contain invoice-owned surcharges. */
 export function invoiceGoodsTotalCents(invoice: { preTaxTotalCents: number; fuelSurchargeCents?: number }): number {
   return invoice.preTaxTotalCents - (invoice.fuelSurchargeCents ?? 0);
+}
+
+export const progressDepositInputSchema = z.object({
+  percent: z.number().finite().min(1).max(100),
+}).strict();
+export type ProgressDepositInput = z.infer<typeof progressDepositInputSchema>;
+
+export const progressBillLineInputSchema = z.object({
+  estimateLineId: invoiceIdSchema,
+  doneQuantity: z.union([z.number().finite().min(0), z.string().trim().regex(/^\d{1,10}(?:\.\d{1,2})?$/)]).optional(),
+  donePercent: z.number().finite().min(0).max(100).optional(),
+}).strict().superRefine((v, ctx) => {
+  const hasQty = v.doneQuantity !== undefined;
+  const hasPct = v.donePercent !== undefined;
+  if (hasQty === hasPct) {
+    ctx.addIssue({ code: "custom", message: "Provide exactly one of doneQuantity or donePercent" });
+  }
+});
+export const progressBillInputSchema = z.object({
+  lines: z.array(progressBillLineInputSchema).min(1),
+}).strict();
+export type ProgressBillLineInput = z.infer<typeof progressBillLineInputSchema>;
+export type ProgressBillInput = z.infer<typeof progressBillInputSchema>;
+
+export interface ProjectLedgerCellDto {
+  invoiceId: string;
+  amountCents: number;
+  fraction: number | null;
+  doneToDate: number | null;
+  laborDiscountCents: number;
+  totalDiscountCents: number;
+}
+export interface ProjectLedgerLineDto {
+  id: string;
+  sectionId: string | null;
+  section: string;
+  name: string;
+  unit: string;
+  quantity: string;
+  rateCents: number;
+  amountCents: number;
+  lineType: typeof ESTIMATE_LINE_TYPES[number];
+  laborDiscountShareCents: number;
+  totalDiscountShareCents: number;
+  billedCents: number;
+  draftCents: number;
+  leftCents: number;
+  doneToDate: number;
+  removed: boolean;
+  overBilled: boolean;
+  cells: Record<string, ProjectLedgerCellDto>;
+}
+export interface ProjectLedgerInvoiceDto {
+  id: string;
+  number: string;
+  title: string;
+  stage: InvoiceBillingStage;
+  rawBillingStage: InvoiceBillingStage | null;
+  status: "draft" | "issued";
+  deliveryState: "not_sent" | "sent" | "failed";
+  paymentState: "unpaid" | "partial" | "paid" | "voided_in_qbo";
+  invoiceDate: string | null;
+  estimateGrossCents: number;
+  laborDiscountCents: number;
+  totalDiscountCents: number;
+  totalCents: number;
+  estimateNetCents: number;
+}
+export interface ProjectLedgerExtraLineDto {
+  id: string;
+  invoiceId: string;
+  invoiceNumber: string;
+  sectionLabel: string | null;
+  category: InvoiceCategory;
+  description: string;
+  unit: string;
+  quantity: string | null;
+  rateCents: number | null;
+  amountCents: number;
+  label: "Extra (not on estimate)";
+}
+export interface ProjectLedgerTotalsDto {
+  estimateNetCents: number;
+  billedCents: number;
+  paidCents: number;
+  draftCents: number;
+  leftToBillCents: number;
+}
+export interface ProjectLedgerEstimateFiguresDto {
+  estimateId: string;
+  estimateNumber: string;
+  title: string;
+  ticketId: string | null;
+  versionId: string;
+  versionNumber: number;
+  grossCents: number;
+  laborDiscountCents: number;
+  totalDiscountCents: number;
+  netCents: number;
+}
+export interface ProjectLedgerDto {
+  estimate: ProjectLedgerEstimateFiguresDto;
+  hasProgressInvoices: boolean;
+  depositPaid: boolean;
+  invoices: ProjectLedgerInvoiceDto[];
+  lines: ProjectLedgerLineDto[];
+  extras: ProjectLedgerExtraLineDto[];
+  totals: ProjectLedgerTotalsDto;
 }

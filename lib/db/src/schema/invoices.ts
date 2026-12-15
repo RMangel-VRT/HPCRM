@@ -3,9 +3,10 @@ import { pgTable, varchar, text, integer, numeric, boolean, timestamp, date, jso
 import { companies, customers, users, emailLogs, agreementTerms, communications, plantCatalogItems, hardscapeCatalogItems } from "./schema";
 import { irrigationCatalogItems } from "./irrigation";
 import { estimateQuickItems } from "./estimateSetup";
+import { estimates } from "./estimates";
 import type { ESTIMATE_LINE_TYPES } from "../estimateContracts";
 import type { EstimateDiscountKind } from "../estimateContracts";
-import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES, type InvoiceRateSource, type InvoicePhotoSourceType, type InvoicePhotoPlacement } from "../invoiceContracts";
+import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type InvoiceBillingStage, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES, type InvoiceRateSource, type InvoicePhotoSourceType, type InvoicePhotoPlacement } from "../invoiceContracts";
 export * from "../invoiceContracts";
 
 const id = () => varchar("id").notNull().default(sql`gen_random_uuid()`);
@@ -49,6 +50,9 @@ export const invoices = pgTable("invoices", {
   paidAt: timestamp("paid_at"),
   supersedesInvoiceId: varchar("supersedes_invoice_id"),
   supplementsInvoiceId: varchar("supplements_invoice_id"),
+  billingStage: text("billing_stage").$type<InvoiceBillingStage>(),
+  progressEstimateId: varchar("progress_estimate_id"),
+  progressExpectedCents: integer("progress_expected_cents"),
   pdfObjectKey: text("pdf_object_key"), sourceSummary: text("source_summary").notNull().default("Manual"),
   createdById: user("created_by_id"), issuedById: user("issued_by_id"), issuedAt: timestamp("issued_at"),
   cancelledAt: timestamp("cancelled_at"), cancelReason: text("cancel_reason"), ...times(),
@@ -58,7 +62,10 @@ export const invoices = pgTable("invoices", {
   index("invoices_company_customer_idx").on(t.companyId, t.customerId),
   index("invoices_company_status_idx").on(t.companyId, t.status),
   index("invoices_company_period_idx").on(t.companyId, t.periodMonth),
+  index("invoices_company_progress_estimate_idx").on(t.companyId, t.progressEstimateId).where(sql`${t.progressEstimateId} IS NOT NULL`),
   check("invoices_invoice_prefix_v2_check", sql`${t.invoicePrefix} IN ('MA','SN','PR')`),
+  check("invoices_billing_stage_check", sql`${t.billingStage} IS NULL OR ${t.billingStage} IN ('deposit','progress','final')`),
+  check("invoices_progress_expected_cents_check", sql`${t.progressExpectedCents} IS NULL OR ${t.progressExpectedCents} >= 0`),
   check("invoices_labor_discount_check", sql`(${t.laborDiscountKind} IS NULL AND ${t.laborDiscountValue} IS NULL AND ${t.laborDiscountLabel} IS NULL) OR (${t.laborDiscountKind} IS NOT NULL AND ${t.laborDiscountValue} IS NOT NULL AND ((${t.laborDiscountKind} = 'percent' AND ${t.laborDiscountValue} BETWEEN 1 AND 10000) OR (${t.laborDiscountKind} = 'amount' AND ${t.laborDiscountValue} >= 1)))`),
   check("invoices_total_discount_check", sql`(${t.totalDiscountKind} IS NULL AND ${t.totalDiscountValue} IS NULL AND ${t.totalDiscountLabel} IS NULL) OR (${t.totalDiscountKind} IS NOT NULL AND ${t.totalDiscountValue} IS NOT NULL AND ((${t.totalDiscountKind} = 'percent' AND ${t.totalDiscountValue} BETWEEN 1 AND 10000) OR (${t.totalDiscountKind} = 'amount' AND ${t.totalDiscountValue} >= 1)))`),
   check("invoices_discount_amounts_check", sql`${t.laborDiscountCents} >= 0 AND ${t.totalDiscountCents} >= 0 AND ${t.preTaxTotalCents} >= 0`),
@@ -81,6 +88,7 @@ export const invoices = pgTable("invoices", {
   foreignKey({ name: "invoices_issued_by_id_fkey", columns: [t.issuedById], foreignColumns: [users.id] }).onDelete("set null"),
   foreignKey({ name: "invoices_supersedes_invoice_id_fkey", columns: [t.supersedesInvoiceId], foreignColumns: [t.id] }).onDelete("set null"),
   foreignKey({ name: "invoices_supplements_invoice_id_fkey", columns: [t.supplementsInvoiceId], foreignColumns: [t.id] }).onDelete("set null"),
+  foreignKey({ name: "invoices_progress_estimate_id_fkey", columns: [t.progressEstimateId], foreignColumns: [estimates.id] }).onDelete("set null"),
 ]);
 const invoiceRef = () => varchar("invoice_id").notNull();
 export const invoiceLines = pgTable("invoice_lines", {
@@ -100,13 +108,22 @@ export const invoiceLines = pgTable("invoice_lines", {
   unitCostCents: integer("unit_cost_cents"),
   sourceType: text("source_type").notNull().default("manual").$type<typeof INVOICE_SOURCE_TYPES[number]>(),
   sourceId: varchar("source_id"), sourceLabel: text("source_label"), live: boolean("live").notNull().default(true),
+  progressFraction: numeric("progress_fraction", { precision: 9, scale: 6 }),
+  progressDoneToDate: numeric("progress_done_to_date", { precision: 9, scale: 6 }),
+  progressLaborDiscountCents: integer("progress_labor_discount_cents"),
+  progressTotalDiscountCents: integer("progress_total_discount_cents"),
   addedById: user("added_by_id"), ...times(),
 }, (t) => [
-  uniqueIndex("invoice_lines_live_source_idx").on(t.companyId, t.sourceType, t.sourceId).where(sql`${t.live} AND ${t.sourceId} IS NOT NULL`),
+  uniqueIndex("invoice_lines_live_source_v2_idx").on(t.companyId, t.sourceType, t.sourceId).where(sql`${t.live} AND ${t.sourceId} IS NOT NULL AND ${t.sourceType} <> 'estimate_line'`),
+  uniqueIndex("invoice_lines_estimate_line_once_per_invoice_idx").on(t.invoiceId, t.sourceId).where(sql`${t.live} AND ${t.sourceType} = 'estimate_line'`),
   index("invoice_lines_invoice_order_idx").on(t.invoiceId, t.displayOrder),
   check("invoice_lines_category_check", sql`${t.category} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services')`),
   check("invoice_lines_quantity_check", sql`${t.quantity} IS NULL OR ${t.quantity} > 0`),
   check("invoice_lines_rate_cents_check", sql`${t.rateCents} IS NULL OR ${t.rateCents} >= 0`),
+  check("invoice_lines_progress_fraction_check", sql`${t.progressFraction} IS NULL OR (${t.progressFraction} > 0 AND ${t.progressFraction} <= 1)`),
+  check("invoice_lines_progress_done_to_date_check", sql`${t.progressDoneToDate} IS NULL OR (${t.progressDoneToDate} >= 0 AND ${t.progressDoneToDate} <= 1)`),
+  check("invoice_lines_progress_labor_discount_cents_check", sql`${t.progressLaborDiscountCents} IS NULL OR ${t.progressLaborDiscountCents} >= 0`),
+  check("invoice_lines_progress_total_discount_cents_check", sql`${t.progressTotalDiscountCents} IS NULL OR ${t.progressTotalDiscountCents} >= 0`),
   check("invoice_lines_rate_source_v2_check", sql`${t.rateSource} IS NULL OR ${t.rateSource} IN ('contract','rate_card','quoted','estimate','catalog','quick_list','manual')`),
   check("invoice_lines_line_type_check", sql`${t.lineType} IS NULL OR ${t.lineType} IN ('plant','hardscape','irrigation','labor','service','equipment','fee','custom')`),
   check("invoice_lines_unit_cost_check", sql`${t.unitCostCents} IS NULL OR ${t.unitCostCents} >= 0`),

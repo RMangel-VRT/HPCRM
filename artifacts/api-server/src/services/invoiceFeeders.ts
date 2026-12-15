@@ -12,7 +12,9 @@ import { findSeededStatus, isSeededTicketType } from "../shared/ticketCapabiliti
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { isInvoiceCenterEnabled } from "./invoiceFeature";
 import { acceptedJobEstimate, invoiceJobIds, jobInvoiceLinks } from "./invoiceJobSources";
+import { invoiceOperationLock } from "./invoicePushGuard";
 import { mutateDraft } from "./invoices";
+import { buildProgressBillInTx } from "./projectBilling";
 import { readInvoice } from "./invoiceReads";
 import { calculateExtendedCents } from "./estimateMath";
 import { invoiceLineAmount } from "./invoiceMath";
@@ -168,6 +170,9 @@ export async function createDraftFromJobInTx(
 ): Promise<string> {
   if (!opts?.locksHeld) {
     await lockVisitCompany(tx, companyId);
+    await invoiceOperationLock(tx, companyId);
+    await tx.select({ id: estimates.id }).from(estimates).where(and(eq(estimates.companyId, companyId),
+      eq(estimates.ticketId, ticketId), isNull(estimates.voidedAt))).for("update");
     await lockVisitTickets(tx, companyId, [ticketId]);
   }
   const job = requireInvoice((await tx.select().from(tickets).where(and(eq(tickets.companyId, companyId), eq(tickets.id, ticketId))))[0]);
@@ -175,7 +180,15 @@ export async function createDraftFromJobInTx(
   if (isSeededTicketType(type, "invoice") || job.billingBehavior === "no_invoice"
     || !(job.billingBehavior === "invoice_required" || isInvoiceEligibleType(type)))
     throw new InvoiceError(422, "JOB_NOT_BILLABLE");
-  const previous = (await jobInvoiceLinks(tx, companyId, ticketId)).find(i => i.status === "draft" || i.status === "issued");
+  const allLinks = await jobInvoiceLinks(tx, companyId, ticketId);
+  const liveLinks = allLinks.filter(i => i.status === "draft" || i.status === "issued");
+  if (liveLinks.some(i => i.billingStage != null)) {
+    const acceptedForProgress = await acceptedJobEstimate(tx, companyId, ticketId);
+    if (acceptedForProgress) {
+      return buildProgressBillInTx(tx, companyId, actorId, acceptedForProgress.estimate.id, { kind: "remaining" }, { locksHeld: true });
+    }
+  }
+  const previous = liveLinks[0];
   if (previous) return previous.id;
   const unmovedLegacy = await findUnmovedLegacyInvoiceTargets(tx, companyId, ticketId, opts?.allowLegacyTicketId);
   if (unmovedLegacy.length) throw new InvoiceError(409, "LEGACY_INVOICE_EXISTS");

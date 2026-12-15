@@ -177,9 +177,19 @@ export async function estimateInvoiceSnapshot(tx: Reader, companyId: string, inv
   return (event?.detail as { acceptedEstimate?: AcceptedInvoiceSnapshot } | null)?.acceptedEstimate;
 }
 export async function estimateTotalProblem(tx: Reader, companyId: string, invoiceId: string, actualCents: number) {
-  const snapshot = await estimateInvoiceSnapshot(tx, companyId, invoiceId);
-  const supplementalExpected = await changeOrderDifferenceForInvoice(tx, companyId, invoiceId);
-  const expected = supplementalExpected ?? snapshot?.totalCents;
+  const [inv] = await tx.select({
+    billingStage: invoices.billingStage,
+    progressExpectedCents: invoices.progressExpectedCents,
+  }).from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.id, invoiceId)));
+  let expected: number | null | undefined;
+  let supplementalExpected: number | null = null;
+  if (inv?.billingStage != null) {
+    expected = inv.progressExpectedCents;
+  } else {
+    const snapshot = await estimateInvoiceSnapshot(tx, companyId, invoiceId);
+    supplementalExpected = await changeOrderDifferenceForInvoice(tx, companyId, invoiceId);
+    expected = supplementalExpected ?? snapshot?.totalCents;
+  }
   if (expected == null || expected === actualCents) return null;
   const acknowledgments = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(eq(invoiceEvents.companyId, companyId),
     eq(invoiceEvents.invoiceId, invoiceId), eq(invoiceEvents.kind, "estimate_total_acknowledged")));

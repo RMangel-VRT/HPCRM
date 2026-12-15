@@ -58,7 +58,7 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
   }
   const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines,
     preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context, invoice.fuelSurchargeCents);
-  const mismatch = invoice.supplementsInvoiceId || lines.some(l => l.sourceType === "estimate_line")
+  const mismatch = invoice.supplementsInvoiceId || invoice.billingStage != null || lines.some(l => l.sourceType === "estimate_line")
     ? await estimateTotalProblem(tx, companyId, invoice.id, invoiceGoodsTotalCents(invoice)) : null;
   if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
   const [original] = invoice.supplementsInvoiceId ? await tx.select().from(invoices).where(and(
@@ -173,7 +173,7 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
     const members = byInvoice.get(invoice.id) ?? [];
     const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines: members,
       preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId });
-    const mismatch = invoice.supplementsInvoiceId
+    const mismatch = invoice.supplementsInvoiceId || invoice.billingStage != null
       ? await estimateTotalProblem(db, companyId, invoice.id, invoiceGoodsTotalCents(invoice))
       : sourceTotalProblem ? { code: "ESTIMATE_TOTAL_MISMATCH" as const, ...sourceTotalProblem } : null;
     if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
