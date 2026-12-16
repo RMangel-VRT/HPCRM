@@ -309,6 +309,7 @@ export * from "./snowBillingLineCreateInput";
 export * from "./snowBillingLineKind";
 export * from "./snowBillingLineMethod";
 export * from "./snowBillingLinePatchInput";
+export * from "./snowBillingLinePatchInputDismissFlag";
 export * from "./snowBillingReview";
 export * from "./snowBillingReviewAccumulationCheck";
 export * from "./snowBillingReviewAccumulationCheckScope";

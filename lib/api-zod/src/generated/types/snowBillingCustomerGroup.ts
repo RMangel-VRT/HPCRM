@@ -21,6 +21,8 @@ export interface SnowBillingCustomerGroup {
   serviced: boolean;
   /** @nullable */
   teamSummary?: string | null;
+  /** @nullable */
+  primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
 }

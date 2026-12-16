@@ -703,6 +703,7 @@ export const GetSnowStormWeatherResponseItem = zod.object({
   generatedSummaryText: zod.string().nullish(),
   summaryEdited: zod.boolean(),
   weatherUpdatedAfterEdit: zod.boolean(),
+  pendingSummaryText: zod.string().nullish(),
   errorCode: zod
     .union([
       zod.literal("no_location"),
@@ -764,6 +765,7 @@ export const UpdateSnowStormDatesResponse = zod.object({
       ]),
       serviced: zod.boolean(),
       teamSummary: zod.string().nullish(),
+      primaryStopId: zod.string().nullish(),
       lines: zod.array(
         zod.object({
           id: zod.string(),
@@ -874,6 +876,8 @@ export const UpdateSnowStormWeatherBody = zod.object({
     .max(updateSnowStormWeatherBodySummaryTextMax)
     .optional(),
   resetToGenerated: zod.boolean().optional(),
+  acceptPendingSummary: zod.boolean().optional(),
+  dismissPendingSummary: zod.boolean().optional(),
 });
 
 export const UpdateSnowStormWeatherResponse = zod.object({
@@ -904,6 +908,7 @@ export const UpdateSnowStormWeatherResponse = zod.object({
   generatedSummaryText: zod.string().nullish(),
   summaryEdited: zod.boolean(),
   weatherUpdatedAfterEdit: zod.boolean(),
+  pendingSummaryText: zod.string().nullish(),
   errorCode: zod
     .union([
       zod.literal("no_location"),
@@ -952,6 +957,7 @@ export const GetSnowStormBillingResponse = zod.object({
       ]),
       serviced: zod.boolean(),
       teamSummary: zod.string().nullish(),
+      primaryStopId: zod.string().nullish(),
       lines: zod.array(
         zod.object({
           id: zod.string(),
@@ -1086,6 +1092,7 @@ export const BuildSnowStormBillingResponse = zod.object({
       ]),
       serviced: zod.boolean(),
       teamSummary: zod.string().nullish(),
+      primaryStopId: zod.string().nullish(),
       lines: zod.array(
         zod.object({
           id: zod.string(),
@@ -1240,6 +1247,7 @@ export const UpdateSnowStormBillingLineBody = zod.object({
     .max(updateSnowStormBillingLineBodyDescriptionMax)
     .optional(),
   included: zod.boolean().optional(),
+  dismissFlag: zod.enum(["storm_date_changed"]).optional(),
 });
 
 export const UpdateSnowStormBillingLineResponse = zod.object({

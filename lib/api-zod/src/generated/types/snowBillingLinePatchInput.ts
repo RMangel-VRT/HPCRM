@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { SnowBillingLinePatchInputDismissFlag } from "./snowBillingLinePatchInputDismissFlag";
 
 export interface SnowBillingLinePatchInput {
   quantity?: string | number;
@@ -19,4 +20,5 @@ export interface SnowBillingLinePatchInput {
    */
   description?: string;
   included?: boolean;
+  dismissFlag?: SnowBillingLinePatchInputDismissFlag;
 }

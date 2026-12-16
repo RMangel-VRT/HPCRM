@@ -2921,6 +2921,8 @@ components:
       properties:
         summaryText: { type: string, maxLength: 2000 }
         resetToGenerated: { type: boolean }
+        acceptPendingSummary: { type: boolean }
+        dismissPendingSummary: { type: boolean }
     SnowStormWeather:
       type: object
       required: [id, companyId, snowEventId, customerId, snowfallStatus, snowfallFlags, summaryEdited, weatherUpdatedAfterEdit, fetchedAt]
@@ -2954,6 +2956,7 @@ components:
         generatedSummaryText: { type: [string, "null"] }
         summaryEdited: { type: boolean }
         weatherUpdatedAfterEdit: { type: boolean }
+        pendingSummaryText: { type: [string, "null"] }
         errorCode: { type: [string, "null"], enum: [no_location, weather_failed, null] }
         errorMessage: { type: [string, "null"] }
         fetchedAt: { type: string }
@@ -3207,6 +3210,7 @@ components:
         rateCents: { type: [integer, "null"], minimum: 0 }
         description: { type: string, minLength: 1, maxLength: 500 }
         included: { type: boolean }
+        dismissFlag: { type: string, enum: [storm_date_changed] }
     SnowBillingCustomerGroup:
       type: object
       required: [customerId, customerName, billingBasis, serviced, lines, subtotalCents]
@@ -3219,6 +3223,7 @@ components:
         billingBasis: { type: string, enum: [time_and_materials, flat_rate, no_contract] }
         serviced: { type: boolean }
         teamSummary: { type: [string, "null"] }
+        primaryStopId: { type: [string, "null"] }
         lines: { type: array, items: { $ref: "#/components/schemas/SnowBillingLine" } }
         subtotalCents: { type: integer }
     SnowStormWeatherRefreshStatus:

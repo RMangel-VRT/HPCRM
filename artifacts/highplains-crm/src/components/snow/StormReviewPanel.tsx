@@ -85,16 +85,29 @@ interface EditableLineRowProps {
   line: SnowBillingLine;
   canBill: boolean;
   onPatch: (lineId: string, body: Record<string, unknown>) => void;
+  onPatchWork: (stopWorkId: string, body: { people?: number; hours?: number }) => void;
+  onPatchIce: (stopId: string, body: { lbs: number }) => void;
   onDelete: (lineId: string) => void;
   isBusy: boolean;
   firstCell?: React.ReactNode;
   secondCell?: React.ReactNode;
 }
 
+const REVIEW_WORK_METHODS = [
+  { value: "hand", label: "Hand shovel" },
+  { value: "snowblower", label: "Snowblower" },
+  { value: "atv", label: "ATV" },
+  { value: "plow", label: "Plow truck" },
+  { value: "skid", label: "Skid loader" },
+  { value: "ice_melt", label: "Ice melt application" },
+] as const;
+
 function EditableLineRow({
   line,
   canBill,
   onPatch,
+  onPatchWork,
+  onPatchIce,
   onDelete,
   isBusy,
   firstCell,
@@ -102,10 +115,16 @@ function EditableLineRow({
 }: EditableLineRowProps) {
   const { t } = useTranslation();
   const [qtyDraft, setQtyDraft] = useState(() => formatQtyClean(line.quantity));
+  const [peopleDraft, setPeopleDraft] = useState(() => line.workPeople != null ? String(line.workPeople) : "1");
+  const [hoursDraft, setHoursDraft] = useState(() => line.workHours != null ? formatQtyClean(line.workHours) : "0");
+  const [lbsDraft, setLbsDraft] = useState(() => formatQtyClean(line.quantity));
   const [rateDraft, setRateDraft] = useState(() => centsToDollarInput(line.rateCents));
   const [descDraft, setDescDraft] = useState(line.description);
 
   useEffect(() => { setQtyDraft(formatQtyClean(line.quantity)); }, [line.quantity]);
+  useEffect(() => { setPeopleDraft(line.workPeople != null ? String(line.workPeople) : "1"); }, [line.workPeople]);
+  useEffect(() => { setHoursDraft(line.workHours != null ? formatQtyClean(line.workHours) : "0"); }, [line.workHours]);
+  useEffect(() => { setLbsDraft(formatQtyClean(line.quantity)); }, [line.quantity]);
   useEffect(() => { setRateDraft(centsToDollarInput(line.rateCents)); }, [line.rateCents]);
   useEffect(() => { setDescDraft(line.description); }, [line.description]);
 
@@ -117,6 +136,39 @@ function EditableLineRow({
     }
     if (formatQtyClean(trimmed) !== formatQtyClean(line.quantity)) {
       onPatch(line.id, { quantity: trimmed });
+    }
+  };
+
+  const commitWork = () => {
+    if (!line.stopWorkId) return;
+    const people = Number.parseInt(peopleDraft.trim(), 10);
+    const hours = Number(hoursDraft.trim());
+    if (
+      !Number.isInteger(people) || people < 1 || people > 99 ||
+      !Number.isFinite(hours) || hours < 0 || hours > 99 ||
+      Math.abs(hours * 4 - Math.round(hours * 4)) > 1e-6
+    ) {
+      setPeopleDraft(line.workPeople != null ? String(line.workPeople) : "1");
+      setHoursDraft(line.workHours != null ? formatQtyClean(line.workHours) : "0");
+      return;
+    }
+    const snappedHours = Math.round(hours * 4) / 4;
+    const changedPeople = line.method === "hand" && people !== line.workPeople;
+    const changedHours = snappedHours !== line.workHours;
+    if (changedPeople || changedHours) {
+      onPatchWork(line.stopWorkId, line.method === "hand" ? { people, hours: snappedHours } : { hours: snappedHours });
+    }
+  };
+
+  const commitIce = () => {
+    if (!line.stopId) return;
+    const lbs = Number(lbsDraft.trim());
+    if (!Number.isFinite(lbs) || lbs < 0 || lbs > 999999) {
+      setLbsDraft(formatQtyClean(line.quantity));
+      return;
+    }
+    if (formatQtyClean(lbs) !== formatQtyClean(line.quantity)) {
+      onPatchIce(line.stopId, { lbs });
     }
   };
 
@@ -147,6 +199,27 @@ function EditableLineRow({
   const hasDateChanged = line.flags.includes("storm_date_changed");
   const lockedByInvoice = !!line.invoiced;
   const lineDisabled = !canBill || isBusy || lockedByInvoice;
+  const isServiceWork = line.kind === "service" && !!line.stopWorkId;
+  const isIceMeltWork = line.kind === "ice_melt" && !!line.stopId;
+  const rateWasEdited = line.edited && line.computedRateCents !== line.rateCents;
+
+  // SB4d §C: Legacy hand-edited quantity mismatch on a service line
+  const hasLegacyQtyMismatch =
+    isServiceWork &&
+    line.edited &&
+    line.computedQuantity != null &&
+    line.quantity !== line.computedQuantity &&
+    line.workPeople != null &&
+    line.workHours != null;
+
+  let legacyOneClickHours: number | null = null;
+  if (hasLegacyQtyMismatch && line.workPeople && line.workPeople > 0) {
+    const qtyNum = Number(line.quantity);
+    const derived = line.method === "hand" ? qtyNum / line.workPeople : qtyNum;
+    if (Number.isFinite(derived) && derived >= 0 && derived <= 99 && Math.abs(derived * 4 - Math.round(derived * 4)) < 1e-6) {
+      legacyOneClickHours = Math.round(derived * 4) / 4;
+    }
+  }
 
   return (
     <tr className="border-t align-top" data-testid={`billing-line-row-${line.id}`}>
@@ -175,15 +248,48 @@ function EditableLineRow({
             </Badge>
           </div>
         )}
-        {line.edited && line.computedQuantity != null && (
-          <div className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-0.5 flex items-center gap-1.5" data-testid={`text-line-edited-${line.id}`}>
-            <span>
-              {t("snow.review.editedWas", {
-                qty: formatQtyClean(line.computedQuantity),
+        {rateWasEdited && (
+          <div className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-0.5" data-testid={`text-line-edited-${line.id}`}>
+            {t("snow.review.editedRateWas", {
+              rate: formatCentsUsd(line.computedRateCents),
+            })}
+          </div>
+        )}
+        {line.workCorrectedFrom && (
+          <div className="text-xs text-blue-700 dark:text-blue-400 font-medium mt-0.5" data-testid={`text-line-corrected-${line.id}`}>
+            {t("snow.review.correctedOnReviewWas", { was: line.workCorrectedFrom })}
+          </div>
+        )}
+        {hasLegacyQtyMismatch && (
+          <div
+            className="mt-1.5 rounded border border-amber-300 bg-amber-50/90 dark:bg-amber-950/40 px-2 py-1.5 text-xs text-amber-900 dark:text-amber-200 space-y-1"
+            data-testid={`legacy-qty-note-${line.id}`}
+          >
+            <div>
+              {t("snow.review.legacyQtyMismatch", {
+                qty: formatQtyClean(line.quantity),
                 unit: line.unit,
-                rate: formatCentsUsd(line.computedRateCents),
+                people: line.workPeople,
+                hours: formatQtyClean(line.workHours),
               })}
-            </span>
+            </div>
+            {legacyOneClickHours !== null && !lineDisabled && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-6 px-2 text-xs border-amber-400 bg-white dark:bg-amber-950 hover:bg-amber-100"
+                onClick={() => onPatchWork(line.stopWorkId!, { people: line.workPeople!, hours: legacyOneClickHours! })}
+                data-testid={`button-legacy-qty-fix-${line.id}`}
+              >
+                {t("snow.review.legacyQtyOneClick", {
+                  qty: formatQtyClean(line.quantity),
+                  unit: line.unit,
+                  people: line.workPeople,
+                  hours: formatQtyClean(legacyOneClickHours),
+                })}
+              </Button>
+            )}
           </div>
         )}
         {line.kind === "added" && (
@@ -192,7 +298,7 @@ function EditableLineRow({
           </div>
         )}
         {(hasNoRate || hasMinUnparsed || hasDateChanged) && (
-          <div className="flex flex-wrap gap-1.5 mt-1">
+          <div className="flex flex-wrap items-center gap-1.5 mt-1">
             {hasNoRate && (
               <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-no-rate-${line.id}`}>
                 <AlertTriangle className="h-3 w-3 mr-1" />
@@ -206,27 +312,90 @@ function EditableLineRow({
               </Badge>
             )}
             {hasDateChanged && (
-              <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-storm-date-changed-${line.id}`}>
-                <AlertTriangle className="h-3 w-3 mr-1" />
-                {t("snow.review.flagStormDateChanged")}
-              </Badge>
+              <span className="inline-flex items-center gap-1.5">
+                <Badge variant="outline" className="border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]" data-testid={`flag-storm-date-changed-${line.id}`}>
+                  <AlertTriangle className="h-3 w-3 mr-1" />
+                  {t("snow.review.flagStormDateChanged")}
+                </Badge>
+                {!lineDisabled && (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                    onClick={() => onPatch(line.id, { dismissFlag: "storm_date_changed" })}
+                    data-testid={`button-dismiss-date-flag-${line.id}`}
+                  >
+                    {t("snow.review.looksRight")}
+                  </button>
+                )}
+              </span>
             )}
           </div>
         )}
       </td>
       <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
-        <div className="inline-flex items-center justify-end gap-1">
-          <Input
-            value={qtyDraft}
-            onChange={e => setQtyDraft(e.target.value)}
-            onBlur={commitQty}
-            disabled={lineDisabled}
-            inputMode="decimal"
-            className="h-8 w-20 text-right tabular-nums text-sm"
-            data-testid={`input-line-qty-${line.id}`}
-          />
-          <span className="text-xs text-muted-foreground w-7 text-left">{line.unit}</span>
-        </div>
+        {isServiceWork ? (
+          <div className="inline-flex flex-col items-end gap-0.5">
+            <div className="inline-flex items-center justify-end gap-1">
+              {line.method === "hand" && (
+                <>
+                  <Input
+                    aria-label={t("snow.review.peopleLabel")}
+                    value={peopleDraft}
+                    onChange={e => setPeopleDraft(e.target.value)}
+                    onBlur={commitWork}
+                    disabled={lineDisabled}
+                    inputMode="numeric"
+                    className="h-8 w-14 text-right tabular-nums text-sm"
+                    data-testid={`input-work-people-${line.id}`}
+                  />
+                  <span className="text-xs text-muted-foreground">&times;</span>
+                </>
+              )}
+              <Input
+                aria-label={t("snow.review.hoursLabel")}
+                value={hoursDraft}
+                onChange={e => setHoursDraft(e.target.value)}
+                onBlur={commitWork}
+                disabled={lineDisabled}
+                inputMode="decimal"
+                step="0.25"
+                className="h-8 w-16 text-right tabular-nums text-sm"
+                data-testid={`input-work-hours-${line.id}`}
+              />
+              <span className="text-xs text-muted-foreground text-left">{t("snow.review.hoursLabel")}</span>
+            </div>
+            <div className="text-[11px] text-muted-foreground" data-testid={`text-billed-qty-${line.id}`}>
+              {t("snow.review.billedQty", { qty: formatQtyClean(line.quantity), unit: line.unit })}
+            </div>
+          </div>
+        ) : isIceMeltWork ? (
+          <div className="inline-flex items-center justify-end gap-1">
+            <Input
+              aria-label={line.unit}
+              value={lbsDraft}
+              onChange={e => setLbsDraft(e.target.value)}
+              onBlur={commitIce}
+              disabled={lineDisabled}
+              inputMode="decimal"
+              className="h-8 w-20 text-right tabular-nums text-sm"
+              data-testid={`input-ice-lbs-${line.id}`}
+            />
+            <span className="text-xs text-muted-foreground w-7 text-left">{line.unit}</span>
+          </div>
+        ) : (
+          <div className="inline-flex items-center justify-end gap-1">
+            <Input
+              value={qtyDraft}
+              onChange={e => setQtyDraft(e.target.value)}
+              onBlur={commitQty}
+              disabled={lineDisabled}
+              inputMode="decimal"
+              className="h-8 w-20 text-right tabular-nums text-sm"
+              data-testid={`input-line-qty-${line.id}`}
+            />
+            <span className="text-xs text-muted-foreground w-7 text-left">{line.unit}</span>
+          </div>
+        )}
       </td>
       <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">
         <div className="inline-flex items-center justify-end gap-1">
@@ -248,7 +417,7 @@ function EditableLineRow({
           <span className="font-semibold" data-testid={`text-line-amount-${line.id}`}>
             {formatCentsUsd(line.amountCents)}
           </span>
-          {canBill && !lockedByInvoice && line.edited && line.computedQuantity != null && (
+          {canBill && !lockedByInvoice && rateWasEdited && (
             <Button
               type="button"
               variant="ghost"
@@ -257,7 +426,6 @@ function EditableLineRow({
               title={t("snow.review.restoreLine")}
               disabled={isBusy}
               onClick={() => onPatch(line.id, {
-                quantity: line.computedQuantity,
                 rateCents: line.computedRateCents,
               })}
               data-testid={`button-restore-line-${line.id}`}
@@ -306,6 +474,10 @@ export function StormReviewPanel({
   const [addQty, setAddQty] = useState("1");
   const [addUnit, setAddUnit] = useState("HR");
   const [addRate, setAddRate] = useState("75.00");
+  const [addingWorkCustomerId, setAddingWorkCustomerId] = useState<string | null>(null);
+  const [addWorkMethod, setAddWorkMethod] = useState<string>("ice_melt");
+  const [addWorkPeople, setAddWorkPeople] = useState("1");
+  const [addWorkHours, setAddWorkHours] = useState("1");
   const [showWeatherWarning, setShowWeatherWarning] = useState(false);
   const [showDatesDialog, setShowDatesDialog] = useState(false);
   const [startDraft, setStartDraft] = useState("");
@@ -382,11 +554,53 @@ export function StormReviewPanel({
   });
 
   const saveSummary = useMutation({
-    mutationFn: ({ customerId, input }: { customerId: string; input: { summaryText?: string; resetToGenerated?: boolean } }) =>
+    mutationFn: ({
+      customerId,
+      input,
+    }: {
+      customerId: string;
+      input: {
+        summaryText?: string;
+        resetToGenerated?: boolean;
+        acceptPendingSummary?: boolean;
+        dismissPendingSummary?: boolean;
+      };
+    }) =>
       snowJson<SnowStormWeather>("PATCH", `/api/snow-events/${eventId}/weather/${customerId}`, companyId, input),
     onSuccess: row => {
       queryClient.setQueryData<SnowStormWeather[]>(weatherKey, old => [...(old ?? []).filter(w => w.customerId !== row.customerId), row]);
       void queryClient.invalidateQueries({ queryKey: [INVOICES_API] });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
+
+  const patchWorkMutation = useMutation({
+    mutationFn: ({ stopWorkId, body }: { stopWorkId: string; body: { people?: number; hours?: number } }) =>
+      snowJson<SnowBillingReview>("PATCH", `/api/snow-events/${eventId}/billing/work/${stopWorkId}`, companyId, body),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
+
+  const patchIceMutation = useMutation({
+    mutationFn: ({ stopId, body }: { stopId: string; body: { lbs: number } }) =>
+      snowJson<SnowBillingReview>("PATCH", `/api/snow-events/${eventId}/billing/ice/${stopId}`, companyId, body),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
+
+  const addWorkMutation = useMutation({
+    mutationFn: (body: { stopId: string; method: string; people: number; hours: number }) =>
+      snowJson<SnowBillingReview>("POST", `/api/snow-events/${eventId}/billing/work`, companyId, body),
+    onSuccess: () => {
+      setAddingWorkCustomerId(null);
+      invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
     },
     onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
   });
@@ -664,8 +878,10 @@ export function StormReviewPanel({
                 <tbody>
                   {validReview.customers.map(group => {
                     const isAdding = addingCustomerId === group.customerId;
-                    const extraRows = isAdding ? 2 : 1;
+                    const isAddingWork = addingWorkCustomerId === group.customerId;
+                    const extraRows = (isAdding ? 1 : 0) + (isAddingWork ? 1 : 0) + 1;
                     const rowSpan = Math.max(1, group.lines.length) + extraRows;
+                    const customerHasInvoicedLine = group.lines.some(l => l.invoiced);
 
                     const propertyCell = (
                       <td rowSpan={rowSpan} className="px-3 py-2.5 align-top border-r bg-background/50" data-testid={`review-customer-${group.customerId}`}>
@@ -732,8 +948,10 @@ export function StormReviewPanel({
                               key={line.id}
                               line={line}
                               canBill={canBill}
-                              isBusy={isBusy}
+                              isBusy={isBusy || patchWorkMutation.isPending || patchIceMutation.isPending || addWorkMutation.isPending}
                               onPatch={(lineId, body) => patchLineMutation.mutate({ lineId, body })}
+                              onPatchWork={(stopWorkId, body) => patchWorkMutation.mutate({ stopWorkId, body })}
+                              onPatchIce={(stopId, body) => patchIceMutation.mutate({ stopId, body })}
                               onDelete={lineId => deleteLineMutation.mutate(lineId)}
                               firstCell={idx === 0 ? propertyCell : undefined}
                               secondCell={idx === 0 ? billingCell : undefined}
@@ -805,26 +1023,124 @@ export function StormReviewPanel({
                             </td>
                           </tr>
                         )}
+                        {isAddingWork && group.primaryStopId && (
+                          <tr className="border-t bg-muted/20" data-testid={`add-work-form-${group.customerId}`}>
+                            <td className="px-3 py-2">
+                              <select
+                                aria-label={t("snow.review.addWorkMethod")}
+                                value={addWorkMethod}
+                                onChange={e => setAddWorkMethod(e.target.value)}
+                                className="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                data-testid={`select-add-work-method-${group.customerId}`}
+                              >
+                                {REVIEW_WORK_METHODS.map(m => (
+                                  <option key={m.value} value={m.value}>{m.label}</option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <Input
+                                  aria-label={t("snow.review.peopleLabel")}
+                                  value={addWorkPeople}
+                                  onChange={e => setAddWorkPeople(e.target.value)}
+                                  inputMode="numeric"
+                                  className="h-8 w-14 text-right tabular-nums text-sm"
+                                  data-testid={`input-add-work-people-${group.customerId}`}
+                                />
+                                <span className="text-xs text-muted-foreground">&times;</span>
+                                <Input
+                                  aria-label={t("snow.review.hoursLabel")}
+                                  value={addWorkHours}
+                                  onChange={e => setAddWorkHours(e.target.value)}
+                                  inputMode="decimal"
+                                  step="0.25"
+                                  className="h-8 w-16 text-right tabular-nums text-sm"
+                                  data-testid={`input-add-work-hours-${group.customerId}`}
+                                />
+                                <span className="text-xs text-muted-foreground">{t("snow.review.hoursLabel")}</span>
+                              </div>
+                            </td>
+                            <td className="px-3 py-2 text-right text-xs text-muted-foreground">
+                              &mdash;
+                            </td>
+                            <td className="px-3 py-2 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs"
+                                  disabled={addWorkMutation.isPending}
+                                  onClick={() => {
+                                    const people = Number.parseInt(addWorkPeople.trim(), 10);
+                                    const hours = Number(addWorkHours.trim());
+                                    if (!Number.isInteger(people) || people < 1 || !Number.isFinite(hours) || hours < 0 || hours > 99) {
+                                      return;
+                                    }
+                                    addWorkMutation.mutate({
+                                      stopId: group.primaryStopId!,
+                                      method: addWorkMethod,
+                                      people,
+                                      hours: Math.round(hours * 4) / 4,
+                                    });
+                                  }}
+                                  data-testid={`button-submit-add-work-${group.customerId}`}
+                                >
+                                  {t("common.add")}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => setAddingWorkCustomerId(null)}
+                                >
+                                  {t("common.cancel")}
+                                </Button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
                         <tr className="border-t">
                           <td colSpan={4} className="px-3 py-1.5">
-                            <button
-                              type="button"
-                              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
-                              onClick={() => {
-                                setAddingCustomerId(group.customerId);
-                                setAddDesc("");
-                                setAddQty("1");
-                                setAddUnit("HR");
-                                setAddRate("75.00");
-                              }}
-                              data-testid={`button-add-line-${group.customerId}`}
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                              {t("snow.review.addLine")}
-                            </button>
-                            <span className="text-xs text-muted-foreground ml-2">
-                              {t("snow.review.addLineHint")}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-3">
+                              {canBill && group.serviced && group.primaryStopId && !customerHasInvoicedLine && (
+                                <button
+                                  type="button"
+                                  className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                                  onClick={() => {
+                                    setAddingWorkCustomerId(group.customerId);
+                                    setAddingCustomerId(null);
+                                    setAddWorkMethod("ice_melt");
+                                    setAddWorkPeople("1");
+                                    setAddWorkHours("1");
+                                  }}
+                                  data-testid={`button-add-work-${group.customerId}`}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  {t("snow.review.addWork")}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                                onClick={() => {
+                                  setAddingCustomerId(group.customerId);
+                                  setAddingWorkCustomerId(null);
+                                  setAddDesc("");
+                                  setAddQty("1");
+                                  setAddUnit("HR");
+                                  setAddRate("75.00");
+                                }}
+                                data-testid={`button-add-line-${group.customerId}`}
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                {t("snow.review.addLine")}
+                              </button>
+                              <span className="text-xs text-muted-foreground">
+                                {t("snow.review.addLineHint")}
+                              </span>
+                            </div>
                           </td>
                         </tr>
                       </ReactFragmentWithKey>

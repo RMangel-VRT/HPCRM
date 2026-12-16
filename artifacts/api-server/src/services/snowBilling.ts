@@ -10,18 +10,21 @@ import {
   invoiceSends,
   snowBillingLines,
   snowBillingSettings,
+  snowEventLog,
   snowEvents,
   snowRunStops,
   snowStopWork,
   snowTeams,
   snowStormPhotos,
   snowStormWeather,
+  users,
   buildAccumulationCheckLineSpec,
   computeLineAmountCents,
   DEFAULT_ACCUMULATION_CHECK_CENTS,
   DEFAULT_ACCUMULATION_CHECK_DETAIL,
   DEFAULT_ACCUMULATION_CHECK_MEMO,
   formatHundredthsDb,
+  formatQuantityDisplay,
   formatStormDateLabel,
   parseDecimalToHundredths,
   priceIceMeltLine,
@@ -37,6 +40,9 @@ import type {
   snowBillingLinePatchInput,
   snowBillingSettingsPatchInput,
   snowEventDatesPatchInput,
+  snowReviewIcePatchInput,
+  snowReviewWorkCreateInput,
+  snowReviewWorkPatchInput,
 } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
@@ -45,6 +51,7 @@ import { invoiceLineAmount } from "./invoiceMath";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
 import { mutateDraft } from "./invoices";
 import { appendStormLog, eventScope, requireStorm, stormSeason } from "./snowRuns";
+import { regenerateCustomerStormSummaryTx } from "./snowStormWeather";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
 type Connection = typeof db | AppTransaction;
@@ -63,6 +70,9 @@ export interface SnowBillingLineDto extends SnowBillingLine {
   invoiced: boolean;
   invoiceId: string | null;
   invoiceNumber: string | null;
+  workPeople?: number | null;
+  workHours?: number | null;
+  workCorrectedFrom?: string | null;
 }
 
 export interface SnowBillingCustomerGroup {
@@ -74,6 +84,7 @@ export interface SnowBillingCustomerGroup {
   billingBasis: "time_and_materials" | "flat_rate" | "no_contract";
   serviced: boolean;
   teamSummary: string | null;
+  primaryStopId: string | null;
   lines: SnowBillingLineDto[];
   subtotalCents: number;
 }
@@ -686,7 +697,7 @@ export async function readStormBillingReview(
     readSnowBillingSettings(companyId, connection),
   ]);
 
-  const [workRows, liveMap] = await Promise.all([
+  const [workRows, liveMap, reviewLogs] = await Promise.all([
     doneStops.length
       ? connection.select().from(snowStopWork).where(and(
         eq(snowStopWork.companyId, companyId),
@@ -694,13 +705,51 @@ export async function readStormBillingReview(
       ))
       : Promise.resolve([]),
     loadLiveSnowInvoiceMap(connection, companyId, lines.map(l => l.id)),
+    connection
+      .select({ text: snowEventLog.text })
+      .from(snowEventLog)
+      .where(and(eq(snowEventLog.companyId, companyId), eq(snowEventLog.snowEventId, event.id)))
+      .orderBy(asc(snowEventLog.at)),
   ]);
 
   const workByStop = new Map<string, typeof workRows>();
+  const workById = new Map<string, (typeof workRows)[number]>();
   for (const row of workRows) {
     const list = workByStop.get(row.stopId) ?? [];
     list.push(row);
     workByStop.set(row.stopId, list);
+    workById.set(row.id, row);
+  }
+
+  // Extract first recorded original value ("was ...") per customer + method/ice from Review storm log entries.
+  const reviewCorrectionByKey = new Map<string, string>();
+  const methodLabelsLower: Record<string, string> = {
+    hand: "hand shovel",
+    snowblower: "snowblower",
+    atv: "atv",
+    plow: "plow truck",
+    skid: "skid loader",
+    ice_melt: "ice melt application",
+  };
+  for (const entry of reviewLogs) {
+    if (!entry.text.startsWith("Review: ")) continue;
+    const arrowIdx = entry.text.indexOf(" → ");
+    if (arrowIdx < 0) continue;
+    const left = entry.text.slice("Review: ".length, arrowIdx);
+    // Match "{customerName} {label} {oldVal}"
+    for (const [key, label] of [...Object.entries(methodLabelsLower), ["ice_melt_lbs", "ice melt"]]) {
+      const token = ` ${label} `;
+      const idx = left.lastIndexOf(token);
+      if (idx > 0) {
+        const custName = left.slice(0, idx);
+        const oldVal = left.slice(idx + token.length).trim();
+        const mapKey = `${custName}::${key}`;
+        if (!reviewCorrectionByKey.has(mapKey) && oldVal) {
+          reviewCorrectionByKey.set(mapKey, oldVal);
+        }
+        break;
+      }
+    }
   }
 
   const teamNames = new Map(teams.map(t => [t.id, t.name]));
@@ -708,7 +757,22 @@ export async function readStormBillingReview(
   const project = customerContractProjector(contractInputs, stormDate);
 
   const servicedIds = new Set(doneStops.map(s => s.customerId));
-  const nonCheckLines = lines.filter(l => l.kind !== "check").map(l => toLineDto(l, liveMap.get(l.id)));
+  const nonCheckLines = lines.filter(l => l.kind !== "check").map(l => {
+    const dto = toLineDto(l, liveMap.get(l.id));
+    const work = l.stopWorkId ? workById.get(l.stopWorkId) : undefined;
+    const custName = customerNames.get(l.customerId) ?? "";
+    const corrKey = l.kind === "service" && l.method
+      ? `${custName}::${l.method}`
+      : l.kind === "ice_melt"
+        ? `${custName}::ice_melt_lbs`
+        : null;
+    return {
+      ...dto,
+      workPeople: work ? work.people : null,
+      workHours: work ? Number(work.hours) : null,
+      workCorrectedFrom: corrKey ? (reviewCorrectionByKey.get(corrKey) ?? null) : null,
+    };
+  });
   const checkLines = lines.filter(l => l.kind === "check").map(l => ({
     ...toLineDto(l, liveMap.get(l.id)),
     customerName: customerNames.get(l.customerId) ?? l.customerId,
@@ -741,6 +805,7 @@ export async function readStormBillingReview(
       billingBasis,
       serviced: servicedIds.has(customerId),
       teamSummary: formatTeamSummary(customerStops, workByStop, teamNames),
+      primaryStopId: customerStops[0]?.id ?? null,
       lines: customerLines,
       subtotalCents,
     };
@@ -902,6 +967,11 @@ export async function patchStormBillingLine(
       throw new SnowError(409, "This billing line is already on a live invoice. Void or cancel the invoice first.");
     }
 
+    // SB4d: Direct quantity editing is refused on computed service/ice_melt lines.
+    if (input.quantity !== undefined && (existing.kind === "service" || existing.kind === "ice_melt")) {
+      throw new SnowError(409, "Change people, hours or pounds instead");
+    }
+
     const nextQuantity = input.quantity !== undefined
       ? formatHundredthsDb(parseDecimalToHundredths(input.quantity))
       : existing.quantity;
@@ -914,7 +984,12 @@ export async function patchStormBillingLine(
       : (existing.computedQuantity != null && nextQuantity !== existing.computedQuantity)
         || nextRateCents !== existing.computedRateCents;
 
-    let nextFlags = existing.flags.filter(f => f !== "no_rate" && f !== "storm_date_changed");
+    const shouldClearDateFlag =
+      input.dismissFlag === "storm_date_changed" ||
+      input.quantity !== undefined ||
+      input.rateCents !== undefined ||
+      input.description !== undefined;
+    let nextFlags = existing.flags.filter(f => f !== "no_rate" && (!shouldClearDateFlag || f !== "storm_date_changed"));
     if (nextRateCents == null && existing.kind !== "added") {
       nextFlags = [...nextFlags, "no_rate"];
     }
@@ -930,6 +1005,413 @@ export async function patchStormBillingLine(
     }).where(scope).returning();
 
     return toLineDto(updated);
+  });
+}
+
+const REVIEW_METHOD_LOG_LABELS: Record<string, string> = {
+  hand: "hand shovel",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow truck",
+  skid: "skid loader",
+  ice_melt: "ice melt application",
+};
+
+async function resolveActorShortName(tx: AppTransaction, userId: string): Promise<string> {
+  const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId));
+  const full = u?.name?.trim() || "Office";
+  return full.split(/\s+/)[0] || full;
+}
+
+async function assertCustomerHasNoLiveInvoiceTx(
+  tx: AppTransaction,
+  companyId: string,
+  eventId: string,
+  customerId: string,
+): Promise<void> {
+  const customerLines = await tx
+    .select({ id: snowBillingLines.id })
+    .from(snowBillingLines)
+    .where(and(
+      eq(snowBillingLines.companyId, companyId),
+      eq(snowBillingLines.snowEventId, eventId),
+      eq(snowBillingLines.customerId, customerId),
+    ));
+  if (customerLines.length === 0) return;
+  const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, customerLines.map(l => l.id));
+  if (liveMap.size > 0) {
+    throw new SnowError(409, "This billing line is already on a live invoice. Void or cancel the invoice first.");
+  }
+}
+
+/**
+ * SB4d: Rebuilds a single serviced customer's computed billing lines (service & ice_melt) from
+ * snow_stop_work + snow_run_stops.ice_melt_lbs inside the caller's transaction.
+ * Preserves hand-edited rates while regenerating quantity, minimums, description, detail, and computed_*.
+ * Leaves added and check lines untouched.
+ */
+async function rebuildCustomerComputedLinesTx(
+  tx: AppTransaction,
+  companyId: string,
+  event: SnowEvent,
+  customerId: string,
+  now: Date = new Date(),
+): Promise<void> {
+  const stormDate = companyToday(event.eventStartDateTime);
+  const doneStops = await tx
+    .select()
+    .from(snowRunStops)
+    .where(and(
+      eq(snowRunStops.companyId, companyId),
+      eq(snowRunStops.snowEventId, event.id),
+      eq(snowRunStops.customerId, customerId),
+      eq(snowRunStops.status, "done"),
+    ))
+    .orderBy(asc(snowRunStops.sortOrder), asc(snowRunStops.id));
+
+  const workRows = doneStops.length > 0
+    ? await tx
+      .select()
+      .from(snowStopWork)
+      .where(and(
+        eq(snowStopWork.companyId, companyId),
+        inArray(snowStopWork.stopId, doneStops.map(s => s.id)),
+      ))
+      .orderBy(asc(snowStopWork.method), asc(snowStopWork.id))
+    : [];
+
+  const workByStop = new Map<string, typeof workRows>();
+  for (const row of workRows) {
+    const list = workByStop.get(row.stopId) ?? [];
+    list.push(row);
+    workByStop.set(row.stopId, list);
+  }
+
+  const contractInputs = await loadCustomerContractInputs(tx, companyId, true);
+  const project = customerContractProjector(contractInputs, stormDate);
+  const term = findGoverningSnowTerm(project(customerId));
+
+  const existingComputed = await tx
+    .select()
+    .from(snowBillingLines)
+    .where(and(
+      eq(snowBillingLines.companyId, companyId),
+      eq(snowBillingLines.snowEventId, event.id),
+      eq(snowBillingLines.customerId, customerId),
+      inArray(snowBillingLines.kind, ["service", "ice_melt"]),
+    ))
+    .for("update");
+
+  type DesiredLine = {
+    kind: "service" | "ice_melt";
+    stopWorkId: string | null;
+    stopId: string;
+    method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt" | null;
+    rateKey: string;
+    description: string;
+    detail: string;
+    quantity: string;
+    unit: string;
+    rateCents: number | null;
+    flags: string[];
+    sortOrder: number;
+  };
+
+  const desired: DesiredLine[] = [];
+  if (term && term.snowPricing !== "flat_rate") {
+    let sortOrder = 0;
+    for (const stop of doneStops) {
+      const works = workByStop.get(stop.id) ?? [];
+      for (const work of works) {
+        const priced = priceServiceWorkLine({
+          method: work.method,
+          people: work.people,
+          hours: work.hours,
+          rates: term.rates,
+          stormDate,
+        });
+        desired.push({
+          kind: "service",
+          stopWorkId: work.id,
+          stopId: stop.id,
+          method: work.method,
+          rateKey: priced.rateKey,
+          description: priced.description,
+          detail: priced.detail,
+          quantity: priced.quantity,
+          unit: priced.unit,
+          rateCents: priced.rateCents,
+          flags: priced.flags,
+          sortOrder: sortOrder++,
+        });
+      }
+      if (stop.iceMeltLbs != null && parseDecimalToHundredths(stop.iceMeltLbs) > 0) {
+        const priced = priceIceMeltLine({
+          pounds: stop.iceMeltLbs,
+          rates: term.rates,
+        });
+        desired.push({
+          kind: "ice_melt",
+          stopWorkId: null,
+          stopId: stop.id,
+          method: null,
+          rateKey: priced.rateKey,
+          description: priced.description,
+          detail: priced.detail,
+          quantity: priced.quantity,
+          unit: priced.unit,
+          rateCents: priced.rateCents,
+          flags: priced.flags,
+          sortOrder: sortOrder++,
+        });
+      }
+    }
+  }
+
+  const matchedIds = new Set<string>();
+  for (const item of desired) {
+    const match = existingComputed.find(l =>
+      item.kind === "service"
+        ? l.kind === "service" && l.stopWorkId === item.stopWorkId
+        : l.kind === "ice_melt" && l.stopId === item.stopId,
+    );
+    if (match) {
+      matchedIds.add(match.id);
+      const rateWasEdited = match.rateCents !== match.computedRateCents;
+      const finalRateCents = rateWasEdited ? match.rateCents : item.rateCents;
+      const nextFlags = item.flags.filter(f => f !== "no_rate");
+      if (finalRateCents == null) nextFlags.push("no_rate");
+      await tx
+        .update(snowBillingLines)
+        .set({
+          termId: term?.termId ?? null,
+          method: item.method,
+          rateKey: item.rateKey,
+          description: item.description,
+          detail: item.detail,
+          quantity: item.quantity,
+          unit: item.unit,
+          rateCents: finalRateCents,
+          computedQuantity: item.quantity,
+          computedRateCents: item.rateCents,
+          edited: finalRateCents !== item.rateCents,
+          flags: nextFlags,
+          sortOrder: item.sortOrder,
+          updatedAt: now,
+        })
+        .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, match.id)));
+    } else {
+      await tx.insert(snowBillingLines).values({
+        companyId,
+        snowEventId: event.id,
+        customerId,
+        termId: term?.termId ?? null,
+        kind: item.kind,
+        stopWorkId: item.stopWorkId,
+        stopId: item.stopId,
+        method: item.method,
+        rateKey: item.rateKey,
+        description: item.description,
+        detail: item.detail,
+        quantity: item.quantity,
+        unit: item.unit,
+        rateCents: item.rateCents,
+        computedQuantity: item.quantity,
+        computedRateCents: item.rateCents,
+        edited: false,
+        included: true,
+        flags: item.flags,
+        sortOrder: item.sortOrder,
+      });
+    }
+  }
+
+  for (const stale of existingComputed) {
+    if (!matchedIds.has(stale.id)) {
+      await tx
+        .delete(snowBillingLines)
+        .where(and(eq(snowBillingLines.companyId, companyId), eq(snowBillingLines.id, stale.id)));
+    }
+  }
+}
+
+export async function patchStormReviewWork(
+  companyId: string,
+  eventId: string,
+  userId: string,
+  stopWorkId: string,
+  input: z.infer<typeof snowReviewWorkPatchInput>,
+): Promise<SnowBillingReviewPayload> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+
+    const [work] = await tx
+      .select()
+      .from(snowStopWork)
+      .where(and(eq(snowStopWork.companyId, companyId), eq(snowStopWork.id, stopWorkId)))
+      .for("update");
+    if (!work) throw new SnowError(404, "Work entry not found");
+
+    const [stop] = await tx
+      .select()
+      .from(snowRunStops)
+      .where(and(
+        eq(snowRunStops.companyId, companyId),
+        eq(snowRunStops.snowEventId, event.id),
+        eq(snowRunStops.id, work.stopId),
+      ))
+      .for("update");
+    if (!stop || stop.status !== "done") {
+      throw new SnowError(404, "Completed stop not found on this storm");
+    }
+
+    await assertCustomerHasNoLiveInvoiceTx(tx, companyId, event.id, stop.customerId);
+
+    const nextPeople = input.people ?? work.people;
+    const nextHours = input.hours ?? Number(work.hours);
+    const now = new Date();
+
+    await tx
+      .update(snowStopWork)
+      .set({
+        people: nextPeople,
+        hours: nextHours,
+        updatedAt: now,
+      })
+      .where(and(eq(snowStopWork.companyId, companyId), eq(snowStopWork.id, work.id)));
+
+    const [[cust], actor] = await Promise.all([
+      tx.select({ name: customers.name }).from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, stop.customerId))),
+      resolveActorShortName(tx, userId),
+    ]);
+    const custName = cust?.name ?? stop.customerId;
+    const methodLabel = REVIEW_METHOD_LOG_LABELS[work.method] ?? work.method;
+    const oldHoursStr = formatQuantityDisplay(work.hours);
+    const newHoursStr = formatQuantityDisplay(nextHours);
+    const oldDesc = work.method === "hand" ? `${work.people} × ${oldHoursStr} hr` : `${oldHoursStr} hr`;
+    const newDesc = work.method === "hand" ? `${nextPeople} × ${newHoursStr} hr` : `${newHoursStr} hr`;
+    await appendStormLog(
+      tx,
+      companyId,
+      event.id,
+      userId,
+      `Review: ${custName} ${methodLabel} ${oldDesc} → ${newDesc} (${actor})`,
+    );
+
+    await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
+    await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    return readStormBillingReview(companyId, event.id, tx);
+  });
+}
+
+export async function patchStormReviewIce(
+  companyId: string,
+  eventId: string,
+  userId: string,
+  stopId: string,
+  input: z.infer<typeof snowReviewIcePatchInput>,
+): Promise<SnowBillingReviewPayload> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+
+    const [stop] = await tx
+      .select()
+      .from(snowRunStops)
+      .where(and(
+        eq(snowRunStops.companyId, companyId),
+        eq(snowRunStops.snowEventId, event.id),
+        eq(snowRunStops.id, stopId),
+      ))
+      .for("update");
+    if (!stop || stop.status !== "done") {
+      throw new SnowError(404, "Completed stop not found on this storm");
+    }
+
+    await assertCustomerHasNoLiveInvoiceTx(tx, companyId, event.id, stop.customerId);
+
+    const oldLbs = stop.iceMeltLbs != null ? Number(stop.iceMeltLbs) : 0;
+    const nextLbsStr = input.lbs > 0 ? formatHundredthsDb(parseDecimalToHundredths(input.lbs)) : null;
+    const now = new Date();
+
+    await tx
+      .update(snowRunStops)
+      .set({ iceMeltLbs: nextLbsStr, updatedAt: now })
+      .where(and(eq(snowRunStops.companyId, companyId), eq(snowRunStops.id, stop.id)));
+
+    const [[cust], actor] = await Promise.all([
+      tx.select({ name: customers.name }).from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, stop.customerId))),
+      resolveActorShortName(tx, userId),
+    ]);
+    const custName = cust?.name ?? stop.customerId;
+    await appendStormLog(
+      tx,
+      companyId,
+      event.id,
+      userId,
+      `Review: ${custName} ice melt ${formatQuantityDisplay(oldLbs)} lb → ${formatQuantityDisplay(input.lbs)} lb (${actor})`,
+    );
+
+    await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
+    await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    return readStormBillingReview(companyId, event.id, tx);
+  });
+}
+
+export async function addStormReviewWork(
+  companyId: string,
+  eventId: string,
+  userId: string,
+  input: z.infer<typeof snowReviewWorkCreateInput>,
+): Promise<SnowBillingReviewPayload> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+
+    const [stop] = await tx
+      .select()
+      .from(snowRunStops)
+      .where(and(
+        eq(snowRunStops.companyId, companyId),
+        eq(snowRunStops.snowEventId, event.id),
+        eq(snowRunStops.id, input.stopId),
+      ))
+      .for("update");
+    if (!stop || stop.status !== "done") {
+      throw new SnowError(404, "Completed stop not found on this storm");
+    }
+
+    await assertCustomerHasNoLiveInvoiceTx(tx, companyId, event.id, stop.customerId);
+
+    const now = new Date();
+    await tx.insert(snowStopWork).values({
+      companyId,
+      stopId: stop.id,
+      method: input.method,
+      people: input.people,
+      hours: input.hours,
+      createdById: userId,
+    });
+
+    const [[cust], actor] = await Promise.all([
+      tx.select({ name: customers.name }).from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, stop.customerId))),
+      resolveActorShortName(tx, userId),
+    ]);
+    const custName = cust?.name ?? stop.customerId;
+    const methodLabel = REVIEW_METHOD_LOG_LABELS[input.method] ?? input.method;
+    const hrsStr = formatQuantityDisplay(input.hours);
+    await appendStormLog(
+      tx,
+      companyId,
+      event.id,
+      userId,
+      `Review: ${custName} added ${methodLabel} ${input.people} × ${hrsStr} hr (${actor})`,
+    );
+
+    await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
+    await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    return readStormBillingReview(companyId, event.id, tx);
   });
 }
 

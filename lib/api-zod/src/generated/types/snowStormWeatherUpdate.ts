@@ -10,4 +10,6 @@ export interface SnowStormWeatherUpdate {
   /** @maxLength 2000 */
   summaryText?: string;
   resetToGenerated?: boolean;
+  acceptPendingSummary?: boolean;
+  dismissPendingSummary?: boolean;
 }

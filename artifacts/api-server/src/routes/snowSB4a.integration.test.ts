@@ -427,11 +427,11 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
     expect(afterBuild.status).toBe("done");
     expect(afterBuild.rows).toHaveLength(1);
 
-    // Edit the service line so we verify PATCH /dates keeps edits and flags storm_date_changed
+    // Edit the service line rate so we verify PATCH /dates keeps edits and flags storm_date_changed
     const serviceLine = buildRes.body.customers[0].lines[0];
     const editRes = await request(app)
       .patch(`/api/snow-events/${event.id}/billing/lines/${serviceLine.id}`)
-      .send({ quantity: "10.00" });
+      .send({ rateCents: 8000 });
     expect(editRes.status).toBe(200);
     expect(editRes.body.edited).toBe(true);
 
@@ -470,9 +470,9 @@ describe("SB4a: GHCNh refresh memoization, concurrency, background build, and lo
     // Unedited check line description regenerated with Dec 5, 2026
     expect(datesRes.body.checks[0].description).toContain("Dec 5, 2026");
 
-    // Edited service line kept its edited quantity and gained storm_date_changed flag
+    // Edited service line kept its edited rate and gained storm_date_changed flag
     const updatedService = datesRes.body.customers[0].lines.find((l: any) => l.id === serviceLine.id);
-    expect(updatedService.quantity).toBe("10.00");
+    expect(updatedService.rateCents).toBe(8000);
     expect(updatedService.edited).toBe(true);
     expect(updatedService.flags).toContain("storm_date_changed");
 

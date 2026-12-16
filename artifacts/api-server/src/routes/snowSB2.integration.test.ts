@@ -267,9 +267,9 @@ describe("SB2 — Review pricing from contracts, editable billing lines, accumul
     expect(rebuiltAspen.lines.find((l: { id: string }) => l.id === addedLineId)).toMatchObject({ kind: "added", description: "Haul-off snow pile" });
     expect(rebuilt.body.checks.find((c: { customerId: string }) => c.customerId === wellman)).toMatchObject({ included: false });
 
-    // Restoring computed values clears edited flag
+    // Restoring computed rate clears edited flag (SB4d: quantity is edited via work endpoints, not line PATCH)
     const restoreRes = await request(app()).patch(`/api/snow-events/${eventId}/billing/lines/${handLineId}`).send({
-      quantity: "48.00", rateCents: 7500,
+      rateCents: 7500,
     });
     expect(restoreRes.status).toBe(200);
     expect(restoreRes.body.edited).toBe(false);

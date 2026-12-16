@@ -94,6 +94,7 @@ export interface SnowStormWeatherDto {
   generatedSummaryText: string | null;
   summaryEdited: boolean;
   weatherUpdatedAfterEdit: boolean;
+  pendingSummaryText: string | null;
   errorCode: "no_location" | "weather_failed" | null;
   errorMessage: string | null;
   fetchedAt: string;
@@ -128,6 +129,7 @@ export function toStormWeatherDto(row: SnowStormWeather): SnowStormWeatherDto {
     generatedSummaryText: row.generatedSummaryText ?? null,
     summaryEdited: row.summaryEdited,
     weatherUpdatedAfterEdit: row.weatherUpdatedAfterEdit,
+    pendingSummaryText: row.pendingSummaryText ?? null,
     errorCode: row.errorCode ?? null,
     errorMessage: row.errorMessage ?? null,
     fetchedAt: row.fetchedAt.toISOString(),
@@ -1134,6 +1136,125 @@ async function upsertStormWeatherRow(
 }
 
 /**
+ * SB4d: Rebuilds a single serviced customer's Storm summary inside the caller's transaction
+ * using the saved weather facts in snow_storm_weather plus the customer's updated work records.
+ * Never makes a NOAA/ACIS network call. If the summary was hand-edited, stores the newly
+ * generated text in pending_summary_text instead of overwriting summary_text.
+ */
+export async function regenerateCustomerStormSummaryTx(
+  tx: AppTransaction,
+  companyId: string,
+  eventId: string,
+  customerId: string,
+  now: Date = new Date(),
+): Promise<SnowStormWeather | null> {
+  const scope = and(
+    eq(snowStormWeather.companyId, companyId),
+    eq(snowStormWeather.snowEventId, eventId),
+    eq(snowStormWeather.customerId, customerId),
+  );
+  const [existing] = await tx.select().from(snowStormWeather).where(scope).for("update");
+  if (!existing) return null;
+
+  const doneStops = await tx
+    .select()
+    .from(snowRunStops)
+    .where(and(
+      eq(snowRunStops.companyId, companyId),
+      eq(snowRunStops.snowEventId, eventId),
+      eq(snowRunStops.customerId, customerId),
+      eq(snowRunStops.status, "done"),
+    ));
+
+  const stopIds = doneStops.map(s => s.id);
+  const workRows = stopIds.length > 0
+    ? await tx
+      .select()
+      .from(snowStopWork)
+      .where(and(
+        eq(snowStopWork.companyId, companyId),
+        inArray(snowStopWork.stopId, stopIds),
+      ))
+    : [];
+
+  const teamIds = [...new Set(doneStops.map(s => s.teamId).filter((id): id is string => Boolean(id)))];
+  const teamRows = teamIds.length > 0
+    ? await tx
+      .select({ id: snowTeams.id, kind: snowTeams.kind })
+      .from(snowTeams)
+      .where(and(eq(snowTeams.companyId, companyId), inArray(snowTeams.id, teamIds)))
+    : [];
+  const teamKindById = new Map(teamRows.map(t => [t.id, t.kind]));
+
+  const totalIceMeltLbs = doneStops.reduce((sum, s) => sum + (Number(s.iceMeltLbs) || 0), 0);
+  const isSubTeam =
+    doneStops.length > 0 &&
+    doneStops.every(s => s.teamId != null && teamKindById.get(s.teamId) === "subcontractor");
+  const work: StormSummaryWork = {
+    isSubTeam,
+    rows: workRows.map(w => ({
+      method: w.method as StormWorkMethod,
+      people: w.people,
+      hours: Number(w.hours) || 0,
+    })),
+    iceMeltLbs: totalIceMeltLbs > 0 ? totalIceMeltLbs : null,
+  };
+
+  const hourlyFromFacts =
+    Array.isArray(existing.facts) && existing.facts.length > 0
+      ? extractHourlyStormFacts(existing.facts as unknown as NormalizedHourlyObservation[])
+      : null;
+
+  const regenerated = buildStormSummary(
+    {
+      snowStartedAt: existing.snowStartedAt ?? hourlyFromFacts?.snowStartedAt ?? null,
+      snowEndedAt: existing.snowEndedAt ?? hourlyFromFacts?.snowEndedAt ?? null,
+      obsStationName: existing.obsStationName ?? null,
+      snowStationName: existing.snowStationName ?? null,
+      snowDistanceMi: existing.snowDistanceMi ?? null,
+      snowfallIn: existing.snowfallIn ?? null,
+      snowfallLowIn: existing.snowfallLowIn ?? null,
+      snowfallHighIn: existing.snowfallHighIn ?? null,
+      snowfallObserverCount: existing.snowfallObserverCount ?? null,
+      snowfallFlags: Array.isArray(existing.snowfallFlags) ? existing.snowfallFlags : [],
+      snowfallStatus: existing.snowfallStatus,
+      lowTempF: existing.lowTempF ?? hourlyFromFacts?.lowTempF ?? null,
+      peakGustMph: existing.peakGustMph ?? hourlyFromFacts?.peakGustMph ?? null,
+      refreeze: existing.refreeze ?? hourlyFromFacts?.refreeze ?? null,
+      hasRain: hourlyFromFacts?.hasRain,
+      hasSnow: hourlyFromFacts?.hasSnow,
+      rainBeforeSnow: hourlyFromFacts?.rainBeforeSnow,
+    },
+    work,
+  );
+
+  if (existing.summaryEdited) {
+    const [updated] = await tx
+      .update(snowStormWeather)
+      .set({
+        generatedSummaryText: regenerated,
+        pendingSummaryText: regenerated !== existing.summaryText ? regenerated : null,
+        updatedAt: now,
+      })
+      .where(scope)
+      .returning();
+    return updated;
+  }
+
+  const [updated] = await tx
+    .update(snowStormWeather)
+    .set({
+      summaryText: regenerated,
+      generatedSummaryText: regenerated,
+      pendingSummaryText: null,
+      updatedAt: now,
+    })
+    .where(scope)
+    .returning();
+  return updated;
+}
+
+/**
  * Updates a customer's Storm summary text on Review (or resets it to the latest generated text)
  * and syncs that customer's live DRAFT SN invoice memo for this storm (never touching issued invoices).
  */
@@ -1141,7 +1262,12 @@ export async function patchStormWeatherSummary(
   companyId: string,
   eventId: string,
   customerId: string,
-  input: { summaryText?: string; resetToGenerated?: boolean },
+  input: {
+    summaryText?: string;
+    resetToGenerated?: boolean;
+    acceptPendingSummary?: boolean;
+    dismissPendingSummary?: boolean;
+  },
   actorId?: string,
 ): Promise<SnowStormWeatherDto> {
   return db.transaction(async tx => {
@@ -1163,7 +1289,33 @@ export async function patchStormWeatherSummary(
     const now = new Date();
 
     let saved: SnowStormWeather;
-    if (input.resetToGenerated) {
+    if (input.acceptPendingSummary) {
+      if (!existing) throw new SnowError(404, "Storm weather summary not found");
+      const nextText = existing.pendingSummaryText ?? existing.generatedSummaryText ?? existing.summaryText;
+      const [updated] = await tx
+        .update(snowStormWeather)
+        .set({
+          summaryText: nextText,
+          summaryEdited: false,
+          weatherUpdatedAfterEdit: false,
+          pendingSummaryText: null,
+          updatedAt: now,
+        })
+        .where(scope)
+        .returning();
+      saved = updated;
+    } else if (input.dismissPendingSummary) {
+      if (!existing) throw new SnowError(404, "Storm weather summary not found");
+      const [updated] = await tx
+        .update(snowStormWeather)
+        .set({
+          pendingSummaryText: null,
+          updatedAt: now,
+        })
+        .where(scope)
+        .returning();
+      saved = updated;
+    } else if (input.resetToGenerated) {
       if (!existing) throw new SnowError(404, "Storm weather summary not found");
       const [updated] = await tx
         .update(snowStormWeather)
@@ -1171,6 +1323,7 @@ export async function patchStormWeatherSummary(
           summaryText: existing.generatedSummaryText,
           summaryEdited: false,
           weatherUpdatedAfterEdit: false,
+          pendingSummaryText: null,
           updatedAt: now,
         })
         .where(scope)
@@ -1185,6 +1338,7 @@ export async function patchStormWeatherSummary(
             summaryText: nextText,
             summaryEdited: true,
             weatherUpdatedAfterEdit: false,
+            pendingSummaryText: null,
             updatedAt: now,
           })
           .where(scope)
@@ -1202,6 +1356,7 @@ export async function patchStormWeatherSummary(
             generatedSummaryText: null,
             summaryEdited: true,
             weatherUpdatedAfterEdit: false,
+            pendingSummaryText: null,
             fetchedAt: now,
             updatedAt: now,
           })

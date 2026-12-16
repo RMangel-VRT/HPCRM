@@ -9,6 +9,8 @@ export interface SnowStormWeatherUpdate {
   /** @maxLength 2000 */
   summaryText?: string;
   resetToGenerated?: boolean;
+  acceptPendingSummary?: boolean;
+  dismissPendingSummary?: boolean;
 }
 
 export type SnowStormWeatherSnowfallStatus =
@@ -80,6 +82,8 @@ export interface SnowStormWeather {
   generatedSummaryText?: string | null;
   summaryEdited: boolean;
   weatherUpdatedAfterEdit: boolean;
+  /** @nullable */
+  pendingSummaryText?: string | null;
   /** @nullable */
   errorCode?: SnowStormWeatherErrorCode;
   /** @nullable */
@@ -506,6 +510,13 @@ export interface SnowBillingLineCreateInput {
   rateCents: number;
 }
 
+export type SnowBillingLinePatchInputDismissFlag =
+  (typeof SnowBillingLinePatchInputDismissFlag)[keyof typeof SnowBillingLinePatchInputDismissFlag];
+
+export const SnowBillingLinePatchInputDismissFlag = {
+  storm_date_changed: "storm_date_changed",
+} as const;
+
 export interface SnowBillingLinePatchInput {
   quantity?: string | number;
   /**
@@ -519,6 +530,7 @@ export interface SnowBillingLinePatchInput {
    */
   description?: string;
   included?: boolean;
+  dismissFlag?: SnowBillingLinePatchInputDismissFlag;
 }
 
 export type SnowBillingCustomerGroupBillingBasis =
@@ -543,6 +555,8 @@ export interface SnowBillingCustomerGroup {
   serviced: boolean;
   /** @nullable */
   teamSummary?: string | null;
+  /** @nullable */
+  primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
 }

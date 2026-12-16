@@ -56,6 +56,8 @@ export interface SnowStormWeather {
   summaryEdited: boolean;
   weatherUpdatedAfterEdit: boolean;
   /** @nullable */
+  pendingSummaryText?: string | null;
+  /** @nullable */
   errorCode?: SnowStormWeatherErrorCode;
   /** @nullable */
   errorMessage?: string | null;

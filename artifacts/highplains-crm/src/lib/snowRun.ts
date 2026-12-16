@@ -50,6 +50,9 @@ export interface SnowBillingLine {
   invoiced?: boolean;
   invoiceId?: string | null;
   invoiceNumber?: string | null;
+  workPeople?: number | null;
+  workHours?: number | null;
+  workCorrectedFrom?: string | null;
 }
 
 export interface SnowBillingSettings {
@@ -80,6 +83,7 @@ export interface SnowBillingCustomerGroup {
   billingBasis: "time_and_materials" | "flat_rate" | "no_contract";
   serviced: boolean;
   teamSummary: string | null;
+  primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
 }

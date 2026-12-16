@@ -16,7 +16,15 @@ export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onS
   customerId: string;
   busy: boolean;
   weatherRunning?: boolean;
-  onSave: (customerId: string, input: { summaryText?: string; resetToGenerated?: boolean }) => void;
+  onSave: (
+    customerId: string,
+    input: {
+      summaryText?: string;
+      resetToGenerated?: boolean;
+      acceptPendingSummary?: boolean;
+      dismissPendingSummary?: boolean;
+    },
+  ) => void;
   photo?: SnowStormPhoto | null;
   showPhotoPreview?: boolean;
   onChangePhoto?: () => void;
@@ -96,7 +104,49 @@ export function StormSummaryBox({ weather, customerId, busy, weatherRunning, onS
         setDirty(false); onSave(customerId, { resetToGenerated: true });
       }}>{t("snow.weather.reset")}</Button>
     </div>
-    {weather?.weatherUpdatedAfterEdit && <p className="text-xs text-amber-800">
+    {weather?.pendingSummaryText && (
+      <div
+        className="rounded-md border border-amber-300 bg-amber-50/80 dark:bg-amber-950/30 p-2.5 space-y-1.5 text-xs"
+        data-testid={`pending-summary-${customerId}`}
+      >
+        <div className="font-medium text-amber-900 dark:text-amber-200">
+          {t("snow.review.workChangedSinceEdit")}
+        </div>
+        <p className="text-foreground/90 whitespace-pre-wrap" data-testid={`text-pending-summary-${customerId}`}>
+          {weather.pendingSummaryText}
+        </p>
+        <div className="flex flex-wrap gap-2 pt-0.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="default"
+            className="h-7 text-xs"
+            disabled={busy}
+            onClick={() => {
+              setDirty(false);
+              onSave(customerId, { acceptPendingSummary: true });
+            }}
+            data-testid={`button-use-new-summary-${customerId}`}
+          >
+            {t("snow.review.useNewText")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={busy}
+            onClick={() => {
+              onSave(customerId, { dismissPendingSummary: true });
+            }}
+            data-testid={`button-keep-my-summary-${customerId}`}
+          >
+            {t("snow.review.keepMine")}
+          </Button>
+        </div>
+      </div>
+    )}
+    {weather?.weatherUpdatedAfterEdit && !weather?.pendingSummaryText && <p className="text-xs text-amber-800">
       {t("snow.weather.updated")}{" "}
       <button className="underline" disabled={busy} onClick={() => {
         setDirty(false); onSave(customerId, { resetToGenerated: true });

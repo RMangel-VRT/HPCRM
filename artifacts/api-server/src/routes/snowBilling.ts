@@ -7,6 +7,9 @@ import {
   snowPhotoPatchInput,
   snowPhotoRegisterInput,
   snowPhotoUploadUrlInput,
+  snowReviewIcePatchInput,
+  snowReviewWorkCreateInput,
+  snowReviewWorkPatchInput,
   snowStormWeatherPatchInput,
 } from "@workspace/db";
 import type { UserWithContext } from "../auth";
@@ -29,9 +32,12 @@ import {
 } from "../services/snowStormPhotos";
 import {
   addStormBillingLine,
+  addStormReviewWork,
   createStormInvoices,
   deleteStormBillingLine,
   patchStormBillingLine,
+  patchStormReviewIce,
+  patchStormReviewWork,
   readSnowBillingSettings,
   readStormBillingReview,
   readStormSendList,
@@ -155,6 +161,24 @@ export function registerSnowBillingRoutes(app: Express, photoDeps?: SnowStormPho
   app.patch("/api/snow-events/:id/weather/:customerId", snowBillingGate, snowAction(async (req, res, companyId) => {
     res.json(await patchStormWeatherSummary(companyId, String(req.params.id), String(req.params.customerId),
       snowStormWeatherPatchInput.parse(req.body), (req.user as UserWithContext).id));
+  }));
+
+  app.patch("/api/snow-events/:id/billing/work/:stopWorkId", snowBillingGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    const input = snowReviewWorkPatchInput.parse(req.body);
+    res.json(await patchStormReviewWork(companyId, String(req.params.id), userId, String(req.params.stopWorkId), input));
+  }));
+
+  app.patch("/api/snow-events/:id/billing/ice/:stopId", snowBillingGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    const input = snowReviewIcePatchInput.parse(req.body);
+    res.json(await patchStormReviewIce(companyId, String(req.params.id), userId, String(req.params.stopId), input));
+  }));
+
+  app.post("/api/snow-events/:id/billing/work", snowBillingGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    const input = snowReviewWorkCreateInput.parse(req.body);
+    res.status(201).json(await addStormReviewWork(companyId, String(req.params.id), userId, input));
   }));
 
   app.post("/api/snow-events/:id/billing/lines", snowBillingGate, snowAction(async (req, res, companyId) => {

@@ -2361,6 +2361,7 @@ export const snowStormWeather = pgTable("snow_storm_weather", {
   generatedSummaryText: text("generated_summary_text"),
   summaryEdited: boolean("summary_edited").notNull().default(false),
   weatherUpdatedAfterEdit: boolean("weather_updated_after_edit").notNull().default(false),
+  pendingSummaryText: text("pending_summary_text"),
   errorCode: text("error_code"),
   errorMessage: text("error_message"),
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull().defaultNow(),
