@@ -910,3 +910,59 @@ mtime_ms = 1796101380412
 storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/c56dd3a4-affd-4310-b97b-8b4958144c13/dedee205-94fd-403d-8864-37aabec4ed95"
 storage_version_token = "1796102055200787"
 content_type = "image/png"
+
+[[outputs]]
+id = "KCqjPUK9unKpkoC7hNEE0"
+uri = "file://generated-artifacts/ic19/before-draft.png"
+type = "image"
+title = "Draft Invoice PDF — Before (IC19)"
+description = "Draft invoice PDF before IC19 showing 'Subtotal before tax', 'Sales tax calculated by QuickBooks', and the Sales tax row."
+logical_id = "08cad7fe-ecee-4b95-810d-a3cdb60323ae"
+content_hash = "sha256:94791673a24d84e5ea4a95aa0c7a1fb4702e20f8524066c65bbf0be5a00aba74"
+size = 333357
+mtime_ms = 1797461146020
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/08cad7fe-ecee-4b95-810d-a3cdb60323ae/3a2b6d18-8a52-4f83-94e9-63e37938106c"
+storage_version_token = "1797462234189492"
+content_type = "image/png"
+
+[[outputs]]
+id = "xQ-F9i7LRk6hDMVNLiNi-"
+uri = "file://generated-artifacts/ic19/after-draft.png"
+type = "image"
+title = "Draft Invoice PDF — After (IC19)"
+description = "Draft invoice PDF after IC19 showing 'Total' with no sales tax row or QuickBooks wording."
+logical_id = "a33f1285-c29d-4f2d-803d-011e7c66292b"
+content_hash = "sha256:1c39a42ea00ca74004ed8a4666dfa242cf66716efd6ff02548c080cc00d020a0"
+size = 316749
+mtime_ms = 1797461214680
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/a33f1285-c29d-4f2d-803d-011e7c66292b/e2495ce7-a009-40f5-8c83-de9eaed3def1"
+storage_version_token = "1797462235069917"
+content_type = "image/png"
+
+[[outputs]]
+id = "FA1bL0L95_EhqxcUsijD6"
+uri = "file://generated-artifacts/ic19/before-issued.png"
+type = "image"
+title = "Issued Invoice PDF — Before (IC19)"
+description = "Issued invoice PDF before IC19 showing the Sales tax row."
+logical_id = "4e0a4556-419c-48a3-ad7c-9b62f4185473"
+content_hash = "sha256:5b3e89fb3a628ef0adf07fe8fb09a06828dac5e457110fccfc385842bbce6d13"
+size = 307764
+mtime_ms = 1797461146548
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/4e0a4556-419c-48a3-ad7c-9b62f4185473/b20a0f15-306d-4cb7-9351-69caec6bc952"
+storage_version_token = "1797462235547125"
+content_type = "image/png"
+
+[[outputs]]
+id = "lqvSlTBH6nRwy7XCPRVWs"
+uri = "file://generated-artifacts/ic19/after-issued.png"
+type = "image"
+title = "Issued Invoice PDF — After (IC19)"
+description = "Issued invoice PDF after IC19 showing Subtotal and Amount due with no sales tax row."
+logical_id = "de98f291-86d9-4c74-bfa3-075e5688c791"
+content_hash = "sha256:ab5c23f96ea3e7482d88d8b9422f40d905f1e2a651768fbbbb355e59640abb96"
+size = 302479
+mtime_ms = 1797461215188
+storage_uri = "gcs://replit-rams-assets-worf/rams/assets/repl:42a1e20a-39e5-4a72-97de-bf1e832737c2/de98f291-86d9-4c74-bfa3-075e5688c791/d7ef489e-0ecf-4343-9717-2eacc5c61924"
+storage_version_token = "1797462235991642"
+content_type = "image/png"

@@ -128,7 +128,7 @@ describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreS
     expect(issued).toMatchObject({ status: "issued", qboState: "reconciled", taxCents: 75, totalCents: draft.preTaxTotalCents + 75,
       dueDate: "2026-12-25", termsLabel: "Net 30", issuedById: null });
     expect(issued.issuedAt).not.toBeNull(); expect(issued.billToSnapshot).not.toBeNull(); expect(issued.workLocationSnapshot).not.toBeNull();
-    expect(issued.pdfObjectKey).toContain(`/PR-${draft.invoiceSeq}/r0.pdf`);
+    expect(issued.pdfObjectKey).toContain(`/PR-${draft.invoiceSeq}/r0.v2.pdf`);
     expect(posts).toBe(1); expect(fx.render).toHaveBeenCalledTimes(1);
     await push(draft.id); await ensureIssuedInvoicePdf(companyId, draft.id);
     expect(fx.render).toHaveBeenCalledTimes(1); expect(posts).toBe(1);

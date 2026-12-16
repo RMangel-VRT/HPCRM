@@ -18,7 +18,7 @@ import { pushInvoice, voidInvoice } from "../services/invoiceQbo";
 import { updateQboInvoice, acknowledgeInvoiceDrift } from "../services/invoiceQbo";
 import { paymentPullStatus, pullPayments, requestPaymentRefresh } from "../services/invoicePayments";
 import { acknowledgeInvoiceDriftSchema, refreshInvoicePaymentsSchema } from "@workspace/db/invoice-contracts";
-import { ensureIssuedInvoicePdf, readIssuedInvoicePdf } from "../services/invoiceIssuedPdf";
+import { countOutdatedIssuedInvoicePdfs, ensureIssuedInvoicePdf, readIssuedInvoicePdf, rebuildIssuedInvoicePdfs } from "../services/invoiceIssuedPdf";
 import { emailInvoice, markInvoiceSent, previewInvoiceEmail, testInvoiceEmail } from "../services/invoiceEmail";
 import { monthlySendList } from "../services/invoiceMonthlySendList";
 import { previewEstimateRates } from "../services/estimateRates";
@@ -88,6 +88,22 @@ export function registerInvoiceRoutes(app: Express) {
   router.use(invoiceAccess);
   router.get("/feature", handle(async (req, res) => {
     res.json({ enabled: await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId) });
+  }));
+  const rebuildIssuedPdfsBody = z.object({
+    limit: z.number().int().min(1).max(25).optional(),
+  }).strict();
+  router.get("/admin/rebuild-issued-pdfs/status", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (accessRole(u.activeRole) !== "admin") throw new InvoiceError(403, "ADMIN_REQUIRED");
+    if (!await isInvoiceCenterEnabled(u.activeCompanyId)) throw new InvoiceError(404, "FEATURE_DISABLED");
+    res.json({ remaining: await countOutdatedIssuedInvoicePdfs(u.activeCompanyId) });
+  }));
+  router.post("/admin/rebuild-issued-pdfs", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (accessRole(u.activeRole) !== "admin") throw new InvoiceError(403, "ADMIN_REQUIRED");
+    if (!await isInvoiceCenterEnabled(u.activeCompanyId)) throw new InvoiceError(404, "FEATURE_DISABLED");
+    const body = rebuildIssuedPdfsBody.parse(req.body ?? {});
+    res.json(await rebuildIssuedInvoicePdfs(u.activeCompanyId, { limit: body.limit }));
   }));
   router.use(handle(async (req, res, next) => {
     if (!await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId)) {

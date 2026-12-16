@@ -388,9 +388,9 @@ describe("PB3 progress billing invoice PDF model", () => {
 describe("PB3 progress billing invoice PDF template", () => {
   it("keeps a one-shot (non-progress) invoice byte-identical to its predecessor golden", () => {
     expect(createHash("sha256").update(invoiceDocumentHtml(invoiceFixture(13, false))).digest("hex"))
-      .toBe("0b6c731051efaac1578a31fe5930a469b399818765dc3e143aa451cbf113a687");
+      .toBe("52eb2c80e00b8362e5f03a0cc8a4a46a5db1defc83074ccc7ff34b11a5f3dd8b");
     expect(createHash("sha256").update(invoiceDocumentHtml(invoiceFixture(13, true))).digest("hex"))
-      .toBe("8478adffd66c27ed218d8cf3d10a98ebf6d208b6f4e3940137604e0f1a50dc6a");
+      .toBe("c3aeaa28f3c6dcabd307d49592aef801ea070b27401568a56672b8d819e7f45a");
   });
 
   it("renders progress box below memo + IC18 photo and above lines, with stage title, discount wording, and stage footnotes", () => {

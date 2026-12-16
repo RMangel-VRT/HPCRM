@@ -37,7 +37,8 @@ describe.skipIf(unavailable)("real offline Chromium and two-pass pagination (req
     }
     const final = texts.at(-1)!;
     if (invoice) {
-      expect(final).toContain("How to pay"); expect(final).toContain("Calculated by QuickBooks"); expect(final).toContain("Subtotal before tax");
+      expect(final).toContain("How to pay"); expect(final).toContain("Total");
+      expect(final).not.toContain("Sales tax"); expect(final).not.toContain("QuickBooks"); expect(final).not.toContain("Subtotal before tax");
       expect(texts.join("")).not.toContain("Amount due"); expect(texts.join("")).toContain("DRAFT — not yet issued");
     } else {
       for (const label of ["Terms", "Plant warranty", "Acceptance", "Signature", "Printed name", "Title or board position"]) expect(final).toContain(label);

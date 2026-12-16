@@ -41,7 +41,7 @@ export function invoiceFixture(count = 13, issued = false) {
   const subtotal = (count - (issued || count === 0 ? 0 : 1)) * 25000;
   const detail = { number: "MA-1001", revision: 1, status: issued ? "issued" : "draft", txnDate: null, dueDate: issued ? "2026-12-02" : null, termsLabel: "Net 30", poNumber: "PO-2026-42",
     title: "Entrance & mailbox landscape improvements", memo: "Thank you for choosing High Plains.", subtotalCents: subtotal,
-    taxCents: issued ? Math.round(subtotal * .08) : null, totalCents: issued ? subtotal + Math.round(subtotal * .08) : null, balanceCents: issued ? subtotal + Math.round(subtotal * .08) : null,
+    taxCents: issued ? 0 : null, totalCents: issued ? subtotal : null, balanceCents: issued ? subtotal : null,
     lines: Array.from({ length: count }, (_, i) => ({ category: i < 6 ? "plants" : "landscape_labor",
       description: i < 6 ? `Blue Spruce ${i + 1} — 5 gallon` : `Landscape installation ${i - 5}`, quantity: "2.00", unit: "ea",
       rateCents: !issued && i === count - 1 ? null : 12500, amountCents: !issued && i === count - 1 ? null : 25000 })) } as InvoiceDetailDto;

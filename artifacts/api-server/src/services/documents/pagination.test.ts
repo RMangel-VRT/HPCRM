@@ -73,13 +73,16 @@ describe.skipIf(unavailable)("IC4.1 actual printed pagination and clearance", ()
     checkOrphan(pages, 13, true);
     if (issued) {
       expect(pages).toHaveLength(1);
-      expect(pages[0]).toContain("$3,510.00");
-      expect(pages[0]).toContain("$260.00");
+      expect(pages[0]).toContain("$3,250.00");
+      expect(pages[0]).not.toContain("Sales tax");
+      expect(pages[0]).not.toContain("QuickBooks");
       expect(pages[0]).not.toContain("DRAFT");
       expect(pages[0]).not.toMatch(/\s—\s+(?:ea|125\.00|250\.00)/);
     } else {
       expect(pages.join("")).toContain("DRAFT — not yet issued");
-      expect(pages.join("")).toContain("Calculated by QuickBooks");
+      expect(pages.join("")).toContain("Total");
+      expect(pages.join("")).not.toContain("Sales tax");
+      expect(pages.join("")).not.toContain("QuickBooks");
       expect(pages.join("")).not.toContain("Amount due");
     }
   }, 30_000);

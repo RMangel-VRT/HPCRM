@@ -10,6 +10,7 @@ import BillingView from "@/components/BillingView";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InvoicingLayout, type InvoicingRailKey } from "@/components/invoices/InvoicingRail";
+import { RebuildIssuedPdfsCard } from "@/components/invoices/RebuildIssuedPdfsCard";
 import { InvoiceEmpty, InvoiceTable, InvoiceTableSkeleton } from "@/components/invoices/InvoiceTable";
 import { NewInvoiceDialog } from "@/components/invoices/NewInvoiceDialog";
 import { MonthlyRunReminder } from "@/pages/MonthlyContractBilling";
@@ -216,9 +217,17 @@ export function InvoicingHub({ view }: { view: HubView }) {
     return <Legacy view={view} />;
   }
   const key: InvoicingRailKey = view;
+  const isAdmin = (user.activeRole ?? user.role) === "admin";
   return (
     <InvoicingLayout key={`${companyId}:${userId}`} activeKey={key} companyId={companyId} userId={userId}>
-      {view === "quickbooks_review" ? <QboCustomerReview /> : <HubContent view={view} companyId={companyId} userId={userId} />}
+      {view === "quickbooks_review" ? (
+        <div className="space-y-6">
+          {isAdmin && <RebuildIssuedPdfsCard companyId={companyId} userId={userId} />}
+          <QboCustomerReview />
+        </div>
+      ) : (
+        <HubContent view={view} companyId={companyId} userId={userId} />
+      )}
     </InvoicingLayout>
   );
 }

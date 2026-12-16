@@ -36,7 +36,7 @@ export function invoiceDocumentHtml(m: InvoiceDocumentModel, attachments = true)
   const header = firstHeader({ title: "Invoice", number: `No. ${m.number}${m.revision > 0 ? ` · Rev ${m.revision}` : ""}`,
      dateLine: `${displayDate(m.documentDate)}${m.termsLabel ? ` · ${m.termsLabel}` : ""}`, draft: m.draft, settings: m.companyDocument });
   const columns = `<div class="columns"><div><div class="label">Bill to</div><strong>${e(m.customerName)}</strong><div class="secondary">${multiline(m.customerAddress)}</div></div><div><div class="label">Work location</div>${m.workLocation ? multiline(m.workLocation) : "—"}${m.poNumber ? `<div class="label" style="margin-top:12px">PO number</div>${e(m.poNumber)}` : ""}</div>
-     ${keyFigureBox(m.draft ? "Subtotal before tax" : "Amount due", m.draft ? preTax : m.balanceCents ?? m.totalCents ?? preTax, m.draft ? "Sales tax calculated by QuickBooks" : m.dueDate ? `Due ${displayDate(m.dueDate)}` : "")}</div>`;
+     ${keyFigureBox(m.draft ? "Total" : "Amount due", m.draft ? preTax : m.balanceCents ?? m.totalCents ?? preTax, m.draft ? "" : m.dueDate ? `Due ${displayDate(m.dueDate)}` : "")}</div>`;
   const rows = m.groups.map(group => `<tbody>${group.lines.map((line, i) => {
     const unpriced = line.quantity === null || line.rateCents === null || line.amountCents === null;
     const secondary = [line.detail, line.progress].filter(Boolean).join("\n");
@@ -51,7 +51,7 @@ export function invoiceDocumentHtml(m: InvoiceDocumentModel, attachments = true)
       }</div>`
     : "";
   const final = `<div class="final keep" data-totals><div class="final-grid"><div>${payment || m.companyDocument.remitTo ? `<h2>How to pay</h2>${payment ? `<div class="boilerplate">${multiline(payment)}</div>` : ""}` : ""}</div>
-     <div><div class="pair"><span>Subtotal</span><span>${money(m.subtotalCents, true)}</span></div>${discountRows}${surchargeRow}<div class="pair secondary"><span>Sales tax</span><span>${m.draft ? "Calculated by QuickBooks" : m.taxCents === null ? "—" : money(m.taxCents, true)}</span></div><div class="pair total"><span>${m.draft ? "Subtotal before tax" : "Amount due"}</span><span>${money(m.draft ? preTax : m.balanceCents ?? m.totalCents ?? preTax, true)}</span></div></div></div>${m.companyDocument.remitTo ? `<div class="remit">Mail to: ${e(m.companyDocument.remitTo.split(/\r?\n/).map(s => s.trim()).filter(Boolean).join(", "))}</div>` : ""}${progressFootnote}<div class="mountain-space"></div></div>`;
+     <div><div class="pair"><span>Subtotal</span><span>${money(m.subtotalCents, true)}</span></div>${discountRows}${surchargeRow}<div class="pair total"><span>${m.draft ? "Total" : "Amount due"}</span><span>${money(m.draft ? preTax : m.balanceCents ?? m.totalCents ?? preTax, true)}</span></div></div></div>${m.companyDocument.remitTo ? `<div class="remit">Mail to: ${e(m.companyDocument.remitTo.split(/\r?\n/).map(s => s.trim()).filter(Boolean).join(", "))}</div>` : ""}${progressFootnote}<div class="mountain-space"></div></div>`;
 
   const memoPhotoUri = safeExhibitImage(m.memoPhoto?.dataUri);
   const pagePhotos = m.pagePhotos ?? [];

@@ -37,7 +37,7 @@ describe("issued invoice M-family layout", () => {
       expect(result.html).toContain("Staff &lt;note&gt;");
       expect(result.html).toContain("Test &lt;Property&gt;");
       expect(result.text).toContain("$2,000.00"); expect(result.text).toContain("$1,234.56");
-      expect(result.text).toContain("Sales tax"); expect(result.text).toContain("$100.00");
+      expect(result.text).not.toContain("Sales tax"); expect(result.html).not.toContain("Sales tax");
       expect(result.text).toContain("PO-20"); expect(result.text).toContain("Amount due");
       expect(result.text).toContain("Please remit by check payable to High Plains");
       expect(result.text).not.toMatch(/\bACH\b|routing number|pay online|It covers|undefined|null|\{[a-zA-Z]+\}/i);

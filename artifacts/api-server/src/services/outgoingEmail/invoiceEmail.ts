@@ -63,7 +63,6 @@ export async function buildInvoiceEmail({ invoice: i, company, attachment, compl
     ...((i.fuelSurchargeCents ?? 0) > 0 ? [{ label: invoiceSurchargeLabel({
       fuelSurchargeKind: i.fuelSurchargeKind ?? null, fuelSurchargeValue: i.fuelSurchargeValue ?? null,
       fuelSurchargeLabel: i.fuelSurchargeLabel ?? null }), value: `+${money(i.fuelSurchargeCents!)}` }] : []),
-    { label: "Sales tax", value: money(i.taxCents) },
   ], total: { label: "Amount due", value: values.amountDue } });
   if (company.paymentInstructions) blocks.push({ kind: "info", tone: "lime", title: "How to pay",
     text: company.paymentInstructions.replaceAll("{company name}", () => company.name) });
