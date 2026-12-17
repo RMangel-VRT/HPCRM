@@ -1,5 +1,5 @@
 import { invoiceChip, type TicketLinkSummary } from "@shared/ticketLinks";
-import { STATUS_STATE_VAR, typeHueVar } from "@shared/ticketVisuals";
+import { STATUS_STATE_VAR, typeHueVarFor } from "@shared/ticketVisuals";
 
 /** Display-only: safe inside a card's existing navigation link. */
 export function InvoiceLinkChip({ summary }: { summary?: TicketLinkSummary }) {
@@ -24,9 +24,10 @@ export function InvoiceLinkChip({ summary }: { summary?: TicketLinkSummary }) {
 export function InvoiceParentLine({ summary, typeKey }: { summary?: TicketLinkSummary; typeKey?: string | null }) {
   const parent = summary?.parent;
   if (typeKey !== "invoice" || !parent) return null;
+  // The link summary carries no parent status; an invoice's parent is never a new request.
   return (
     <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" data-testid="invoice-parent-line">
-      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: typeHueVar({ name: parent.displayTypeName ?? parent.typeName, typeKey: parent.displayTypeKey ?? parent.typeKey }) }} />
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: typeHueVarFor({ name: parent.displayTypeName ?? parent.typeName, typeKey: parent.displayTypeKey ?? parent.typeKey }, null) }} />
       <span className="truncate">For: {parent.title}</span>
     </div>
   );

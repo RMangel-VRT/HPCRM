@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { TicketTypeBadge } from "@/components/TicketIdentity";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { typeHueVar } from "@shared/ticketVisuals";
+import { typeHueVarFor } from "@shared/ticketVisuals";
 import { fmtDay, fmtHours, isOpenVisit, serviceLabel, statusLabel, type EnrichedVisit, type QueueItem } from "@/lib/scheduling";
 import { daysLate, scheduleByUrgency } from "@/lib/schedulingBoard";
 
@@ -49,7 +49,8 @@ export function QueueCardBody({
   const { t } = useTranslation();
   const tr = (k: string, d: string) => t(k, d) as string;
   const display = queueDisplayType(item);
-  const hue = typeHueVar(display);
+  // Queue items carry no status: they are always past New, so this is the type hue.
+  const hue = typeHueVarFor(display, null);
   const urg = scheduleByUrgency(item.scheduleBy, today);
   const late = daysLate(item.scheduleBy, today);
   const interactive = mode === "normal";
@@ -125,7 +126,7 @@ export function VisitCardBody({ visit, stopNo, menu, handle }: { visit: Enriched
   const { t } = useTranslation();
   const tr = (k: string, d: string) => t(k, d) as string;
   const display = visitDisplayType(visit);
-  const hue = typeHueVar(display);
+  const hue = typeHueVarFor(display, visit.ticket?.statusKey);
   const open = isOpenVisit(visit);
   const isTicket = visit.sourceType === "ticket" && !!visit.ticketId;
   const prop = visit.customer?.name ?? (isTicket ? null : visit.sourceType.replace("_", " "));

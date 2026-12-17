@@ -128,12 +128,25 @@
   --destructive-border: hsl(var(--destructive));
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 
-  /* ── Ticket type hues — type identity is separate from workflow status ── */
-  --tt-estimate: #6536b4;
-  --tt-project:  #005caa;
-  --tt-rfp:      #ad2169;
-  --tt-extra:    #a65a00;
-  --tt-invoice:  #15803d;
+  /* ── Project Center stage colours (PC0) — one colour per step of a job ── */
+  --stage-requests:  #ad2169;
+  --stage-estimates: #a65a00;
+  --stage-work:      #005caa;
+  --stage-billing:   #15803d;
+  --stage-closed:    #5b6470;
+  /* Neutral tool headings (catalog, settings) and the single owner of draft-money amber. */
+  --tool-catalog:    #6f6556;
+  --tool-settings:   #4b5563;
+  --money-draft:     #a8790d;
+  --money-draft-2:   #d9b35a;
+
+  /* ── Ticket type hues — a ticket's colour is the colour of the step it is at ── */
+  --tt-request:  var(--stage-requests);
+  --tt-estimate: var(--stage-estimates);
+  --tt-project:  var(--stage-work);
+  --tt-rfp:      #6536b4;
+  --tt-extra:    #0f766e;
+  --tt-invoice:  var(--stage-billing);
   --tt-todo:     #5b6470;
   --tt-fallback: #5b6470;
 
@@ -276,12 +289,25 @@
   --destructive-border: hsl(var(--destructive));
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
 
-  /* Same type families re-stepped for the dark surface. */
-  --tt-estimate: #b49aff;
-  --tt-project:  #65b2ff;
-  --tt-rfp:      #f47eb7;
-  --tt-extra:    #ffa757;
-  --tt-invoice:  #65d894;
+  /* Stage, tool and draft colours re-stepped for the dark surface. */
+  --stage-requests:  #f47eb7;
+  --stage-estimates: #ffa757;
+  --stage-work:      #65b2ff;
+  --stage-billing:   #65d894;
+  --stage-closed:    #afbac7;
+  --tool-catalog:    #c9bfae;
+  --tool-settings:   #aab3bf;
+  --money-draft:     #e2b84f;
+  --money-draft-2:   #8a6a1c;
+
+  /* Same type families re-stepped for the dark surface. Re-declared here so the
+     var() references resolve against the dark stage values. */
+  --tt-request:  var(--stage-requests);
+  --tt-estimate: var(--stage-estimates);
+  --tt-project:  var(--stage-work);
+  --tt-rfp:      #b49aff;
+  --tt-extra:    #5eead4;
+  --tt-invoice:  var(--stage-billing);
   --tt-todo:     #afbac7;
   --tt-fallback: #afbac7;
 
@@ -593,11 +619,6 @@
 
 :root { --est-warn: 43 95% 27%; --est-warn-bg: 43 90% 90%; --est-danger: 0 72% 40%; }
 .dark { --est-warn: 45 85% 60%; --est-warn-bg: 45 60% 20%; --est-danger: 0 80% 70%; }
-
-/* Won's read-only handoff uses teal through the same Project token for badge and
-   rail. Scope it here rather than recoloring Projects on other work surfaces. */
-.opportunity-won { --tt-project: #0f766e; }
-.dark .opportunity-won { --tt-project: #5eead4; }
 
 /* R2 route service colors. Distinct from ticket-type hues (--tt-*) and crew colors. */
 :root { --svc-mowing: #2f7a5f; --svc-pet: #8a6a10; --svc-winter: #4a5aa8; --svc-irrigation: #0b7d90; }

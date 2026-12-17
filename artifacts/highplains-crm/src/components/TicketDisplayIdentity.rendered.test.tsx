@@ -7,10 +7,10 @@ import { resolveDisplayTicketType } from "@shared/ticketVisuals";
 import { InvoiceParentLine } from "./TicketLinkDisplay";
 
 const approved = ["ready_to_schedule", "scheduled", "work_completed", "ready_for_billing", "invoicing"];
-const early = ["new", "estimating", "proposal_draft", "proposal_sent", "decision_received", "closed_lost", "custom", null, undefined];
+const early = ["estimating", "proposal_draft", "proposal_sent", "decision_received", "closed_lost", "custom", null, undefined];
 
 describe("display-only card identity", () => {
-  it.each(approved)("renders a matching teal badge and rail at %s without altering the raw type", statusKey => {
+  it.each(approved)("renders a matching Work-blue badge and rail at %s without altering the raw type", statusKey => {
     const ticket = {
       id: "estimate", title: "Example work", ticketTypeId: "raw-estimate", currentStatusId: "stage",
       ticketType: { id: "raw-estimate", name: "Renamed Estimate", typeKey: "estimate_request", color: null },
@@ -37,6 +37,21 @@ describe("display-only card identity", () => {
     </TooltipProvider></Router>);
     expect(html).toContain(">Renamed estimate</span>");
     expect(html).toContain("background-color:var(--tt-estimate)");
+    expect(html).not.toContain("--tt-project");
+  });
+  it("shows a new estimate request in the Requests hue while keeping its estimate identity", () => {
+    const raw = { name: "Renamed estimate", typeKey: "estimate_request" };
+    expect(resolveDisplayTicketType(raw, "new")).toBe(raw);
+    const html = renderToStaticMarkup(<Router ssrPath="/"><TooltipProvider>
+      <TicketCard ticket={{ id: "request", title: "Work",
+        ticketType: { ...raw, id: "estimate", color: null },
+        currentStatus: { id: "status", name: "New", statusKey: "new", color: null },
+      }} formatDueDate={() => null} />
+    </TooltipProvider></Router>);
+    expect(html).toContain(">Renamed estimate</span>");
+    expect(html).toContain("background-color:var(--tt-request)");
+    expect(html).toContain("background:var(--tt-request)");
+    expect(html).not.toContain("--tt-estimate");
     expect(html).not.toContain("--tt-project");
   });
   it.each(["rfp_request", "project", "custom", null, undefined])("does not relabel non-estimates (%s)", typeKey => {

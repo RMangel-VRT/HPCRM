@@ -174,7 +174,7 @@ export function ProjectsInProgressContent({
                             <i
                               style={{
                                 width: `${draftW}%`,
-                                background: "repeating-linear-gradient(45deg, #a8790d 0 3px, #d9b35a 3px 6px)",
+                                background: "repeating-linear-gradient(45deg, var(--money-draft) 0 3px, var(--money-draft-2) 3px 6px)",
                               }}
                               className="block h-full"
                             />

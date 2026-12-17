@@ -124,7 +124,7 @@ export function ProjectBillingInvoiceBox({
               <i
                 style={{
                   width: `${draftWidth}%`,
-                  background: "repeating-linear-gradient(45deg, #a8790d 0 4px, #d9b35a 4px 8px)",
+                  background: "repeating-linear-gradient(45deg, var(--money-draft) 0 4px, var(--money-draft-2) 4px 8px)",
                 }}
                 className="block h-full"
               />

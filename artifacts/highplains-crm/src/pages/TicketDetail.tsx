@@ -106,7 +106,7 @@ import { MapContainer, TileLayer, Marker } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import LayerMapViewer from "@/components/LayerMapViewer";
-import { typeHueVar, deriveStatusState, STATUS_STATE_VAR, STATUS_STATE_LABEL, findSeededTicketType, isSeededTicketType, isSeededStatus, findSeededStatus, taskWorkflowStatuses } from "@shared/ticketVisuals";
+import { typeHueVarFor, deriveStatusState, STATUS_STATE_VAR, STATUS_STATE_LABEL, findSeededTicketType, isSeededTicketType, isSeededStatus, findSeededStatus, taskWorkflowStatuses } from "@shared/ticketVisuals";
 import { ticketHue, TaskBillingBadge } from "@/components/TicketIdentity";
 import { resolveDisplayTicketType } from "@shared/ticketVisuals";
 import { TicketVisitsCard } from "@/components/scheduling/TicketVisitsCard";
@@ -1056,7 +1056,7 @@ export default function TicketDetail() {
   const sortedCurrentIndex = sortedStatuses.findIndex(s => s.id === ticket.currentStatusId);
 
   const displayType = resolveDisplayTicketType(ticketType, currentStatus?.statusKey)!;
-  const hue = typeHueVar(displayType);
+  const hue = typeHueVarFor(displayType, currentStatus?.statusKey);
   const typeIconKey = (Object.keys(TYPE_ICON) as Array<keyof typeof TYPE_ICON>)
     .find(key => isSeededTicketType(displayType, key));
   const TypeIcon = typeIconKey ? TYPE_ICON[typeIconKey] : ClipboardList;
@@ -2171,7 +2171,7 @@ export default function TicketDetail() {
                         <div className="flex items-center gap-2 min-w-0">
                           <div 
                             className={`w-2 h-2 rounded-full shrink-0 ${isChild ? "ring-2 ring-primary/30" : ""}`}
-                            style={{ backgroundColor: ticketHue(linkedDisplayType) }}
+                            style={{ backgroundColor: ticketHue(linkedDisplayType, linked.currentStatus?.statusKey) }}
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-1">

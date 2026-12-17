@@ -1018,7 +1018,7 @@ function MyKanbanCard({ ticket, usersMap, allStatuses, schedulingStatusSet, onNa
   const needsScheduling = isNeedsSchedulingStatus(schedulingStatusSet, ticket.currentStatusId);
   const currentStatus = allStatuses.find(s => s.id === ticket.currentStatusId);
   const displayType = resolveDisplayTicketType(ticket.ticketType, currentStatus?.statusKey);
-  const hue = ticketHue(displayType);
+  const hue = ticketHue(displayType, currentStatus?.statusKey);
 
   return (
     <Link href={`/dashboard/tickets/${ticket.id}`} onClick={() => onNavigate?.()}>
@@ -1050,6 +1050,7 @@ function MyKanbanCard({ ticket, usersMap, allStatuses, schedulingStatusSet, onNa
               <div className="flex items-center gap-2 flex-wrap mt-2 mb-1.5">
                 <TicketTypeBadge
                   type={displayType}
+                  statusKey={currentStatus?.statusKey}
                   billingBehavior={ticket.billingBehavior}
                   testId={`kanban-my-tickettype-${ticket.id}`}
                 />

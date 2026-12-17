@@ -13,7 +13,7 @@ import {
   STATUS_STATE_LABEL,
   STATUS_STATE_VAR,
   type TicketTypeKey,
-  typeHueVar,
+  typeHueVarFor,
 } from "@shared/ticketVisuals";
 import { useTranslation } from "react-i18next";
 
@@ -38,24 +38,27 @@ export interface TicketStatusLike {
   isFinal?: "true" | "false" | null;
 }
 
-/** Resolve a ticket type's hue, including a distinct hue for invoices. */
-export function ticketHue(type: TicketTypeLike | null | undefined): string {
-  return typeHueVar(type);
+/** Resolve a ticket type's hue; with a status key, a new Estimate Request takes the request hue. */
+export function ticketHue(type: TicketTypeLike | null | undefined, statusKey?: string | null): string {
+  return typeHueVarFor(type, statusKey);
 }
 
 export function TicketTypeBadge({
   type,
   hueType,
+  statusKey,
   testId,
   billingBehavior,
 }: {
   type: TicketTypeLike | null | undefined;
   hueType?: TicketTypeLike | null;
+  /** Current status key, so a new Estimate Request shows the request hue. */
+  statusKey?: string | null;
   testId?: string;
   billingBehavior?: string | null;
 }) {
   if (!type) return null;
-  const hue = typeHueVar(hueType ?? type);
+  const hue = typeHueVarFor(hueType ?? type, statusKey);
   const iconKey = (Object.keys(TYPE_ICON) as TicketTypeKey[])
     .find((key) => isSeededTicketType(type, key));
   const Icon = iconKey ? TYPE_ICON[iconKey] : ClipboardList;

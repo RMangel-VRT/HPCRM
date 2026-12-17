@@ -375,6 +375,9 @@ describe("PB2 ProjectBillingPanel", () => {
     expect(screen.getByTestId("bar-seg-paid")).toBeTruthy();
     expect(screen.getByTestId("bar-seg-sent")).toBeTruthy();
     expect(screen.getByTestId("bar-seg-draft")).toBeTruthy();
+    // Draft amber has one owner: the --money-draft tokens, never a hard-coded hex.
+    expect(screen.getByTestId("bar-seg-draft").getAttribute("style")).toContain("var(--money-draft) 0 4px, var(--money-draft-2) 4px 8px");
+    expect(screen.getByTestId("tile-pb-draft").className).toContain("border-t-[color:var(--money-draft)]");
 
     // Invoice columns in order; draft column tinted
     const headers = screen.getAllByTestId(/^col-invoice-/);

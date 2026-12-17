@@ -753,7 +753,7 @@ describe("TicketDetail edit form with visits", () => {
   it.each(["ready_to_schedule", "scheduled", "work_completed", "ready_for_billing", "invoicing"].flatMap(
     statusKey => ["light", "dark"].map(theme => [statusKey, theme]),
   ))(
-    "renders the approved estimate header and linked identity as teal at %s in %s", async (statusKey, theme) => {
+    "renders the approved estimate header and linked identity in Work blue at %s in %s", async (statusKey, theme) => {
       document.documentElement.className = theme === "dark" ? "dark" : "";
       details = detailsFor(true);
       details.ticketType = { id: "tt", name: "Renamed estimate", typeKey: "estimate_request", color: null };

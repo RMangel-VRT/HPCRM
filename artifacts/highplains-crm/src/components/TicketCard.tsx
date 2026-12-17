@@ -90,7 +90,7 @@ export default function TicketCard({
     : null;
 
   const displayType = resolveDisplayTicketType(ticket.ticketType, ticket.currentStatus?.statusKey);
-  const hue = ticketHue(displayType);
+  const hue = ticketHue(displayType, ticket.currentStatus?.statusKey);
   workflowStatuses = taskWorkflowStatuses(workflowStatuses, ticket.ticketType, ticket.billingBehavior);
 
   const needsScheduling = isNeedsSchedulingStatus(schedulingStatusSet, ticket.currentStatusId);
@@ -148,6 +148,7 @@ export default function TicketCard({
             <div className="flex items-center gap-2 flex-wrap mt-2">
               <TicketTypeBadge
                 type={displayType}
+                statusKey={ticket.currentStatus?.statusKey}
                 billingBehavior={ticket.billingBehavior}
                 testId={`text-tickettype-${ticket.id}`}
               />

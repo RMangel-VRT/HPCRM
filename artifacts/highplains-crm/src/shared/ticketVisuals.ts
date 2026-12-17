@@ -118,7 +118,7 @@ const TYPE_HUE_VAR: Record<TicketTypeKey, string> = {
   estimate_request: "--tt-estimate",
   project:          "--tt-project",
   rfp_request:      "--tt-rfp",
-   task:             "--tt-extra",
+  task:             "--tt-extra",
   invoice:          "--tt-invoice",
   todo:             "--tt-todo",
 };
@@ -128,6 +128,20 @@ export function typeHueVar(type: TicketTypeIdentity | null | undefined): string 
     if (isSeededTicketType(type, key)) return `var(${TYPE_HUE_VAR[key]})`;
   }
   return "var(--tt-fallback)";
+}
+
+/**
+ * Stage-aware hue (Project Center PC0). A new Estimate Request is still in
+ * Requests, so it takes the request hue; once it is being priced it falls back to
+ * the Estimates hue, and approved requests already display as Project (Work).
+ * Pass the display type from resolveDisplayTicketType and the current status key.
+ */
+export function typeHueVarFor(
+  type: TicketTypeIdentity | null | undefined,
+  statusKey: string | null | undefined,
+): string {
+  return statusKey === "new" && isSeededTicketType(type, "estimate_request")
+    ? "var(--tt-request)" : typeHueVar(type);
 }
 
 export type TicketStatusState = "open" | "active" | "waiting" | "done" | "lost";

@@ -39,11 +39,11 @@ function OpportunityCard({ ticket, labels, readOnly }: { ticket: BoardTicket; la
       data-testid={`card-bid-${ticket.id}`}
       className={`block bg-card p-3 border-l-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${readOnly
         ? "border-b border-border" : "rounded-md border hover-elevate"}`}
-      style={{ borderLeftColor: ticketHue(type) }}>
+      style={{ borderLeftColor: ticketHue(type, ticket.statusKey) }}>
       <div className="text-sm font-semibold leading-snug" data-testid={`text-bid-title-${ticket.id}`}>{ticket.title}</div>
       <div className="mt-0.5 truncate text-[13px] text-muted-foreground">{ticket.customer?.name ?? ""}</div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <TicketTypeBadge type={type} />
+        <TicketTypeBadge type={type} statusKey={ticket.statusKey} />
         {!readOnly && !ticket.estimate && ticket.estimateNumber && <span className="text-xs font-medium tabular-nums">{ticket.estimateNumber}</span>}
       </div>
       {readOnly ? (
