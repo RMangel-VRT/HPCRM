@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { queryClient } from "@/lib/queryClient";
 import {
-  INVOICES_API,
   invoiceGet,
   invoiceKeys,
   invoiceSend,
@@ -12,13 +11,10 @@ import {
 import { invalidateInvoiceSources } from "@/lib/invoiceSources";
 import type {
   ProgressBillLineInput,
-  ProjectInProgressItemDto,
   ProjectLedgerDto,
   ProjectLedgerInvoiceDto,
   ProjectLedgerLineDto,
 } from "@shared/schema";
-
-export const PROJECTS_IN_PROGRESS_API = `${INVOICES_API}/projects-in-progress`;
 
 export const projectBillingKeys = {
   all: (companyId: string, userId: string) => ["project-billing", companyId, userId] as const,
@@ -26,8 +22,6 @@ export const projectBillingKeys = {
     ["project-billing", companyId, userId, "estimate", estimateId] as const,
   byTicket: (companyId: string, userId: string, ticketId: string) =>
     ["project-billing", companyId, userId, "ticket", ticketId] as const,
-  projectsInProgress: (companyId: string, userId: string, includeFinished: boolean) =>
-    ["project-billing", companyId, userId, "projects-in-progress", includeFinished ? "all" : "active"] as const,
 };
 
 export function useEstimateProjectLedger(
@@ -60,26 +54,6 @@ export function useTicketProjectLedger(
     enabled: enabled && !!companyId && !!userId && !!ticketId,
     retry: false,
     staleTime: 10_000,
-    refetchOnMount: true,
-  });
-}
-
-export function useProjectsInProgress(
-  companyId: string,
-  userId: string,
-  includeFinished: boolean,
-  enabled = true,
-) {
-  return useQuery<ProjectInProgressItemDto[]>({
-    queryKey: projectBillingKeys.projectsInProgress(companyId, userId, includeFinished),
-    queryFn: ({ signal }) =>
-      invoiceGet<ProjectInProgressItemDto[]>(
-        `${PROJECTS_IN_PROGRESS_API}${includeFinished ? "?includeFinished=true" : ""}`,
-        companyId,
-        signal,
-      ),
-    enabled: enabled && !!companyId && !!userId,
-    staleTime: 15_000,
     refetchOnMount: true,
   });
 }

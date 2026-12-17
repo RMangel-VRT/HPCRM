@@ -14,7 +14,7 @@ function subscribe(cb: () => void) {
   mq.addEventListener?.("change", cb);
   return () => mq.removeEventListener?.("change", cb);
 }
-function useIsNarrow() {
+export function useIsNarrow() {
   return useSyncExternalStore(
     subscribe,
     () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia(QUERY).matches : false),

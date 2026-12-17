@@ -85,6 +85,7 @@ export default {
           active: "hsl(var(--rail-active) / <alpha-value>)",
           "active-foreground": "hsl(var(--rail-active-foreground) / <alpha-value>)",
           "active-icon": "hsl(var(--rail-active-icon) / <alpha-value>)",
+          panel: "hsl(var(--rail-panel) / <alpha-value>)",
         },
         status: {
           online: "rgb(34 197 94)",

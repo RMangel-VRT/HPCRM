@@ -101,7 +101,7 @@ describe("SectionRouter", () => {
       const tile = screen.getByTestId(`tile-section-${k}`);
       expect(tile.tagName).toBe("A");
       expect(tile.querySelectorAll("a,button")).toHaveLength(0);
-      const navKey = k === "mine" ? "myTickets" : k === "invoicing" ? "billing" : k;
+      const navKey = k === "mine" ? "myTickets" : k === "invoicing" ? "billing" : k === "estimates" ? "projects" : k;
       const Icon = navigationIcon(navKey);
       const expectedIcon = document.createElement("div");
       expectedIcon.innerHTML = renderToStaticMarkup(<Icon />);
@@ -114,6 +114,9 @@ describe("SectionRouter", () => {
     expect(camp.getAttribute("aria-disabled")).toBe("true");
     expect(camp.querySelector("svg")?.classList.contains("lucide-megaphone")).toBe(true);
     expect(screen.getByTestId("slot-estimates-value").textContent).toBe("");
+    // PC2: the Estimates tile keeps its label and link while borrowing the Project Center nav identity.
+    expect(screen.getByTestId("tile-section-estimates").getAttribute("href")).toBe("/dashboard/estimates");
+    expect(screen.getByTestId("tile-section-estimates").textContent).toContain("nav.estimates");
     expect(fetchMock).toHaveBeenCalledWith("/api/dashboard/sections", { credentials: "include" });
   });
 

@@ -1,0 +1,122 @@
+/* PC2 flow menu. Every colour is a PC0 token passed in as --sc (step) or --gc (tool group).
+   Tints mix with transparent so they sit correctly on the rail in light and dark mode;
+   "white" on a solid colour is the page background token. */
+.flow-rail { --fr-paper: hsl(var(--background)); --fr-ink: hsl(var(--foreground)); }
+
+.flow-rail__all {
+  display: flex; align-items: center; justify-content: space-between; margin: 0 0 14px; padding: 8px 10px;
+  border: 1px solid hsl(var(--rail-border)); border-radius: 9px; background: var(--fr-paper);
+  font-size: 13.5px; font-weight: 700; color: hsl(var(--rail-active-foreground));
+}
+.flow-rail__all:hover { background: hsl(var(--rail-hover)); }
+.flow-rail__all[aria-current="page"] { background: hsl(var(--rail-active)); border-color: hsl(var(--rail-active-icon) / 0.35); }
+
+.flow-rail__label {
+  margin: 0 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase;
+  color: hsl(var(--rail-heading));
+}
+
+.flow-rail__steps { list-style: none; margin: 0; padding: 0; }
+.flow-rail__step { position: relative; padding-bottom: 8px; }
+.flow-rail__step::before {
+  content: ""; position: absolute; left: 19px; top: 26px; bottom: -2px; width: 2px;
+  background: color-mix(in srgb, var(--sc) 35%, transparent);
+}
+.flow-rail__step[data-last]::before { display: none; }
+
+.flow-rail__head {
+  display: flex; align-items: center; gap: 10px; padding: 5px 8px; border-radius: 8px;
+  font-size: 14px; font-weight: 700; color: var(--sc);
+}
+.flow-rail__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-rail__node {
+  position: relative; z-index: 1; display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--sc); background: var(--fr-paper);
+  color: var(--sc); font-size: 12px; font-weight: 700;
+}
+.flow-rail__step[data-current] .flow-rail__node {
+  background: var(--sc); color: var(--fr-paper);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sc) 20%, transparent);
+}
+.flow-rail__head:hover, .flow-rail__sub:hover { background: color-mix(in srgb, var(--sc) 9%, transparent); }
+.flow-rail__head[aria-current="page"], .flow-rail__sub[aria-current="page"] {
+  background: color-mix(in srgb, var(--sc) 15%, transparent);
+  color: color-mix(in srgb, var(--sc) 80%, var(--fr-ink));
+}
+
+.flow-rail__count {
+  margin-left: auto; min-width: 20px; padding: 0 7px; border-radius: 99px; text-align: center;
+  background: color-mix(in srgb, var(--sc) 15%, transparent); color: var(--sc);
+  font-size: 11px; font-weight: 800; line-height: 18px;
+}
+
+.flow-rail__subs { margin: 2px 0 2px 34px; }
+.flow-rail__sub {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 7px;
+  font-size: 12.5px; color: hsl(var(--rail-muted));
+}
+.flow-rail__sub[aria-current="page"] { font-weight: 600; }
+
+.flow-rail__shortcut {
+  display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--sc) 30%, transparent);
+  background: color-mix(in srgb, var(--sc) 6%, transparent); color: var(--sc);
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+.flow-rail__shortcut:hover { background: var(--sc); border-color: var(--sc); color: var(--fr-paper); }
+.flow-rail__shortcut-icon {
+  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 28px; height: 28px;
+  border-radius: 8px; background: var(--fr-paper); color: var(--sc);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sc) 20%, transparent);
+}
+.flow-rail__shortcut-text { display: flex; flex: 1; flex-direction: column; min-width: 0; line-height: 1.15; }
+.flow-rail__shortcut-text b { font-size: 13px; }
+.flow-rail__shortcut-text small { font-size: 11px; opacity: 0.75; }
+
+.flow-rail__tools {
+  margin-top: 22px; padding: 10px 6px 4px; border: 1px solid hsl(var(--rail-border)); border-radius: 10px;
+  background: hsl(var(--rail-panel));
+}
+.flow-rail__group { padding: 4px 0 8px; }
+.flow-rail__group + .flow-rail__group { margin-top: 8px; padding-top: 12px; border-top: 1px solid hsl(var(--rail-border)); }
+.flow-rail__group-heading {
+  display: flex; align-items: center; gap: 9px; margin: 2px 6px 6px; font-size: 15px; font-weight: 700;
+  letter-spacing: -0.01em; color: var(--gc);
+}
+.flow-rail__group-heading::before { content: ""; width: 9px; height: 9px; border-radius: 3px; background: var(--gc); }
+.flow-rail__group-list {
+  margin: 0 0 4px 10px; padding-left: 10px; list-style: none;
+  border-left: 2px solid color-mix(in srgb, var(--gc) 28%, transparent);
+}
+.flow-rail__tool {
+  position: relative; display: flex; align-items: center; margin: 1px 0; padding: 5px 8px; border-radius: 6px;
+  font-size: 13px; color: hsl(var(--rail-foreground));
+}
+.flow-rail__tool--indented { padding-left: 22px; font-size: 12.5px; color: hsl(var(--rail-muted)); }
+.flow-rail__tool--indented::before {
+  content: ""; position: absolute; left: 11px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%;
+  background: color-mix(in srgb, var(--gc) 45%, transparent);
+}
+.flow-rail__tool:hover { background: color-mix(in srgb, var(--gc) 10%, transparent); color: var(--gc); }
+.flow-rail__tool[aria-current="page"] {
+  background: color-mix(in srgb, var(--gc) 16%, transparent); font-weight: 600;
+  color: color-mix(in srgb, var(--gc) 80%, hsl(var(--foreground)));
+}
+
+/* Narrow screens: SectionRail's pill strip, tinted per step when active. */
+.flow-pill {
+  display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 999px;
+  white-space: nowrap; font-size: 13px; color: hsl(var(--rail-foreground));
+}
+.flow-pill:hover { background: hsl(var(--rail-hover)); }
+.flow-pill[aria-current="page"] { background: hsl(var(--rail-active)); color: hsl(var(--rail-active-foreground)); font-weight: 600; }
+.flow-pill--step { color: var(--sc); }
+.flow-pill--step:hover { background: color-mix(in srgb, var(--sc) 9%, transparent); }
+.flow-pill--step[aria-current="page"] {
+  background: color-mix(in srgb, var(--sc) 15%, transparent);
+  color: color-mix(in srgb, var(--sc) 80%, hsl(var(--foreground)));
+}
+.flow-pill--shortcut { border: 1px solid color-mix(in srgb, var(--sc) 30%, transparent); }
+.flow-pill--tool:hover { background: color-mix(in srgb, var(--gc) 10%, transparent); color: var(--gc); }
+.flow-pill--tool[aria-current="page"] { background: color-mix(in srgb, var(--gc) 16%, transparent); color: hsl(var(--rail-active-foreground)); }
+.flow-pill .flow-rail__count { margin-left: 2px; }

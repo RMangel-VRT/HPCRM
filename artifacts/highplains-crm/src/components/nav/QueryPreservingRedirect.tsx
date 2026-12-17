@@ -16,6 +16,12 @@ export function OperationsRedirect() {
   return <QueryPreservingRedirect to="/dashboard/campaigns" />;
 }
 
+/** Invoicing's retired "Projects in progress" page duplicated the Project Center's Needs Billing view. */
+export const PROJECTS_NEEDS_BILLING_PATH = "/dashboard/projects?view=needs_billing";
+export function ProjectsInProgressRedirect() {
+  return <Redirect to={PROJECTS_NEEDS_BILLING_PATH} />;
+}
+
 export function SeasonsRedirect() {
   return <QueryPreservingRedirect to="/dashboard/settings/seasons" />;
 }

@@ -12,7 +12,6 @@ import { InvoiceError } from "../services/invoiceErrors";
 import { postgresCode, EstimateError } from "../services/estimateErrors";
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoiceReads";
-import { listProjectsInProgress } from "../services/projectBilling";
 import { renderInvoicePdf } from "../services/invoicePdf";
 import { pushInvoice, voidInvoice } from "../services/invoiceQbo";
 import { updateQboInvoice, acknowledgeInvoiceDrift } from "../services/invoiceQbo";
@@ -167,13 +166,6 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/jobs/waiting", handle(async (req, res) => {
     res.json(await waitingInvoiceJobs((req.user as UserWithContext).activeCompanyId));
-  }));
-  router.get("/projects-in-progress", handle(async (req, res) => {
-    const q = z.object({
-      includeFinished: z.enum(["true", "false", "1", "0"]).optional(),
-    }).strict().parse(req.query);
-    const includeFinished = q.includeFinished === "true" || q.includeFinished === "1";
-    res.json(await listProjectsInProgress((req.user as UserWithContext).activeCompanyId, includeFinished));
   }));
   router.get("/change-orders", handle(async (req, res) => {
     res.json(ListInvoiceChangeOrdersResponse.parse(await listInvoiceChangeOrders((req.user as UserWithContext).activeCompanyId)));

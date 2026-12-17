@@ -3,7 +3,7 @@ import { accessRole } from "../../../../../lib/db/src/accessRole";
 import {
   LayoutDashboard, Building2, Settings, Shield, DollarSign, ClipboardList, UserCheck,
   Map, CalendarDays, FileText, FileBarChart, MessagesSquare, MessageSquare, Flag, Receipt,
-  Users, Snowflake, FolderOpen, Megaphone, Wrench, Calculator, Gavel, Route,
+  Users, Snowflake, FolderOpen, Megaphone, Wrench, FolderKanban, Gavel, Route,
 } from "lucide-react";
 import { showBillingSidebar } from "@/lib/billing";
 import { localDateString } from "@/shared/scheduleBy";
@@ -125,7 +125,9 @@ export const NAV_GROUPS: NavGroupDef[] = [
     key: "business",
     labelKey: "nav.business",
     items: [
-      { key: "estimates", labelKey: "nav.estimates", icon: Calculator, href: "/dashboard/estimates", visible: is(...AO) },
+      // The Project Center owns the estimates pages too, so it stays active on both families.
+      { key: "projects", labelKey: "nav.projectCenter", icon: FolderKanban, href: "/dashboard/projects",
+        activeMatch: ["/dashboard/projects", "/dashboard/estimates"], visible: is(...AO) },
       { key: "bids", labelKey: "nav.bids", icon: Gavel, href: "/dashboard/bids", visible: is(...AO) },
       { key: "billing", labelKey: "nav.invoicing", icon: Receipt, href: "/dashboard/invoicing", badge: "billing", secondaryBadge: "qboReview",
         visible: (u) => showBillingSidebar(u) },

@@ -1,0 +1,69 @@
+/* PC2 colour band. --sc is the step's PC0 token; All projects uses the app green. */
+.step-band {
+  --sc: hsl(var(--primary));
+  --sb-paper: hsl(var(--background));
+  --sb-ink: color-mix(in srgb, var(--sc) 78%, hsl(var(--foreground)));
+  position: relative; overflow: hidden; margin: 0 0 16px; padding: 16px 22px 18px; border-radius: 16px;
+  background: linear-gradient(120deg,
+    color-mix(in srgb, var(--sc) 16%, var(--sb-paper)) 0%,
+    color-mix(in srgb, var(--sc) 6%, var(--sb-paper)) 55%,
+    var(--sb-paper) 100%);
+  border: 1px solid color-mix(in srgb, var(--sc) 22%, var(--sb-paper));
+  box-shadow: inset 6px 0 0 var(--sc);
+}
+.step-band[data-step="all"] { --sb-ink: hsl(var(--rail-heading)); }
+.step-band__crumb {
+  position: relative; z-index: 1; font-size: 12.5px;
+  color: color-mix(in srgb, var(--sc) 55%, hsl(var(--muted-foreground)));
+}
+.step-band__crumb a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.step-band__main { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 24px; margin-top: 6px; }
+.step-band__text { flex: 1; min-width: 0; }
+.step-band__eyebrow {
+  display: inline-block; padding: 3px 9px; border-radius: 999px; background: var(--sc); color: var(--sb-paper);
+  font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.step-band__title { margin: 8px 0 4px; font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--sb-ink); }
+.step-band__desc { margin: 0; max-width: 620px; font-size: 13.5px; color: color-mix(in srgb, var(--sc) 35%, hsl(var(--foreground))); }
+.step-band__side { flex-shrink: 0; margin-right: 96px; }
+.step-band__watermark {
+  position: absolute; right: 18px; top: -38px; z-index: 0; pointer-events: none; user-select: none;
+  font-size: 190px; font-weight: 900; line-height: 1; letter-spacing: -0.06em;
+  color: color-mix(in srgb, var(--sc) 11%, transparent);
+}
+@media (max-width: 900px) {
+  .step-band__main { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .step-band__side { margin-right: 0; max-width: 100%; overflow-x: auto; }
+  .step-band__title { font-size: 24px; }
+  .step-band__watermark { font-size: 140px; top: -24px; }
+}
+
+.step-tracker {
+  display: flex; align-items: center; padding: 5px 7px; border-radius: 999px;
+  background: color-mix(in srgb, var(--sb-paper) 75%, transparent);
+  border: 1px solid color-mix(in srgb, var(--sc) 18%, var(--sb-paper));
+  backdrop-filter: blur(2px);
+}
+.step-tracker__step { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; }
+.step-tracker__step b {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%;
+  border: 2px solid var(--sc); background: var(--sb-paper); color: var(--sc); font-size: 11.5px; font-weight: 800;
+}
+.step-tracker__step[data-state="past"] b { background: var(--sc); color: var(--sb-paper); }
+.step-tracker__step[data-state="future"] b { opacity: 0.55; }
+.step-tracker__step[data-state="future"]:hover b { opacity: 1; }
+.step-tracker__step[data-state="current"] {
+  padding: 0 11px 0 0; background: var(--sc);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--sc) 35%, transparent);
+}
+.step-tracker__step[data-state="current"] b { background: var(--sb-paper); border-color: var(--sb-paper); color: var(--sc); }
+.step-tracker__step[data-state="current"] span { color: var(--sb-paper); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.step-tracker__line { width: 18px; height: 3px; margin: 0 2px; border-radius: 2px; background: linear-gradient(90deg, var(--a), var(--b)); flex-shrink: 0; }
+.step-tracker__line[data-dim] { opacity: 0.35; }
+
+.step-pipeline { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.step-pipeline__seg { display: flex; flex-basis: 0; flex-direction: column; gap: 5px; min-width: 118px; }
+.step-pipeline__bar { height: 12px; border-radius: 6px; background: var(--sc); transition: transform 150ms; }
+.step-pipeline__seg:hover .step-pipeline__bar { transform: scaleY(1.35); }
+.step-pipeline__label { font-size: 12px; white-space: nowrap; color: var(--sc); }
+.step-pipeline__label b { font-size: 15px; }

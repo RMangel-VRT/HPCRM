@@ -12,7 +12,6 @@ export const INVOICING_BASE = "/dashboard/invoicing";
 export const INVOICING_DRAFTS_PATH = `${INVOICING_BASE}/drafts`;
 export const INVOICING_IN_QBO_PATH = `${INVOICING_BASE}/in-quickbooks`;
 export const INVOICING_PAID_PATH = `${INVOICING_BASE}/paid`;
-export const INVOICING_PROJECTS_PATH = `${INVOICING_BASE}/projects`;
 export const INVOICING_QBO_REVIEW_PATH = `${INVOICING_BASE}/quickbooks-review`;
 export const QBO_ITEMS_SETTINGS_PATH = "/dashboard/estimates/settings/quickbooks";
 export const QBO_CUSTOMERS_PATH = "/dashboard/settings/qbo-customers";

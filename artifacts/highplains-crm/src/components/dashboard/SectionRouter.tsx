@@ -22,7 +22,7 @@ export interface SectionsResponse { sections: SectionSummary[] }
 /** Fixed slot order; never reordered by urgency. */
 export const SECTION_ORDER: SectionKey[] = ["estimates", "bids", "scheduling", "invoicing", "inbox", "flags", "contracts", "mine"];
 const NAV_KEY: Record<SectionKey, string> = {
-  estimates: "estimates", bids: "bids", scheduling: "scheduling", invoicing: "billing", inbox: "inbox",
+  estimates: "projects", bids: "bids", scheduling: "scheduling", invoicing: "billing", inbox: "inbox",
   flags: "flags", contracts: "contracts", mine: "tickets",
 };
 const LABEL_KEY: Record<SectionKey, string> = {

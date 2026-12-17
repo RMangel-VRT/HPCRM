@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { getNavForUser, navigationIcon, navItemIsActive, type NavRole, type NavUser } from "./navConfig";
-import { Calculator, Gavel, UserCheck, ClipboardList } from "lucide-react";
+import { FolderKanban, Gavel, UserCheck, ClipboardList } from "lucide-react";
 import { defaultRedirectPath, loginLandingPath } from "@/lib/landing";
 
 const summer = new Date("2026-07-01T12:00:00Z");
-it("uses distinct Bids and Estimates identities and the personal, not all-tickets, glyph", () => {
+it("uses distinct Bids and Project Center identities and the personal, not all-tickets, glyph", () => {
   expect(navigationIcon("bids")).toBe(Gavel);
-  expect(navigationIcon("estimates")).toBe(Calculator);
+  expect(navigationIcon("projects")).toBe(FolderKanban);
+  expect(() => navigationIcon("estimates")).toThrow();
   expect(navigationIcon("myTickets")).toBe(UserCheck);
   expect(navigationIcon("tickets")).toBe(ClipboardList);
   for (const item of getNavForUser({ activeRole: "admin" }).flatMap(g => g.items)) {
@@ -15,8 +16,8 @@ it("uses distinct Bids and Estimates identities and the personal, not all-ticket
 });
 const keys = (user: NavUser, now = summer) => getNavForUser(user, now).flatMap(g => g.items.map(i => i.key));
 const roleRows: [NavRole, string[]][] = [
-  ["admin", ["dashboard", "mentions", "flags", "tickets", "scheduling", "routes", "campaigns", "equipment", "snow", "customers", "contracts", "maps", "inbox", "estimates", "bids", "billing", "revenue", "reports", "companyDocuments", "settings", "team"]],
-  ["office", ["dashboard", "mentions", "flags", "tickets", "scheduling", "routes", "campaigns", "equipment", "snow", "customers", "contracts", "maps", "inbox", "estimates", "bids", "billing", "revenue", "reports", "companyDocuments", "settings"]],
+  ["admin", ["dashboard", "mentions", "flags", "tickets", "scheduling", "routes", "campaigns", "equipment", "snow", "customers", "contracts", "maps", "inbox", "projects", "bids", "billing", "revenue", "reports", "companyDocuments", "settings", "team"]],
+  ["office", ["dashboard", "mentions", "flags", "tickets", "scheduling", "routes", "campaigns", "equipment", "snow", "customers", "contracts", "maps", "inbox", "projects", "bids", "billing", "revenue", "reports", "companyDocuments", "settings"]],
   ["field_manager", ["dashboard", "mentions", "tickets", "scheduling", "routes", "campaigns", "snow", "customers", "maps", "companyDocuments"]],
   ["chemical_manager", ["dashboard", "mentions", "tickets", "campaigns", "customers", "maps", "companyDocuments"]],
   ["irrigation_manager", ["dashboard", "mentions", "tickets", "routes", "campaigns", "customers", "maps", "companyDocuments"]],
@@ -39,6 +40,7 @@ const routeRoles: Record<string, NavRole[]> = {
   "/dashboard": [...AO, ...field],
   "/dashboard/mentions": [...AO, ...field, "crew_supervisor", "mapping"],
   "/dashboard/estimates": AO,
+  "/dashboard/projects": AO,
   "/dashboard/bids": AO,
   "/dashboard/communications": [...AO, ...field, "mapping"],
   "/dashboard/flags": AO,
@@ -125,7 +127,8 @@ describe("approved ordered sidebar matrix", () => {
     expect(keys({ activeRole: "mapping" })).toEqual(["mentions", "maps", "companyDocuments"]);
   });
   it.each([
-    ["/dashboard/invoicing", "billing"], ["/dashboard/estimates", "estimates"], ["/dashboard/bids", "bids"],
+    ["/dashboard/invoicing", "billing"], ["/dashboard/estimates", "projects"], ["/dashboard/bids", "bids"],
+    ["/dashboard/projects", "projects"], ["/dashboard/estimates/builder/x", "projects"],
     ["/dashboard/tickets/my", "tickets"], ["/dashboard/my-batches", "tickets"],
     ["/dashboard/tickets", "tickets"], ["/dashboard/tickets/ticket-id", "tickets"],
     ["/dashboard/maps", "maps"], ["/dashboard/customers/map", "maps"],
@@ -160,5 +163,20 @@ describe("CQ4 QuickBooks review secondary badge", () => {
     const tagged = flat({ activeRole: "office", activeTags: ["billing"] });
     expect(tagged.some(i => i.key === "billing")).toBe(false);
     expect(tagged.find(i => i.key === "tickets")?.secondaryBadge).toBe("qboReview");
+  });
+});
+
+describe("PC2 Project Center sidebar item", () => {
+  it.each(roleRows)("%s sees Project Center only when admin or office", (activeRole) => {
+    expect(keys({ activeRole }).includes("projects")).toBe(activeRole === "admin" || activeRole === "office");
+    expect(keys({ activeRole })).not.toContain("estimates");
+  });
+  it("sits first in Business with the Project Center label and both active families", () => {
+    const business = getNavForUser({ activeRole: "office" }, summer).find(g => g.key === "business")!;
+    expect(business.items[0]).toMatchObject({
+      key: "projects", labelKey: "nav.projectCenter", href: "/dashboard/projects",
+      activeMatch: ["/dashboard/projects", "/dashboard/estimates"],
+    });
+    expect(business.items[1].key).toBe("bids");
   });
 });

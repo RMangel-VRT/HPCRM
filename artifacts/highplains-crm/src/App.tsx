@@ -19,7 +19,7 @@ import "@/i18n";
 import AppSidebar from "@/components/AppSidebar";
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import TopbarMenus from "@/components/nav/TopbarMenus";
-import { OperationsRedirect, PlantPaletteRedirect, QueryPreservingRedirect, SeasonsRedirect } from "@/components/nav/QueryPreservingRedirect";
+import { OperationsRedirect, PlantPaletteRedirect, ProjectsInProgressRedirect, QueryPreservingRedirect, SeasonsRedirect } from "@/components/nav/QueryPreservingRedirect";
 import { isSettingsRailPage } from "@/components/nav/settingsNav";
 import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 import { workPage } from "@/components/nav/workNav";
@@ -58,7 +58,6 @@ const BillingPage = lazy(() => import("@/pages/InvoicingHub"));
 const InvoicingDraftsPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingDraftsPage })));
 const InvoicingInQuickBooksPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingInQuickBooksPage })));
 const InvoicingPaidPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingPaidPage })));
-const InvoicingProjectsPage = lazy(() => import("@/pages/ProjectsInProgressPage"));
 const MonthlyContractBillingPage = lazy(() => import("@/pages/MonthlyContractBilling"));
 const StatementsListPage = lazy(() => import("@/pages/StatementsPage"));
 const StatementDetailPage = lazy(() => import("@/pages/StatementsPage").then(m => ({ default: m.StatementDetailPage })));
@@ -116,6 +115,7 @@ const FlagDetailPage = lazy(() => import("@/pages/FlagDetailPage"));
 const PlantLibrary = lazy(() => import("@/pages/PlantLibrary"));
 const PlantMatches = lazy(() => import("@/pages/PlantMatches"));
 const EstimatesBoardPage = lazy(() => import("@/pages/EstimatesBoardPage"));
+const ProjectCenterPage = lazy(() => import("@/pages/ProjectCenterPage"));
 const BidsBoardPage = lazy(() => import("@/pages/BidsBoardPage"));
 const EstimateBuilderList = lazy(() => import("@/pages/EstimateBuilderList"));
 const EstimateBuilder = lazy(() => import("@/pages/EstimateBuilder"));
@@ -190,7 +190,7 @@ function Router() {
   const [location] = useLocation();
   // Invoicing only drops the main padding once the Invoice Center rail actually renders (flag on).
   const invoiceFeature = useInvoiceCenterFeature(user?.activeCompanyId, user?.id, !!user && isInvoicingPage(location));
-  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
+  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
   const isVisualScopeDraft = /^\/dashboard\/tools\/visual-scope\/[^/]+/.test(location);
   const isCustomerDetail =
     /^\/dashboard\/customers\/[^/]+(\/|$)/.test(location) &&
@@ -301,6 +301,7 @@ function Router() {
         <ProtectedRoute path="/dashboard/estimates/settings/rates" component={LaborRatesPreview} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/estimates/settings/quickbooks" component={QuickBooksSetup} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/estimates" component={EstimatesBoardPage} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/projects" component={ProjectCenterPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/bids" component={BidsBoardPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/invoicing/runs/statements/:id" component={StatementDetailPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/runs/statements" component={StatementsListPage} access={canViewBilling} />
@@ -309,7 +310,7 @@ function Router() {
         <ProtectedRoute path="/dashboard/invoicing/drafts" component={InvoicingDraftsPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/in-quickbooks" component={InvoicingInQuickBooksPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/paid" component={InvoicingPaidPage} access={canViewBilling} />
-        <ProtectedRoute path="/dashboard/invoicing/projects" component={InvoicingProjectsPage} access={canViewBilling} />
+        <Route path="/dashboard/invoicing/projects" component={ProjectsInProgressRedirect} />
         <ProtectedRoute path="/dashboard/invoicing/invoices/:id" component={InvoiceEditorPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing" component={BillingPage} access={canViewBilling} />
         <Route path="/dashboard/billing">

@@ -78,7 +78,7 @@ describe("plants inside the Estimates rail", () => {
     if (isNarrow) expect(screen.queryByRole("heading", { name: "Settings" })).toBeNull();
     else expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
     if (isNarrow) expect(screen.getByTestId("section-rail-pills").firstElementChild?.className).toContain("overflow-x-auto");
-    else expect(screen.getByRole("heading", { name: "Catalogs" }).className).toContain("text-rail-heading");
+    else expect(screen.getByRole("heading", { name: "Catalog" }).className).toContain("text-rail-heading");
   });
 
   it.each(["admin", "office"])("%s gets exactly one Estimates context on every plant page", viewer => {

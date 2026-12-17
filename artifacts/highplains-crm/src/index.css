@@ -170,6 +170,8 @@
   --rail-active: 80 35% 87%;
   --rail-active-foreground: 80 5% 15%;
   --rail-active-icon: 80 61% 30%;
+  /* PC2: boxed tool panel, a shade darker than the rail. */
+  --rail-panel: 80 12% 95.5%;
 }
 
 /* DARK MODE - High Plains Property Maintenance Theme (Lime Green & Charcoal) */
@@ -330,6 +332,7 @@
   --rail-active: 80 30% 22%;
   --rail-active-foreground: 80 20% 92%;
   --rail-active-icon: 80 55% 60%;
+  --rail-panel: 150 7% 9%;
 }
 
 @layer base {

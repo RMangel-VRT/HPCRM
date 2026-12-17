@@ -660,7 +660,7 @@ describe("PC1 progress records and projects API", { timeout: 60000 }, () => {
     expect(list.items[1].lastUpdate).toMatchObject({ byName: "PC1 Office", source: "update" });
     const closedItem = list.items[3];
     expect(closedItem).toMatchObject({ paidCents: 150_000, leftToBillCents: 0, managerName: null });
-    expect(closedItem.lastInvoice).toMatchObject({ id: oneShot.id, status: "issued", stage: "final" });
+    expect(closedItem.lastInvoice).toMatchObject({ id: oneShot.id, status: "issued", stage: "final", paymentState: "paid" });
 
     const open = await listProjects(companyId, { customerId: listCustomer, includeClosed: false }, { today: TODAY });
     expect(open.items.map(i => i.estimateId)).not.toContain(closed.estimate.id);

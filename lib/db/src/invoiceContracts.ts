@@ -500,6 +500,7 @@ export interface ProjectListItemDto {
     number: string;
     stage: InvoiceBillingStage;
     status: "draft" | "issued";
+    paymentState: ProjectLedgerInvoiceDto["paymentState"];
     invoiceDate: string | null;
   } | null;
   draft: { id: string; number: string; totalCents: number } | null;
@@ -532,35 +533,4 @@ export interface ProjectRailCountsDto extends ProjectCountsDto {
   requests: number;
   /** Estimate Request tickets in board stages estimating · proposal · sent · decision. */
   estimates: number;
-}
-
-export interface ProjectInProgressItemDto {
-  estimateId: string;
-  estimateNumber: string;
-  estimateTitle: string;
-  versionNumber: number;
-  customerId: string;
-  customerName: string;
-  ticketId: string | null;
-  ticketTitle: string | null;
-  estimateNetCents: number;
-  billedCents: number;
-  paidCents: number;
-  draftCents: number;
-  leftToBillCents: number;
-  billedPercent: number;
-  paidPercent: number;
-  lastInvoice: {
-    id: string;
-    number: string;
-    stage: InvoiceBillingStage;
-    status: "draft" | "issued";
-    invoiceDate: string | null;
-  } | null;
-  draft: {
-    id: string;
-    number: string;
-    totalCents: number;
-  } | null;
-  finished: boolean;
 }

@@ -37,11 +37,9 @@ import { ProjectBillingInvoiceBox } from "./ProjectBillingInvoiceBox";
 import { SourceJobCard } from "@/components/invoices/InvoiceSourceJob";
 import { InvoiceTable } from "@/components/invoices/InvoiceTable";
 import { invoicingRailSections } from "@/components/invoices/InvoicingRail";
-import { ProjectsInProgressContent } from "@/pages/ProjectsInProgressPage";
 import type {
   InvoiceDetailDto,
   InvoiceListItemDto,
-  ProjectInProgressItemDto,
   ProjectLedgerDto,
   ProjectLedgerLineDto,
 } from "@shared/schema";
@@ -693,7 +691,7 @@ describe("PB2 Invoice page box & SourceJobCard", () => {
   });
 });
 
-describe("PB2 Invoice Center list tags & Projects in progress", () => {
+describe("PB2 Invoice Center list tags", () => {
   it("renders clickable Deposit / Progress tags in InvoiceTable linking to the ticket panel", () => {
     const row: InvoiceListItemDto = {
       id: "inv-1031",
@@ -771,102 +769,14 @@ describe("PB2 Invoice Center list tags & Projects in progress", () => {
     expect(tag.textContent).toBe("Deposit · EST-1042");
     expect(tag.getAttribute("href")).toBe("/dashboard/tickets/tkt-1042#project-billing");
 
-    // InvoicingRail includes Projects in progress after Paid
+    // Projects in progress was retired for the Project Center's Needs Billing view.
     const sections = invoicingRailSections((k) => k, { drafts: 1, billing: 0 });
     expect(sections[0].items.map((i) => i.key)).toEqual([
       "to_invoice",
       "drafts",
       "in_quickbooks",
       "paid",
-      "projects",
     ]);
-  });
-
-  it("lists projects sorted by left-to-bill descending and toggles Show finished", async () => {
-    const activeItems: ProjectInProgressItemDto[] = [
-      {
-        estimateId: "est-big",
-        estimateNumber: "EST-1042",
-        estimateTitle: "Hunters Glen Phase 2",
-        versionNumber: 2,
-        customerId: "cust1",
-        customerName: "Legends at Hunters Glen",
-        ticketId: "tkt-1042",
-        ticketTitle: "Hunters Glen Commons – Phase 2 Renovation",
-        estimateNetCents: 25999000,
-        billedCents: 13816729,
-        paidCents: 7016990,
-        draftCents: 3440000,
-        leftToBillCents: 8742271,
-        billedPercent: 53.1,
-        paidPercent: 27,
-        lastInvoice: { id: "inv-1058", number: "PR-1058", stage: "progress", status: "issued", invoiceDate: "2026-12-01" },
-        draft: { id: "inv-1066", number: "PR-1066", totalCents: 3440000 },
-        finished: false,
-      },
-      {
-        estimateId: "est-small",
-        estimateNumber: "EST-1050",
-        estimateTitle: "Clubhouse Entry",
-        versionNumber: 1,
-        customerId: "cust2",
-        customerName: "Aspen Ridge HOA",
-        ticketId: "tkt-1050",
-        ticketTitle: "Clubhouse Entry Refresh",
-        estimateNetCents: 2000000,
-        billedCents: 1500000,
-        paidCents: 1500000,
-        draftCents: 0,
-        leftToBillCents: 500000,
-        billedPercent: 75,
-        paidPercent: 75,
-        lastInvoice: { id: "inv-1060", number: "PR-1060", stage: "progress", status: "issued", invoiceDate: "2026-12-05" },
-        draft: null,
-        finished: false,
-      },
-    ];
-    const finishedItem: ProjectInProgressItemDto = {
-      estimateId: "est-done",
-      estimateNumber: "EST-1001",
-      estimateTitle: "North Pond Grading",
-      versionNumber: 1,
-      customerId: "cust3",
-      customerName: "Prairie View",
-      ticketId: "tkt-1001",
-      ticketTitle: "North Pond Grading",
-      estimateNetCents: 1000000,
-      billedCents: 1000000,
-      paidCents: 1000000,
-      draftCents: 0,
-      leftToBillCents: 0,
-      billedPercent: 100,
-      paidPercent: 100,
-      lastInvoice: { id: "inv-1010", number: "PR-1010", stage: "final", status: "issued", invoiceDate: "2026-10-01" },
-      draft: null,
-      finished: true,
-    };
-
-    routes({
-      "GET /api/invoices/projects-in-progress": activeItems,
-      "GET /api/invoices/projects-in-progress?includeFinished=true": [...activeItems, finishedItem],
-    });
-
-    mount(<ProjectsInProgressContent companyId="c1" userId="u1" />, "/dashboard/invoicing/projects");
-
-    const rows = await screen.findAllByTestId(/^row-project-/);
-    expect(rows.map((r) => r.getAttribute("data-testid"))).toEqual([
-      "row-project-est-big",
-      "row-project-est-small",
-    ]);
-    expect(screen.getByTestId("button-open-project-est-big").getAttribute("href")).toBe(
-      "/dashboard/tickets/tkt-1042#project-billing",
-    );
-
-    // Toggle Show finished
-    fireEvent.click(screen.getByTestId("checkbox-show-finished"));
-    await waitFor(() => {
-      expect(screen.getByTestId("row-project-est-done")).toBeTruthy();
-    });
   });
 
   it("renders Spanish translations cleanly", async () => {

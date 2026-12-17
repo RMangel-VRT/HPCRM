@@ -94,3 +94,4 @@
 - [Wouter test route context](wouter-rendered-route-context.md) — Router alone does not populate useParams; a missing Route can mimic save/refetch failure.
 - [Nested modal boundaries](nested-modal-boundaries.md) — body portals can escape a drawer's modal stack; use managed dialogs and restore opener focus without a trigger.
 - [Stage colour rule](stage-colour-rule.md) — a job step's colour is its ticket's colour; money green, amber only for draft/waiting; tokens only, no hex.
+- [Signed-in screenshots](signed-in-screenshots.md) — dev sign-in is crew-only; shoot admin pages via dev server + intercepted /api fixtures, never seed.

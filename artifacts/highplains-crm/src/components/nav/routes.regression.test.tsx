@@ -8,7 +8,7 @@ vi.mock("wouter", async original => ({
   ...await original<typeof import("wouter")>(),
   Redirect: ({ to }: { to: string }) => <div data-redirect={to} />,
 }));
-import { OperationsRedirect, PlantPaletteRedirect, QueryPreservingRedirect, SeasonsRedirect } from "./QueryPreservingRedirect";
+import { OperationsRedirect, PlantPaletteRedirect, ProjectsInProgressRedirect, QueryPreservingRedirect, SeasonsRedirect } from "./QueryPreservingRedirect";
 
 const app = readFileSync(new URL("../../App.tsx", import.meta.url), "utf8");
 const getRoute = (path: string) => app.match(new RegExp(`<ProtectedRoute\\s+path="${path}"[\\s\\S]*?\\/>`))?.[0] ?? "";
@@ -94,6 +94,21 @@ describe("shell routes and permission boundaries", () => {
       </Router>,
     );
     expect(html).toContain('data-redirect="/dashboard/invoicing?x=1&amp;encoded=a%26b"');
+  });
+  it("retires Projects in progress: its old URL redirects to the Project Center's Needs Billing view", () => {
+    expect(app).toContain('<Route path="/dashboard/invoicing/projects" component={ProjectsInProgressRedirect} />');
+    expect(app).not.toContain("ProjectsInProgressPage");
+    expect(app.indexOf('path="/dashboard/invoicing/projects"')).toBeLessThan(app.indexOf('path="/dashboard/invoicing" '));
+    const html = renderToStaticMarkup(
+      <Router ssrPath="/dashboard/invoicing/projects">
+        <Switch><Route path="/dashboard/invoicing/projects" component={ProjectsInProgressRedirect} /></Switch>
+      </Router>,
+    );
+    expect(html).toContain('data-redirect="/dashboard/projects?view=needs_billing"');
+  });
+  it("registers the Project Center for admin and office only", () => {
+    expect(getRoute("/dashboard/projects")).toBe('<ProtectedRoute path="/dashboard/projects" component={ProjectCenterPage} allowedRoles={["admin", "office"]} />');
+    expect(app).toContain('location === "/dashboard/projects"');
   });
   it("crew supervisor ticket breadcrumbs return to the permitted My Tickets route", () => {
     const detail = readFileSync(new URL("../../pages/TicketDetail.tsx", import.meta.url), "utf8");
