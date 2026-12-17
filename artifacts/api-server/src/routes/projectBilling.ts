@@ -4,8 +4,12 @@ import {
   invoiceIdSchema,
   progressBillInputSchema,
   progressDepositInputSchema,
+  projectListQuerySchema,
+  recordProjectProgressInputSchema,
+  type ProjectRailCountsDto,
 } from "@workspace/db/invoice-contracts";
 import type { UserWithContext } from "../auth";
+import { estimateAccess } from "../lib/estimateAccess";
 import { invoiceAccess } from "../lib/invoiceAccess";
 import { logger } from "../lib/logger";
 import { postgresCode } from "../services/estimateErrors";
@@ -15,9 +19,14 @@ import {
   billProjectDeposit,
   billProjectProgress,
   billProjectRemaining,
+  listProjects,
   readProjectLedger,
   readTicketProjectLedger,
+  recordProjectProgress,
 } from "../services/projectBilling";
+import { loadEstimatesBoard } from "./estimatesBoard";
+
+const ESTIMATE_COUNT_STAGES = new Set(["estimating", "proposal", "sent", "decision"]);
 
 const handle = (fn: RequestHandler): RequestHandler => async (req, res, next) => {
   try {
@@ -98,5 +107,43 @@ export function registerProjectBillingRoutes(app: Express) {
     const u = req.user as UserWithContext;
     const ticketId = invoiceIdSchema.parse(req.params.id);
     res.json(await readTicketProjectLedger(u.activeCompanyId, ticketId));
+  }));
+
+  // PC1 Project Center: admin and office only (billing-tagged users are not enough).
+  app.post("/api/estimates/:id/progress", estimateAccess, requireInvoiceCenter, handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const estimateId = invoiceIdSchema.parse(req.params.id);
+    const input = recordProjectProgressInputSchema.parse(req.body);
+    res.json(await recordProjectProgress(u.activeCompanyId, u.id, { estimateId }, input));
+  }));
+
+  app.post("/api/tickets/:id/progress", estimateAccess, requireInvoiceCenter, handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const ticketId = invoiceIdSchema.parse(req.params.id);
+    const input = recordProjectProgressInputSchema.parse(req.body);
+    res.json(await recordProjectProgress(u.activeCompanyId, u.id, { ticketId }, input));
+  }));
+
+  app.get("/api/projects", estimateAccess, requireInvoiceCenter, handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    const query = projectListQuerySchema.parse(req.query);
+    res.json(await listProjects(u.activeCompanyId, query));
+  }));
+
+  app.get("/api/projects/counts", estimateAccess, requireInvoiceCenter, handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    z.object({}).strict().parse(req.query);
+    const [{ counts }, board] = await Promise.all([
+      listProjects(u.activeCompanyId),
+      loadEstimatesBoard(u.activeCompanyId),
+    ]);
+    const body: ProjectRailCountsDto = {
+      ...counts,
+      requests: board.stages.find(stage => stage.key === "new")?.tickets.length ?? 0,
+      estimates: board.stages
+        .filter(stage => ESTIMATE_COUNT_STAGES.has(stage.key))
+        .reduce((sum, stage) => sum + stage.tickets.length, 0),
+    };
+    res.json(body);
   }));
 }

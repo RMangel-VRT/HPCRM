@@ -57,6 +57,8 @@ function buildSampleProject(bills: SampleBillSpec[]) {
     removed: false,
     overBilled: false,
     cells: {},
+    completeToDate: 0,
+    valueCompleteCents: 0,
   }));
   const lineById = new Map(ledgerLines.map(l => [l.id, l]));
 
@@ -252,6 +254,15 @@ function buildSampleProject(bills: SampleBillSpec[]) {
       paidCents: 0,
       draftCents,
       leftToBillCents: EST_NET - billedCents - draftCents,
+    },
+    progress: {
+      workCompleteCents: 0,
+      needsBillingCents: 0,
+      billedAheadCents: 0,
+      step: "in_progress",
+      nextVisit: null,
+      lastUpdate: null,
+      history: [],
     },
   };
 

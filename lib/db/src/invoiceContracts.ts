@@ -348,6 +348,10 @@ export interface ProjectLedgerLineDto {
   removed: boolean;
   overBilled: boolean;
   cells: Record<string, ProjectLedgerCellDto>;
+  /** PC1: newest progress record, else 1.0 for a finished job with no records, else billed doneToDate (0–1). */
+  completeToDate: number;
+  /** PC1: round((amount − labor share − total share) × completeToDate). Removed lines are 0. */
+  valueCompleteCents: number;
 }
 export interface ProjectLedgerInvoiceDto {
   id: string;
@@ -399,6 +403,38 @@ export interface ProjectLedgerEstimateFiguresDto {
   totalDiscountCents: number;
   netCents: number;
 }
+export const PROJECT_STEPS = ["ready_to_schedule", "scheduled", "in_progress", "needs_billing", "closed"] as const;
+export type ProjectStep = typeof PROJECT_STEPS[number];
+export const PROJECT_PROGRESS_SOURCES = ["update", "invoice"] as const;
+export type ProjectProgressSource = typeof PROJECT_PROGRESS_SOURCES[number];
+export interface ProjectNextVisitDto {
+  visitId: string;
+  date: string;
+  crewName: string | null;
+  status: "planned" | "in_progress";
+}
+export interface ProjectProgressHistoryEntryDto {
+  id: string;
+  at: string;
+  byName: string | null;
+  source: ProjectProgressSource;
+  invoiceNumber: string | null;
+  note: string | null;
+  /** The project's work complete as of this update. */
+  workCompleteCents: number;
+}
+export interface ProjectProgressDto {
+  workCompleteCents: number;
+  /** max(0, workComplete − (billed + draft)) */
+  needsBillingCents: number;
+  /** max(0, (billed + draft) − workComplete) */
+  billedAheadCents: number;
+  step: ProjectStep;
+  nextVisit: ProjectNextVisitDto | null;
+  lastUpdate: { at: string; byName: string | null; source: ProjectProgressSource; invoiceNumber: string | null } | null;
+  /** Newest first, at most 20. */
+  history: ProjectProgressHistoryEntryDto[];
+}
 export interface ProjectLedgerDto {
   estimate: ProjectLedgerEstimateFiguresDto;
   hasProgressInvoices: boolean;
@@ -407,6 +443,95 @@ export interface ProjectLedgerDto {
   lines: ProjectLedgerLineDto[];
   extras: ProjectLedgerExtraLineDto[];
   totals: ProjectLedgerTotalsDto;
+  progress: ProjectProgressDto;
+}
+
+/** PC1 "Update progress": exactly one of completeQuantity / completePercent per line. */
+export const projectProgressLineInputSchema = z.object({
+  estimateLineId: invoiceIdSchema,
+  completeQuantity: z.union([
+    z.number().finite().min(0).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "At most 2 decimals"),
+    z.string().trim().regex(/^\d{1,10}(?:\.\d{1,2})?$/),
+  ]).optional(),
+  completePercent: z.number().finite().min(0).max(100).optional(),
+}).strict().superRefine((v, ctx) => {
+  if ((v.completeQuantity !== undefined) === (v.completePercent !== undefined)) {
+    ctx.addIssue({ code: "custom", message: "Provide exactly one of completeQuantity or completePercent" });
+  }
+});
+export const recordProjectProgressInputSchema = z.object({
+  lines: z.array(projectProgressLineInputSchema).min(1),
+  note: z.string().trim().max(500).optional(),
+}).strict();
+export type RecordProjectProgressInput = z.infer<typeof recordProjectProgressInputSchema>;
+
+export const projectListQuerySchema = z.object({
+  customerId: invoiceIdSchema.optional(),
+  includeClosed: z.enum(["true", "false"]).optional().transform(v => v !== "false"),
+}).strict();
+export type ProjectListQuery = z.infer<typeof projectListQuerySchema>;
+
+export interface ProjectListItemDto {
+  estimateId: string;
+  estimateNumber: string;
+  estimateTitle: string;
+  versionNumber: number;
+  customerId: string;
+  customerName: string;
+  ticketId: string | null;
+  ticketTitle: string | null;
+  /** The linked ticket's assignee, else null. */
+  managerName: string | null;
+  acceptedAt: string | null;
+  valueCents: number;
+  workCompleteCents: number;
+  billedCents: number;
+  paidCents: number;
+  draftCents: number;
+  leftToBillCents: number;
+  needsBillingCents: number;
+  billedAheadCents: number;
+  step: ProjectStep;
+  /** weekStart is the Monday of date, for /dashboard/scheduling?week=. */
+  nextVisit: { date: string; crewName: string | null; weekStart: string } | null;
+  lastUpdate: { at: string; byName: string | null; source: ProjectProgressSource } | null;
+  lastInvoice: {
+    id: string;
+    number: string;
+    stage: InvoiceBillingStage;
+    status: "draft" | "issued";
+    invoiceDate: string | null;
+  } | null;
+  draft: { id: string; number: string; totalCents: number } | null;
+  deposit: "none" | "unpaid" | "paid";
+}
+export interface ProjectCountsDto {
+  all: number;
+  readyToSchedule: number;
+  scheduled: number;
+  inProgress: number;
+  needsBilling: number;
+  closed: number;
+}
+export interface ProjectListTotalsDto {
+  valueCents: number;
+  workCompleteCents: number;
+  billedCents: number;
+  paidCents: number;
+  needsBillingCents: number;
+  leftToBillCents: number;
+}
+export interface ProjectListDto {
+  items: ProjectListItemDto[];
+  /** Counts and totals cover projects that aren't closed; `closed` counts the closed ones. */
+  counts: ProjectCountsDto;
+  totals: ProjectListTotalsDto;
+}
+export interface ProjectRailCountsDto extends ProjectCountsDto {
+  /** Estimate Request tickets in board stage `new`. */
+  requests: number;
+  /** Estimate Request tickets in board stages estimating · proposal · sent · decision. */
+  estimates: number;
 }
 
 export interface ProjectInProgressItemDto {

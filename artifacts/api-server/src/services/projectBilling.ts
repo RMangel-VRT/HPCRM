@@ -1,5 +1,6 @@
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import {
+  crews,
   customers,
   estimateLines,
   estimates,
@@ -9,8 +10,12 @@ import {
   invoiceLines,
   invoiceNumberSequences,
   invoices,
+  projectLineProgress,
+  projectProgressUpdates,
   tickets,
   ticketTypeStatuses,
+  users,
+  visits,
   type EstimateVersion,
   type Invoice,
 } from "@workspace/db";
@@ -28,10 +33,19 @@ import {
   type ProjectLedgerExtraLineDto,
   type ProjectLedgerInvoiceDto,
   type ProjectLedgerLineDto,
+  type ProjectCountsDto,
+  type ProjectListDto,
+  type ProjectListItemDto,
+  type ProjectListTotalsDto,
+  type ProjectProgressDto,
+  type ProjectProgressHistoryEntryDto,
+  type ProjectStep,
+  type RecordProjectProgressInput,
+  recordProjectProgressInputSchema,
 } from "@workspace/db/invoice-contracts";
 import { versionDiscountShares, versionDiscounts, type VersionDiscounts } from "@workspace/db/estimate-math";
 import { db, type AppTransaction } from "../db";
-import { companyToday } from "../lib/companyDay";
+import { addCalendarDays, companyToday } from "../lib/companyDay";
 import { lockVisitCompany, lockVisitTickets } from "../lib/visitLocks";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { isInvoiceCenterEnabled } from "./invoiceFeature";
@@ -89,6 +103,7 @@ export async function projectLedger(
   tx: Reader,
   companyId: string,
   estimateId: string,
+  opts?: { today?: string },
 ): Promise<ProjectLedgerDto> {
   const estimate = requireInvoice(
     (await tx.select().from(estimates).where(and(eq(estimates.companyId, companyId), eq(estimates.id, estimateId))))[0],
@@ -226,8 +241,13 @@ export async function projectLedger(
     removed: false,
     overBilled: false,
     cells: {},
+    completeToDate: 0,
+    valueCompleteCents: 0,
   }));
   const lineDtoById = new Map(acceptedLineDtos.map(l => [l.id, l]));
+  // Per accepted line: every live estimate-sourced invoice line, so progress history can
+  // read billed done-to-date as it stood when each progress record was made.
+  const billedEntriesByLine = new Map<string, BilledEntry[]>();
   const removedLineDtos = new Map<string, ProjectLedgerLineDto>();
   const extras: ProjectLedgerExtraLineDto[] = [];
 
@@ -299,6 +319,8 @@ export async function projectLedger(
           removed: true,
           overBilled: false,
           cells: {},
+          completeToDate: 1,
+          valueCompleteCents: 0,
         };
         removedLineDtos.set(targetId, targetDto);
       }
@@ -307,6 +329,17 @@ export async function projectLedger(
 
     if (inv.status === "issued") targetDto.billedCents += amountCents;
     else targetDto.draftCents += amountCents;
+
+    if (!removed) {
+      const entries = billedEntriesByLine.get(targetId) ?? [];
+      entries.push({
+        at: line.createdAt,
+        amountCents,
+        doneToDate: line.progressDoneToDate != null ? Number(line.progressDoneToDate) : null,
+        deposit: inv.billingStage === "deposit",
+      });
+      billedEntriesByLine.set(targetId, entries);
+    }
 
     const fraction = line.progressFraction != null
       ? Number(line.progressFraction)
@@ -407,6 +440,17 @@ export async function projectLedger(
   const netCents = accepted.frozenTotalCents ?? accepted.frozenSubtotalCents ?? shares.totalCents;
   const leftToBillCents = netCents - billedNetCents - draftNetCents;
 
+  const totals = {
+    estimateNetCents: netCents,
+    billedCents: billedNetCents,
+    paidCents: paidNetCents,
+    draftCents: draftNetCents,
+    leftToBillCents,
+  };
+  const progress = await projectProgress(
+    tx, companyId, estimate, acceptedLineDtos, forwardMap, acceptedLineIds, billedEntriesByLine, totals, opts?.today,
+  );
+
   return {
     estimate: {
       estimateId: estimate.id,
@@ -425,13 +469,195 @@ export async function projectLedger(
     invoices: invoiceDtos,
     lines: allLines,
     extras,
-    totals: {
-      estimateNetCents: netCents,
-      billedCents: billedNetCents,
-      paidCents: paidNetCents,
-      draftCents: draftNetCents,
-      leftToBillCents,
-    },
+    totals,
+    progress,
+  };
+}
+
+const FINISHED_WORK_STATUS_KEYS = new Set(["work_completed", "ready_for_billing"]);
+
+type BilledEntry = { at: Date; amountCents: number; doneToDate: number | null; deposit: boolean };
+
+/** Billed done-to-date of a line counting only invoice lines that existed at `at` (same rules as the ledger). */
+function billedDoneToDateAt(line: ProjectLedgerLineDto, entries: BilledEntry[] | undefined, at: Date): number {
+  let done = 0;
+  let billed = 0;
+  for (const entry of entries ?? []) {
+    if (entry.at.getTime() > at.getTime()) continue;
+    billed += entry.amountCents;
+    if (!entry.deposit && entry.doneToDate != null) done = Math.max(done, entry.doneToDate);
+  }
+  return line.amountCents > 0 && billed >= line.amountCents ? 1 : done;
+}
+const PROGRESS_HISTORY_LIMIT = 20;
+
+/** PC1 "The numbers": step from the project figures, first match wins. */
+export function projectStep(input: {
+  valueCents: number;
+  workCompleteCents: number;
+  needsBillingCents: number;
+  draftCents: number;
+  paidCents: number;
+  leftToBillCents: number;
+  hasNextVisit: boolean;
+}): ProjectStep {
+  if (input.leftToBillCents <= 0 && input.draftCents === 0 && input.paidCents >= input.valueCents) return "closed";
+  if (input.needsBillingCents > 0 || input.workCompleteCents >= input.valueCents) return "needs_billing";
+  if (input.workCompleteCents > 0) return "in_progress";
+  return input.hasNextVisit ? "scheduled" : "ready_to_schedule";
+}
+
+/**
+ * Reads progress records, maps them forward to the accepted version and fills each
+ * accepted line's completeToDate / valueCompleteCents. Read-only.
+ */
+async function projectProgress(
+  tx: Reader,
+  companyId: string,
+  estimate: typeof estimates.$inferSelect,
+  acceptedLines: ProjectLedgerLineDto[],
+  forwardMap: Map<string, string>,
+  acceptedLineIds: Set<string>,
+  billedEntriesByLine: Map<string, BilledEntry[]>,
+  totals: ProjectLedgerDto["totals"],
+  today = companyToday(),
+): Promise<ProjectProgressDto> {
+  // Newest first: recorded_at DESC, then id DESC. The array index is the recency rank.
+  const updates = await tx
+    .select({
+      id: projectProgressUpdates.id,
+      source: projectProgressUpdates.source,
+      note: projectProgressUpdates.note,
+      recordedAt: projectProgressUpdates.recordedAt,
+      byName: users.name,
+      invoicePrefix: invoices.invoicePrefix,
+      invoiceSeq: invoices.invoiceSeq,
+    })
+    .from(projectProgressUpdates)
+    .leftJoin(users, eq(users.id, projectProgressUpdates.recordedById))
+    .leftJoin(invoices, and(eq(invoices.id, projectProgressUpdates.invoiceId), eq(invoices.companyId, companyId)))
+    .where(and(eq(projectProgressUpdates.companyId, companyId), eq(projectProgressUpdates.estimateId, estimate.id)))
+    .orderBy(desc(projectProgressUpdates.recordedAt), desc(projectProgressUpdates.id));
+  const rankByUpdateId = new Map(updates.map((u, rank) => [u.id, rank]));
+  const lineRows = updates.length
+    ? await tx
+      .select({
+        updateId: projectLineProgress.updateId,
+        estimateLineId: projectLineProgress.estimateLineId,
+        completeFraction: projectLineProgress.completeFraction,
+      })
+      .from(projectLineProgress)
+      .where(and(
+        eq(projectLineProgress.companyId, companyId),
+        inArray(projectLineProgress.updateId, updates.map(u => u.id)),
+      ))
+    : [];
+
+  // Per accepted line: recorded values sorted newest first.
+  const recordsByLine = new Map<string, Array<{ rank: number; fraction: number }>>();
+  for (const row of lineRows) {
+    const { targetId, removed } = resolveForwardLineId(row.estimateLineId, forwardMap, acceptedLineIds);
+    if (removed) continue;
+    const list = recordsByLine.get(targetId) ?? [];
+    list.push({ rank: rankByUpdateId.get(row.updateId)!, fraction: Number(row.completeFraction) });
+    recordsByLine.set(targetId, list);
+  }
+  for (const list of recordsByLine.values()) list.sort((a, b) => a.rank - b.rank || b.fraction - a.fraction);
+
+  // Projects that never use progressive billing: a finished job with no records is 100% complete.
+  let finishedJob = false;
+  if (!updates.length && estimate.ticketId) {
+    const [status] = await tx
+      .select({ statusKey: ticketTypeStatuses.statusKey, isFinal: ticketTypeStatuses.isFinal })
+      .from(tickets)
+      .innerJoin(ticketTypeStatuses, eq(ticketTypeStatuses.id, tickets.currentStatusId))
+      .where(and(eq(tickets.companyId, companyId), eq(tickets.id, estimate.ticketId)));
+    finishedJob = !!status && (FINISHED_WORK_STATUS_KEYS.has(status.statusKey ?? "") || status.isFinal === "true");
+  }
+
+  // minRank 0 is "now". For history, a line with no record yet falls back to the billed
+  // done-to-date as it stood at that update, so later bills don't rewrite earlier entries.
+  const completeAsOf = (line: ProjectLedgerLineDto, minRank: number, asOf?: Date): number => {
+    const record = recordsByLine.get(line.id)?.find(r => r.rank >= minRank);
+    if (record) return record.fraction;
+    if (!updates.length && finishedJob) return 1;
+    return asOf ? billedDoneToDateAt(line, billedEntriesByLine.get(line.id), asOf) : line.doneToDate;
+  };
+  const valueComplete = (line: ProjectLedgerLineDto, complete: number) =>
+    Math.round((line.amountCents - line.laborDiscountShareCents - line.totalDiscountShareCents) * complete);
+
+  let workCompleteCents = 0;
+  for (const line of acceptedLines) {
+    line.completeToDate = completeAsOf(line, 0);
+    line.valueCompleteCents = valueComplete(line, line.completeToDate);
+    workCompleteCents += line.valueCompleteCents;
+  }
+
+  const billedAndDraft = totals.billedCents + totals.draftCents;
+  const needsBillingCents = Math.max(0, workCompleteCents - billedAndDraft);
+  const billedAheadCents = Math.max(0, billedAndDraft - workCompleteCents);
+
+  let nextVisit: ProjectProgressDto["nextVisit"] = null;
+  if (estimate.ticketId) {
+    const visitRows = await tx
+      .select({ id: visits.id, visitDate: visits.visitDate, status: visits.status, crewName: crews.name })
+      .from(visits)
+      .leftJoin(crews, eq(crews.id, visits.crewId))
+      .where(and(
+        eq(visits.companyId, companyId),
+        eq(visits.ticketId, estimate.ticketId),
+        inArray(visits.status, ["planned", "in_progress"]),
+      ))
+      .orderBy(asc(visits.visitDate), asc(visits.id));
+    const chosen = visitRows.find(v => v.visitDate >= today)
+      ?? [...visitRows].reverse().find(v => v.status === "in_progress");
+    if (chosen) {
+      nextVisit = {
+        visitId: chosen.id,
+        date: chosen.visitDate,
+        crewName: chosen.crewName ?? null,
+        status: chosen.status as "planned" | "in_progress",
+      };
+    }
+  }
+
+  const invoiceNumberOf = (u: typeof updates[number]) =>
+    u.invoicePrefix && u.invoiceSeq != null ? formatInvoiceNumber(u.invoicePrefix, u.invoiceSeq) : null;
+  const history: ProjectProgressHistoryEntryDto[] = updates.slice(0, PROGRESS_HISTORY_LIMIT).map((u, rank) => ({
+    id: u.id,
+    at: u.recordedAt.toISOString(),
+    byName: u.byName ?? null,
+    source: u.source,
+    invoiceNumber: invoiceNumberOf(u),
+    note: u.note ?? null,
+    workCompleteCents: acceptedLines.reduce(
+      (sum, line) => sum + valueComplete(line, completeAsOf(line, rank, u.recordedAt)),
+      0,
+    ),
+  }));
+  const newest = updates[0];
+
+  return {
+    workCompleteCents,
+    needsBillingCents,
+    billedAheadCents,
+    step: projectStep({
+      valueCents: totals.estimateNetCents,
+      workCompleteCents,
+      needsBillingCents,
+      draftCents: totals.draftCents,
+      paidCents: totals.paidCents,
+      leftToBillCents: totals.leftToBillCents,
+      hasNextVisit: nextVisit != null,
+    }),
+    nextVisit,
+    lastUpdate: newest ? {
+      at: newest.recordedAt.toISOString(),
+      byName: newest.byName ?? null,
+      source: newest.source,
+      invoiceNumber: invoiceNumberOf(newest),
+    } : null,
+    history,
   };
 }
 
@@ -875,7 +1101,50 @@ export async function buildProgressBillInTx(
     await draftTx.insert(invoiceEvents).values(eventsToInsert);
   }, tx);
 
+  // PC1: billing also records progress so work complete never reads lower than what is billed.
+  // Deposits never do; a later discarded draft deliberately leaves this record in place.
+  if (action.kind !== "deposit") {
+    const raised = planned.flatMap(p => {
+      if (p.doneToDate == null) return [];
+      const billed = round6(Number(p.doneToDate));
+      const current = round6(ledgerLineById.get(p.line.id)!.completeToDate);
+      return billed > current ? [{ estimateLineId: p.line.id, fraction: billed }] : [];
+    });
+    if (raised.length) {
+      await insertProgressUpdate(tx, companyId, estimate.id, { source: "invoice", invoiceId, actorId, note: null }, raised);
+    }
+  }
+
   return invoiceId;
+}
+
+/** Caller holds lockVisitCompany → invoiceOperationLock. */
+async function insertProgressUpdate(
+  tx: AppTransaction,
+  companyId: string,
+  estimateId: string,
+  meta: { source: "update" | "invoice"; invoiceId: string | null; actorId: string | null; note: string | null },
+  lines: Array<{ estimateLineId: string; fraction: number }>,
+): Promise<void> {
+  const [update] = await tx
+    .insert(projectProgressUpdates)
+    .values({
+      companyId,
+      estimateId,
+      source: meta.source,
+      invoiceId: meta.source === "invoice" ? meta.invoiceId : null,
+      note: meta.note,
+      recordedById: meta.actorId,
+      // Wall-clock after the locks were taken, so recency follows the lock order.
+      recordedAt: sql`clock_timestamp()`,
+    })
+    .returning({ id: projectProgressUpdates.id });
+  await tx.insert(projectLineProgress).values(lines.map(l => ({
+    companyId,
+    updateId: update.id,
+    estimateLineId: l.estimateLineId,
+    completeFraction: formatDoneToDate6(l.fraction),
+  })));
 }
 
 export async function billProjectDeposit(
@@ -916,6 +1185,217 @@ export async function billProjectRemaining(
     buildProgressBillInTx(tx, companyId, actorId, estimateId, { kind: "remaining" }),
   );
   return readInvoice(companyId, id);
+}
+
+export type ProjectProgressTarget = { estimateId: string } | { ticketId: string };
+
+/**
+ * PC1 "Update progress": records complete to date per accepted line without billing.
+ * Unchanged lines are dropped; if nothing changed nothing is written. Lowering is allowed.
+ */
+export async function recordProjectProgress(
+  companyId: string,
+  actorId: string | null,
+  target: ProjectProgressTarget,
+  raw: RecordProjectProgressInput,
+): Promise<ProjectLedgerDto> {
+  if (!await isInvoiceCenterEnabled(companyId)) throw new InvoiceError(404, "INVOICE_CENTER_DISABLED");
+  const input = recordProjectProgressInputSchema.parse(raw);
+  return db.transaction(async tx => {
+    await lockVisitCompany(tx, companyId);
+    await invoiceOperationLock(tx, companyId);
+
+    let estimateId: string;
+    if ("ticketId" in target) {
+      requireInvoice(
+        (await tx.select({ id: tickets.id }).from(tickets)
+          .where(and(eq(tickets.companyId, companyId), eq(tickets.id, target.ticketId))))[0],
+      );
+      const accepted = await acceptedJobEstimate(tx, companyId, target.ticketId);
+      if (!accepted) throw new InvoiceError(404, "NO_ACCEPTED_ESTIMATE");
+      estimateId = accepted.estimate.id;
+    } else {
+      estimateId = target.estimateId;
+    }
+
+    const ledger = await projectLedger(tx, companyId, estimateId);
+    const lineById = new Map(ledger.lines.filter(l => !l.removed).map(l => [l.id, l]));
+    const seen = new Set<string>();
+    const changed: Array<{ estimateLineId: string; fraction: number }> = [];
+    for (const item of input.lines) {
+      if (seen.has(item.estimateLineId)) throw new InvoiceError(400, "INVALID_REQUEST");
+      seen.add(item.estimateLineId);
+      const line = lineById.get(item.estimateLineId);
+      if (!line) throw new InvoiceError(400, "LINE_NOT_ON_ESTIMATE");
+      let fraction: number;
+      if (item.completeQuantity !== undefined) {
+        const lineQty = Number(line.quantity);
+        const qty = Number(item.completeQuantity);
+        if (!Number.isFinite(qty) || qty > lineQty) throw new InvoiceError(400, "QUANTITY_OVER_LINE");
+        fraction = lineQty > 0 ? qty / lineQty : 0;
+      } else {
+        fraction = (item.completePercent ?? 0) / 100;
+      }
+      fraction = round6(Math.max(0, Math.min(1, fraction)));
+      if (fraction === round6(line.completeToDate)) continue;
+      changed.push({ estimateLineId: line.id, fraction });
+    }
+    if (!changed.length) return ledger;
+
+    // The first record ends the "finished job reads 100%" fallback, so carry every other line's
+    // current value forward; otherwise lines left as they were would silently drop to billed done-to-date.
+    if (ledger.progress.lastUpdate === null) {
+      const changedIds = new Set(changed.map(c => c.estimateLineId));
+      for (const line of lineById.values()) {
+        if (changedIds.has(line.id)) continue;
+        const current = round6(line.completeToDate);
+        if (current !== round6(line.doneToDate)) changed.push({ estimateLineId: line.id, fraction: current });
+      }
+    }
+
+    await insertProgressUpdate(tx, companyId, estimateId, {
+      source: "update",
+      invoiceId: null,
+      actorId,
+      note: input.note ? input.note : null,
+    }, changed);
+    return projectLedger(tx, companyId, estimateId);
+  });
+}
+
+/** Monday of a calendar date (pure calendar arithmetic). */
+export function weekStartOf(date: string): string {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+  return addCalendarDays(date, weekday === 0 ? -6 : 1 - weekday);
+}
+
+const STEP_GROUP_ORDER: Record<ProjectStep, number> = {
+  ready_to_schedule: 0,
+  scheduled: 0,
+  in_progress: 0,
+  needs_billing: 1,
+  closed: 2,
+};
+
+function lastInvoiceOf(ledger: ProjectLedgerDto) {
+  const issuedInvs = ledger.invoices.filter(i => i.status === "issued");
+  return issuedInvs[issuedInvs.length - 1] ?? ledger.invoices[ledger.invoices.length - 1] ?? null;
+}
+
+/** PC1 projects list: every accepted, non-void estimate, one ledger each. */
+export async function listProjects(
+  companyId: string,
+  query: { customerId?: string; includeClosed?: boolean } = {},
+  opts?: { today?: string },
+): Promise<ProjectListDto> {
+  if (!await isInvoiceCenterEnabled(companyId)) throw new InvoiceError(404, "INVOICE_CENTER_DISABLED");
+  const includeClosed = query.includeClosed ?? true;
+  const today = opts?.today ?? companyToday();
+  return db.transaction(async tx => {
+    const rows = await tx
+      .select({
+        estimateId: estimates.id,
+        customerId: estimates.customerId,
+        customerName: customers.name,
+        ticketId: estimates.ticketId,
+        ticketTitle: tickets.title,
+        managerName: users.name,
+        acceptedAt: estimateVersions.acceptedAt,
+      })
+      .from(estimates)
+      .innerJoin(estimateVersions, and(
+        eq(estimateVersions.estimateId, estimates.id),
+        eq(estimateVersions.companyId, companyId),
+        eq(estimateVersions.status, "accepted"),
+      ))
+      .innerJoin(customers, and(eq(customers.id, estimates.customerId), eq(customers.companyId, companyId)))
+      .leftJoin(tickets, and(eq(tickets.id, estimates.ticketId), eq(tickets.companyId, companyId)))
+      .leftJoin(users, eq(users.id, tickets.assignedToId))
+      .where(and(
+        eq(estimates.companyId, companyId),
+        isNull(estimates.voidedAt),
+        query.customerId ? eq(estimates.customerId, query.customerId) : undefined,
+      ))
+      .orderBy(asc(estimates.estimateNumber), asc(estimates.id));
+
+    const all: ProjectListItemDto[] = [];
+    for (const row of rows) {
+      const ledger = await projectLedger(tx, companyId, row.estimateId, { today });
+      const { totals, progress } = ledger;
+      const last = lastInvoiceOf(ledger);
+      const draftInv = ledger.invoices.find(i => i.status === "draft") ?? null;
+      const hasDeposit = ledger.invoices.some(i => i.rawBillingStage === "deposit");
+      all.push({
+        estimateId: ledger.estimate.estimateId,
+        estimateNumber: ledger.estimate.estimateNumber,
+        estimateTitle: ledger.estimate.title,
+        versionNumber: ledger.estimate.versionNumber,
+        customerId: row.customerId,
+        customerName: row.customerName,
+        ticketId: row.ticketId,
+        ticketTitle: row.ticketId ? row.ticketTitle ?? null : null,
+        managerName: row.ticketId ? row.managerName ?? null : null,
+        acceptedAt: row.acceptedAt ? row.acceptedAt.toISOString() : null,
+        valueCents: totals.estimateNetCents,
+        workCompleteCents: progress.workCompleteCents,
+        billedCents: totals.billedCents,
+        paidCents: totals.paidCents,
+        draftCents: totals.draftCents,
+        leftToBillCents: totals.leftToBillCents,
+        needsBillingCents: progress.needsBillingCents,
+        billedAheadCents: progress.billedAheadCents,
+        step: progress.step,
+        nextVisit: progress.nextVisit ? {
+          date: progress.nextVisit.date,
+          crewName: progress.nextVisit.crewName,
+          weekStart: weekStartOf(progress.nextVisit.date),
+        } : null,
+        lastUpdate: progress.lastUpdate ? {
+          at: progress.lastUpdate.at,
+          byName: progress.lastUpdate.byName,
+          source: progress.lastUpdate.source,
+        } : null,
+        lastInvoice: last ? {
+          id: last.id,
+          number: last.number,
+          stage: last.stage,
+          status: last.status,
+          invoiceDate: last.invoiceDate,
+        } : null,
+        draft: draftInv ? { id: draftInv.id, number: draftInv.number, totalCents: draftInv.estimateNetCents } : null,
+        deposit: !hasDeposit ? "none" : ledger.depositPaid ? "paid" : "unpaid",
+      });
+    }
+
+    const counts: ProjectCountsDto = { all: 0, readyToSchedule: 0, scheduled: 0, inProgress: 0, needsBilling: 0, closed: 0 };
+    const totals: ProjectListTotalsDto = {
+      valueCents: 0, workCompleteCents: 0, billedCents: 0, paidCents: 0, needsBillingCents: 0, leftToBillCents: 0,
+    };
+    for (const item of all) {
+      if (item.step === "closed") { counts.closed += 1; continue; }
+      counts.all += 1;
+      if (item.step === "ready_to_schedule") counts.readyToSchedule += 1;
+      else if (item.step === "scheduled") counts.scheduled += 1;
+      else if (item.step === "in_progress") counts.inProgress += 1;
+      else counts.needsBilling += 1;
+      totals.valueCents += item.valueCents;
+      totals.workCompleteCents += item.workCompleteCents;
+      totals.billedCents += item.billedCents;
+      totals.paidCents += item.paidCents;
+      totals.needsBillingCents += item.needsBillingCents;
+      totals.leftToBillCents += item.leftToBillCents;
+    }
+
+    const items = all.filter(item => includeClosed || item.step !== "closed");
+    items.sort((a, b) =>
+      STEP_GROUP_ORDER[a.step] - STEP_GROUP_ORDER[b.step]
+      || b.needsBillingCents - a.needsBillingCents
+      || b.leftToBillCents - a.leftToBillCents
+      || a.estimateNumber.localeCompare(b.estimateNumber)
+      || a.estimateId.localeCompare(b.estimateId),
+    );
+    return { items, counts, totals };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 
 /** Lists estimates with at least one live progress invoice, computed from PB1's projectLedger. */

@@ -168,6 +168,8 @@ function buildEst1042Ledger(opts: {
       removed: false,
       overBilled: false,
       cells: {},
+      completeToDate: 0,
+      valueCompleteCents: 0,
     };
   });
 
@@ -253,6 +255,8 @@ function buildEst1042Ledger(opts: {
       doneToDate: 1,
       removed: true,
       overBilled: true,
+      completeToDate: 1,
+      valueCompleteCents: 0,
       cells: {
         [invoices[0].id]: {
           invoiceId: invoices[0].id,
@@ -310,6 +314,15 @@ function buildEst1042Ledger(opts: {
       paidCents,
       draftCents,
       leftToBillCents: NET - billedCents - draftCents,
+    },
+    progress: {
+      workCompleteCents: 0,
+      needsBillingCents: 0,
+      billedAheadCents: 0,
+      step: "in_progress",
+      nextVisit: null,
+      lastUpdate: null,
+      history: [],
     },
   };
 }

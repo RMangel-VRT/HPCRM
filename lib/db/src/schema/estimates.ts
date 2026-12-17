@@ -1,8 +1,9 @@
 import { sql } from "drizzle-orm";
-import { pgTable, varchar, text, integer, boolean, numeric, timestamp, date, jsonb, uniqueIndex, index, check, primaryKey, foreignKey } from "drizzle-orm/pg-core";
+import { pgTable, varchar, text, integer, boolean, numeric, timestamp, date, jsonb, uniqueIndex, unique, index, check, primaryKey, foreignKey } from "drizzle-orm/pg-core";
 import { companies, customers, tickets, users, plantCatalogItems, hardscapeCatalogItems, agreementTerms } from "./schema";
 import { irrigationCatalogItems } from "./irrigation";
 import { estimateQuickItems } from "./estimateSetup";
+import { invoices } from "./invoices";
 import { type ESTIMATE_STATUSES, type ESTIMATE_LINE_TYPES, type ESTIMATE_PRICE_SOURCES, type EstimateUmbrella, type ESTIMATE_SENT_METHODS, type ESTIMATE_ACCEPTANCE_METHODS, type EstimateDiscountKind } from "../estimateContracts";
 import type { EstimateRevisionIdMap, IssuedEstimateAttachment } from "../estimateContracts";
 export * from "../estimateContracts";
@@ -154,3 +155,38 @@ export type Estimate = typeof estimates.$inferSelect;
 export type EstimateVersion = typeof estimateVersions.$inferSelect;
 export type EstimateSection = typeof estimateSections.$inferSelect;
 export type EstimateLine = typeof estimateLines.$inferSelect;
+// PC1: owner of a project's "complete to date". One row per "Update progress" save
+// or per bill that moved progress; the newest record per line is the truth.
+// invoice_lines.progress_done_to_date remains the separate billed-to-date fact.
+export const projectProgressUpdates = pgTable("project_progress_updates", {
+  id: id(), companyId: company(), estimateId: varchar("estimate_id").notNull(),
+  source: text("source").notNull().$type<"update" | "invoice">(),
+  invoiceId: varchar("invoice_id"), note: text("note"), recordedById: userRef("recorded_by_id"),
+  recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [
+  primaryKey({ name: "project_progress_updates_pkey", columns: [t.id] }),
+  index("project_progress_updates_company_estimate_recorded_idx").on(t.companyId, t.estimateId, t.recordedAt.desc().nullsFirst(), t.id),
+  check("project_progress_updates_source_check", sql`${t.source} IN ('update', 'invoice')`),
+  check("project_progress_updates_invoice_source_check", sql`${t.source} = 'invoice' OR ${t.invoiceId} IS NULL`),
+  foreignKey({ name: "project_progress_updates_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "project_progress_updates_estimate_id_fkey", columns: [t.estimateId], foreignColumns: [estimates.id] }).onDelete("cascade"),
+  foreignKey({ name: "project_progress_updates_invoice_id_fkey", columns: [t.invoiceId], foreignColumns: [invoices.id] }).onDelete("set null"),
+  foreignKey({ name: "project_progress_updates_recorded_by_id_fkey", columns: [t.recordedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+/** estimate_line_id is the line on the version accepted when the value was recorded;
+ * readers map it forward through revision_id_map.lines. */
+export const projectLineProgress = pgTable("project_line_progress", {
+  id: id(), companyId: company(), updateId: varchar("update_id").notNull(),
+  estimateLineId: varchar("estimate_line_id").notNull(),
+  completeFraction: numeric("complete_fraction", { precision: 9, scale: 6 }).notNull(),
+}, (t) => [
+  primaryKey({ name: "project_line_progress_pkey", columns: [t.id] }),
+  unique("project_line_progress_update_line_unique").on(t.updateId, t.estimateLineId),
+  index("project_line_progress_company_line_idx").on(t.companyId, t.estimateLineId),
+  check("project_line_progress_complete_fraction_check", sql`${t.completeFraction} BETWEEN 0 AND 1`),
+  foreignKey({ name: "project_line_progress_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "project_line_progress_update_id_fkey", columns: [t.updateId], foreignColumns: [projectProgressUpdates.id] }).onDelete("cascade"),
+  foreignKey({ name: "project_line_progress_estimate_line_id_fkey", columns: [t.estimateLineId], foreignColumns: [estimateLines.id] }).onDelete("cascade"),
+]);
+export type ProjectProgressUpdate = typeof projectProgressUpdates.$inferSelect;
+export type ProjectLineProgress = typeof projectLineProgress.$inferSelect;
