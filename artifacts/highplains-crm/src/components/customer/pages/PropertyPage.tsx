@@ -194,7 +194,7 @@ export default function PropertyPage({ customer, canEditLocation, canEditLayers,
       )}
 
       {canEditLayers && (
-        <MapLayerUploadDialog customerId={customerId} layers={layers} open={uploadOpen} onOpenChange={setUploadOpen} />
+        <MapLayerUploadDialog customerId={customerId} customerName={customer.name} layers={layers} open={uploadOpen} onOpenChange={setUploadOpen} />
       )}
     </div>
   );

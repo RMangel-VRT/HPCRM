@@ -1,170 +1,86 @@
 // @vitest-environment jsdom
-import { Children, isValidElement, type ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { TFunction } from "i18next";
 import type { CustomerMapLayer } from "@shared/schema";
 
-/* ML2: shared map-layer upload dialog — explicit upload steps, checked storage PUT, one server-message toast. */
+/* ML4: the dialog is a thin wrapper around the card panel (Property page Add layer); shared helpers keep their exports. */
 const fx = vi.hoisted(() => ({
-  calls: [] as { method: string; url: string; body?: unknown }[],
-  fail: {} as Record<string, { status: number; body: string }>,
-  putStatus: 200,
-  toast: vi.fn(),
+  calls: [] as string[],
+  putGate: null as Promise<void> | null,
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string, o?: { name?: string }) => (o?.name ? `${k}:${o.name}` : k) }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string, o?: Record<string, unknown>) => (o ? `${k}:${Object.values(o).join("|")}` : k), i18n: { language: "en" } }) }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", activeRole: "office", accessRole: "office", activeCompanyId: "co1" } }) }));
-vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: fx.toast }) }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/lib/kmlFile", () => ({
+  parseKmlOrKmzBuffer: async () => ({ type: "FeatureCollection", features: [{ type: "Feature", properties: {}, geometry: { type: "Point", coordinates: [0, 0] } }] }),
+  countMapShapes: () => 1,
+}));
+vi.mock("./MapLayerPreview", () => ({ default: () => <div data-testid="map-layer-preview" /> }));
 vi.mock("@/lib/queryClient", async original => ({
   ...await original<typeof import("@/lib/queryClient")>(),
   apiRequest: async (method: string, url: string, body?: unknown) => {
-    fx.calls.push({ method, url, body });
-    const fail = fx.fail[`${method} ${url}`];
-    if (fail) throw new Error(`${fail.status}: ${fail.body}`);
+    fx.calls.push(`${method} ${url}`);
     if (url.endsWith("/upload-url")) return new Response(JSON.stringify({ uploadURL: "https://storage.test/put", objectPath: "/objects/map-layers/co1/c1/1_zone.kml" }));
-    return new Response("{}");
+    return new Response(JSON.stringify({ ...(body as object), id: "n1", updatedAt: "2026-12-18T00:00:00Z" }));
   },
 }));
-vi.mock("@/components/ui/select", () => {
-  const SelectTrigger = (_: { "data-testid"?: string; children?: ReactNode }) => null;
-  const SelectContent = ({ children }: { children?: ReactNode }) => <>{children}</>;
-  const SelectItem = ({ value, children }: { value: string; children?: ReactNode }) => <option value={value}>{typeof children === "string" ? children : value}</option>;
-  const Select = ({ value, onValueChange, disabled, children }: { value: string; onValueChange(v: string): void; disabled?: boolean; children?: ReactNode }) => {
-    const parts = Children.toArray(children).filter(isValidElement) as { type: unknown; props: Record<string, any> }[];
-    const trigger = parts.find(p => p.type === SelectTrigger);
-    return <select data-testid={trigger?.props["data-testid"]} value={value} disabled={disabled} onChange={e => onValueChange(e.target.value)}>
-      <option value="" />{parts.filter(p => p.type === SelectContent) as ReactNode[]}
-    </select>;
-  };
-  return { Select, SelectTrigger, SelectContent, SelectItem, SelectValue: () => null };
-});
-import MapLayerUploadDialog from "./MapLayerUploadDialog";
+import MapLayerUploadDialog, { canEditMapLayers, mapLayerUploadErrorMessage } from "./MapLayerUploadDialog";
 
-const layer = (o: Partial<CustomerMapLayer>): CustomerMapLayer => ({
-  id: "l1", customerId: "c1", companyId: "co1", category: "community", layerType: "mowing", name: "Mowing Zones",
+const layer = { id: "l1", customerId: "c1", companyId: "co1", category: "community", layerType: "mowing", name: "Mowing Zones",
   kmlPath: "/objects/map-layers/co1/c1/old.kml", color: "#00FF00", isActive: "true", displayOrder: 0,
-  createdAt: new Date(), updatedAt: new Date(), ...o,
-} as CustomerMapLayer);
+  createdAt: new Date(), updatedAt: new Date() } as CustomerMapLayer;
 
 let onOpenChange: ReturnType<typeof vi.fn<(open: boolean) => void>>;
-let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
-  fx.calls = []; fx.fail = {}; fx.putStatus = 200; fx.toast.mockReset();
-  onOpenChange = vi.fn();
-  fetchMock = vi.fn(async (url: string, init: RequestInit) => {
-    fx.calls.push({ method: String(init.method), url });
-    return new Response(null, { status: fx.putStatus });
-  });
-  vi.stubGlobal("fetch", fetchMock);
+  fx.calls = []; fx.putGate = null; onOpenChange = vi.fn();
+  vi.stubGlobal("fetch", vi.fn(async () => { if (fx.putGate) await fx.putGate; return new Response(null, { status: 200 }); }));
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
-const open = (layers: CustomerMapLayer[] = []) =>
-  render(<MapLayerUploadDialog customerId="c1" layers={layers} open onOpenChange={onOpenChange} />);
-const kml = () => new File(["<kml/>"], "zone.kml", { type: "" });
-const chooseFile = (file = kml()) => fireEvent.change(screen.getByTestId("input-layer-file"), { target: { files: [file] } });
-const pickType = (type: string) => fireEvent.change(screen.getByTestId("select-layer-type"), { target: { value: type } });
-const upload = () => fireEvent.click(screen.getByTestId("button-upload-map-layer"));
-const sequence = () => fx.calls.map(c => `${c.method} ${c.url}`);
+const open = () => render(<MapLayerUploadDialog customerId="c1" customerName="Aspen Ridge" layers={[layer]} open onOpenChange={onOpenChange} />);
 
 describe("MapLayerUploadDialog", () => {
-  it("creates a new layer: upload URL, then storage PUT, then POST — and only when Upload is clicked", async () => {
+  it("shows the card panel with the Add Map Layer title", () => {
     open();
-    pickType("mowing");
-    expect(screen.getByTestId("color-00FF00").getAttribute("aria-pressed")).toBe("true");
-    chooseFile();
-    expect(fx.calls).toHaveLength(0);
-    expect(screen.getByTestId("text-layer-file-name").textContent).toBe("zone.kml");
-    upload();
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(sequence()).toEqual([
-      "POST /api/customers/c1/map-layers/upload-url", "PUT https://storage.test/put", "POST /api/customers/c1/map-layers",
-    ]);
-    expect(fx.calls[0].body).toEqual({ fileName: "zone.kml", contentType: "application/vnd.google-earth.kml+xml" });
-    expect((fetchMock.mock.calls[0][1] as RequestInit).headers).toEqual({ "Content-Type": "application/vnd.google-earth.kml+xml" });
-    expect(fx.calls[2].body).toEqual({ name: "Mowing Zones", layerType: "mowing", category: "community", kmlPath: "/objects/map-layers/co1/c1/1_zone.kml", color: "#00FF00" });
-    expect(fx.toast).toHaveBeenCalledTimes(1);
-    expect(fx.toast).toHaveBeenCalledWith({ title: "propertyMaps.layerUploaded" });
+    expect(screen.getByTestId("dialog-map-layer-upload")).toBeTruthy();
+    expect(screen.getByText("propertyMaps.addMapLayer")).toBeTruthy();
+    expect(screen.getByTestId("map-layer-upload-panel")).toBeTruthy();
+    expect(screen.getByTestId("layer-card-mowing").getAttribute("data-state")).toBe("uploaded");
   });
 
-  it("replaces an existing type with PATCH and hides the color picker", async () => {
-    open([layer({ name: "Front lawn" })]);
-    pickType("mowing");
-    expect(screen.getByTestId("text-map-layer-replaces").textContent).toBe("propertyMaps.replacesLayer:Front lawn");
-    expect(screen.queryByTestId("color-00FF00")).toBeNull();
-    chooseFile();
-    upload();
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(sequence()).toEqual([
-      "POST /api/customers/c1/map-layers/upload-url", "PUT https://storage.test/put", "PATCH /api/customers/c1/map-layers/l1",
-    ]);
-    expect(fx.calls[2].body).toEqual({ kmlPath: "/objects/map-layers/co1/c1/1_zone.kml" });
-  });
-
-  it("matches custom layers by name case-insensitively", async () => {
-    open([layer({ id: "cu", category: "custom", layerType: "custom", name: "Dog Park", color: "#1E90FF" })]);
-    fireEvent.change(screen.getByTestId("select-layer-category"), { target: { value: "custom" } });
-    fireEvent.change(screen.getByTestId("input-custom-layer-name"), { target: { value: "  dog park " } });
-    expect(screen.getByTestId("text-map-layer-replaces")).toBeTruthy();
-    chooseFile(); upload();
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(sequence().at(-1)).toBe("PATCH /api/customers/c1/map-layers/cu");
-  });
-
-  it("stops after a failed storage PUT, keeps the form, and lets the same file be chosen again", async () => {
-    fx.putStatus = 500;
+  it("Esc inside the editor closes only the editor; Esc elsewhere closes the dialog", () => {
     open();
-    pickType("mowing");
-    const file = kml();
-    chooseFile(file);
-    upload();
-    await waitFor(() => expect(fx.toast).toHaveBeenCalledTimes(1));
-    expect(fx.toast).toHaveBeenCalledWith({ title: "propertyMaps.fileUploadFailed", variant: "destructive" });
-    expect(sequence()).toEqual(["POST /api/customers/c1/map-layers/upload-url", "PUT https://storage.test/put"]);
+    fireEvent.click(screen.getByTestId("button-upload-layer-native_grass"));
+    expect(screen.getByTestId("text-layer-editor-title").textContent).toContain("Native Grass Areas");
+    fireEvent.keyDown(screen.getByTestId("input-layer-name"), { key: "Escape" });
+    expect(screen.queryByTestId("map-layer-editor")).toBeNull();
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect((screen.getByTestId("select-layer-type") as HTMLSelectElement).value).toBe("mowing");
-    expect(screen.getByTestId("text-layer-file-name").textContent).toBe("zone.kml");
-    expect((screen.getByTestId("input-layer-file") as HTMLInputElement).value).toBe("");
-    await waitFor(() => expect((screen.getByTestId("button-upload-map-layer") as HTMLButtonElement).disabled).toBe(false));
-
-    fx.putStatus = 200;
-    chooseFile(file);
-    upload();
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(sequence().at(-1)).toBe("POST /api/customers/c1/map-layers");
+    fireEvent.keyDown(screen.getByTestId("button-upload-layer-native_grass"), { key: "Escape" });
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("shows the server's message once when the create is rejected", async () => {
-    fx.fail["POST /api/customers/c1/map-layers"] = { status: 409, body: JSON.stringify({ code: "MAP_LAYER_COLOR_IN_USE", message: "Lime is already used by Front lawn. Pick another color." }) };
+  it("cannot be closed while a save is running", async () => {
+    let release!: () => void;
+    fx.putGate = new Promise<void>(r => { release = r; });
     open();
-    pickType("mowing");
-    chooseFile(); upload();
-    await waitFor(() => expect(fx.toast).toHaveBeenCalled());
-    await new Promise(r => setTimeout(r, 20));
-    expect(fx.toast).toHaveBeenCalledTimes(1);
-    expect(fx.toast).toHaveBeenCalledWith({ title: "Lime is already used by Front lawn. Pick another color.", variant: "destructive" });
+    fireEvent.click(screen.getByTestId("button-upload-layer-native_grass"));
+    fireEvent.change(screen.getByTestId("input-layer-file"), { target: { files: [new File(["<kml/>"], "zone.kml")] } });
+    await screen.findByTestId("staged-file-ready");
+    fireEvent.click(screen.getByTestId("button-save-layer"));
+    await waitFor(() => expect(screen.getByTestId("button-save-layer").textContent).toBe("propertyMaps.saving"));
+    fireEvent.keyDown(document.body, { key: "Escape" });
     expect(onOpenChange).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await screen.findByTestId("text-layer-saved");
+    expect(fx.calls).toEqual(["POST /api/customers/c1/map-layers/upload-url", "POST /api/customers/c1/map-layers"]);
   });
 
-  it("falls back to the generic message when the error body has no message", async () => {
-    fx.fail["POST /api/customers/c1/map-layers/upload-url"] = { status: 500, body: "Internal Server Error" };
-    open();
-    pickType("mowing");
-    chooseFile(); upload();
-    await waitFor(() => expect(fx.toast).toHaveBeenCalledWith({ title: "propertyMaps.layerCreateFailed", variant: "destructive" }));
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("leaves no color selected when the type's catalog color is taken, so Upload stays disabled", () => {
-    open([layer({ id: "x", category: "custom", layerType: "custom", name: "Dog Park", color: "#00ff00" })]);
-    pickType("mowing");
-    chooseFile();
-    expect(screen.queryByTestId("text-map-layer-replaces")).toBeNull();
-    const lime = screen.getByTestId("color-00FF00") as HTMLButtonElement;
-    expect(lime.disabled).toBe(true);
-    expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
-    expect(screen.getByTestId("text-pick-color")).toBeTruthy();
-    expect((screen.getByTestId("button-upload-map-layer") as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.click(screen.getByTestId("color-1E90FF"));
-    expect((screen.getByTestId("button-upload-map-layer") as HTMLButtonElement).disabled).toBe(false);
+  it("keeps exporting the shared helpers", () => {
+    const t = ((k: string) => k) as unknown as TFunction;
+    expect(canEditMapLayers("mapping")).toBe(true);
+    expect(canEditMapLayers("field")).toBe(false);
+    expect(mapLayerUploadErrorMessage(new Error(`409: ${JSON.stringify({ code: "X", message: "Server says no." })}`), t)).toBe("Server says no.");
+    expect(mapLayerUploadErrorMessage(new Error("500: Internal Server Error"), t)).toBe("propertyMaps.layerCreateFailed");
   });
 });

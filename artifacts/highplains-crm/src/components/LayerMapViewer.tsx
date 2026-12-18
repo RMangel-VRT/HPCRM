@@ -5,8 +5,7 @@ import { MAP_LAYER_CATALOG, type CustomerMapLayer, type MapLayerCategory } from 
 import { MapContainer, TileLayer, GeoJSON, useMap, ZoomControl, Marker } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { kml as kmlToGeoJsonLib } from "@tmcw/togeojson";
-import JSZip from "jszip";
+import { parseKmlOrKmzBuffer } from "@/lib/kmlFile";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -570,47 +569,10 @@ function ScopedLayerMapViewer({
   );
 }
 
-function isZip(buf: ArrayBuffer): boolean {
-  const view = new Uint8Array(buf);
-  if (view.length < 4) return false;
-  return (
-    view[0] === 0x50 &&
-    view[1] === 0x4b &&
-    (view[2] === 0x03 || view[2] === 0x05) &&
-    (view[3] === 0x04 || view[3] === 0x06)
-  );
-}
-
-function parseKmlString(kmlText: string): GeoJSON.FeatureCollection {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(kmlText, "application/xml");
-  if (doc.getElementsByTagName("parsererror").length > 0) {
-    throw new Error("Invalid KML: XML parser error");
-  }
-  return kmlToGeoJsonLib(doc) as GeoJSON.FeatureCollection;
-}
-
 async function fetchAndParseKmlOrKmz(url: string): Promise<GeoJSON.FeatureCollection> {
   const response = await fetch(url, { credentials: "include" });
   if (!response.ok) {
     throw new Error(`Failed to fetch layer: ${response.status} ${response.statusText}`);
   }
-  const buf = await response.arrayBuffer();
-
-  if (isZip(buf)) {
-    const zip = await JSZip.loadAsync(buf);
-    let kmlEntry: JSZip.JSZipObject | null = null;
-    zip.forEach((_path, entry) => {
-      if (kmlEntry || entry.dir) return;
-      if (/\.kml$/i.test(entry.name)) kmlEntry = entry;
-    });
-    if (!kmlEntry) {
-      throw new Error("KMZ archive contains no .kml file");
-    }
-    const kmlText = await (kmlEntry as JSZip.JSZipObject).async("string");
-    return parseKmlString(kmlText);
-  }
-
-  const kmlText = new TextDecoder("utf-8").decode(buf);
-  return parseKmlString(kmlText);
+  return parseKmlOrKmzBuffer(await response.arrayBuffer());
 }

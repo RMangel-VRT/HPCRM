@@ -1784,6 +1784,11 @@ export const MAP_LAYER_PRESET_COLORS = [
   { hex: "#FFFFFF", name: "White" },         // White for outlines
 ] as const;
 
+/** Colors reserved for custom layers: the presets minus every catalog color (standard layers always use their catalog color). */
+export const CUSTOM_LAYER_COLORS = MAP_LAYER_PRESET_COLORS.filter(
+  c => !MAP_LAYER_CATALOG.some(l => l.color.toUpperCase() === c.hex.toUpperCase()),
+);
+
 export const customerMapLayers = pgTable("customer_map_layers", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   customerId: varchar("customer_id").notNull().references(() => customers.id, { onDelete: "cascade" }),

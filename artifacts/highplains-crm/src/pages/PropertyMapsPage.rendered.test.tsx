@@ -6,14 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 
-/* ML3: Maps page editing for the shared map-layer editors, shared upload dialog, deep link. */
+/* ML3/ML4: Maps page editing for the shared map-layer editors, card upload panel in the Edit tab, deep link. */
 const fx = vi.hoisted(() => ({
   role: "admin",
   calls: [] as string[],
   responses: {} as Record<string, { status: number; body: unknown }>,
   toast: vi.fn(),
 }));
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (k: string) => k, i18n: { language: "en" } }) }));
 vi.mock("@/hooks/use-auth", () => ({
   useAuth: () => ({ user: { id: "u1", activeRole: fx.role, accessRole: fx.role, activeCompanyId: "co1" } }),
 }));
@@ -83,24 +83,29 @@ describe("PropertyMapsPage — ML3 editing", () => {
     expect(screen.queryByTestId("button-add-map-layer")).toBeNull();
   });
 
-  it("Edit tab lists layers with catalog labels; Add layer opens the shared upload dialog", async () => {
+  it("Edit tab shows the card panel inline (no dialog, no Add layer button)", async () => {
     fx.role = "office";
     mount("/dashboard/maps?customerId=c1&tab=edit");
     expect((await screen.findByTestId("tab-edit-layers")).getAttribute("aria-selected")).toBe("true");
-    const item = await screen.findByTestId("layer-item-l1");
-    expect(item.textContent).toContain("Truck Plow");
+    const card = await screen.findByTestId("layer-card-truck_plow");
+    await waitFor(() => expect(card.getAttribute("data-state")).toBe("uploaded"));
+    expect(card.textContent).toContain("Truck Plow");
+    expect(screen.getByTestId("layer-card-mowing").getAttribute("data-state")).toBe("missing");
+    expect(screen.getByTestId("map-layer-upload-panel").parentElement!.className).toContain("max-w-3xl");
+    expect(screen.queryByTestId("button-add-map-layer")).toBeNull();
     expect(screen.queryByTestId("dialog-map-layer-upload")).toBeNull();
-    fireEvent.click(screen.getByTestId("button-add-map-layer"));
-    expect(await screen.findByTestId("dialog-map-layer-upload")).toBeTruthy();
-    expect(screen.getByTestId("button-upload-map-layer")).toBeTruthy();
   });
 
-  it("delete failure shows the server's message once", async () => {
+  it("delete is confirmed in the panel; a failure shows the server's message inline", async () => {
     fx.responses["DELETE /api/customers/c1/map-layers/l1"] = { status: 409, body: { code: "X", message: "This layer is in use." } };
     mount("/dashboard/maps?customerId=c1&tab=edit");
-    fireEvent.click(await screen.findByTestId("button-delete-layer-l1"));
-    await waitFor(() => expect(fx.toast).toHaveBeenCalledTimes(1));
-    expect(fx.toast).toHaveBeenCalledWith({ title: "This layer is in use.", variant: "destructive" });
+    fireEvent.click(await screen.findByTestId("button-edit-layer-l1"));
+    fireEvent.click(screen.getByTestId("button-delete-layer-l1"));
+    expect(fx.calls).not.toContain("DELETE /api/customers/c1/map-layers/l1");
+    fireEvent.click(await screen.findByTestId("button-confirm-delete-layer"));
+    expect((await screen.findByTestId("text-layer-error")).textContent).toBe("This layer is in use.");
+    expect(fx.calls.filter(c => c.startsWith("DELETE"))).toEqual(["DELETE /api/customers/c1/map-layers/l1"]);
+    expect(fx.toast).not.toHaveBeenCalled();
   });
 
   it("deep link without tab=edit opens the View tab", async () => {

@@ -1,17 +1,18 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useSearch } from "wouter";
-import { MAP_LAYER_CATALOG, MAP_LAYER_CATEGORIES, type Customer, type CustomerMapLayer, type MapLayerCategory } from "@shared/schema";
+import type { Customer, CustomerMapLayer } from "@shared/schema";
 import { Input } from "@/components/ui/input";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Search, MapPin, Layers, ChevronLeft, Upload, Trash2, Map, Pencil } from "lucide-react";
+import { Search, MapPin, Layers, ChevronLeft, Map, Pencil } from "lucide-react";
 import LayerMapViewer from "@/components/LayerMapViewer";
-import MapLayerUploadDialog, { canEditMapLayers, invalidateMapLayerReads, mapLayerUploadErrorMessage } from "@/components/maps/MapLayerUploadDialog";
+import { canEditMapLayers } from "@/components/maps/MapLayerUploadDialog";
+import MapLayerUploadPanel from "@/components/maps/MapLayerUploadPanel";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { useCustomerScope } from "@/lib/customerScope";
@@ -22,82 +23,21 @@ interface CustomerWithLayers extends Customer {
 
 type ManagerTab = "view" | "edit";
 
-const CATEGORY_SECTIONS: Record<MapLayerCategory, { title: string; empty: string }> = {
-  base: { title: "propertyMaps.baseLayers", empty: "propertyMaps.noBaseLayers" },
-  community: { title: "propertyMaps.communitySeason", empty: "propertyMaps.noCommunityLayers" },
-  snow: { title: "propertyMaps.snowSeason", empty: "propertyMaps.noSnowLayers" },
-  custom: { title: "propertyMaps.customLayers", empty: "propertyMaps.noCustomLayers" },
-};
-
 function CustomerMapManager({ customerId, customerName, initialTab = "view", onClose }: {
   customerId: string; customerName: string; initialTab?: ManagerTab; onClose: () => void;
 }) {
   const { t } = useTranslation();
   const { user } = useAuth();
-  const { toast } = useToast();
   const scope = useCustomerScope();
   // Shared map-layer allow-list (admin, office, mapping): editors get the View / Edit Layers tabs.
   const isEditor = canEditMapLayers(user?.accessRole);
   const [activeTab, setActiveTab] = useState<ManagerTab>(isEditor && initialTab === "edit" ? "edit" : "view");
-  const [uploadOpen, setUploadOpen] = useState(false);
 
   const { data: mapLayers = [], isLoading } = useQuery<CustomerMapLayer[]>({
     queryKey: ["/api/customers", customerId, "map-layers", ...scope.scope],
     enabled: isEditor && scope.enabled,
     queryFn: ({ signal }) => scope.getJson<CustomerMapLayer[]>(`/api/customers/${customerId}/map-layers`, signal),
   });
-
-  const deleteLayerMutation = useMutation({
-    mutationFn: (layerId: string) => scope.request("DELETE", `/api/customers/${customerId}/map-layers/${layerId}`),
-    onSuccess: () => {
-      invalidateMapLayerReads(customerId);
-      toast({ title: t("propertyMaps.layerDeleted") });
-    },
-    onError: (error) => {
-      toast({ title: mapLayerUploadErrorMessage(error, t, "propertyMaps.layerDeleteFailed"), variant: "destructive" });
-    },
-  });
-
-  const typeLabel = (layer: CustomerMapLayer) => layer.category === "custom"
-    ? t("propertyMaps.customLayer")
-    : MAP_LAYER_CATALOG.find((c) => c.type === layer.layerType)?.label ?? layer.layerType;
-
-  const renderLayerList = (layers: CustomerMapLayer[], emptyMessage: string) => (
-    layers.length === 0 ? (
-      <p className="text-sm text-muted-foreground text-center py-4">{emptyMessage}</p>
-    ) : (
-      <div className="space-y-2">
-        {layers.map((layer) => (
-          <div
-            key={layer.id}
-            className="flex items-center justify-between p-3 border rounded-md"
-            data-testid={`layer-item-${layer.id}`}
-          >
-            <div className="flex items-center gap-3">
-              <div
-                className="w-4 h-4 rounded"
-                style={{ backgroundColor: layer.color || "#6b7280" }}
-              />
-              <div>
-                <p className="font-medium text-sm">{layer.name}</p>
-                <p className="text-xs text-muted-foreground">{typeLabel(layer)}</p>
-              </div>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={t("propertyMaps.deleteLayer", { name: layer.name })}
-              data-testid={`button-delete-layer-${layer.id}`}
-              onClick={() => deleteLayerMutation.mutate(layer.id)}
-              disabled={deleteLayerMutation.isPending}
-            >
-              <Trash2 className="w-4 h-4 text-muted-foreground" />
-            </Button>
-          </div>
-        ))}
-      </div>
-    )
-  );
 
   // Non-editors keep the full-screen read-only viewer (no tabs, no edit).
   if (!isEditor) {
@@ -156,48 +96,23 @@ function CustomerMapManager({ customerId, customerName, initialTab = "view", onC
         </TabsContent>
 
         <TabsContent value="edit" className="flex-1 m-0 overflow-auto p-4">
-          <div className="max-w-2xl mx-auto space-y-6">
-            <div className="flex justify-between items-center flex-wrap gap-2">
-              <div>
-                <h3 className="text-lg font-semibold">{t("propertyMaps.layersHeading")}</h3>
-                <p className="text-sm text-muted-foreground">
-                  {t("propertyMaps.description")}
-                </p>
-              </div>
-              <Button
-                data-testid="button-add-map-layer"
-                onClick={() => setUploadOpen(true)}
-              >
-                <Upload className="w-4 h-4 mr-2" />
-                {t("propertyMaps.addLayer")}
-              </Button>
+          <div className="max-w-3xl mx-auto space-y-6">
+            <div>
+              <h3 className="text-lg font-semibold">{t("propertyMaps.layersHeading")}</h3>
+              <p className="text-sm text-muted-foreground">{t("propertyMaps.description")}</p>
             </div>
-
             {isLoading ? (
               <div className="space-y-4">
                 <Skeleton className="h-40 w-full" />
                 <Skeleton className="h-40 w-full" />
               </div>
             ) : (
-              MAP_LAYER_CATEGORIES.map((category) => (
-                <Card key={category}>
-                  <CardHeader>
-                    <CardTitle className="text-base flex items-center gap-2">
-                      <Layers className="w-4 h-4" />
-                      {t(CATEGORY_SECTIONS[category].title)}
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    {renderLayerList(mapLayers.filter((l) => l.category === category), t(CATEGORY_SECTIONS[category].empty))}
-                  </CardContent>
-                </Card>
-              ))
+              <MapLayerUploadPanel customerId={customerId} customerName={customerName} layers={mapLayers} />
             )}
           </div>
         </TabsContent>
       </Tabs>
 
-      <MapLayerUploadDialog customerId={customerId} layers={mapLayers} open={uploadOpen} onOpenChange={setUploadOpen} />
     </div>
   );
 }

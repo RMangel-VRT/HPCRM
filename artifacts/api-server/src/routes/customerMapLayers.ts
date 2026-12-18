@@ -1,6 +1,6 @@
 import type { Express, Request, Response } from "express";
 import { z } from "zod/v4";
-import { insertCustomerMapLayerSchema, MAP_LAYER_CATALOG, MAP_LAYER_PRESET_COLORS, type CustomerMapLayer, type InsertCustomerMapLayer } from "@workspace/db";
+import { CUSTOM_LAYER_COLORS, insertCustomerMapLayerSchema, MAP_LAYER_CATALOG, MAP_LAYER_PRESET_COLORS, type CustomerMapLayer, type InsertCustomerMapLayer } from "@workspace/db";
 import type { UserWithContext } from "../auth";
 import { storage } from "../storage";
 import { ObjectNotFoundError, ObjectStorageService } from "../objectStorage";
@@ -12,13 +12,16 @@ export const canEditMapLayers = (user: Pick<UserWithContext, "accessRole">) =>
   (MAP_LAYER_EDITOR_ROLES as readonly string[]).includes(user.accessRole);
 
 type Scope = { companyId: string; customerId: string };
+/** The keys one "Save changes" PATCH may write; absent keys are never written. */
+export type MapLayerChanges = { kmlPath?: string; name?: string; color?: string };
 
 export interface CustomerMapLayerRepository {
   customerExists(scope: Scope): Promise<boolean>;
   list(scope: Scope): Promise<CustomerMapLayer[]>;
   get(id: string, companyId: string): Promise<CustomerMapLayer | undefined>;
   create(layer: InsertCustomerMapLayer): Promise<CustomerMapLayer>;
-  updatePath(id: string, companyId: string, kmlPath: string): Promise<CustomerMapLayer | undefined>;
+  /** One update with exactly the given keys; storage also moves updated_at. */
+  update(id: string, companyId: string, changes: MapLayerChanges): Promise<CustomerMapLayer | undefined>;
   remove(id: string, companyId: string): Promise<void>;
 }
 
@@ -27,7 +30,7 @@ export const customerMapLayerRepository: CustomerMapLayerRepository = {
   list: scope => storage.getCustomerMapLayers(scope.customerId, scope.companyId),
   get: (id, companyId) => storage.getCustomerMapLayerById(id, companyId),
   create: layer => storage.createCustomerMapLayer(layer),
-  updatePath: (id, companyId, kmlPath) => storage.updateCustomerMapLayer(id, companyId, { kmlPath }),
+  update: (id, companyId, changes) => storage.updateCustomerMapLayer(id, companyId, changes),
   remove: (id, companyId) => storage.deleteCustomerMapLayer(id, companyId),
 };
 
@@ -64,10 +67,18 @@ const MESSAGES = {
   pathInvalid: "The uploaded file doesn't belong to this property. Upload the file again.",
   fileMissing: "The file didn't finish uploading. Try again.",
   failed: "The map layer couldn't be saved. Reload and try again.",
+  nothingToSave: "Nothing to save. Change the file, name or color, then try again.",
+  name: "Enter a layer name up to 80 characters.",
+  customColor: "Pick one of the custom layer colors.",
+  standardColor: "Standard layers keep their own color.",
 };
+const MAX_NAME = 80;
 
 const uploadInput = z.object({ fileName: z.string().trim().min(1).max(255), contentType: z.string().max(255).optional() });
-const replaceInput = z.object({ kmlPath: z.string() }).strict();
+// Plain optionals: no .default()/.partial(), so a key the request didn't send is never written.
+const saveChangesInput = z.object({ kmlPath: z.string().optional(), name: z.string().optional(), color: z.string().optional() })
+  .strict()
+  .refine(body => body.kmlPath !== undefined || body.name !== undefined || body.color !== undefined);
 
 export function mapLayerPathBelongs(kmlPath: string, scope: Scope): boolean {
   const prefix = `/objects/map-layers/${scope.companyId}/${scope.customerId}/`;
@@ -78,6 +89,24 @@ export function mapLayerPathBelongs(kmlPath: string, scope: Scope): boolean {
 
 function assertPath(kmlPath: string, scope: Scope) {
   if (!mapLayerPathBelongs(kmlPath, scope)) throw new MapLayerError(400, "MAP_LAYER_PATH_INVALID", MESSAGES.pathInvalid);
+}
+
+function checkName(raw: string): string {
+  const name = raw.trim();
+  if (!name || name.length > MAX_NAME) throw new MapLayerError(400, "MAP_LAYER_INVALID", MESSAGES.name);
+  return name;
+}
+
+const isCustom = (layer: Pick<CustomerMapLayer, "category">) => layer.category === "custom";
+
+/** Custom colors only: must be a reserved custom color and free among this customer's other custom layers. Returns the canonical hex. */
+function checkCustomColor(color: string, others: CustomerMapLayer[]): string {
+  const match = CUSTOM_LAYER_COLORS.find(c => c.hex.toUpperCase() === color.toUpperCase());
+  if (!match) throw new MapLayerError(400, "MAP_LAYER_INVALID", MESSAGES.customColor);
+  const sameColor = others.find(l => isCustom(l) && (l.color ?? "").toUpperCase() === match.hex.toUpperCase());
+  if (sameColor) throw new MapLayerError(409, "MAP_LAYER_COLOR_IN_USE",
+    `${colorName(match.hex)} is already used by ${sameColor.name}. Pick another color.`);
+  return match.hex;
 }
 
 const colorName = (hex: string) =>
@@ -134,31 +163,56 @@ export function registerCustomerMapLayers(app: Express, dependencies: {
   }));
 
   app.post(root, handle(true, async (req, res, user, scope) => {
-    const parsed = insertCustomerMapLayerSchema.safeParse({ ...req.body, customerId: scope.customerId, companyId: scope.companyId });
+    const body = { ...(req.body ?? {}), customerId: scope.customerId, companyId: scope.companyId };
+    // Standard types always save their catalog color, whatever the client sent; the name defaults to the catalog label.
+    const preset = MAP_LAYER_CATALOG.find(l => l.type === body.layerType && l.category === body.category);
+    if (preset) {
+      body.color = preset.color;
+      if (typeof body.name !== "string" || !body.name.trim()) body.name = preset.label;
+    }
+    const parsed = insertCustomerMapLayerSchema.safeParse(body);
     if (!parsed.success) throw new MapLayerError(400, "MAP_LAYER_INVALID", MESSAGES.invalid);
-    const layer = parsed.data;
+    const layer = { ...parsed.data, name: checkName(parsed.data.name) };
     assertPath(layer.kmlPath, scope);
     const existing = await repo.list(scope);
-    const duplicate = layer.category === "custom"
-      ? existing.find(l => l.category === "custom" && l.name.trim().toLowerCase() === layer.name.trim().toLowerCase())
+    const duplicate = isCustom(layer)
+      ? existing.find(l => isCustom(l) && l.name.trim().toLowerCase() === layer.name.toLowerCase())
       : existing.find(l => l.category === layer.category && l.layerType === layer.layerType);
     if (duplicate) throw new MapLayerError(409, "MAP_LAYER_EXISTS",
       `This property already has a ${layerLabel(layer)} layer. Upload to replace it.`);
-    const sameColor = existing.find(l => (l.color ?? "").toUpperCase() === layer.color.toUpperCase());
-    if (sameColor) throw new MapLayerError(409, "MAP_LAYER_COLOR_IN_USE",
-      `${colorName(layer.color)} is already used by ${sameColor.name}. Pick another color.`);
+    if (isCustom(layer)) layer.color = checkCustomColor(layer.color, existing);
     await objects.shareWithCompany(layer.kmlPath, user.id, scope.companyId);
     res.json(await repo.create(layer));
   }));
 
+  /** "Save changes": any of file, name and color. Every key is checked before anything is written; then one update. */
   app.patch(`${root}/:id`, handle(true, async (req, res, user, scope) => {
-    const parsed = replaceInput.safeParse(req.body ?? {});
-    if (!parsed.success) throw new MapLayerError(400, "MAP_LAYER_INVALID", "Only a replacement file can be saved here. Upload the file again.");
+    const parsed = saveChangesInput.safeParse(req.body ?? {});
+    if (!parsed.success) throw new MapLayerError(400, "MAP_LAYER_INVALID", MESSAGES.nothingToSave);
+    const input = parsed.data;
     const layer = await ownedLayer(req, scope);
-    assertPath(parsed.data.kmlPath, scope);
-    // Without the ACL the viewer gets 403 for the replacement file.
-    await objects.shareWithCompany(parsed.data.kmlPath, user.id, scope.companyId);
-    const updated = await repo.updatePath(layer.id, scope.companyId, parsed.data.kmlPath);
+    const changes: MapLayerChanges = {};
+    const others = (input.name !== undefined || input.color !== undefined)
+      ? (await repo.list(scope)).filter(l => l.id !== layer.id) : [];
+    if (input.name !== undefined) {
+      const name = checkName(input.name);
+      if (isCustom(layer)) {
+        const clash = others.find(l => isCustom(l) && l.name.trim().toLowerCase() === name.toLowerCase());
+        if (clash) throw new MapLayerError(409, "MAP_LAYER_EXISTS", `Another custom layer is already named ${name}.`);
+      }
+      changes.name = name;
+    }
+    if (input.color !== undefined) {
+      if (!isCustom(layer)) throw new MapLayerError(400, "MAP_LAYER_INVALID", MESSAGES.standardColor);
+      changes.color = checkCustomColor(input.color, others);
+    }
+    if (input.kmlPath !== undefined) {
+      assertPath(input.kmlPath, scope);
+      // Also the file-exists check. Without the ACL the viewer gets 403 for the replacement file.
+      await objects.shareWithCompany(input.kmlPath, user.id, scope.companyId);
+      changes.kmlPath = input.kmlPath;
+    }
+    const updated = await repo.update(layer.id, scope.companyId, changes);
     if (!updated) throw new MapLayerError(404, "MAP_LAYER_NOT_FOUND", MESSAGES.notFound);
     res.json(updated);
   }));
