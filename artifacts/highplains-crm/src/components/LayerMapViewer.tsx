@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useCustomerScope } from "@/lib/customerScope";
-import type { CustomerMapLayer, MapLayerCategory } from "@shared/schema";
+import { MAP_LAYER_CATALOG, type CustomerMapLayer, type MapLayerCategory } from "@shared/schema";
 import { MapContainer, TileLayer, GeoJSON, useMap, ZoomControl, Marker } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -23,28 +23,14 @@ L.Icon.Default.mergeOptions({
   shadowUrl: "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.7.1/images/marker-shadow.png",
 });
 
-const LAYER_TYPES = {
-  base: [
-    { value: "community_outline", label: "Community Outline", color: "#00FFFF" }, // Bright cyan
-  ],
-  community: [
-    { value: "mowing", label: "Mowing Zones", color: "#00FF00" },      // Bright green
-    { value: "native_grass", label: "Native Grass Areas", color: "#ADFF2F" }, // Green-yellow
-    { value: "landscape_beds", label: "Landscape Beds", color: "#FF6600" },   // Bright orange
-    { value: "pet_stations", label: "Pet Stations", color: "#FF00FF" },       // Magenta
-  ],
-  snow: [
-    { value: "atv_route", label: "ATV Routes", color: "#FFD700" },     // Bright orangish yellow (gold)
-    { value: "truck_plow", label: "Truck Plow", color: "#FFFF00" },    // Yellow
-    { value: "hand_shovel", label: "Hand Shovel", color: "#FF69B4" },  // Hot pink
-    { value: "ice_melt", label: "Ice Melt", color: "#FF0000" },        // Bright red
-    { value: "ice_melt_buckets", label: "Ice Melt Buckets", color: "#00CED1" }, // Dark turquoise
-  ],
-  custom: [] as { value: string; label: string; color: string }[],
-};
+/** Stored colour, else the shared catalog default for the layer's type, else the given fallback. */
+const layerColor = (layer: CustomerMapLayer, fallback: string) =>
+  layer.color || MAP_LAYER_CATALOG.find(l => l.type === layer.layerType && l.category === layer.category)?.color || fallback;
 
 interface LayerData {
   layer: CustomerMapLayer;
+  /** The file this entry was loaded from; a different current kmlPath means the file was replaced. */
+  kmlPath: string;
   geoJson: GeoJSON.FeatureCollection | null;
   loading: boolean;
   error: boolean;
@@ -202,6 +188,8 @@ function ScopedLayerMapViewer({
   const { toast } = useToast();
   const errorToastFiredRef = useRef(false);
   const initializedLayers = useRef(new Set<string>());
+  /** Layer id -> kmlPath last requested; a late response for an older path is ignored. */
+  const requestedPaths = useRef(new Map<string, string>());
 
   useEffect(() => {
     if (isVisible) setFitTrigger(t => t + 1);
@@ -231,31 +219,35 @@ function ScopedLayerMapViewer({
   }, [customerId, layerVisibilityKey, initialCategoryKey]);
 
   useEffect(() => {
-    const fetchLayerData = async () => {
-      for (const layer of mapLayers) {
-        if (layerData.has(layer.id)) continue;
+    const current = new Map(mapLayers.map(layer => [layer.id, layer]));
+    // Drop removed layers; keep loaded entries' metadata (name, colour) in step with the list.
+    for (const id of [...requestedPaths.current.keys()]) if (!current.has(id)) requestedPaths.current.delete(id);
+    setLayerData(prev => {
+      let changed = false;
+      const next = new Map<string, LayerData>();
+      prev.forEach((data, id) => {
+        const layer = current.get(id);
+        if (!layer) { changed = true; return; }
+        if (layer !== data.layer && layer.kmlPath === data.kmlPath) { changed = true; next.set(id, { ...data, layer }); }
+        else next.set(id, data);
+      });
+      return changed ? next : prev;
+    });
 
-        setLayerData((prev) => {
-          const newMap = new Map(prev);
-          newMap.set(layer.id, { layer, geoJson: null, loading: true, error: false });
-          return newMap;
-        });
-
-        try {
-          const geoJson = await fetchAndParseKmlOrKmz(layer.kmlPath);
-
-          setLayerData((prev) => {
-            const newMap = new Map(prev);
-            newMap.set(layer.id, { layer, geoJson, loading: false, error: false });
-            return newMap;
-          });
-        } catch (error) {
+    const settle = (layer: CustomerMapLayer, result: Omit<LayerData, "layer" | "kmlPath" | "loading">) => {
+      if (requestedPaths.current.get(layer.id) !== layer.kmlPath) return;
+      setLayerData(prev => new Map(prev).set(layer.id, { layer, kmlPath: layer.kmlPath, loading: false, ...result }));
+    };
+    for (const layer of mapLayers) {
+      // Fetch new layers and layers whose file was replaced (kmlPath changed).
+      if (requestedPaths.current.get(layer.id) === layer.kmlPath) continue;
+      requestedPaths.current.set(layer.id, layer.kmlPath);
+      setLayerData(prev => new Map(prev).set(layer.id, { layer, kmlPath: layer.kmlPath, geoJson: null, loading: true, error: false }));
+      fetchAndParseKmlOrKmz(layer.kmlPath).then(
+        geoJson => settle(layer, { geoJson, error: false }),
+        error => {
           console.error(`Error loading layer ${layer.id}:`, error);
-          setLayerData((prev) => {
-            const newMap = new Map(prev);
-            newMap.set(layer.id, { layer, geoJson: null, loading: false, error: true });
-            return newMap;
-          });
+          settle(layer, { geoJson: null, error: true });
           if (!errorToastFiredRef.current) {
             errorToastFiredRef.current = true;
             toast({
@@ -264,12 +256,8 @@ function ScopedLayerMapViewer({
               variant: "destructive",
             });
           }
-        }
-      }
-    };
-
-    if (mapLayers.length > 0) {
-      fetchLayerData();
+        },
+      );
     }
   }, [mapLayers]);
 
@@ -418,7 +406,7 @@ function ScopedLayerMapViewer({
                       >
                         <div
                           className="w-2.5 h-2.5 rounded-full border border-current/30"
-                          style={{ backgroundColor: layer.color || "#FFFFFF" }}
+                          style={{ backgroundColor: layerColor(layer, "#FFFFFF") }}
                         />
                         <span className="truncate max-w-[100px]">{layer.name}</span>
                         {data?.loading && <span className="text-[8px]">...</span>}
@@ -452,7 +440,7 @@ function ScopedLayerMapViewer({
                       >
                         <div
                           className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: layer.color || "#22c55e" }}
+                          style={{ backgroundColor: layerColor(layer, "#22c55e") }}
                         />
                         <span className="truncate max-w-[100px]">{layer.name}</span>
                         {data?.loading && <span className="text-[8px]">...</span>}
@@ -486,7 +474,7 @@ function ScopedLayerMapViewer({
                       >
                         <div
                           className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: layer.color || "#3b82f6" }}
+                          style={{ backgroundColor: layerColor(layer, "#3b82f6") }}
                         />
                         <span className="truncate max-w-[100px]">{layer.name}</span>
                         {data?.loading && <span className="text-[8px]">...</span>}
@@ -520,7 +508,7 @@ function ScopedLayerMapViewer({
                       >
                         <div
                           className="w-2.5 h-2.5 rounded-full"
-                          style={{ backgroundColor: layer.color || "#6b7280" }}
+                          style={{ backgroundColor: layerColor(layer, "#6b7280") }}
                         />
                         <span className="truncate max-w-[100px]">{layer.name}</span>
                         {data?.loading && <span className="text-[8px]">...</span>}
@@ -565,10 +553,11 @@ function ScopedLayerMapViewer({
           const isOutlineOnly = data.layer.layerType === "community_outline";
           return (
             <GeoJSON
-              key={data.layer.id}
+              // GeoJSON reads `data` only on mount: a replaced file needs a new key.
+              key={`${data.layer.id}:${data.kmlPath}`}
               data={data.geoJson}
               style={{
-                color: data.layer.color || "#3388ff",
+                color: layerColor(data.layer, "#3388ff"),
                 weight: isOutlineOnly ? 3 : 2,
                 opacity: 1,
                 fillOpacity: isOutlineOnly ? 0 : 0.3,

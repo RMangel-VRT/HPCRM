@@ -47,6 +47,7 @@ import PreviousContractsSection from "@/components/customer/pages/PreviousContra
 import ServicesPage from "@/components/customer/pages/ServicesPage";
 import DocumentsPage from "@/components/customer/documents/DocumentsPage";
 import PropertyPage from "@/components/customer/pages/PropertyPage";
+import { canEditMapLayers } from "@/components/maps/MapLayerUploadDialog";
 import ProjectsPage, { type ProjectsView } from "@/components/customer/pages/ProjectsPage";
 import { moneyWaitingCount, useCustomerProjects } from "@/lib/projectCenter";
 import BillingPage, { type BillingView } from "@/components/customer/pages/BillingPage";
@@ -368,7 +369,7 @@ export default function CustomerDetail() {
       case "snow":
         return <SnowPage customerId={customer.id} summary={summary.data} canOpenContract={isPrivilegedUser} />;
       case "property":
-        return <PropertyPage customer={customer} canEditLocation={isPrivilegedUser} canEditLayers={isPrivilegedUser} canEditCustomer={canEditCustomer} />;
+        return <PropertyPage customer={customer} canEditLocation={isPrivilegedUser} canEditLayers={canEditMapLayers(accessRole)} canEditCustomer={canEditCustomer} />;
       case "projects":
         return <ProjectsPage customerId={customer.id} view={(view ?? "projects") as ProjectsView} onViewChange={setView} />;
       case "contracts":

@@ -18,3 +18,6 @@ On the ticket page, also answer `/api/estimates/by-ticket/:id` (and `/api/ticket
 **How to apply:** when a fixture page shows "Something went wrong", log console-error argument stacks from puppeteer to find the component, then give that endpoint its real empty shape.
 
 On the customer page, answer `/api/customers/:id/quickbooks-card` with its real shape including a `customer` object (`{ qboSyncState, qboCustomerId }`) and `billsThroughParent`; a bare `{ reviews: [] }` crashes the page through the card-state helper. Answer `/api/invoices/feature` with `{ enabled: true }` when the page needs Invoice Center.
+
+Dev-server Vite overlay "(unknown runtime error)" during puppeteer runs is usually Chromium's benign "ResizeObserver loop completed…" notice when a Radix Select opens; remove `vite-error-overlay` before clicks/screenshots or it swallows the next click.
+**How to apply:** record window `error` events in a plain-string `evaluateOnNewDocument` script — a TS function body passed through tsx can break in the page and silently skip later listeners.

@@ -6,6 +6,7 @@ description: Agreed rules for the map-layer (KML/KMZ) upload rework across its t
 - Build order is server → shared upload dialog/Property page → Maps page/Snow Plan link; each slice waits for its predecessor to merge.
 - One editor allow-list everywhere: projected access role admin/office/mapping (account managers count as admin). Reading stays open to any active-company member.
 - The schema-file layer catalog is the only list of layer types, labels and default colours; clients must not keep their own copies.
+- The client copy of the editor allow-list and the upload error helper live with the shared upload dialog; the Maps page reuses them rather than copying.
 - Existing layer rows and stored files are never migrated, rewritten or cleaned up in this work.
 
 **Why:** the owner's shared rules file for the rework; the old deny-list let crew supervisors and shop managers write.

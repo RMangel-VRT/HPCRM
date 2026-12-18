@@ -55,6 +55,16 @@ describe("CP2 customer pages", () => {
     expect(html).toContain('data-testid="property-page"');
   });
 
+  it.each([["admin", true], ["office", true], ["mapping", true], ["crew_supervisor", false], ["field", false]])(
+    "ML2: Property page Add Layer follows the map-layer editor allow-list (%s)", (role, editor) => {
+      fx.role = role;
+      const html = page("c1", "tab=property");
+      expect(html).toContain('data-testid="property-page"');
+      expect(html.includes('data-testid="button-add-map-layer"')).toBe(editor);
+      // Location editing keeps its admin/office gate.
+      expect(html.includes('data-testid="button-property-edit-location"')).toBe(role === "admin" || role === "office");
+    });
+
   it("snow badge counts open flags and is a warning; billing shows QBO attention", () => {
     const html = page("c1", "tab=dashboard");
     expect(html).toMatch(/data-testid="badge-count-snow" data-warning="true"[^>]*>1</);

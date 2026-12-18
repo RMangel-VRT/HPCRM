@@ -1,61 +1,31 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
-import { Edit, Layers, Maximize2, Ruler, Trash2, Upload, X, MapPin } from "lucide-react";
-import type { Customer, CustomerMapLayer } from "@shared/schema";
+import { Edit, Layers, Maximize2, Ruler, Trash2, Upload, MapPin } from "lucide-react";
+import { MAP_LAYER_CATALOG, type Customer, type CustomerMapLayer } from "@shared/schema";
 import { queryClient } from "@/lib/queryClient";
 import { useCustomerScope } from "@/lib/customerScope";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import LayerMapViewer from "@/components/LayerMapViewer";
+import MapLayerUploadDialog from "@/components/maps/MapLayerUploadDialog";
 import CustomerLocationEditor from "@/components/CustomerLocationEditor";
 import CustomerSchedulingSection from "@/components/CustomerSchedulingSection";
 import SiteDetailsCard from "@/components/customer/SiteDetailsCard";
 import { MapPdfsCard } from "@/components/customer/documents/MapPdfsCard";
 
-type Category = "base" | "community" | "snow" | "custom";
-
-const LAYER_TYPES: Record<Category, { value: string; label: string; color: string }[]> = {
-  base: [{ value: "community_outline", label: "Community Outline", color: "#00FFFF" }],
-  community: [
-    { value: "mowing", label: "Mowing Zones", color: "#00FF00" },
-    { value: "native_grass", label: "Native Grass Areas", color: "#ADFF2F" },
-    { value: "landscape_beds", label: "Landscape Beds", color: "#FF6600" },
-    { value: "pet_stations", label: "Pet Stations", color: "#FF00FF" },
-  ],
-  snow: [
-    { value: "atv_route", label: "ATV Routes", color: "#FFD700" },
-    { value: "truck_plow", label: "Truck Plow", color: "#FFFF00" },
-    { value: "hand_shovel", label: "Hand Shovel", color: "#FF69B4" },
-    { value: "ice_melt", label: "Ice Melt", color: "#FF0000" },
-    { value: "ice_melt_buckets", label: "Ice Melt Buckets", color: "#00CED1" },
-  ],
-  custom: [],
-};
-
-const PRESET_COLORS = [
-  { hex: "#FF0000", name: "Red" }, { hex: "#00FF00", name: "Lime" }, { hex: "#FFFF00", name: "Yellow" },
-  { hex: "#FF00FF", name: "Magenta" }, { hex: "#00FFFF", name: "Cyan" }, { hex: "#FF6600", name: "Orange" },
-  { hex: "#FF69B4", name: "Hot Pink" }, { hex: "#ADFF2F", name: "Green Yellow" }, { hex: "#FFD700", name: "Gold" },
-  { hex: "#7FFF00", name: "Chartreuse" }, { hex: "#FF1493", name: "Deep Pink" }, { hex: "#00FF7F", name: "Spring Green" },
-  { hex: "#FF4500", name: "Orange Red" }, { hex: "#1E90FF", name: "Dodger Blue" }, { hex: "#FFFFFF", name: "White" },
-];
-
 interface Props {
   customer: Customer;
   /** Location + mowing edits: AM1 accessRole admin/office only. */
   canEditLocation: boolean;
-  /** Existing map-layer eligibility (unchanged). */
+  /** Map-layer editors: accessRole admin, office or mapping (shared map-layer allow-list). */
   canEditLayers: boolean;
   /** Site details Edit link (CQ7 editor). */
   canEditCustomer: boolean;
@@ -69,12 +39,6 @@ export default function PropertyPage({ customer, canEditLocation, canEditLayers,
   const [uploadOpen, setUploadOpen] = useState(false);
   const [fullMap, setFullMap] = useState(false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const [uploading, setUploading] = useState(false);
-  const [category, setCategory] = useState<Category>("community");
-  const [layerType, setLayerType] = useState("");
-  const [customName, setCustomName] = useState("");
-  const [color, setColor] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
 
   const scope = useCustomerScope();
   const { data: layers = [], isLoading } = useQuery<CustomerMapLayer[]>({
@@ -85,65 +49,18 @@ export default function PropertyPage({ customer, canEditLocation, canEditLayers,
   const shown = useMemo(() => new Set(layers.filter(l => !hidden.has(l.id)).map(l => l.id)), [layers, hidden]);
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "map-layers"] });
-  const resetForm = () => { setCategory("community"); setLayerType(""); setCustomName(""); setColor(""); if (fileRef.current) fileRef.current.value = ""; };
-  const createLayer = useMutation({
-    mutationFn: (data: { name: string; layerType: string; category: string; kmlPath: string; color: string }) => scope.request("POST", `/api/customers/${customerId}/map-layers`, data),
-    onSuccess: () => { invalidate(); toast({ title: t("propertyMaps.layerUploaded") }); setUploadOpen(false); resetForm(); },
-    onError: () => toast({ title: t("propertyMaps.layerCreateFailed"), variant: "destructive" }),
-  });
-  const updateLayer = useMutation({
-    mutationFn: ({ layerId, kmlPath }: { layerId: string; kmlPath: string }) => scope.request("PATCH", `/api/customers/${customerId}/map-layers/${layerId}`, { kmlPath }),
-    onSuccess: () => { invalidate(); toast({ title: t("propertyMaps.layerUploaded") }); setUploadOpen(false); resetForm(); },
-    onError: () => toast({ title: t("propertyMaps.layerCreateFailed"), variant: "destructive" }),
-  });
   const deleteLayer = useMutation({
     mutationFn: (layerId: string) => scope.request("DELETE", `/api/customers/${customerId}/map-layers/${layerId}`),
     onSuccess: () => { invalidate(); toast({ title: t("propertyMaps.layerDeleted") }); },
     onError: () => toast({ title: t("propertyMaps.layerCreateFailed"), variant: "destructive" }),
   });
 
-  const usedColors = new Set(layers.map(l => (l.color ?? "").toUpperCase()));
-  const presetFor = (v: string) => [...LAYER_TYPES.base, ...LAYER_TYPES.community, ...LAYER_TYPES.snow].find(l => l.value === v);
-
-  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (category === "custom" ? (!file || !customName.trim() || !color) : (!file || !layerType)) {
-      if (category === "custom") toast({ title: t("propertyMaps.provideNameAndColor"), variant: "destructive" });
-      return;
-    }
-    setUploading(true);
-    const startedCompany = scope.companyId;
-    try {
-      const urlRes = await scope.request("POST", `/api/customers/${customerId}/map-layers/upload-url`, {
-        fileName: file!.name, contentType: file!.type || "application/vnd.google-earth.kml+xml",
-      });
-      const { uploadURL, objectPath } = await urlRes.json() as { uploadURL: string; objectPath: string };
-      scope.assertSameCompany(startedCompany);
-      await fetch(uploadURL, { method: "PUT", body: file, headers: { "Content-Type": file!.type || "application/vnd.google-earth.kml+xml" } });
-      scope.assertSameCompany(startedCompany);
-      const existing = category === "custom"
-        ? layers.find(l => l.category === "custom" && l.name.toLowerCase() === customName.trim().toLowerCase())
-        : layers.find(l => l.layerType === layerType && l.category === category);
-      if (existing) await updateLayer.mutateAsync({ layerId: existing.id, kmlPath: objectPath });
-      else {
-        const preset = presetFor(layerType);
-        await createLayer.mutateAsync(category === "custom"
-          ? { name: customName.trim(), layerType: "custom", category: "custom", kmlPath: objectPath, color }
-          : { name: customName || preset?.label || layerType, layerType, category, kmlPath: objectPath, color: color || preset?.color || "#6b7280" });
-      }
-    } catch {
-      toast({ title: t("propertyMaps.layerCreateFailed"), variant: "destructive" });
-    } finally {
-      setUploading(false);
-    }
-  };
-
   const lat = customer.locationLat != null ? Number(customer.locationLat) : null;
   const lng = customer.locationLng != null ? Number(customer.locationLng) : null;
   const pin: [number, number] | null = lat != null && lng != null && Number.isFinite(lat) && Number.isFinite(lng) ? [lat, lng] : null;
   const seasonLabel = (c: string) => t(`customerPages.property.season.${c}`, { defaultValue: c });
   const typeLabel = (l: CustomerMapLayer) => l.category === "custom" ? t("propertyMaps.customLayers")
-    : LAYER_TYPES[(l.category as Category)]?.find(x => x.value === l.layerType)?.label ?? l.layerType;
+    : MAP_LAYER_CATALOG.find(x => x.type === l.layerType && x.category === l.category)?.label ?? l.layerType;
 
   return (
     <div className="space-y-4" data-testid="property-page">
@@ -278,78 +195,7 @@ export default function PropertyPage({ customer, canEditLocation, canEditLayers,
       )}
 
       {canEditLayers && (
-        <Dialog open={uploadOpen} onOpenChange={o => { setUploadOpen(o); if (!o) resetForm(); }}>
-          <DialogContent className="max-w-md max-h-[90vh] flex flex-col">
-            <DialogHeader>
-              <DialogTitle>{t("propertyMaps.addMapLayer")}</DialogTitle>
-              <DialogDescription>{t("propertyMaps.description")}</DialogDescription>
-            </DialogHeader>
-            <div className="overflow-y-auto flex-1 space-y-4 pr-1">
-              <div className="space-y-2">
-                <Label>{t("propertyMaps.layerCategory")}</Label>
-                <Select value={category} onValueChange={v => { setCategory(v as Category); setLayerType(""); setColor(""); }}>
-                  <SelectTrigger data-testid="select-layer-category"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="base">{t("propertyMaps.baseLayers")}</SelectItem>
-                    <SelectItem value="community">{t("propertyMaps.communitySeason")}</SelectItem>
-                    <SelectItem value="snow">{t("propertyMaps.snowSeason")}</SelectItem>
-                    <SelectItem value="custom">{t("propertyMaps.customLayers")}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {category !== "custom" ? (
-                <>
-                  <div className="space-y-2">
-                    <Label>{t("propertyMaps.layerType")}</Label>
-                    <Select value={layerType} onValueChange={v => { setLayerType(v); const p = presetFor(v); if (p) setColor(p.color); }}>
-                      <SelectTrigger data-testid="select-layer-type"><SelectValue placeholder={t("propertyMaps.selectLayerType")} /></SelectTrigger>
-                      <SelectContent>
-                        {LAYER_TYPES[category].map(type => (
-                          <SelectItem key={type.value} value={type.value}>
-                            <span className="flex items-center gap-2"><span className="w-3 h-3 rounded" style={{ backgroundColor: type.color }} />{type.label}</span>
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label>{t("propertyMaps.customName")}</Label>
-                    <Input data-testid="input-layer-name" value={customName} onChange={e => setCustomName(e.target.value)} placeholder={t("propertyMaps.overrideDefault")} />
-                  </div>
-                </>
-              ) : (
-                <div className="space-y-2">
-                  <Label>{t("propertyMaps.layerName")} <span className="text-destructive">*</span></Label>
-                  <Input data-testid="input-custom-layer-name" value={customName} onChange={e => setCustomName(e.target.value)} placeholder={t("propertyMaps.enterLayerName")} />
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label>{t("propertyMaps.layerColor")}</Label>
-                <div className="flex flex-wrap gap-2">
-                  {PRESET_COLORS.map(c => {
-                    const used = usedColors.has(c.hex.toUpperCase());
-                    return (
-                      <button key={c.hex} type="button" disabled={used} onClick={() => setColor(c.hex)} title={c.name}
-                        className={`w-8 h-8 rounded-md border-2 ${color === c.hex ? "border-primary ring-2 ring-primary ring-offset-2" : used ? "opacity-30 cursor-not-allowed" : "border-transparent"}`}
-                        style={{ backgroundColor: c.hex }} data-testid={`color-${c.hex.slice(1)}`}>
-                        {used && <X className="w-4 h-4 mx-auto text-black/50" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>{t("propertyMaps.kmlFile")}</Label>
-                <Input ref={fileRef} type="file" accept=".kml,.kmz" data-testid="input-layer-file" onChange={onFile}
-                  disabled={uploading || (category === "custom" ? (!customName.trim() || !color) : !layerType)} />
-                <p className="text-xs text-muted-foreground">{t("propertyMaps.acceptsKml")}</p>
-              </div>
-            </div>
-            <DialogFooter className="pt-4">
-              <Button variant="outline" onClick={() => { setUploadOpen(false); resetForm(); }}>{t("common.cancel")}</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <MapLayerUploadDialog customerId={customerId} layers={layers} open={uploadOpen} onOpenChange={setUploadOpen} />
       )}
     </div>
   );

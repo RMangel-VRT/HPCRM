@@ -54,3 +54,25 @@ it("preserves caller-owned layer visibility over initial category defaults", asy
   expect(fx.fit.mock.calls.at(-1)![0].getNorth()).toBe(50);
   qc.clear();
 });
+
+it("refetches a layer whose kmlPath changed and drops layers removed from the list", async () => {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={qc}><LayerMapViewer customerId="property" /></QueryClientProvider>);
+  await waitFor(() => expect(fx.fit).toHaveBeenCalled());
+  const fetched = () => (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map(c => c[0]);
+  expect(fetched().sort()).toEqual(["/grounds", "/snow"]);
+  fx.fit.mockClear();
+  await act(async () => {
+    qc.setQueryData(["/api/customers", "property", "map-layers", "company", "user"],
+      [{ ...fx.layers[0], kmlPath: "/snow-v2" }]);
+  });
+  await waitFor(() => expect(fetched()).toContain("/snow-v2"));
+  expect(fetched().filter(u => u === "/snow")).toHaveLength(1);
+  expect(screen.queryByTestId("chip-layer-grounds")).toBeNull();
+  // The replacement file (north 50 in the fixture) now drives the fitted bounds; the removed layer no longer does.
+  await waitFor(() => expect(fx.fit).toHaveBeenCalled());
+  const bounds = fx.fit.mock.calls.at(-1)![0];
+  expect(bounds.getSouth()).toBe(50);
+  expect(bounds.getNorth()).toBe(50);
+  qc.clear();
+});
