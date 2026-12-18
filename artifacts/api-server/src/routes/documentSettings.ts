@@ -2,6 +2,7 @@ import { Router, type Express, type RequestHandler } from "express";
 import { patchDocumentSettingsSchema } from "@workspace/db/document-contracts";
 import type { UserWithContext } from "../auth";
 import { invoiceAccess } from "../lib/invoiceAccess";
+import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 import { logger } from "../lib/logger";
 import { readDocumentSettings, updateDocumentSettings } from "../services/documentSettings";
 import { checkDocumentRenderer } from "../services/documents/health";
@@ -10,7 +11,10 @@ export function registerDocumentSettingsRoutes(app: Express) {
   const router = Router();
   router.use(invoiceAccess);
   router.use(((req, res, next) => {
-    if ((req.user as UserWithContext).accessRole !== "admin") { res.status(403).json({ error: "ACCESS_DENIED" }); return; }
+    const user = req.user as UserWithContext;
+    // GET widens to Documents page viewers; writes stay admin-only.
+    const reader = ["GET", "HEAD"].includes(req.method) && settingsReadAllowed(user, "documents");
+    if (user.accessRole !== "admin" && !reader) { res.status(403).json({ error: "ACCESS_DENIED" }); return; }
     next();
   }) as RequestHandler);
   router.get("/renderer", async (_req, res): Promise<void> => {

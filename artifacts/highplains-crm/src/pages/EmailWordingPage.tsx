@@ -1,3 +1,4 @@
+import { canEditSettingsPage } from "../../../../lib/db/src/settingsPages";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type KeyboardEvent, type SyntheticEvent } from "react";
 import { useTranslation } from "react-i18next";
 import "./emailWording.css";
@@ -49,8 +50,10 @@ const errStatus = (e: unknown) => (e as { status?: number } | null)?.status;
 const errData = (e: unknown) => (e as { data?: unknown } | null)?.data as { fieldErrors?: EmailWordingFieldErrors } | null | undefined;
 
 /* Outer shell: scope by company + user + role; a change remounts the body. */
-export default function EmailWordingPage() {
+/** readOnly comes from the Settings modal (registry edit table); standalone renders ask the registry directly. */
+export default function EmailWordingPage({ readOnly }: { readOnly?: boolean } = {}) {
   const { user } = useAuth();
+  const canWrite = !(readOnly ?? !canEditSettingsPage(user, "email-wording"));
   const companyId = user?.activeCompanyId ?? "";
   const role = user?.accessRole ?? "";
   const scope = `${companyId}|${user?.id ?? ""}|${role}`;
@@ -64,7 +67,7 @@ export default function EmailWordingPage() {
           companyId={companyId}
           userId={user.id}
           role={role}
-          canWrite={role === "admin"}
+          canWrite={canWrite}
         />
       ) : <LoadingSkeleton />}
     </>

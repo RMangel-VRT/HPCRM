@@ -1,12 +1,15 @@
 import type { ComponentType, JSX, ReactNode } from "react";
 import { Fragment, useId, useSyncExternalStore } from "react";
 import { Link } from "wouter";
+import { Lock } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export type RailItem = {
   key: string; label: string; href: string; badge?: number; testId?: string; indented?: boolean;
   /** Optional leading icon; muted, and in the active-icon colour on the current item. */
   icon?: ComponentType<{ className?: string; "aria-hidden"?: boolean }>;
+  /** When set, a small lock icon at the right of the item, with this accessible label. */
+  lockedLabel?: string;
 };
 export type RailSection = { label?: string; items: RailItem[] };
 
@@ -30,6 +33,13 @@ function ItemIcon({ item, active, size }: { item: RailItem; active: boolean; siz
   if (!item.icon) return null;
   const Icon = item.icon;
   return <Icon aria-hidden className={cn(size, "shrink-0", active ? "text-rail-active-icon" : "text-rail-muted")} />;
+}
+
+function Locked({ item }: { item: RailItem }) {
+  if (!item.lockedLabel) return null;
+  return (
+    <Lock role="img" aria-label={item.lockedLabel} className="ml-auto h-3.5 w-3.5 shrink-0 text-rail-muted" data-testid={`rail-locked-${item.key}`} />
+  );
 }
 
 function Badge({ n }: { n: number }) {
@@ -71,6 +81,7 @@ export function SectionRail(props: { title: string; sections: RailSection[]; act
                     <ItemIcon item={it} active={active} size="h-3.5 w-3.5" />
                     {it.label}
                     {it.badge != null && <Badge n={it.badge} />}
+                    <Locked item={it} />
                   </Link>
                 );
               })}
@@ -115,6 +126,7 @@ export function SectionRail(props: { title: string; sections: RailSection[]; act
                     <ItemIcon item={it} active={active} size="h-4 w-4" />
                     <span className="truncate">{it.label}</span>
                     {it.badge != null && <Badge n={it.badge} />}
+                    <Locked item={it} />
                   </Link>
                 </li>
               );

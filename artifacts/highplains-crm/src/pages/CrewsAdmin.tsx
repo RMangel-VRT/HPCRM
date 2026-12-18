@@ -67,7 +67,8 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return err.message;
 }
 
-export default function CrewsAdmin() {
+/** readOnly (Settings view-only): list only; add, edit, delete, reorder, active toggles and crew setup are hidden. */
+export default function CrewsAdmin({ readOnly = false }: { readOnly?: boolean }) {
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Crew | null>(null);
@@ -80,6 +81,8 @@ export default function CrewsAdmin() {
   });
   const { data: supervisors = [] } = useQuery<EligibleSupervisor[]>({
     queryKey: ["/api/crews/eligible-supervisors"],
+    // Only the edit dialog needs this list, and its read stays admin/office.
+    enabled: !readOnly,
   });
   const refreshCrews = () => {
     queryClient.invalidateQueries({ queryKey: ["/api/crews"] });
@@ -186,7 +189,7 @@ export default function CrewsAdmin() {
 
   return (
     <div className="space-y-6">
-      <CrewSetupCard />
+      {!readOnly && <CrewSetupCard />}
       <Dialog open={!!blockedDelete} onOpenChange={open => { if (!open) setBlockedDelete(null); }}>
         <DialogContent>
           <DialogHeader>
@@ -210,17 +213,17 @@ export default function CrewsAdmin() {
               <strong>Field Manager</strong>, or <strong>Landscape Supervisor</strong>.
             </CardDescription>
           </div>
-          <Button onClick={openCreate} data-testid="button-new-crew">
+          {!readOnly && <Button onClick={openCreate} data-testid="button-new-crew">
             <Plus className="mr-2 h-4 w-4" />
             New crew
-          </Button>
+          </Button>}
         </CardHeader>
         <CardContent>
           {isLoading ? (
             <p className="text-sm text-muted-foreground">Loading crews…</p>
           ) : crews.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              No crews yet. Click "New crew" to create one.
+              {readOnly ? "No crews yet." : <>No crews yet. Click "New crew" to create one.</>}
             </p>
           ) : (
             <Table>
@@ -230,7 +233,7 @@ export default function CrewsAdmin() {
                   <TableHead>Hours/day</TableHead>
                   <TableHead>Supervisor</TableHead>
                   <TableHead>Active</TableHead>
-                  <TableHead className="w-[120px]">Actions</TableHead>
+                  {!readOnly && <TableHead className="w-[120px]">Actions</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -253,6 +256,7 @@ export default function CrewsAdmin() {
                           onCheckedChange={(v) =>
                             toggleActiveMutation.mutate({ id: crew.id, isActive: v })
                           }
+                          disabled={readOnly}
                           aria-label="Toggle active"
                         />
                         <Badge variant={crew.isActive ? "default" : "secondary"}>
@@ -260,7 +264,7 @@ export default function CrewsAdmin() {
                         </Badge>
                       </div>
                     </TableCell>
-                    <TableCell>
+                    {!readOnly && <TableCell>
                       <div className="flex gap-1">
                         <Button variant="ghost" size="sm" aria-label={`Move ${crew.name} up`} disabled={index === 0 || reorderMutation.isPending} onClick={() => moveCrew(index, -1)}>Up</Button>
                         <Button variant="ghost" size="sm" aria-label={`Move ${crew.name} down`} disabled={index === crews.length - 1 || reorderMutation.isPending} onClick={() => moveCrew(index, 1)}>Down</Button>
@@ -285,7 +289,7 @@ export default function CrewsAdmin() {
                           <Trash2 className="h-4 w-4" />
                         </Button>
                       </div>
-                    </TableCell>
+                    </TableCell>}
                   </TableRow>
                 ))}
               </TableBody>

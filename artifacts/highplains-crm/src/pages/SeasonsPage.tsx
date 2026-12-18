@@ -31,7 +31,7 @@ import {
 import type { Season } from "@shared/schema";
 
 /** Season records remain independent of the company's service-month settings. */
-export function SeasonRecords() {
+export function SeasonRecords({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -48,7 +48,8 @@ export function SeasonRecords() {
     queryKey: ["/api/seasons"],
   });
 
-  const canManage = ["admin", "office", "chemical_manager"].includes(user?.accessRole || "");
+  // View-only Settings viewers never get write controls, even where the season endpoints would allow them.
+  const canManage = !readOnly && ["admin", "office", "chemical_manager"].includes(user?.accessRole || "");
 
   const createMutation = useMutation({
     mutationFn: async () => {

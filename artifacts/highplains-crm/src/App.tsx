@@ -19,6 +19,7 @@ import "@/i18n";
 import AppSidebar from "@/components/AppSidebar";
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import TopbarMenus from "@/components/nav/TopbarMenus";
+import { hasSettingsPages } from "../../../lib/db/src/settingsPages";
 import { OperationsRedirect, PlantPaletteRedirect, ProjectsInProgressRedirect, QueryPreservingRedirect, SeasonsRedirect, SettingsRedirect } from "@/components/nav/QueryPreservingRedirect";
 import SettingsModal from "@/components/settings/SettingsModal";
 import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
@@ -440,7 +441,7 @@ function Router() {
         <ProtectedRoute
           path="/dashboard/seasons"
           component={SeasonsRedirect}
-          allowedRoles={["admin", "office"]}
+          access={hasSettingsPages}
         />
         <ProtectedRoute
           path="/dashboard/operations"
@@ -454,25 +455,24 @@ function Router() {
         />
         <ProtectedRoute path="/dashboard/communications/:tab?" component={CommunicationsCenter} allowedRoles={["admin", "office", "field", "field_manager", "chemical_manager", "irrigation_manager", "shop_manager", "mapping", "landscape_supervisor"]} />
         <ProtectedRoute path="/dashboard/company-documents" component={CompanyDocumentsPage} />
-        {/* Settings pages open in the Settings modal; old URLs redirect behind their previous role gates. */}
-        <ProtectedRoute path="/dashboard/settings/shared-mailboxes" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/mailbox-accounts" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        {/* Settings pages open in the Settings modal; old URLs redirect for anyone with a visible Settings page. */}
+        <ProtectedRoute path="/dashboard/settings/shared-mailboxes" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/mailbox-accounts" component={SettingsRedirect} access={hasSettingsPages} />
         <Route path="/dashboard/settings/my-mailbox">
-          {user?.isSuperAdminBool || user?.accessRole === "admin" || user?.accessRole === "office"
-            ? <SettingsRedirect /> : <Redirect to="/dashboard" replace />}
+          {hasSettingsPages(user) ? <SettingsRedirect /> : <Redirect to="/dashboard" replace />}
         </Route>
-        <ProtectedRoute path="/dashboard/settings/email-templates" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/email-wording" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/notification-templates" component={SettingsRedirect} allowedRoles={["admin"]} />
-        <ProtectedRoute path="/dashboard/settings/qbo-customers" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/service-calendar" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/service-timing" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/crews" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/subcontractors" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/email-templates" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/email-wording" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/notification-templates" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/qbo-customers" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/service-calendar" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/service-timing" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/crews" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/subcontractors" component={SettingsRedirect} access={hasSettingsPages} />
         <ProtectedRoute path="/dashboard/reports" component={ReportsPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/users" component={UsersPage} allowedRoles={["admin"]} />
-        <ProtectedRoute path="/dashboard/settings" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/:tab" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings" component={SettingsRedirect} access={hasSettingsPages} />
+        <ProtectedRoute path="/dashboard/settings/:tab" component={SettingsRedirect} access={hasSettingsPages} />
         <Route path="/access-denied" component={AccessDenied} />
         <Route path="/">
           <DefaultRedirect user={user} />

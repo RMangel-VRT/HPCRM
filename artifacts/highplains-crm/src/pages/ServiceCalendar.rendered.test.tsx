@@ -52,7 +52,7 @@ function mount(path = "/dashboard/settings/service-calendar") {
   const ui = () => (
     <QueryClientProvider client={qc}><Router hook={loc.hook}>
       <Switch>
-        <Route path="/dashboard/settings/service-calendar" component={ServiceCalendarPage} />
+        <Route path="/dashboard/settings/service-calendar">{() => <ServiceCalendarPage />}</Route>
         <Route path="/dashboard/settings/service-timing" component={SettingsRedirect} />
         <Route>elsewhere</Route>
       </Switch>

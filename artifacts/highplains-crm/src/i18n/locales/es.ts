@@ -3399,6 +3399,18 @@ const es = {
     modal: {
       close: "Cerrar configuración",
     },
+    usedBy: {
+      label: "Usado en",
+      everyPage: "Todas las páginas", estimates: "Estimados", invoicing: "Facturación", proposals: "Propuestas",
+      scheduling: "Programación", campaigns: "Campañas", contracts: "Contratos", reports: "Informes",
+      revenue: "Ingresos", routes: "Rutas", snow: "Nieve", customers: "Clientes", tickets: "Tickets",
+      threads: "Conversaciones", system: "Sistema",
+    },
+    viewOnly: {
+      locked: "Solo lectura",
+      bar: "Solo lectura. {{who}} pueden cambiar esto.",
+      who: { admin: "Los administradores", admin_office: "Los administradores y la oficina", admin_chemical_manager: "Los administradores y los gerentes de químicos" },
+    },
     sqlObjects: {
       title: "Objetos de base de datos que Publish no transfiere",
       description: "Estado de solo lectura de la base de datos conectada. Esta pantalla nunca ejecuta SQL.",
@@ -4770,6 +4782,8 @@ const es = {
       custom: "Personalizado",
     },
     chemTemplateEditTitle: "Editar Plantilla", // TODO: human-review translation
+    chemTemplateViewTitle: "Ver plantilla",
+    chemTemplateView: "Ver plantilla",
     chemTemplateNewTitle: "Nueva Plantilla de Notificacion", // TODO: human-review translation
     chemTemplateLabelSection: "PDF de Etiqueta Predeterminado", // TODO: human-review translation
     chemTemplateLabelSectionHint: "Enlaza la etiqueta en ambos avisos. Las etiquetas específicas de cada visita tienen prioridad.",

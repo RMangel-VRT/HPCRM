@@ -60,7 +60,8 @@ export function InsuranceBadge({ row }: { row: Pick<SubcontractorRow, "insurance
   }
 }
 
-export default function SubcontractorsPage() {
+/** readOnly (Settings view-only, e.g. field manager): list and insurance viewing only; add and edit are hidden. */
+export default function SubcontractorsPage({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
@@ -179,7 +180,7 @@ export default function SubcontractorsPage() {
             <h1 className="text-2xl font-bold tracking-tight" data-testid="text-page-title">{t("subcontractors.title")}</h1>
             <p className="text-muted-foreground mt-1">{t("subcontractors.subtitle")}</p>
           </div>
-          <Button onClick={() => openDlg(null)} disabled={!companyId} data-testid="button-add-subcontractor"><Plus className="w-4 h-4 mr-2" />{t("subcontractors.add")}</Button>
+          {!readOnly && <Button onClick={() => openDlg(null)} disabled={!companyId} data-testid="button-add-subcontractor"><Plus className="w-4 h-4 mr-2" />{t("subcontractors.add")}</Button>}
         </div>
         <Card>
           <CardContent className="pt-6">
@@ -230,7 +231,7 @@ export default function SubcontractorsPage() {
                         <TableCell className="text-sm">{x.equipment.length ? x.equipment.map(e => <div key={e.id}>{e.name}</div>) : <span className="text-muted-foreground">—</span>}</TableCell>
                         <TableCell className="text-sm">{x.teams.length ? x.teams.map(tm => <div key={tm.id}>{t("subcontractors.snowTeam", { name: tm.name })}</div>) : <span className="text-muted-foreground">—</span>}</TableCell>
                         <TableCell className="text-right">
-                          <Button variant="ghost" size="icon" aria-label={t("snow.equip.edit")} onClick={() => openDlg(x)} data-testid={`button-edit-sub-${x.id}`}><Pencil className="h-4 w-4" /></Button>
+                          {!readOnly && <Button variant="ghost" size="icon" aria-label={t("snow.equip.edit")} onClick={() => openDlg(x)} data-testid={`button-edit-sub-${x.id}`}><Pencil className="h-4 w-4" /></Button>}
                         </TableCell>
                       </TableRow>
                     ))}

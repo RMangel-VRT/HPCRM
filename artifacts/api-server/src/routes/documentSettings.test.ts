@@ -6,18 +6,21 @@ vi.mock("../services/documentSettings", () => mocks);
 vi.mock("../services/documents/health", () => mocks);
 vi.mock("../lib/logger", () => ({ logger: { error: mocks.log } }));
 import { registerDocumentSettingsRoutes } from "./documentSettings";
-function appFor(role: string | null = "admin", company: string | null = "a") {
+function appFor(role: string | null = "admin", company: string | null = "a", tags: string[] = []) {
   const app = express(); app.use(express.json());
   app.use((req, _res, next) => {
     req.isAuthenticated = (() => role !== null) as typeof req.isAuthenticated;
-    req.user = { id: "actor", activeRole: role, activeCompanyId: company } as Express.User; next();
+    req.user = { id: "actor", activeRole: role, accessRole: role, activeCompanyId: company, activeTags: tags } as Express.User; next();
   });
   registerDocumentSettingsRoutes(app); return app;
 }
 beforeEach(() => { vi.resetAllMocks(); mocks.readDocumentSettings.mockResolvedValue({ phone: "a" }); mocks.updateDocumentSettings.mockResolvedValue({ phone: "new" }); });
 describe("admin document settings", () => {
   it("guards the real renderer check with the same role/company and no-store policy", async () => {
-    for (const role of [null, "office", "field_manager", "crew_supervisor"]) {
+    // Settings S2: office (and billing-tagged members) see Documents view-only, so the renderer read is theirs too.
+    expect((await request(appFor("office")).get("/api/settings/documents/renderer")).status).toBe(200);
+    mocks.checkDocumentRenderer.mockReset();
+    for (const role of [null, "field_manager", "crew_supervisor"]) {
       const response = await request(appFor(role)).get("/api/settings/documents/renderer");
       expect(response.status).toBe(role === null ? 401 : 403);
       expect(response.headers["cache-control"]).toBe("no-store");
@@ -34,13 +37,21 @@ describe("admin document settings", () => {
     expect(response.headers["cache-control"]).toBe("no-store"); expect(response.body).toEqual(status);
   });
   it.each(["get", "patch"] as const)("guards %s auth/role/company and sets no-store even on errors", async method => {
-    for (const role of [null, "office", "field_manager", "crew_supervisor"]) {
+    for (const role of [null, ...(method === "patch" ? ["office"] : []), "field_manager", "crew_supervisor"]) {
       const response = await request(appFor(role))[method]("/api/settings/documents").send({ phone: "new" });
       expect(response.status).toBe(role === null ? 401 : 403); expect(response.headers["cache-control"]).toBe("no-store");
     }
     expect((await request(appFor("admin", null))[method]("/api/settings/documents")).status).toBe(403);
     expect((await request(appFor())[method]("/api/settings/documents").set("X-Company-Id", "b")).status).toBe(409);
     expect(mocks.readDocumentSettings).not.toHaveBeenCalled(); expect(mocks.updateDocumentSettings).not.toHaveBeenCalled();
+  });
+  it("widens GET to Documents viewers (office, billing-tagged) while every write stays admin-only", async () => {
+    for (const [role, tags] of [["office", []], ["field", ["billing"]], ["field_manager", ["billing"]]] as const) {
+      expect((await request(appFor(role, "a", [...tags])).get("/api/settings/documents")).status, role).toBe(200);
+      expect((await request(appFor(role, "a", [...tags])).patch("/api/settings/documents").send({ phone: "new" })).status, role).toBe(403);
+    }
+    expect((await request(appFor("field", "a", [])).get("/api/settings/documents")).status).toBe(403);
+    expect(mocks.updateDocumentSettings).not.toHaveBeenCalled();
   });
   it("binds reads and writes to the session company and preserves omitted fields", async () => {
     expect((await request(appFor()).get("/api/settings/documents")).status).toBe(200);

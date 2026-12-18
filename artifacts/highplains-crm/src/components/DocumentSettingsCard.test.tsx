@@ -11,9 +11,9 @@ vi.mock("@/lib/queryClient", () => ({ apiRequest: fx.request }));
 vi.mock("@/components/estimates/PdfPreviewDialog", () => ({ PdfPreviewDialog: (props: { companyId: string; estimateId: string }) => <div data-testid="preview">{props.companyId}:{props.estimateId}</div> }));
 import DocumentSettingsCard from "./DocumentSettingsCard";
 const defaults = emptyDocumentSettings();
-function mount() {
+function mount(readOnly = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return { client, ...render(<QueryClientProvider client={client}><DocumentSettingsCard /></QueryClientProvider>) };
+  return { client, ...render(<QueryClientProvider client={client}><DocumentSettingsCard readOnly={readOnly} /></QueryClientProvider>) };
 }
 beforeEach(async () => {
   fx.user = { id: "actor", activeCompanyId: "a", activeRole: "admin" };
@@ -26,6 +26,22 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 describe("document settings card", () => {
+  it("shows billing-tagged non-estimate users the settings view-only without the estimate preview", async () => {
+    fx.user = { id: "actor", activeCompanyId: "a", activeRole: "field", activeTags: ["billing"] } as typeof fx.user;
+    mount(true);
+    await screen.findByText(i18n.t("documents.engine.ready", { version: "138.0" }));
+    await waitFor(() => expect(fx.request.mock.calls.some(args => args[1] === "/api/settings/documents")).toBe(true));
+    expect(screen.queryByTestId("button-preview-documents")).toBeNull();
+    expect(screen.queryByTestId("button-save-documents")).toBeNull();
+    for (const box of screen.queryAllByRole("textbox")) expect((box as HTMLInputElement).disabled).toBe(true);
+    expect(fx.request.mock.calls.some(args => String(args[1]).startsWith("/api/estimates"))).toBe(false);
+  });
+  it("keeps the preview for office viewers, who can read estimates", async () => {
+    fx.user = { id: "actor", activeCompanyId: "a", activeRole: "office" };
+    mount(true);
+    expect(await screen.findByTestId("button-preview-documents")).toBeTruthy();
+    expect(screen.queryByTestId("button-save-documents")).toBeNull();
+  });
   it.each(["en", "es"])("shows readiness and refetches unavailable reasons in %s", async language => {
     await i18n.changeLanguage(language);
     mount();

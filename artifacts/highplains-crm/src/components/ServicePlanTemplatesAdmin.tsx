@@ -21,7 +21,8 @@ interface TemplateItemInput {
   defaultAnnualQuantity: number;
 }
 
-export default function ServicePlanTemplatesAdmin() {
+/** readOnly (Settings view-only): the template list without create, edit, duplicate or delete. */
+export default function ServicePlanTemplatesAdmin({ readOnly = false }: { readOnly?: boolean }) {
   const { toast } = useToast();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<ServicePlanTemplateWithItems | null>(null);
@@ -158,10 +159,10 @@ export default function ServicePlanTemplatesAdmin() {
           <h3 className="text-base font-semibold">Service Plan Templates</h3>
           <p className="text-sm text-muted-foreground">Create reusable annual service plan templates for customers</p>
         </div>
-        <Button onClick={openCreate} data-testid="button-create-template">
+        {!readOnly && <Button onClick={openCreate} data-testid="button-create-template">
           <Plus className="w-4 h-4 mr-2" />
           New Template
-        </Button>
+        </Button>}
       </div>
 
       {isLoading ? (
@@ -169,10 +170,10 @@ export default function ServicePlanTemplatesAdmin() {
       ) : templates.length === 0 ? (
         <div className="py-8 text-center border rounded-md bg-muted/30">
           <p className="text-sm text-muted-foreground">No templates yet</p>
-          <Button size="sm" variant="outline" className="mt-2" onClick={openCreate} data-testid="button-create-first-template">
+          {!readOnly && <Button size="sm" variant="outline" className="mt-2" onClick={openCreate} data-testid="button-create-first-template">
             <Plus className="w-3 h-3 mr-1" />
             Create First Template
-          </Button>
+          </Button>}
         </div>
       ) : (
         <div className="space-y-3">
@@ -202,7 +203,7 @@ export default function ServicePlanTemplatesAdmin() {
                       )}
                     </div>
                   </div>
-                  <div className="flex gap-1 shrink-0">
+                  {!readOnly && <div className="flex gap-1 shrink-0">
                     <Button size="icon" variant="ghost" onClick={() => openEdit(template)} data-testid={`button-edit-template-${template.id}`}>
                       <Pencil className="w-3 h-3" />
                     </Button>
@@ -212,7 +213,7 @@ export default function ServicePlanTemplatesAdmin() {
                     <Button size="icon" variant="ghost" onClick={() => setDeleteConfirmId(template.id)} data-testid={`button-delete-template-${template.id}`}>
                       <Trash2 className="w-3 h-3" />
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               </CardContent>
             </Card>

@@ -40,6 +40,24 @@ describe("campaign links against real PostgreSQL", () => {
     });
     return app;
   }
+  it("Settings S2: crew and work-item template lists widen to page viewers while every write stays admin/office", async () => {
+    const crew = f.standing[0].id;
+    for (const role of ["field_manager", "irrigation_manager"]) {
+      const a = app(role);
+      expect((await request(a).get("/api/crews")).status, role).toBe(200);
+      expect((await request(a).post("/api/crews").send({ name: "Blocked", supervisorUserId: f.userId })).status, role).toBe(403);
+      expect((await request(a).patch(`/api/crews/${crew}`).send({ name: "Blocked" })).status, role).toBe(403);
+      expect((await request(a).delete(`/api/crews/${crew}`)).status, role).toBe(403);
+      expect((await request(a).post("/api/crews/order").send({ ids: [crew] })).status, role).toBe(403);
+    }
+    expect((await request(app("field_manager")).get("/api/service-type-templates")).status).toBe(200);
+    expect((await request(app("irrigation_manager")).get("/api/service-type-templates")).status).toBe(403);
+    expect((await request(app("field_manager")).post("/api/service-type-templates").send({ name: "Blocked" })).status).toBe(403);
+    for (const role of ["field", "crew_supervisor"]) {
+      expect((await request(app(role)).get("/api/crews")).status, role).toBe(403);
+      expect((await request(app(role)).get("/api/service-type-templates")).status, role).toBe(403);
+    }
+  });
   it("projects standing identity and keeps campaign counts without extra fields", async () => {
     await db.insert(campaignCrews).values({ companyId: f.companyId, campaignId, name: "Frozen team", leaderUserId: f.userId, crewId: f.standing[0].id });
     const r = await request(app()).get("/api/crews");

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { useLocation, useRouter, Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { canOpenSettingsPage, settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -81,8 +82,11 @@ const pmManagerSchema = z.object({
   notes: z.string().optional(),
 });
 
-/** One Settings modal section. Which sections a viewer may open is decided by the settings-page registry. */
-export default function SettingsPage({ section }: { section: string }) {
+/**
+ * One Settings modal section. Which sections a viewer may open, and whether they
+ * may change them (readOnly), is decided by the settings-page registry.
+ */
+export default function SettingsPage({ section, readOnly = false }: { section: string; readOnly?: boolean }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
@@ -93,6 +97,7 @@ export default function SettingsPage({ section }: { section: string }) {
   // Check if user is admin (can see all tabs) vs office (can only see Property Management)
   const isAdmin = currentUser?.accessRole === "admin" || currentUser?.isSuperAdminBool;
   const activeTab = section;
+  const chipAction = readOnly ? "cursor-default" : "cursor-pointer hover-elevate active-elevate-2";
   const [mowingMonths, setMowingMonths] = useState<string[]>([]);
   const [cleanupMonths, setCleanupMonths] = useState<string[]>([]);
   // Holds the whole stored flag object so saving never drops flags this page does not show.
@@ -116,7 +121,8 @@ export default function SettingsPage({ section }: { section: string }) {
   const { data: settings, isLoading } = useQuery<Settings>({
     queryKey: ["/api/settings", settingsCompanyId, currentUser?.id ?? ""],
     queryFn: async ({ signal }) => (await apiRequest("GET", "/api/settings", undefined, { headers: { "X-Company-Id": settingsCompanyId }, signal })).json(),
-    enabled: !!settingsCompanyId,
+    // Non-admins only read the safe projection, and only when a page that uses it is visible to them.
+    enabled: !!settingsCompanyId && (!!isAdmin || settingsReadAllowed(currentUser, "seasons") || settingsReadAllowed(currentUser, "benchmarks")),
   });
   // A company switch must never let the previous company's flags be saved.
   useEffect(() => { setFeatureFlags({}); }, [settingsCompanyId]);
@@ -504,6 +510,9 @@ export default function SettingsPage({ section }: { section: string }) {
     });
   };
 
+  // The registry is the only visibility rule; a section this viewer cannot see renders nothing.
+  if (!canOpenSettingsPage(currentUser, section)) return null;
+
   if (isLoading) {
     return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
   }
@@ -512,7 +521,7 @@ export default function SettingsPage({ section }: { section: string }) {
     <div className="space-y-6">
       <Tabs value={activeTab}>
 
-        {isAdmin && <TabsContent value="documents"><DocumentSettingsCard /></TabsContent>}
+        <TabsContent value="documents"><DocumentSettingsCard readOnly={readOnly} /></TabsContent>
         <TabsContent value="company" className="space-y-6">
           <Card>
             <CardHeader>
@@ -567,18 +576,19 @@ export default function SettingsPage({ section }: { section: string }) {
             <CardContent className="space-y-6">
               <div>
                 <Label className="text-base">{t("settings.mowingSeason")}</Label>
-                <p className="text-sm text-muted-foreground mb-3">
+                {!readOnly && <p className="text-sm text-muted-foreground mb-3">
                   {t("settings.clickToToggle")}
-                </p>
+                </p>}
                 <div className="flex flex-wrap gap-2">
                   {MONTHS_WITH_KEYS.map((month) => (
                     <Badge
                       key={month.value}
-                      onClick={() => toggleMonth(month.value, "mowing")}
+                      onClick={readOnly ? undefined : () => toggleMonth(month.value, "mowing")}
+                      aria-disabled={readOnly || undefined}
                       className={
                         mowingMonths.includes(month.value)
-                          ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 cursor-pointer hover-elevate active-elevate-2"
-                          : "bg-muted text-muted-foreground cursor-pointer hover-elevate active-elevate-2"
+                          ? `bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-400 ${chipAction}`
+                          : `bg-muted text-muted-foreground ${chipAction}`
                       }
                       data-testid={`badge-mowing-${month.value.toLowerCase()}`}
                     >
@@ -592,18 +602,19 @@ export default function SettingsPage({ section }: { section: string }) {
 
               <div>
                 <Label className="text-base">{t("settings.cleanupSeason")}</Label>
-                <p className="text-sm text-muted-foreground mb-3">
+                {!readOnly && <p className="text-sm text-muted-foreground mb-3">
                   {t("settings.clickToToggle")}
-                </p>
+                </p>}
                 <div className="flex flex-wrap gap-2">
                   {MONTHS_WITH_KEYS.map((month) => (
                     <Badge
                       key={month.value}
-                      onClick={() => toggleMonth(month.value, "cleanup")}
+                      onClick={readOnly ? undefined : () => toggleMonth(month.value, "cleanup")}
+                      aria-disabled={readOnly || undefined}
                       className={
                         cleanupMonths.includes(month.value)
-                          ? "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 cursor-pointer hover-elevate active-elevate-2"
-                          : "bg-muted text-muted-foreground cursor-pointer hover-elevate active-elevate-2"
+                          ? `bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400 ${chipAction}`
+                          : `bg-muted text-muted-foreground ${chipAction}`
                       }
                       data-testid={`badge-cleanup-${month.value.toLowerCase()}`}
                     >
@@ -613,7 +624,7 @@ export default function SettingsPage({ section }: { section: string }) {
                 </div>
               </div>
 
-              <div className="flex justify-end">
+              {!readOnly && <div className="flex justify-end">
                 <Button
                   onClick={handleSeasonsSubmit}
                   disabled={updateSettingsMutation.isPending}
@@ -621,12 +632,12 @@ export default function SettingsPage({ section }: { section: string }) {
                 >
                   {updateSettingsMutation.isPending ? t("common.saving") : t("settings.saveChanges")}
                 </Button>
-              </div>
+              </div>}
             </CardContent>
           </Card>
           <section aria-labelledby="season-records-heading" className="space-y-4">
             <h2 id="season-records-heading" className="text-xl font-semibold">{t("settings.rail.seasonRecords")}</h2>
-            <SeasonRecords />
+            <SeasonRecords readOnly={readOnly} />
           </section>
         </TabsContent>
 
@@ -640,7 +651,7 @@ export default function SettingsPage({ section }: { section: string }) {
             </CardHeader>
             <CardContent className="space-y-4">
               <form onSubmit={handleBenchmarksSubmit} className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <fieldset disabled={readOnly} className="grid grid-cols-1 md:grid-cols-2 gap-4" data-testid="fieldset-benchmarks">
                   <div className="space-y-2">
                     <Label htmlFor="smallPad">Small Pad</Label>
                     <div className="relative">
@@ -682,9 +693,9 @@ export default function SettingsPage({ section }: { section: string }) {
                       />
                     </div>
                   </div>
-                </div>
+                </fieldset>
 
-                <div className="flex justify-end">
+                {!readOnly && <div className="flex justify-end">
                   <Button
                     type="submit"
                     disabled={updateSettingsMutation.isPending}
@@ -692,7 +703,7 @@ export default function SettingsPage({ section }: { section: string }) {
                   >
                     {updateSettingsMutation.isPending ? t("common.saving") : t("settings.saveChanges")}
                   </Button>
-                </div>
+                </div>}
               </form>
             </CardContent>
           </Card>
@@ -711,7 +722,7 @@ export default function SettingsPage({ section }: { section: string }) {
                   {t("settings.manage")}
                 </CardDescription>
               </div>
-              <Button onClick={() => handleOpenPmCompanyDialog()} data-testid="button-add-pm-company" className="w-full sm:w-auto">
+              <Button hidden={readOnly} onClick={() => handleOpenPmCompanyDialog()} data-testid="button-add-pm-company" className="w-full sm:w-auto">
                 <Plus className="h-4 w-4 mr-2" />
                 {t("common.add")}
               </Button>
@@ -739,10 +750,10 @@ export default function SettingsPage({ section }: { section: string }) {
                             <TableCell>{company.email || "-"}</TableCell>
                             <TableCell className="text-right">
                               <div className="flex justify-end gap-2">
-                                <Button size="icon" variant="ghost" onClick={() => handleOpenPmCompanyDialog(company)} data-testid={`button-edit-pm-company-${company.id}`}>
+                                <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => handleOpenPmCompanyDialog(company)} data-testid={`button-edit-pm-company-${company.id}`}>
                                   <Pencil className="h-4 w-4" />
                                 </Button>
-                                <Button size="icon" variant="ghost" onClick={() => deletePmCompanyMutation.mutate(company.id)} data-testid={`button-delete-pm-company-${company.id}`}>
+                                <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => deletePmCompanyMutation.mutate(company.id)} data-testid={`button-delete-pm-company-${company.id}`}>
                                   <Trash2 className="h-4 w-4" />
                                 </Button>
                               </div>
@@ -758,10 +769,10 @@ export default function SettingsPage({ section }: { section: string }) {
                         <div className="flex items-center justify-between gap-2">
                           <p className="font-medium text-sm" data-testid={`text-pm-company-name-${company.id}`}>{company.name}</p>
                           <div className="flex gap-1">
-                            <Button size="icon" variant="ghost" onClick={() => handleOpenPmCompanyDialog(company)} data-testid={`button-edit-pm-company-m-${company.id}`}>
+                            <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => handleOpenPmCompanyDialog(company)} data-testid={`button-edit-pm-company-m-${company.id}`}>
                               <Pencil className="h-4 w-4" />
                             </Button>
-                            <Button size="icon" variant="ghost" onClick={() => deletePmCompanyMutation.mutate(company.id)} data-testid={`button-delete-pm-company-m-${company.id}`}>
+                            <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => deletePmCompanyMutation.mutate(company.id)} data-testid={`button-delete-pm-company-m-${company.id}`}>
                               <Trash2 className="h-4 w-4" />
                             </Button>
                           </div>
@@ -814,7 +825,7 @@ export default function SettingsPage({ section }: { section: string }) {
                     {t("common.email")}
                   </Button>
                 )}
-                <Button onClick={() => handleOpenPmManagerDialog()} data-testid="button-add-pm-manager" className="flex-1 sm:flex-initial">
+                <Button hidden={readOnly} onClick={() => handleOpenPmManagerDialog()} data-testid="button-add-pm-manager" className="flex-1 sm:flex-initial">
                   <Plus className="h-4 w-4 mr-2" />
                   {t("common.add")}
                 </Button>
@@ -867,10 +878,10 @@ export default function SettingsPage({ section }: { section: string }) {
                               </TableCell>
                               <TableCell className="text-right">
                                 <div className="flex justify-end gap-2">
-                                  <Button size="icon" variant="ghost" onClick={() => handleOpenPmManagerDialog(manager)} data-testid={`button-edit-pm-manager-${manager.id}`}>
+                                  <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => handleOpenPmManagerDialog(manager)} data-testid={`button-edit-pm-manager-${manager.id}`}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
-                                  <Button size="icon" variant="ghost" onClick={() => deletePmManagerMutation.mutate(manager.id)} data-testid={`button-delete-pm-manager-${manager.id}`}>
+                                  <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => deletePmManagerMutation.mutate(manager.id)} data-testid={`button-delete-pm-manager-${manager.id}`}>
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
                                 </div>
@@ -892,10 +903,10 @@ export default function SettingsPage({ section }: { section: string }) {
                               {company && <p className="text-xs text-muted-foreground" data-testid={`text-pm-manager-company-${manager.id}`}>{company.name}</p>}
                             </div>
                             <div className="flex gap-1">
-                              <Button size="icon" variant="ghost" onClick={() => handleOpenPmManagerDialog(manager)} data-testid={`button-edit-pm-manager-m-${manager.id}`}>
+                              <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => handleOpenPmManagerDialog(manager)} data-testid={`button-edit-pm-manager-m-${manager.id}`}>
                                 <Pencil className="h-4 w-4" />
                               </Button>
-                              <Button size="icon" variant="ghost" onClick={() => deletePmManagerMutation.mutate(manager.id)} data-testid={`button-delete-pm-manager-m-${manager.id}`}>
+                              <Button hidden={readOnly} size="icon" variant="ghost" onClick={() => deletePmManagerMutation.mutate(manager.id)} data-testid={`button-delete-pm-manager-m-${manager.id}`}>
                                 <Trash2 className="h-4 w-4" />
                               </Button>
                             </div>
@@ -1136,37 +1147,34 @@ export default function SettingsPage({ section }: { section: string }) {
         </TabsContent>
 
         <TabsContent value="billing" className="space-y-6">
-          <BillingSettings />
+          <BillingSettings readOnly={readOnly} />
         </TabsContent>
 
         <TabsContent value="service-plans" className="space-y-6">
-          <ServicePlanTemplatesAdmin />
+          <ServicePlanTemplatesAdmin readOnly={readOnly} />
         </TabsContent>
 
-        {isAdmin && (
-          <TabsContent value="contracts" className="space-y-6">
-            <ContractSettings key={currentUser?.activeCompanyId} />
-          </TabsContent>
-        )}
+        <TabsContent value="contracts" className="space-y-6">
+          <ContractSettings key={currentUser?.activeCompanyId} readOnly={readOnly} />
+        </TabsContent>
 
         <TabsContent value="chemical-products" className="space-y-6">
-          <ChemicalProductsAdmin />
+          <ChemicalProductsAdmin readOnly={readOnly} />
         </TabsContent>
 
         <TabsContent value="crews" className="space-y-6" data-testid="content-crews">
-          <CrewsAdmin />
+          <CrewsAdmin readOnly={readOnly} />
         </TabsContent>
 
         <TabsContent value="work-item-templates" className="space-y-6" data-testid="content-work-item-templates">
-          <WorkItemTemplatesAdmin />
+          <WorkItemTemplatesAdmin readOnly={readOnly} />
         </TabsContent>
 
-        {isAdmin && (
-          <TabsContent value="database" className="space-y-6" data-testid="content-database">
-            <RequiredSqlObjectsCard companyId={currentUser?.activeCompanyId} userId={currentUser?.id} />
-            <MigrationsAdmin />
-          </TabsContent>
-        )}
+        {/* Database stays admin-only through the registry's seeRoles. */}
+        <TabsContent value="database" className="space-y-6" data-testid="content-database">
+          <RequiredSqlObjectsCard companyId={currentUser?.activeCompanyId} userId={currentUser?.id} />
+          <MigrationsAdmin />
+        </TabsContent>
 
       </Tabs>
 
@@ -1503,7 +1511,8 @@ interface MigrationPreviewTicket {
   customerName: string;
 }
 
-function BillingSettings() {
+/** readOnly: tag switches disabled; the invoice migration (an admin-only action, including its dry-run preview) is hidden. */
+function BillingSettings({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const [migrationPreview, setMigrationPreview] = useState<MigrationPreviewTicket[] | null>(null);
@@ -1585,6 +1594,7 @@ function BillingSettings() {
                   <Switch
                     checked={(member.tags || []).includes("billing")}
                     onCheckedChange={() => toggleBillingTag(member.id, member.tags)}
+                    disabled={readOnly}
                     data-testid={`toggle-billing-${member.id}`}
                   />
                 </div>
@@ -1594,7 +1604,7 @@ function BillingSettings() {
         </CardContent>
       </Card>
 
-      <Card>
+      {!readOnly && <Card>
         <CardHeader>
           <CardTitle>{t("settings.tabs.billing")}</CardTitle>
           <CardDescription>
@@ -1672,7 +1682,7 @@ function BillingSettings() {
             </Button>
           )}
         </CardContent>
-      </Card>
+      </Card>}
     </>
   );
 }

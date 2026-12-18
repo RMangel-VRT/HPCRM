@@ -587,7 +587,7 @@ function CreateInQboDialog({
 }
 
 // ── Tab 1: Full Customer List ──────────────────────────────────────────────────
-function FullCustomerList() {
+function FullCustomerList({ readOnly }: { readOnly: boolean }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const [filter, setFilter] = useState<"all" | "in_crm" | "not_in_crm" | "inactive">("all");
@@ -669,7 +669,7 @@ function FullCustomerList() {
                     )}
                   </TableCell>
                   <TableCell className="text-right">
-                    {row.state === "not_in_crm" && (
+                    {row.state === "not_in_crm" && !readOnly && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -693,7 +693,7 @@ function FullCustomerList() {
 }
 
 // ── Tab 2: CRM Customer Matching ───────────────────────────────────────────────
-function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnectionStatus | undefined }) {
+function CrmCustomerMatching({ connectionStatus, readOnly }: { connectionStatus: QboConnectionStatus | undefined; readOnly: boolean }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const [filter, setFilter] = useState<"all" | "bound" | "unbound">("all");
@@ -780,7 +780,7 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
     <div className="space-y-4">
       {/* Header: pull button + last pulled timestamp */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-        <div title={!connected ? t("qboMapping.connectFirst") : undefined}>
+        {!readOnly && <div title={!connected ? t("qboMapping.connectFirst") : undefined}>
           <Button
             onClick={() => pullMutation.mutate()}
             disabled={!connected || pullMutation.isPending}
@@ -793,7 +793,7 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
             )}
             {t("qboMapping.pullFromQbo")}
           </Button>
-        </div>
+        </div>}
         {lastPullResult && (
           <p className="text-xs text-muted-foreground">
             {t("qboMapping.lastPulled", { time: new Date(lastPullResult.lastPulledAt).toLocaleString() })}
@@ -898,7 +898,7 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
                                 {t("qboMapping.verifiedIrrigoPro")}
                               </div>
                             )}
-                            <Button
+                            {!readOnly && <Button
                               size="sm"
                               variant="outline"
                               className="mt-1 h-6 text-xs"
@@ -907,10 +907,10 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
                             >
                               <Link2 className="w-3 h-3 mr-1" />
                               {t("qboMapping.bindAction")}
-                            </Button>
+                            </Button>}
                           </div>
                         ))}
-                        <div className="flex items-end">
+                        {!readOnly && <div className="flex items-end">
                           <Button
                             size="sm"
                             variant="ghost"
@@ -920,13 +920,13 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
                             <Search className="w-3 h-3 mr-1" />
                             {t("qboMapping.manualPick")}
                           </Button>
-                        </div>
+                        </div>}
                       </div>
                     )}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex items-center justify-end gap-1">
-                      {!row.bound && connected && (
+                      {!readOnly && !row.bound && connected && (
                         <div title={!qboWriteEnabled ? t("qboMapping.queuedUntilEnabled") : undefined}>
                           <Button
                             variant="ghost"
@@ -939,7 +939,7 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
                           </Button>
                         </div>
                       )}
-                      {row.bound && (
+                      {!readOnly && row.bound && (
                         <Button
                           variant="ghost"
                           size="sm"
@@ -975,7 +975,8 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
 }
 
 // ── Main page ──────────────────────────────────────────────────────────────────
-export default function QboCustomerMapping() {
+/** readOnly (Settings view-only, e.g. billing-tagged non-office): lists, search, filters and tabs only; sync, pull, bind, unbind, create and promote are hidden. */
+export default function QboCustomerMapping({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
 
   const { data: connectionStatus } = useQuery<QboConnectionStatus>({
@@ -989,7 +990,7 @@ export default function QboCustomerMapping() {
         <p className="text-muted-foreground text-sm mt-1">{t("qboMapping.description")}</p>
       </div>
 
-      <CustomerSyncControls connected={connectionStatus?.status === "connected"} />
+      {!readOnly && <CustomerSyncControls connected={connectionStatus?.status === "connected"} />}
       <Tabs defaultValue="matching">
         <TabsList>
           <TabsTrigger value="matching">{t("qboMapping.tabMatching")}</TabsTrigger>
@@ -997,11 +998,11 @@ export default function QboCustomerMapping() {
         </TabsList>
 
         <TabsContent value="matching" className="mt-6">
-          <CrmCustomerMatching connectionStatus={connectionStatus} />
+          <CrmCustomerMatching connectionStatus={connectionStatus} readOnly={readOnly} />
         </TabsContent>
 
         <TabsContent value="fullList" className="mt-6">
-          <FullCustomerList />
+          <FullCustomerList readOnly={readOnly} />
         </TabsContent>
       </Tabs>
     </div>

@@ -40,6 +40,7 @@ import {
 } from "../mobileAuth";
 import type { UserWithContext } from "../auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 import { addPushSubscription, removePushSubscription } from "../services/pushNotifications";
 import { pickProvided } from "../lib/patchBody";
 import { CrewLinkError, lockCrewCompany, recordCrewLinkChoice, validateCampaignOwner } from "../lib/crewLinks";
@@ -86,6 +87,20 @@ const loginSchema = z.object({
   password: z.string().min(1),
   deviceLabel: z.string().max(120).optional(),
 });
+
+/** Read gate: today's admin/office rule, or anyone who can see the named Settings page. Never used for writes. */
+function adminOfficeOrSettingsViewer(req: Request, res: Response, page: string): UserWithContext | null {
+  if (!req.isAuthenticated || !req.isAuthenticated()) {
+    res.status(401).json({ message: "Not authenticated" });
+    return null;
+  }
+  const u = req.user as UserWithContext;
+  if (u.accessRole !== "admin" && u.accessRole !== "office" && !u.isSuperAdminBool && !settingsReadAllowed(u, page)) {
+    res.status(403).json({ message: "Forbidden" });
+    return null;
+  }
+  return u;
+}
 
 function adminOrOffice(req: Request, res: Response): UserWithContext | null {
   if (!req.isAuthenticated || !req.isAuthenticated()) {
@@ -209,7 +224,7 @@ export function registerCrewsAndMobileRoutes(app: Express): void {
   });
   // ---------- Web admin: /api/crews ----------
   app.get("/api/crews", async (req, res) => {
-    const u = adminOrOffice(req, res);
+    const u = adminOfficeOrSettingsViewer(req, res, "crews");
     if (!u) return;
     const list = await listCrewsWithSupervisor(u.activeCompanyId);
     res.json(list);
@@ -1010,7 +1025,7 @@ export function registerCrewsAndMobileRoutes(app: Express): void {
 
   // ---------- Web admin: Service-type templates + items ----------
   app.get("/api/service-type-templates", async (req, res) => {
-    const u = adminOrOffice(req, res);
+    const u = adminOfficeOrSettingsViewer(req, res, "work-item-templates");
     if (!u) return;
     const list = await db
       .select()

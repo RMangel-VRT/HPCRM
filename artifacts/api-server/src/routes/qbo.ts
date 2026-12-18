@@ -22,6 +22,7 @@ import { validateDisplayName } from "../services/qboCustomerMap";
 import { qboCustomerReads } from "./qboCustomerReads";
 import { CustomerSyncError, customerSyncStatus, ingestQboCustomers, runFullCustomerPull,
   runInitialCustomerSync, runIncrementalCustomerSync, withCustomerSyncLock, writeCustomerSeedSuggestion } from "../services/qboCustomerSync";
+import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 
 // ── Session type extension ──────────────────────────────────────────────────────
 declare module "express-session" {
@@ -86,6 +87,23 @@ function requireAdminOrOffice(req: Request, res: Response): UserWithContext | nu
   return u;
 }
 
+/** Read gate for the QuickBooks customer mapping page: today's admin/office rule, or anyone who can see the page. GET only. */
+function requireQboCustomerReader(req: Request, res: Response): UserWithContext | null {
+  if (!req.isAuthenticated || !req.isAuthenticated()) {
+    res.status(401).json({ message: "Not authenticated" });
+    return null;
+  }
+  const u = req.user as UserWithContext;
+  if (u.accessRole !== "admin" && u.accessRole !== "office" && !u.isSuperAdminBool && !settingsReadAllowed(u, "qbo-customers")) {
+    res.status(403).json({ message: "Forbidden" });
+    return null;
+  }
+  if (req.get("X-Company-Id") && req.get("X-Company-Id") !== u.activeCompanyId) {
+    res.status(409).json({ message: "Active company changed. Reload before continuing." }); return null;
+  }
+  return u;
+}
+
 function safePublicConn(conn: Awaited<ReturnType<typeof storage.getQboConnection>>) {
   if (!conn) return { status: "not_connected" as const };
   return {
@@ -108,9 +126,9 @@ function getAppBaseUrl(): string {
   );
 }
 
-// GET /api/qbo/connection — admin + office
+// GET /api/qbo/connection — admin + office, or QuickBooks customer mapping page viewers
 router.get("/connection", async (req, res) => {
-  const u = requireAdminOrOffice(req, res);
+  const u = requireQboCustomerReader(req, res);
   if (!u) return;
   try {
     const [conn, qboWriteEnabled] = await Promise.all([
@@ -356,7 +374,7 @@ router.get("/customers/sync-status", async (req, res) => {
 
 // GET /api/qbo/customers/cache — Tab 1: Full Customer List (read-only; works even if briefly disconnected)
 router.get("/customers/cache", async (req, res) => {
-  const u = requireAdminOrOffice(req, res);
+  const u = requireQboCustomerReader(req, res);
   if (!u) return;
   if (!(await assertConnected(u.activeCompanyId, res))) return;
   try {
@@ -376,7 +394,7 @@ router.get("/customers/cache", async (req, res) => {
 
 // GET /api/qbo/customers/mapping — Tab 2: CRM Customer Matching
 router.get("/customers/mapping", async (req, res) => {
-  const u = requireAdminOrOffice(req, res);
+  const u = requireQboCustomerReader(req, res);
   if (!u) return;
   if (!(await assertConnected(u.activeCompanyId, res))) return;
   try {
@@ -396,7 +414,7 @@ router.get("/customers/mapping", async (req, res) => {
 
 // GET /api/qbo/customers/unbound-count — badge data; always available (no connection required)
 router.get("/customers/unbound-count", async (req, res) => {
-  const u = requireAdminOrOffice(req, res);
+  const u = requireQboCustomerReader(req, res);
   if (!u) return;
   try {
     const [activeUnbound, activeUnboundOlderThan30d] = await Promise.all([

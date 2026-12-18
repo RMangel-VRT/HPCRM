@@ -60,13 +60,18 @@ describe("Settings sections rendered by the Settings modal", () => {
     expect(screen.getByTestId("button-save-benchmarks")).toBeTruthy();
     expect(screen.queryByTestId("button-save-company")).toBeNull();
   });
-  it("keeps the admin-only bodies (documents, contracts, database) behind its own admin check", () => {
+  it("renders contracts view-only for office and keeps database behind the registry", () => {
     fx.user = { activeRole: "office", accessRole: "office", isSuperAdminBool: false };
-    for (const section of ["contracts", "database"]) {
-      renderSection(section);
-      expect(screen.queryByText(section === "contracts" ? "Contract body" : "Database body")).toBeNull();
-      cleanup();
-    }
+    renderSection("database");
+    expect(screen.queryByText("Database body")).toBeNull();
+    cleanup();
+    renderSection("contracts");
+    expect(screen.getByText("Contract body")).toBeTruthy();
+    cleanup();
+    fx.user = { activeRole: "field", accessRole: "field", isSuperAdminBool: false };
+    renderSection("contracts");
+    expect(screen.queryByText("Contract body")).toBeNull();
+    cleanup();
     fx.user = { activeRole: "admin", accessRole: "admin", isSuperAdminBool: false };
     renderSection("contracts");
     expect(screen.getByText("Contract body")).toBeTruthy();

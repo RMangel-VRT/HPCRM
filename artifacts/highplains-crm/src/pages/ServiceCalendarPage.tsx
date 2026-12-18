@@ -1,3 +1,4 @@
+import { canEditSettingsPage } from "../../../../lib/db/src/settingsPages";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,9 +31,11 @@ export { rowsFromEntries, toPayload, rowProblem, serviceCalendarKey, type DraftR
 /* Outer shell: owns scope. Company or role change remounts the body.  */
 /* ------------------------------------------------------------------ */
 
-export default function ServiceCalendarPage() {
+/** readOnly comes from the Settings modal (registry edit table); standalone renders ask the registry directly. */
+export default function ServiceCalendarPage({ readOnly }: { readOnly?: boolean } = {}) {
   const { t } = useTranslation();
   const { user } = useAuth();
+  const canWrite = !(readOnly ?? !canEditSettingsPage(user, "service-calendar"));
   const { toast } = useToast();
   const companyId = user?.activeCompanyId ?? "";
   const role = user?.activeRole ?? "";
@@ -64,7 +67,7 @@ export default function ServiceCalendarPage() {
           companyId={companyId}
           userId={user.id}
           role={role}
-          canWrite={user.accessRole === "admin" || !!user.isSuperAdminBool}
+          canWrite={canWrite}
           onDirty={onDirty}
         />
       ) : null}

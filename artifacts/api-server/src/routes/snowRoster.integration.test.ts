@@ -113,7 +113,10 @@ describe("SN2 real database assignment, scope, copy and insurance routes", () =>
     // Existing CRM office-equivalent access remains normalized by accessRole.
     expect((await request(app("account_manager")).get(teamUrl())).status).toBe(200);
     expect((await request(app("field_manager")).post(teamUrl()).send(crew(leaderA))).status).toBe(403);
-    expect((await request(app("field_manager")).get("/api/subcontractors")).status).toBe(403);
+    // Settings S2: field managers see Subcontractors view-only, so the list read widens; writes stay admin/office.
+    expect((await request(app("field_manager")).get("/api/subcontractors")).status).toBe(200);
+    expect((await request(app("field_manager")).post("/api/subcontractors").send({ name: "Blocked" })).status).toBe(403);
+    expect((await request(app("field")).get("/api/subcontractors")).status).toBe(403);
     expect((await request(app("office")).get("/api/subcontractors")).status).toBe(200);
     expect((await request(app("admin", a, "synthetic", false)).get(teamUrl())).status).toBe(401);
     expect((await request(app()).get(teamUrl()).set("X-Company-Id", b)).status).toBe(409);
@@ -257,7 +260,11 @@ describe("SN2 real database assignment, scope, copy and insurance routes", () =>
     expect(objects.signed).not.toContain(accepted.body.coiFilePath);
     expect((await request(app()).get(root)).status).toBe(200);
     expect((await request(app()).get(root)).headers["content-security-policy"]).toBe("sandbox");
-    expect((await request(app("field_manager")).get(root)).status).toBe(403);
+    // Viewing the certificate is a read on the Subcontractors page, which field managers now see; uploads stay admin/office.
+    expect((await request(app("field_manager")).get(root)).status).toBe(200);
+    expect((await request(app("field_manager")).post(`${root}/upload-url`).send(metadata)).status).toBe(403);
+    expect((await request(app("field_manager")).post(root).send({ uploadToken: signed.body.uploadToken })).status).toBe(403);
+    expect((await request(app("crew_supervisor")).get(root)).status).toBe(403);
     expect((await request(app("admin", b)).get(root)).status).toBe(404);
     // Successful tokens cannot be replayed even if staging cleanup fails.
     objects.bytes.set(objects.signed.at(-1)!, Buffer.from("%PDF-1.7\nSynthetic insurance\n%%EOF"));

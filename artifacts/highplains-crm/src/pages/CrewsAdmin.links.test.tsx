@@ -11,7 +11,7 @@ vi.mock("@tanstack/react-query", async importOriginal => ({
   }),
 }));
 import CrewsAdmin from "./CrewsAdmin";
-const render = () => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><CrewsAdmin /></QueryClientProvider>);
+const render = (readOnly = false) => renderToStaticMarkup(<QueryClientProvider client={new QueryClient()}><CrewsAdmin readOnly={readOnly} /></QueryClientProvider>);
 beforeEach(() => { fixtures.crews = []; fixtures.teams = []; });
 describe("standing crew settings and campaign-only setup", () => {
   it("shows standing fields and order without retired controls", () => {
@@ -21,6 +21,19 @@ describe("standing crew settings and campaign-only setup", () => {
     expect(html).not.toMatch(/planner/i);
     expect(html).toContain('aria-label="Move North up"');
     expect(html).toContain('aria-label="Move North down"');
+  });
+  it("shows crews view-only without new, edit, reorder or setup controls", () => {
+    fixtures.crews = [{ id: "s", name: "North", isActive: true, color: "#16a34a", defaultHoursPerDay: 0, campaignTeamCount: 1 }];
+    fixtures.teams = [{ id: "t", campaignId: "c", campaignTitle: "Spring", name: "Team", color: "#123456" }];
+    const editable = render();
+    expect(editable).toContain('data-testid="button-new-crew"');
+    const html = render(true);
+    expect(html).toContain("North");
+    expect(html).not.toContain('data-testid="button-new-crew"');
+    expect(html).not.toContain("Move North up");
+    expect(html).not.toContain("Create crew from this");
+    expect(html).not.toMatch(/data-testid="button-(edit|delete)-crew/);
+    expect(html).toMatch(/role="switch"[^>]*disabled/);
   });
   it("keeps setup for unlinked campaign teams", () => {
     fixtures.teams = [{ id: "t", campaignId: "c", campaignTitle: "Spring", name: "Team", color: "#123456" }];

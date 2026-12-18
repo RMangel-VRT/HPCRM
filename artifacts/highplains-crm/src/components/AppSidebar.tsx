@@ -70,7 +70,6 @@ export default function AppSidebar({
 }: AppSidebarProps) {
   const [location, navigate] = useLocation();
   const settingsOpen = settingsParam(useSearch()) !== null;
-  const openSettings = useOpenSettingsFor({ activeRole: userRole, isSuperAdminBool: isSuperAdmin });
   const { t, i18n } = useTranslation();
   const { state: sidebarState } = useSidebar();
   const sidebarExpanded = sidebarState === "expanded";
@@ -112,6 +111,8 @@ export default function AppSidebar({
     [userRole, activeTags, isSuperAdmin],
   );
   const groups = getNavForUser(navUser);
+  // Billing tags count toward Settings visibility, so the opener gets the same viewer as the nav.
+  const openSettings = useOpenSettingsFor(navUser);
   // The profile-menu Settings item follows the sidebar Settings item's visibility.
   const canSeeSettings = groups.some(group => group.items.some(item => item.key === "settings"));
 

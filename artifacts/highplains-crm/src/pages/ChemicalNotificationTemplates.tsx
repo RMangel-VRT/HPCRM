@@ -98,13 +98,19 @@ const BLANK_FORM = {
 type Preview = { subject: string; htmlBody: string };
 const templateUrl = "/api/chemical-notification-templates";
 
-export default function ChemicalNotificationTemplates() {
+/**
+ * readOnly (Settings view-only): templates open in a view mode with inputs disabled; create, save,
+ * delete and label upload are hidden. Preview stays for viewers the preview endpoint already allows
+ * (admin and office); it is a POST and is not widened.
+ */
+export default function ChemicalNotificationTemplates({ readOnly = false }: { readOnly?: boolean }) {
   const { user } = useAuth();
   const companyId = user?.activeCompanyId;
-  return companyId ? <ChemicalNotificationTemplatesContent key={companyId} companyId={companyId} /> : null;
+  const canPreview = !readOnly || user?.accessRole === "office";
+  return companyId ? <ChemicalNotificationTemplatesContent key={companyId} companyId={companyId} readOnly={readOnly} canPreview={canPreview} /> : null;
 }
 
-function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string }) {
+function ChemicalNotificationTemplatesContent({ companyId, readOnly, canPreview }: { companyId: string; readOnly: boolean; canPreview: boolean }) {
   const { toast } = useToast();
   const { t } = useTranslation();
   const [showForm, setShowForm] = useState(false);
@@ -130,7 +136,7 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
   const otherDefault = templates.find(t => t.isDefault && t.id !== editingId);
   const preview = useQuery({
     queryKey: [...templateKey, "preview", editingId, currentTemplate?.updatedAt, form],
-    enabled: previewOpen,
+    enabled: previewOpen && canPreview,
     gcTime: 0,
     retry: false,
     queryFn: async ({ signal }) => {
@@ -415,7 +421,7 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
             </Button>
             <div className="min-w-0">
               <h1 className="text-lg font-semibold truncate">
-                {editingId ? t("campaigns.chemTemplateEditTitle") : t("campaigns.chemTemplateNewTitle")}
+                {readOnly ? t("campaigns.chemTemplateViewTitle") : editingId ? t("campaigns.chemTemplateEditTitle") : t("campaigns.chemTemplateNewTitle")}
               </h1>
               {form.name && (
                 <p className="text-xs text-muted-foreground truncate">{form.name}</p>
@@ -426,10 +432,10 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
             <Button variant="outline" onClick={closeEditor} data-testid="button-cancel-template-top">
               {t("common.cancel")}
             </Button>
-            <Button onClick={handleSubmit} disabled={isPending} data-testid="button-save-template">
+            {!readOnly && <Button onClick={handleSubmit} disabled={isPending} data-testid="button-save-template">
               {isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
               {editingId ? t("campaigns.chemTemplateSave") : t("campaigns.chemTemplateCreate")}
-            </Button>
+            </Button>}
           </div>
         </div>
 
@@ -438,7 +444,7 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
           <div className="max-w-[1600px] mx-auto px-6 py-6 space-y-8">
 
             {/* Basic fields */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <fieldset disabled={readOnly} className="grid grid-cols-1 sm:grid-cols-3 gap-4" data-testid="fieldset-template-basics">
               <div className="sm:col-span-2 space-y-2">
                 <Label htmlFor="input-template-name">{t("campaigns.chemTemplateName")}</Label>
                 <Input
@@ -460,9 +466,9 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
                   </SelectContent>
                 </Select>
               </div>
-            </div>
+            </fieldset>
 
-            <div className="space-y-1.5">
+            <fieldset disabled={readOnly} className="space-y-1.5">
               <div className="flex items-center gap-2">
                 <Checkbox id="chemical-template-default" checked={form.isDefault}
                   disabled={!form.isDefault && !!otherDefault}
@@ -472,9 +478,9 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
               {!form.isDefault && otherDefault && <p className="text-xs text-muted-foreground">
                 {t("campaigns.chemTemplateOtherDefault", { name: otherDefault.name })}
               </p>}
-            </div>
+            </fieldset>
 
-            <LabelUploadSection />
+            {!readOnly && <LabelUploadSection />}
 
             <Separator />
 
@@ -494,7 +500,7 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
                   <p className="text-xs text-muted-foreground">
                     {t("campaigns.chemTemplateProductHint")}
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <fieldset disabled={readOnly} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label htmlFor="input-product-name" className="text-xs">{t("campaigns.chemTemplateProductName")}</Label>
                       <Input
@@ -565,26 +571,26 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
                         id="textarea-post-application-expectation" data-testid="textarea-post-application-expectation"
                       />
                     </div>
-                  </div>
+                  </fieldset>
                 </>
               )}
             </div>
 
             <Separator />
 
-            <Button variant="outline" disabled={!form.name.trim()} onClick={() => setPreviewOpen(true)} data-testid="button-preview-chemical-emails">
+            {canPreview && <Button variant="outline" disabled={!form.name.trim()} onClick={() => setPreviewOpen(true)} data-testid="button-preview-chemical-emails">
               <Eye className="w-4 h-4 mr-2" />{t("campaigns.chemTemplatePreview")}
-            </Button>
+            </Button>}
 
             {/* Bottom save/cancel */}
             <div className="flex justify-end gap-2 pb-4">
               <Button variant="outline" onClick={closeEditor} data-testid="button-cancel-template-bottom">
                 {t("common.cancel")}
               </Button>
-              <Button onClick={handleSubmit} disabled={isPending} data-testid="button-save-template-bottom">
+              {!readOnly && <Button onClick={handleSubmit} disabled={isPending} data-testid="button-save-template-bottom">
                 {isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
                 {editingId ? t("campaigns.chemTemplateSave") : t("campaigns.chemTemplateCreate")}
-              </Button>
+              </Button>}
             </div>
           </div>
         </div>
@@ -628,10 +634,10 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
           <h1 className="text-2xl font-bold" data-testid="heading-notification-templates">{t("campaigns.chemTemplateListTitle")}</h1>
           <p className="text-sm text-muted-foreground mt-1">{t("campaigns.chemTemplateListHint")}</p>
         </div>
-        <Button onClick={() => { setEditingId(null); setForm(BLANK_FORM); setShowForm(true); }} data-testid="button-create-template">
+        {!readOnly && <Button onClick={() => { setEditingId(null); setForm(BLANK_FORM); setShowForm(true); }} data-testid="button-create-template">
           <Plus className="w-4 h-4 mr-2" />
           {t("campaigns.chemTemplateNewTitle")}
-        </Button>
+        </Button>}
       </div>
 
       <Card>
@@ -681,12 +687,18 @@ function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <Button variant="ghost" size="icon" onClick={() => handleEdit(tpl)} data-testid={`button-edit-template-${tpl.id}`}>
-                          <Pencil className="w-4 h-4" />
-                        </Button>
-                        <Button variant="ghost" size="icon" onClick={() => setDeleteId(tpl.id)} data-testid={`button-delete-template-${tpl.id}`}>
-                          <Trash2 className="w-4 h-4 text-destructive" />
-                        </Button>
+                        {readOnly ? (
+                          <Button variant="ghost" size="icon" onClick={() => handleEdit(tpl)} aria-label={t("campaigns.chemTemplateView")} data-testid={`button-view-template-${tpl.id}`}>
+                            <Eye className="w-4 h-4" />
+                          </Button>
+                        ) : <>
+                          <Button variant="ghost" size="icon" onClick={() => handleEdit(tpl)} data-testid={`button-edit-template-${tpl.id}`}>
+                            <Pencil className="w-4 h-4" />
+                          </Button>
+                          <Button variant="ghost" size="icon" onClick={() => setDeleteId(tpl.id)} data-testid={`button-delete-template-${tpl.id}`}>
+                            <Trash2 className="w-4 h-4 text-destructive" />
+                          </Button>
+                        </>}
                       </div>
                     </TableCell>
                   </TableRow>

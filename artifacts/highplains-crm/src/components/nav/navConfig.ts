@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
+import { hasSettingsPages } from "../../../../../lib/db/src/settingsPages";
 import {
   LayoutDashboard, Building2, Settings, Shield, DollarSign, ClipboardList, UserCheck,
   Map, CalendarDays, FileText, FileBarChart, MessagesSquare, MessageSquare, Flag, Receipt,
@@ -141,7 +142,9 @@ export const NAV_GROUPS: NavGroupDef[] = [
     items: [
       { key: "companyDocuments", labelKey: "nav.companyDocuments", icon: FolderOpen, href: "/dashboard/company-documents",
         visible: () => true, badge: "companyDocuments" },
-      { key: "settings", labelKey: "nav.settings", icon: Settings, href: "/dashboard/settings", visible: is(...AO) },
+      { key: "settings", labelKey: "nav.settings", icon: Settings, href: "/dashboard/settings",
+        // Anyone with at least one visible Settings page (registry rule).
+        visible: (u) => hasSettingsPages(u) },
       { key: "team", labelKey: "nav.team", icon: Users, href: "/dashboard/users", visible: is("admin") },
     ],
   },

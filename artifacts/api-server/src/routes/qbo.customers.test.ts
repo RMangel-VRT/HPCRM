@@ -1097,3 +1097,32 @@ describe("POST /api/qbo/customers/create", () => {
     expect(mockQboRequest).not.toHaveBeenCalled();
   });
 });
+
+describe("Settings S2: QuickBooks customer page reads widen to billing-tagged viewers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockStorage.getQboConnection.mockResolvedValue(connectedStatus());
+    mockStorage.getQboCacheList.mockResolvedValue([]);
+    mockStorage.getQboMappingRows.mockResolvedValue([]);
+    mockStorage.countActiveUnboundCustomers.mockResolvedValue(0);
+    mockStorage.countActiveUnboundOlderThan30d.mockResolvedValue(0);
+  });
+  const billingField = { ...adminUser(), activeRole: "field", accessRole: "field", activeTags: ["billing"] };
+  it("lets a billing-tagged field user read the page but never sync, bind, unbind or promote", async () => {
+    const app = await buildApp(billingField);
+    for (const path of ["/api/qbo/connection", "/api/qbo/customers/cache", "/api/qbo/customers/mapping", "/api/qbo/customers/unbound-count"])
+      expect((await request(app).get(path)).status, path).toBe(200);
+    for (const path of ["/api/qbo/customers/pull", "/api/qbo/customers/initial-sync", "/api/qbo/customers/sync-now",
+      "/api/qbo/customers/bind", "/api/qbo/customers/unbind", "/api/qbo/customers/promote"])
+      expect((await request(app).post(path).send({ customerId: "c", qboCustomerId: "q" })).status, path).toBe(403);
+    expect((await request(app).get("/api/qbo/customers/sync-status")).status).toBe(403);
+    expect(mockStorage.bindQboCustomer).not.toHaveBeenCalled();
+    expect(mockStorage.unbindQboCustomer).not.toHaveBeenCalled();
+    expect(mockStorage.promoteQboCustomerToCrm).not.toHaveBeenCalled();
+  });
+  it("still refuses the same reads to a field user without the billing tag", async () => {
+    const app = await buildApp({ ...billingField, activeTags: [] });
+    for (const path of ["/api/qbo/connection", "/api/qbo/customers/cache", "/api/qbo/customers/mapping", "/api/qbo/customers/unbound-count"])
+      expect((await request(app).get(path)).status, path).toBe(403);
+  });
+});

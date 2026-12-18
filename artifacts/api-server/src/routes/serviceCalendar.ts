@@ -3,11 +3,13 @@ import { z } from "zod/v4";
 import type { UserWithContext } from "../auth";
 import { CalendarConflict, listServiceCalendar, loadStartingServiceCalendar, replaceServiceCalendar } from "../services/serviceCalendar";
 import { logger } from "../lib/logger";
+import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 
 function authorize(req: Request, res: Response, write = false) {
   if (!req.isAuthenticated?.()) { res.status(401).json({ message: "Not authenticated" }); return; }
   const user = req.user as UserWithContext;
-  if (!user.isSuperAdminBool && !(write ? user.accessRole === "admin" : ["admin", "office"].includes(user.accessRole))) {
+  // Reads widen to Service calendar page viewers; writes stay admin-only.
+  if (!user.isSuperAdminBool && !(write ? user.accessRole === "admin" : ["admin", "office"].includes(user.accessRole) || settingsReadAllowed(user, "service-calendar"))) {
     res.status(403).json({ message: "Forbidden" }); return;
   }
   if (!user.activeCompanyId) { res.status(403).json({ message: "No active company" }); return; }

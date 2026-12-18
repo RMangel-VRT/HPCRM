@@ -17,11 +17,12 @@ const ChemicalNotificationTemplates = lazy(() => import("@/pages/ChemicalNotific
 const SharedMailboxesAndOversightPage = lazy(() => import("@/pages/SharedMailboxesAndOversightPage"));
 const QboCustomerMapping = lazy(() => import("@/pages/QboCustomerMapping"));
 
-export type SettingsPageView = { icon: LucideIcon; render: (key: string) => ReactNode };
+/** readOnly comes from the registry edit table; pages hide write controls and disable inputs when it is true. */
+export type SettingsPageView = { icon: LucideIcon; render: (key: string, readOnly: boolean) => ReactNode };
 
 /** One component type for every SettingsPage section keeps its state across section switches. */
-const section = (icon: LucideIcon): SettingsPageView => ({ icon, render: key => <SettingsPage section={key} /> });
-const standalone = (icon: LucideIcon, node: () => ReactNode): SettingsPageView => ({ icon, render: node });
+const section = (icon: LucideIcon): SettingsPageView => ({ icon, render: (key, readOnly) => <SettingsPage section={key} readOnly={readOnly} /> });
+const standalone = (icon: LucideIcon, node: (readOnly: boolean) => ReactNode): SettingsPageView => ({ icon, render: (_key, readOnly) => node(readOnly) });
 
 export const SETTINGS_PAGE_VIEWS: Readonly<Record<string, SettingsPageView>> = {
   company: section(Building2),
@@ -29,18 +30,18 @@ export const SETTINGS_PAGE_VIEWS: Readonly<Record<string, SettingsPageView>> = {
   seasons: section(CalendarRange),
   benchmarks: section(Gauge),
   crews: section(Users),
-  subcontractors: standalone(HardHat, () => <SubcontractorsPage />),
+  subcontractors: standalone(HardHat, readOnly => <SubcontractorsPage readOnly={readOnly} />),
   "property-management": section(Briefcase),
   "service-plans": section(ClipboardList),
   "work-item-templates": section(ListChecks),
   "chemical-products": section(FlaskConical),
   contracts: section(FileSignature),
-  "service-calendar": standalone(CalendarDays, () => <ServiceCalendarPage />),
-  "email-wording": standalone(Mail, () => <EmailWordingPage />),
-  "notification-templates": standalone(BellRing, () => <ChemicalNotificationTemplates />),
-  "shared-mailboxes": standalone(Inbox, () => <SharedMailboxesAndOversightPage />),
+  "service-calendar": standalone(CalendarDays, readOnly => <ServiceCalendarPage readOnly={readOnly} />),
+  "email-wording": standalone(Mail, readOnly => <EmailWordingPage readOnly={readOnly} />),
+  "notification-templates": standalone(BellRing, readOnly => <ChemicalNotificationTemplates readOnly={readOnly} />),
+  "shared-mailboxes": standalone(Inbox, readOnly => <SharedMailboxesAndOversightPage readOnly={readOnly} />),
   billing: section(Receipt),
-  "qbo-customers": standalone(Link2, () => <QboCustomerMapping />),
+  "qbo-customers": standalone(Link2, readOnly => <QboCustomerMapping readOnly={readOnly} />),
   features: section(ToggleRight),
   database: section(Database),
 };

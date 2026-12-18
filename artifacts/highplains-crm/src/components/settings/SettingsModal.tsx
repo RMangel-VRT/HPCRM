@@ -5,8 +5,11 @@ import { useAuth } from "@/hooks/use-auth";
 import { hrefToPath, unsavedGuard } from "@/lib/unsavedGuard";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SectionRail, type RailSection } from "@/components/nav/SectionRail";
-import { defaultSettingsPage, resolveSettingsKey, settingsPagesFor, type SettingsViewer } from "../../../../../lib/db/src/settingsPages";
+import {
+  canEditSettingsPage, defaultSettingsPage, resolveSettingsKey, settingsPagesFor, type SettingsViewer,
+} from "../../../../../lib/db/src/settingsPages";
 import { SETTINGS_PAGE_VIEWS } from "./settingsPageViews";
+import { SettingsPageHeader } from "./SettingsPageHeader";
 import { joinPathSearch, settingsHref, settingsKeyForPath, settingsParam, withSettingsParam } from "./settingsUrl";
 
 /* Element that opened the modal; focus returns to it on close (the modal has no DialogTrigger). */
@@ -103,11 +106,13 @@ export default function SettingsModal() {
     label: t(group.labelKey),
     items: group.pages.map(page => ({
       key: page.key, label: t(page.labelKey), href: settingsHref(page.key), icon: SETTINGS_PAGE_VIEWS[page.key]?.icon,
+      lockedLabel: canEditSettingsPage(user, page.key) ? undefined : t("settings.viewOnly.locked"),
     })),
   })), [user, t]);
 
   const key = openKey ?? shownKey.current;
   const view = key ? SETTINGS_PAGE_VIEWS[key] : undefined;
+  const readOnly = key ? !canEditSettingsPage(user, key) : true;
 
   return (
     <Dialog open={!!openKey} onOpenChange={open => { if (!open) go(null); }}>
@@ -132,7 +137,10 @@ export default function SettingsModal() {
         </div>
         <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto p-6 md:p-8 md:pr-14" data-testid="settings-modal-content">
           <Suspense fallback={<p className="text-sm text-muted-foreground" data-testid="settings-modal-loading">{t("common.loading")}</p>}>
-            {key && view?.render(key)}
+            {key && view && <>
+              <SettingsPageHeader pageKey={key} readOnly={readOnly} />
+              {view.render(key, readOnly)}
+            </>}
           </Suspense>
         </div>
       </DialogContent>

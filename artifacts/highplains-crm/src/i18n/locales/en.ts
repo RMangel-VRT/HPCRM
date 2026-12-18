@@ -3397,6 +3397,18 @@ const en = {
     modal: {
       close: "Close settings",
     },
+    usedBy: {
+      label: "Used by",
+      everyPage: "Every page", estimates: "Estimates", invoicing: "Invoicing", proposals: "Proposals",
+      scheduling: "Scheduling", campaigns: "Campaigns", contracts: "Contracts", reports: "Reports",
+      revenue: "Revenue", routes: "Routes", snow: "Snow", customers: "Customers", tickets: "Tickets",
+      threads: "Threads", system: "System",
+    },
+    viewOnly: {
+      locked: "View only",
+      bar: "View only. {{who}} can change this.",
+      who: { admin: "Admins", admin_office: "Admins and office", admin_chemical_manager: "Admins and chemical managers" },
+    },
     sqlObjects: {
       title: "Database objects Publish can't carry",
       description: "Read-only status for the connected database. This screen never runs SQL.",
@@ -4767,6 +4779,8 @@ const en = {
       custom: "Custom",
     },
     chemTemplateEditTitle: "Edit Template",
+    chemTemplateViewTitle: "View Template",
+    chemTemplateView: "View template",
     chemTemplateNewTitle: "New Notification Template",
     chemTemplateLabelSection: "Default Label PDF",
     chemTemplateLabelSectionHint: "Links to the label in both notices. Visit-level overrides take priority.",

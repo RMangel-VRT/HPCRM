@@ -147,7 +147,7 @@ describe("shell routes and permission boundaries", () => {
     const html = renderToStaticMarkup(<Router ssrPath="/dashboard/seasons" ssrSearch={search}><SeasonsRedirect /></Router>);
     expect(html).toContain(`data-redirect="/dashboard?${search ? `${search.replace(/&/g, "&amp;")}&amp;` : ""}settings=seasons"`);
     expect(getRoute("/dashboard/seasons")).toContain("component={SeasonsRedirect}");
-    expect(getRoute("/dashboard/seasons")).toContain('allowedRoles={["admin", "office"]}');
+    expect(getRoute("/dashboard/seasons")).toContain("access={hasSettingsPages}");
     expect(getRoute("/dashboard/seasons/:id")).toContain("component={SeasonDetail}");
     const detail = readFileSync(new URL("../../pages/SeasonDetail.tsx", import.meta.url), "utf8");
     expect(detail).toContain('href: "/dashboard/settings/seasons"');

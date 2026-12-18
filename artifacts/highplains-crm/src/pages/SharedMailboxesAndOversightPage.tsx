@@ -953,7 +953,11 @@ function CompanyMailSettingsForm() {
 
 // ─── Main Page ────────────────────────────────────────────────────────────────
 
-export default function SharedMailboxesAndOversightPage() {
+/**
+ * Today everyone who sees this page (admin, office) may also change it, so readOnly is never set by
+ * the Settings modal. It is still honoured: every control is disabled and admin-only cleanup is hidden.
+ */
+export default function SharedMailboxesAndOversightPage({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
   const { user } = useAuth();
   const admin = user?.activeRole === "admin" || user?.isSuperAdminBool;
@@ -968,12 +972,12 @@ export default function SharedMailboxesAndOversightPage() {
           {t("sharedMailbox.description")}
         </p>
       </div>
-      <div className="flex-1 overflow-y-auto px-6 py-6 space-y-10">
+      <fieldset disabled={readOnly} className="flex-1 min-w-0 overflow-y-auto px-6 py-6 space-y-10">
         <SharedMailboxesSection />
         <div className="border-t" />
-        {admin && user?.activeCompanyId && <><LegacyMailboxCleanup key={user.activeCompanyId} companyId={user.activeCompanyId} /><div className="border-t" /></>}
+        {admin && !readOnly && user?.activeCompanyId && <><LegacyMailboxCleanup key={user.activeCompanyId} companyId={user.activeCompanyId} /><div className="border-t" /></>}
         <CompanyMailSettingsForm />
-      </div>
+      </fieldset>
     </div>
   );
 }

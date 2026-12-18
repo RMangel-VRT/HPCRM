@@ -46,7 +46,9 @@ describe("qboConnectMutationFn", () => {
     const integrations = groups.find(group => group.pages.some(page => page.key === "billing"));
     expect(integrations?.key).toBe("integrations");
     expect(integrations?.pages.map(page => page.key)).toEqual(["billing", "qbo-customers"]);
-    expect(settingsPagesFor({ activeRole: "office" }).flatMap(group => group.pages).some(page => page.key === "billing")).toBe(false);
+    // Office sees QuickBooks invoicing view-only since S2; crew roles still do not.
+    expect(settingsPagesFor({ activeRole: "office" }).flatMap(group => group.pages).some(page => page.key === "billing")).toBe(true);
+    expect(settingsPagesFor({ activeRole: "field" }).flatMap(group => group.pages).some(page => page.key === "billing")).toBe(false);
     const page = readFileSync(new URL("./QboCustomerMapping.tsx", import.meta.url), "utf8");
     expect(page).not.toContain("SettingsRailLayout");
     expect(page).not.toContain("useSetBreadcrumbs");

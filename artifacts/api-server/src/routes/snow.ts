@@ -5,6 +5,7 @@ import { db } from "../db";
 import type { UserWithContext } from "../auth";
 import { companyToday } from "../lib/companyDay";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 import { seasonEquipmentFields, seasonEquipmentPatch, rentalDatesValid } from "../lib/snowEquipmentValidation";
 import { registerSnowRosterRoutes, requireSnowSubcontractor, snowAction, subcontractorRouter } from "./snowRoster";
 import { lockSnowCompany } from "../services/snowTeams";
@@ -40,7 +41,10 @@ export function registerSnowRoutes(app: Express, dependencies: { insuranceObject
   registerSnowRosterRoutes(router);
   registerSnowPlanRoutes(router);
   app.use("/api/subcontractors", gate, (req, res, next) => {
-    if (!["admin", "office"].includes(accessRole((req.user as UserWithContext).activeRole))) {
+    const user = req.user as UserWithContext;
+    // GET widens to Subcontractors page viewers; every other method keeps admin/office (gate above as well).
+    const reader = ["GET", "HEAD"].includes(req.method) && settingsReadAllowed(user, "subcontractors");
+    if (!reader && !["admin", "office"].includes(accessRole(user.activeRole))) {
       res.status(403).json({ message: "Insufficient permissions" }); return;
     }
     next();

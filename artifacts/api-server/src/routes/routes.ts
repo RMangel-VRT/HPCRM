@@ -5,6 +5,7 @@ import { registerAccountManagerRoutes } from "./accountManagers";
 import { registerCustomerDashboardRoutes } from "./customerDashboard";
 import { contactInstant, readDashboardCommunications } from "../services/customerDashboardActivity";
 import { accessRole, ROLE_VALUES, type Role } from "../../../../lib/db/src/accessRole";
+import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 import { loadProposalExhibits } from "../services/proposalExhibits";
 import { renderLinkedProposal } from "../services/proposalDocument";
 import { DocumentRendererUnavailable } from "../services/documents/browser";
@@ -3924,7 +3925,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
 
     const user = req.user as UserWithContext;
-    if (user.accessRole !== "admin" && !user.isSuperAdminBool) {
+    const fullRow = user.accessRole === "admin" || user.isSuperAdminBool;
+    // Seasons and Benchmarks viewers read a safe projection; writes stay admin-only below.
+    if (!fullRow && !settingsReadAllowed(user, "seasons") && !settingsReadAllowed(user, "benchmarks")) {
       return res.status(403).send("Forbidden");
     }
 
@@ -3934,7 +3937,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(404).send("Settings not found");
     }
 
-    res.json(settings);
+    if (fullRow) return res.json(settings);
+    // Never feature flags or mailbox defaults for non-admins.
+    res.json({
+      companyId: settings.companyId,
+      companyName: settings.companyName,
+      mowingSeasonMonths: settings.mowingSeasonMonths,
+      cleanupSeasonMonths: settings.cleanupSeasonMonths,
+      hourlyRateBenchmarks: settings.hourlyRateBenchmarks,
+    });
   });
 
   app.patch("/api/settings", async (req, res) => {
@@ -8640,7 +8651,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/email-templates", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
-    if (user.accessRole !== "admin" && user.accessRole !== "office") {
+    if (user.accessRole !== "admin" && user.accessRole !== "office" && !settingsReadAllowed(user, "email-wording")) {
       return res.status(403).send("Admin or office role required");
     }
     const templates = await storage.getEmailTemplates(user.activeCompanyId);
@@ -13889,7 +13900,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/seasons", async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
-    if (!seasonManagerRoles.includes(user.accessRole)) return res.status(403).send("Insufficient permissions");
+    // Read widens to Seasons page viewers; season writes below keep seasonManagerRoles.
+    if (!seasonManagerRoles.includes(user.accessRole) && !settingsReadAllowed(user, "seasons")) return res.status(403).send("Insufficient permissions");
     const allSeasons = await storage.getSeasons(user.activeCompanyId);
     res.json(allSeasons);
   });
@@ -16030,7 +16042,7 @@ ${pdfText.slice(0, 8000)}`;
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
     const templateReadRoles = ["admin", "office"];
-    if (!templateReadRoles.includes(user.accessRole) && !user.isSuperAdminBool) return res.status(403).json({ error: "Insufficient permissions" });
+    if (!templateReadRoles.includes(user.accessRole) && !user.isSuperAdminBool && !settingsReadAllowed(user, "notification-templates")) return res.status(403).json({ error: "Insufficient permissions" });
     try {
       const templates = await storage.getChemicalNotificationTemplates(user.activeCompanyId);
       res.json(templates);
@@ -16044,7 +16056,7 @@ ${pdfText.slice(0, 8000)}`;
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
     const templateReadRoles = ["admin", "office"];
-    if (!templateReadRoles.includes(user.accessRole) && !user.isSuperAdminBool) return res.status(403).json({ error: "Insufficient permissions" });
+    if (!templateReadRoles.includes(user.accessRole) && !user.isSuperAdminBool && !settingsReadAllowed(user, "notification-templates")) return res.status(403).json({ error: "Insufficient permissions" });
     try {
       const tpl = await storage.getChemicalNotificationTemplate(req.params.id, user.activeCompanyId);
       if (!tpl) return res.status(404).json({ error: "Not found" });

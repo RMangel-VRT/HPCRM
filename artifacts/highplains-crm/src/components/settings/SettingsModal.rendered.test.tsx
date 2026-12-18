@@ -18,7 +18,9 @@ vi.mock("@/lib/invoices", async importOriginal => ({
   useInvoiceCenterFeature: () => ({ enabled: false, isLoading: false }),
 }));
 // SettingsPage sections have their own rendered tests; here they only need to show which section is open.
-vi.mock("@/pages/SettingsPage", () => ({ default: ({ section }: { section: string }) => <p data-testid="settings-section">{section}</p> }));
+vi.mock("@/pages/SettingsPage", () => ({
+  default: ({ section, readOnly }: { section: string; readOnly?: boolean }) => <p data-testid="settings-section" data-readonly={String(!!readOnly)}>{section}</p>,
+}));
 const wording = (key: string, label: string) => ({
   key, label, group: "estimates", placeholders: ["customerName"], isCustom: false, updatedAt: null, updatedBy: null,
   wording: { subject: `${label} subject`, preview: "Preview", eyebrow: "Estimate", headline: "Hello", intro: "Intro", closing: "Thanks" },
@@ -62,7 +64,7 @@ function mount(path: string, search = "") {
   const view = render(
     <QueryClientProvider client={qc}><TooltipProvider><Router hook={loc.hook} searchHook={loc.searchHook}>
       <SidebarProvider>
-        <AppSidebar userRole={fx.user.activeRole as never} activeTags={[]} isSuperAdmin={!!fx.user.isSuperAdminBool} companyId="c1" userId="u1" />
+        <AppSidebar userRole={fx.user.activeRole as never} activeTags={fx.user.activeTags as string[]} isSuperAdmin={!!fx.user.isSuperAdminBool} companyId="c1" userId="u1" />
         <SettingsModal />
         <Switch>
           <Route path="/dashboard/estimates" component={EstimatesPage} />
@@ -139,8 +141,8 @@ describe("Settings modal", { timeout: 20_000 }, () => {
     const trigger = screen.getByTestId("button-profile-menu");
     fireEvent.keyDown(trigger, { key: "Enter" });
     fireEvent.click(await screen.findByTestId("menu-profile-settings"));
-    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=property-management"));
-    expect(await screen.findByTestId("settings-section")).toHaveProperty("textContent", "property-management");
+    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=documents"));
+    expect(await screen.findByTestId("settings-section")).toHaveProperty("textContent", "documents");
   });
 
   it("redirects the old Email wording URL into the modal and shows Email wording", async () => {
@@ -153,9 +155,66 @@ describe("Settings modal", { timeout: 20_000 }, () => {
   it("sends office from a forbidden page to their default page", async () => {
     fx.user = { ...fx.user, activeRole: "office", accessRole: "office" };
     const { loc } = mount("/dashboard/estimates", "settings=features");
-    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=property-management"));
-    expect(await screen.findByTestId("settings-section")).toHaveProperty("textContent", "property-management");
+    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=documents"));
+    expect(await screen.findByTestId("settings-section")).toHaveProperty("textContent", "documents");
     expect(within(modal()!).queryByTestId("rail-features")).toBeNull();
+  });
+
+  it("shows a field manager their pages, with Crews view-only behind a lock", async () => {
+    fx.user = { ...fx.user, activeRole: "field_manager", accessRole: "field_manager" };
+    const { loc } = mount("/dashboard/estimates");
+    fireEvent.click(screen.getByTestId("nav-settings"));
+    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=seasons"));
+    const dialog = modal()!;
+    for (const key of ["seasons", "crews", "subcontractors", "service-plans", "work-item-templates", "chemical-products", "service-calendar", "notification-templates"])
+      expect(within(dialog).getByTestId(`rail-${key}`), key).toBeTruthy();
+    for (const key of ["company", "documents", "benchmarks", "contracts", "email-wording", "billing", "features", "database"])
+      expect(within(dialog).queryByTestId(`rail-${key}`), key).toBeNull();
+    // Field managers change nothing today, so every visible page carries the lock.
+    expect(within(dialog).getByTestId("rail-locked-crews")).toBeTruthy();
+    expect(within(dialog).getByTestId("rail-locked-seasons")).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByTestId("rail-crews"));
+    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=crews"));
+    const section = await within(modal()!).findByTestId("settings-section");
+    expect(section.textContent).toBe("crews");
+    expect(section.getAttribute("data-readonly")).toBe("true");
+    expect(within(modal()!).getByTestId("settings-used-by").textContent).toContain("Scheduling");
+    expect(within(modal()!).getByTestId("settings-used-by").textContent).toContain("Routes");
+    expect(within(modal()!).getByTestId("settings-view-only").textContent).toBe("View only. Admins and office can change this.");
+  });
+
+  it("shows office editors no lock or view-only bar on pages they can change", async () => {
+    fx.user = { ...fx.user, activeRole: "office", accessRole: "office" };
+    mount("/dashboard/estimates", "settings=crews");
+    const section = await screen.findByTestId("settings-section");
+    expect(section.getAttribute("data-readonly")).toBe("false");
+    expect(within(modal()!).queryByTestId("rail-locked-crews")).toBeNull();
+    expect(within(modal()!).queryByTestId("settings-view-only")).toBeNull();
+    expect(within(modal()!).getByTestId("settings-used-by")).toBeTruthy();
+    expect(within(modal()!).getByTestId("rail-locked-documents")).toBeTruthy();
+  });
+
+  it("shows admins every page without locks", async () => {
+    mount("/dashboard/estimates", "settings=crews");
+    await screen.findByTestId("settings-section");
+    expect(within(modal()!).queryAllByTestId(/^rail-locked-/)).toHaveLength(0);
+    expect(within(modal()!).queryByTestId("settings-view-only")).toBeNull();
+  });
+
+  it("opens Settings for a billing-tagged field user on their billing pages", async () => {
+    fx.user = { ...fx.user, activeRole: "field", accessRole: "field", activeTags: ["billing"] };
+    const { loc } = mount("/dashboard/estimates");
+    const trigger = screen.getByTestId("button-profile-menu");
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByTestId("menu-profile-settings"));
+    await waitFor(() => expect(last(loc)).toBe("/dashboard/estimates?settings=documents"));
+    const dialog = modal()!;
+    expect(within(dialog).getByTestId("rail-documents")).toBeTruthy();
+    expect(within(dialog).getByTestId("rail-email-wording")).toBeTruthy();
+    expect(within(dialog).getByTestId("rail-qbo-customers")).toBeTruthy();
+    expect(within(dialog).queryByTestId("rail-crews")).toBeNull();
+    expect((await within(dialog).findByTestId("settings-section")).getAttribute("data-readonly")).toBe("true");
   });
 
   it("opens nothing for a field user", async () => {

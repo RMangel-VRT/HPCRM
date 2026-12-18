@@ -120,14 +120,11 @@ describe("QuickBooks Write Access Features setting", () => {
     }, { headers: { "X-Company-Id": "c1" } }));
   });
 
-  it.each([false, true])("disables the non-admin switch when the Features body renders and writes are %s", enabled => {
+  it.each([false, true])("renders no Features body for a non-admin even when reached directly (writes %s)", enabled => {
     fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office", isSuperAdminBool: false };
     fx.settings.featureFlags = JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: enabled });
     renderFeatures();
-    expect(qboSwitch().disabled).toBe(true);
-    expect(qboSwitch().parentElement?.textContent).toContain("Only admins can change this");
-    fireEvent.click(qboSwitch());
-    expect(qboSwitch().getAttribute("aria-checked")).toBe(String(enabled));
+    expect(screen.queryByTestId("switch-qbo-write")).toBeNull();
     expect(window.confirm).not.toHaveBeenCalled();
     expect(apiRequest).not.toHaveBeenCalled();
   });
@@ -136,6 +133,6 @@ describe("QuickBooks Write Access Features setting", () => {
     const office = { activeRole: "office", isSuperAdminBool: false };
     expect(settingsPagesFor(office).flatMap(group => group.pages).some(page => page.key === "features")).toBe(false);
     expect(canOpenSettingsPage(office, "features")).toBe(false);
-    expect(resolveSettingsKey(office, "features")).toBe("property-management");
+    expect(resolveSettingsKey(office, "features")).toBe("documents");
   });
 });

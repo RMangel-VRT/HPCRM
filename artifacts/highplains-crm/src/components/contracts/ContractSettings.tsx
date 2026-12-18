@@ -14,10 +14,15 @@ import LegacyCopyCard from "./LegacyCopyCard";
 import AuditImportCard from "./AuditImportCard";
 import { LINE_LABELS, groupRates, missingDefaultCount, rateCardQueryKey, type RateCardItem } from "./rateCardUtils";
 
-export default function ContractSettings() {
+/**
+ * readOnly (Settings view-only, e.g. office): the rate card with inputs disabled; seeding, adding,
+ * audit import and legacy copy (admin-only actions) are hidden. The Settings registry decides who sees it.
+ */
+export default function ContractSettings({ readOnly = false }: { readOnly?: boolean }) {
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = user?.accessRole === "admin" || !!user?.isSuperAdminBool;
+  const canView = isAdmin || readOnly;
   const companyId = user?.activeCompanyId;
   const key = rateCardQueryKey(companyId);
   const [savingIds, setSavingIds] = useState<Set<string>>(new Set());
@@ -29,7 +34,7 @@ export default function ContractSettings() {
       const res = await apiRequest("GET", "/api/contract-center/rate-card");
       return (await res.json()) as RateCardItem[];
     },
-    enabled: isAdmin && !!companyId,
+    enabled: canView && !!companyId,
     staleTime: 60_000,
   });
 
@@ -102,7 +107,7 @@ export default function ContractSettings() {
     }
   };
 
-  if (!isAdmin) return null;
+  if (!canView) return null;
 
   const groups = groupRates(rows);
   const missing = missingDefaultCount(rows);
@@ -127,16 +132,16 @@ export default function ContractSettings() {
           ) : rows.length === 0 ? (
             <div className="py-8 text-center border rounded-md bg-muted/30" data-testid="empty-rate-card">
               <p className="text-sm text-muted-foreground">No rates yet.</p>
-              <Button className="mt-3" onClick={() => seedMutation.mutate()} disabled={seedMutation.isPending} data-testid="button-seed-rates">
+              {!readOnly && <Button className="mt-3" onClick={() => seedMutation.mutate()} disabled={seedMutation.isPending} data-testid="button-seed-rates">
                 Load High Plains standard rates
-              </Button>
+              </Button>}
             </div>
           ) : (
             <>
               {groups.map((g) => (
                 <section key={g.line} className="space-y-2" data-testid={`section-rate-line-${g.line}`}>
                   <h3 className="text-sm font-semibold tracking-tight">{LINE_LABELS[g.line]}</h3>
-                  <div className="rounded-md border overflow-x-auto">
+                  <fieldset disabled={readOnly} className="min-w-0 rounded-md border overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -153,17 +158,17 @@ export default function ContractSettings() {
                         ))}
                       </TableBody>
                     </Table>
-                  </div>
+                  </fieldset>
                 </section>
               ))}
-              {missing > 0 && (
+              {missing > 0 && !readOnly && (
                 <button type="button" className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground disabled:opacity-50" onClick={() => seedMutation.mutate()} disabled={seedMutation.isPending} data-testid="button-add-missing-rates">
                   Add missing standard rates
                 </button>
               )}
             </>
           )}
-          {!isLoading && !isError && <AddRateForm pending={createMutation.isPending} onSubmit={create} onInvalid={invalid} />}
+          {!readOnly && !isLoading && !isError && <AddRateForm pending={createMutation.isPending} onSubmit={create} onInvalid={invalid} />}
         </CardContent>
       </Card>
 
@@ -173,9 +178,9 @@ export default function ContractSettings() {
           <p className="text-sm text-muted-foreground" data-testid="text-coming-next">Word master and scope presets arrive with the Contract Center screens.</p>
         </CardContent>
       </Card>
-      <AuditImportCard key={`audit-${companyId}`} />
-      <LegacyCopyCard key={companyId} ratesReady={!isLoading && !isError && rows.length > 0 && savingIds.size === 0 && !seedMutation.isPending && !createMutation.isPending}
-        ratesEmpty={!isLoading && !isError && rows.length === 0} rateRevision={JSON.stringify(rows)} />
+      {!readOnly && <AuditImportCard key={`audit-${companyId}`} />}
+      {!readOnly && <LegacyCopyCard key={companyId} ratesReady={!isLoading && !isError && rows.length > 0 && savingIds.size === 0 && !seedMutation.isPending && !createMutation.isPending}
+        ratesEmpty={!isLoading && !isError && rows.length === 0} rateRevision={JSON.stringify(rows)} />}
     </div>
   );
 }

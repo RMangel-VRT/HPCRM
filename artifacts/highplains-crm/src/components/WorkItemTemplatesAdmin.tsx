@@ -66,7 +66,8 @@ const SERVICE_TYPES = [
   "tree_pruning",
 ];
 
-export default function WorkItemTemplatesAdmin() {
+/** readOnly (Settings view-only): the template list without create, edit or delete. */
+export default function WorkItemTemplatesAdmin({ readOnly = false }: { readOnly?: boolean }) {
   const { toast } = useToast();
   const { data: templates = [], isLoading } = useQuery<Template[]>({
     queryKey: ["/api/service-type-templates"],
@@ -165,9 +166,9 @@ export default function WorkItemTemplatesAdmin() {
             Reusable checklists per service type. Crews see these on tickets in the mobile app.
           </p>
         </div>
-        <Button onClick={openCreate} data-testid="button-new-template">
+        {!readOnly && <Button onClick={openCreate} data-testid="button-new-template">
           <Plus className="h-4 w-4 mr-1" /> New template
-        </Button>
+        </Button>}
       </CardHeader>
       <CardContent className="space-y-6">
         {isLoading ? (
@@ -211,7 +212,7 @@ export default function WorkItemTemplatesAdmin() {
                         </ul>
                       )}
                     </div>
-                    <div className="flex gap-1 shrink-0">
+                    {!readOnly && <div className="flex gap-1 shrink-0">
                       <Button size="icon" variant="ghost" onClick={() => openEdit(t)}>
                         <Pencil className="h-4 w-4" />
                       </Button>
@@ -224,7 +225,7 @@ export default function WorkItemTemplatesAdmin() {
                       >
                         <Trash2 className="h-4 w-4 text-destructive" />
                       </Button>
-                    </div>
+                    </div>}
                   </div>
                 ))}
               </div>

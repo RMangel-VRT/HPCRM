@@ -52,7 +52,8 @@ type ExtractResult = {
   warningType?: "no_text" | "ai_error";
 };
 
-export default function ChemicalProductsAdmin() {
+/** readOnly (Settings view-only): the product list without add, edit or delete. */
+export default function ChemicalProductsAdmin({ readOnly = false }: { readOnly?: boolean }) {
   const { t } = useTranslation();
 
   const productFormSchema = z.object({
@@ -306,10 +307,10 @@ export default function ChemicalProductsAdmin() {
             <CardTitle>{t("chemicalProducts.title")}</CardTitle>
             <CardDescription>{t("chemicalProducts.description")}</CardDescription>
           </div>
-          <Button onClick={openAdd} data-testid="button-add-chemical-product">
+          {!readOnly && <Button onClick={openAdd} data-testid="button-add-chemical-product">
             <Plus className="w-4 h-4 mr-2" />
             {t("chemicalProducts.addProduct")}
-          </Button>
+          </Button>}
         </CardHeader>
         <CardContent>
           {isLoading ? (
@@ -354,7 +355,7 @@ export default function ChemicalProductsAdmin() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 flex-shrink-0">
+                  {!readOnly && <div className="flex items-center gap-2 flex-shrink-0">
                     <Button
                       size="icon"
                       variant="ghost"
@@ -371,7 +372,7 @@ export default function ChemicalProductsAdmin() {
                     >
                       <Trash2 className="w-4 h-4" />
                     </Button>
-                  </div>
+                  </div>}
                 </div>
               ))}
             </div>
