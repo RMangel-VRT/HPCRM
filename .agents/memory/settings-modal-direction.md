@@ -1,0 +1,12 @@
+---
+name: Settings modal direction
+description: Approved Dec 17, 2026 direction for moving all settings into one modal; read before any Settings work.
+---
+
+Read `attached_assets/Pasted--Settings-modal-design-Status-approved-direction-Dec-17_1797611655597.txt` and `attached_assets/settings-modal-RULES_1797611654014.md` before planning or changing Settings.
+
+Rule: one shared registry of settings pages is the only source of page keys, order, groups and visibility; client list, deep links, redirects and server read checks all read it. Visibility follows "can open an app page the setting affects"; write access never widens; view-only pages show a lock.
+
+**Why:** Randy approved the single-modal design (Spark-style) with wider view-only access accepted as a consequence, but explicitly no write widening.
+
+**How to apply:** Only S1 (shell) and S2 (visibility/view-only) were written up front; S3 (QuickBooks page), S4 (My account, Team) and S5 (catalogs, Labor rates, Snow billing) are written after S1–S2 merge against the code then — do not plan them from the design summary alone. QuickBooks review queue, Company documents, Notifications and Service checklists are not settings.
