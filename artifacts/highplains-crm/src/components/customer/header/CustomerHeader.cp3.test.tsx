@@ -26,7 +26,7 @@ const term = (more: Partial<ContractSummaryTerm> = {}): ContractSummaryTerm => (
 const base: CustomerHeaderProps = {
   customer: { id: "ute", name: "18 at Ute Creek", status: "active", customerType: "hoa", ranking: "preferred", includeInRoute: true,
     street: "12 Test St", city: "Longmont", state: "CO" },
-  kind: "regular", pages: ["dashboard", "contacts", "notes", "communications", "services", "tickets", "property", "proposals", "contracts", "billing"],
+  kind: "regular", pages: ["dashboard", "contacts", "notes", "communications", "services", "tickets", "property", "projects", "contracts", "billing"],
   switcherCustomers: [{ id: "ute", name: "18 at Ute Creek" }, { id: "bank", name: "1st Bank" }],
   managedBy: { status: "ready", value: { company: "Property Group", manager: "Synthetic Manager" } },
   accountManager: { status: "ready", value: null }, qbo: { status: "ready", value: "linked" },

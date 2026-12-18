@@ -33,7 +33,7 @@ function fixture({ role = "admin", collapsed = false, snow = true, kind = "regul
 describe("CP2 customer rail", () => {
   it("admin regular customer: unchanged page order, Work and Sales & money headings, no name block", () => {
     const { nav, onTabChange, pages } = fixture();
-    expect(pages).toEqual(["dashboard", "contacts", "notes", "documents", "communications", "services", "tickets", "snow", "property", "proposals", "contracts", "billing"]);
+    expect(pages).toEqual(["dashboard", "contacts", "notes", "documents", "communications", "services", "tickets", "snow", "property", "projects", "contracts", "billing"]);
     const groups = within(nav).getAllByRole("group");
     expect(groups.map(g => g.getAttribute("aria-label"))).toEqual(["Customer", "Work", "Sales & money"]);
     expect(within(nav).getByTestId("nav-item-dashboard").textContent).toBe("Dashboard");
@@ -56,17 +56,17 @@ describe("CP2 customer rail", () => {
     const group = within(nav).getByRole("group", { name: language === "en" ? "Sales & money" : "Ventas y dinero" });
     expect(group.textContent).toContain(language === "en" ? "Sales & money" : "Ventas y dinero");
     expect(within(group).getAllByRole("button").map(b => b.getAttribute("data-testid")))
-      .toEqual(["nav-item-proposals", "nav-item-contracts", "nav-item-billing"]);
+      .toEqual(["nav-item-projects", "nav-item-contracts", "nav-item-billing"]);
   });
 
   it.each(["field_manager", "field", "mapping"])("%s never sees privileged pages", role => {
     const { pages } = fixture({ role, snow: true });
-    for (const k of ["communications", "proposals", "contracts", "billing"]) expect(pages).not.toContain(k);
+    for (const k of ["communications", "projects", "contracts", "billing"]) expect(pages).not.toContain(k);
     expect(pages.includes("snow")).toBe(role === "field_manager");
     expect(screen.queryByTestId("nav-item-billing")).toBeNull();
   });
 
-  it("snow hidden without coverage; parent order has Branches and no Services/Property/Snow/Proposals", () => {
+  it("snow hidden without coverage; parent order has Branches and no Services/Property/Snow/Projects", () => {
     expect(visibleCustomerPages({ kind: "regular", accessRole: "admin", snowCovered: false })).not.toContain("snow");
     expect(visibleCustomerPages({ kind: "parent", accessRole: "admin", snowCovered: true }))
       .toEqual(["dashboard", "branches", "contacts", "notes", "documents", "communications", "tickets", "contracts", "billing"]);
@@ -89,7 +89,12 @@ describe("CP2 customer rail", () => {
     expect(canonicalCustomerSearch("?tab=revenue&x=1")).toBe("tab=billing&x=1&view=revenue");
     expect(canonicalCustomerSearch("tab=maps")).toBe("tab=property");
     expect(canonicalCustomerSearch("tab=overview&id=9")).toBe("tab=dashboard&id=9");
-    expect(canonicalCustomerSearch("tab=visual-scopes")).toBe("tab=proposals&view=scopes");
+    expect(canonicalCustomerSearch("tab=visual-scopes")).toBe("tab=projects&view=scopes");
+    // PC5: the retired Proposals page lands on Projects › Past proposals; its old worksheets/scopes views keep working.
+    expect(canonicalCustomerSearch("tab=proposals")).toBe("tab=projects&view=past-proposals");
+    expect(canonicalCustomerSearch("tab=proposals&view=proposals&x=1")).toBe("tab=projects&view=past-proposals&x=1");
+    expect(canonicalCustomerSearch("tab=proposals&view=worksheets")).toBe("tab=projects&view=worksheets");
+    expect(canonicalCustomerSearch("tab=projects")).toBeNull();
     expect(canonicalCustomerSearch("tab=billing")).toBeNull();
   });
 });

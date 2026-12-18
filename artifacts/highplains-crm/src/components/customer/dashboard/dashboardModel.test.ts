@@ -52,23 +52,26 @@ describe("CP3 deterministic attention rules", () => {
   it("returns an empty strip for no issues", () => expect(evaluateAttention(base)).toEqual([]));
   it("links every regular issue to its precise fix", () => {
     const result = evaluateAttention({ ...base, services: [service("overdue", "overdue")],
-      tickets: [{ createdAt: "2026-10-05", currentStatusId: "open" }], proposals: [{ status: "draft" }],
+      tickets: [{ createdAt: "2026-10-05", currentStatusId: "open" }], projects: [{ needsBillingCents: 50000 }, { needsBillingCents: 0 }],
       snowFlagCount: 1, managerName: "Resolved AM", missingSetupCount: 3, qboAttention: true,
       terms: [{ ...term({ endDate: "2027-01-04" }), renewalDue: true }],
     });
     expect(result.map(i => [i.key, i.tab ?? i.href])).toEqual([
-      ["overdue", "services"], ["snow", "snow"], ["oldTickets", "tickets"], ["drafts", "proposals"],
+      ["overdue", "services"], ["snow", "snow"], ["oldTickets", "tickets"], ["unbilled", "projects"],
       ["setup", "/dashboard/customers/ute/edit"], ["qbo", "billing"], ["ending", "contracts"],
     ]);
     expect(result.find(i => i.key === "snow")?.values.manager).toBe("Resolved AM");
     expect(result.find(i => i.key === "ending")?.values.days).toBe(60);
+    // PC5: one project with money waiting; the retired draft-proposals item is gone.
+    expect(result.find(i => i.key === "unbilled")).toMatchObject({ labelKey: "cp3.attention.unbilled", values: { count: 1 }, tab: "projects" });
+    expect(result.some(i => i.key === "drafts")).toBe(false);
   });
   it("uses >30 calendar days, company final status, draft-only and an open snow flag", () => {
     expect(evaluateAttention({ ...base, tickets: [
       { createdAt: "2026-10-06" }, // exactly 30
       { createdAt: "2026-10-05", currentStatusId: "closed" },
       { createdAt: null },
-    ], statuses: [{ id: "closed", isFinal: "true" }], proposals: [{ status: "sent" }], snowFlagCount: 0 })).toEqual([]);
+    ], statuses: [{ id: "closed", isFinal: "true" }], projects: [{ needsBillingCents: 0 }], snowFlagCount: 0 })).toEqual([]);
   });
   it.each([[-1, false], [0, true], [60, true], [61, false]])("ending day %s visible=%s", (days, visible) => {
     const end = new Date(Date.UTC(2026, 10, 5 + days)).toISOString().slice(0, 10);

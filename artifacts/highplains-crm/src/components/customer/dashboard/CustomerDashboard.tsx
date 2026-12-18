@@ -5,10 +5,10 @@ import { Link } from "wouter";
 import { format, formatDistanceToNow } from "date-fns";
 import { es as esLocale } from "date-fns/locale";
 import {
-  AlertTriangle, ArrowRight, CalendarCheck, CheckCircle2, Clock, Copy, DollarSign, FileText, Mail, Map as MapIcon,
+  AlertTriangle, ArrowRight, CalendarCheck, CheckCircle2, Clock, Copy, DollarSign, Mail, Map as MapIcon,
   Phone, StickyNote, Ticket as TicketIcon, Users, RefreshCw,
 } from "lucide-react";
-import type { Contact, Customer, CustomerMapLayer, Note, PropertyManagementCompany, PropertyManager, ProposalWithDetails, Ticket } from "@shared/schema";
+import type { Contact, Customer, CustomerMapLayer, Note, ProjectListDto, PropertyManagementCompany, PropertyManager, Ticket } from "@shared/schema";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/hooks/use-toast";
@@ -17,7 +17,7 @@ import { formatCurrency } from "@/lib/currency";
 import { companyToday } from "@/lib/schedulingStatus";
 import LayerMapViewer from "@/components/LayerMapViewer";
 import SiteDetailsCard from "@/components/customer/SiteDetailsCard";
-import { isOpenTicket, FINAL_PROPOSAL_STATUSES } from "@/components/customer/customerBadges";
+import { isOpenTicket } from "@/components/customer/customerBadges";
 import { customerPageHref, type CustomerPageKey } from "@/components/customer/customerPages";
 import { useDashboardActivity } from "@/hooks/useDashboardActivity";
 import type { CustomerContractSummary } from "@/hooks/useCustomerContractSummary";
@@ -141,7 +141,8 @@ export interface CustomerDashboardProps {
   notes: Q<Note[]>;
   tickets: Q<Ticket[]>;
   ticketStatuses?: { id: string; isFinal?: string | boolean | null }[];
-  proposals?: Q<ProposalWithDetails[]>;
+  /** PC5: this customer's projects; only passed to privileged viewers. */
+  projects?: Q<ProjectListDto>;
   summary: Q<CustomerContractSummary>;
   services: { services: CustomerService[]; isLoading: boolean; error: unknown };
   demand: ReturnType<typeof useContractCustomerServices>;
@@ -182,11 +183,10 @@ export default function CustomerDashboard(p: CustomerDashboardProps) {
   const openTickets = tickets.filter(tk => isOpenTicket(tk, p.ticketStatuses))
     .sort((a, b) => new Date(a.createdAt ?? 0).getTime() - new Date(b.createdAt ?? 0).getTime());
   const oldestAge = openTickets.length ? calendarAge(openTickets[0].createdAt as unknown as string, today) : null;
-  const openProposals = (p.proposals?.data ?? []).filter(pr => !(FINAL_PROPOSAL_STATUSES as readonly string[]).includes(pr.status ?? ""));
 
   const attention = evaluateAttention({
     customerId: id, today, services: p.demand.data?.rows, tickets: tickets as never, statuses: p.ticketStatuses,
-    proposals: p.privileged ? p.proposals?.data : undefined, missingSetupCount: p.setup.fields.length,
+    projects: p.privileged ? p.projects?.data?.items : undefined, missingSetupCount: p.setup.fields.length,
     snowFlagCount: p.snowFlagCount, managerName: p.accountManagerName ?? t("accountManagers.notAssigned"),
     qboAttention: p.privileged && p.qboAttention, terms: p.privileged ? terms : undefined,
   });
@@ -286,9 +286,9 @@ export default function CustomerDashboard(p: CustomerDashboardProps) {
           </DashCard>
 
           <DashCard icon={TicketIcon} title={t("cp3.cards.openWork")} testId="card-open-work" link={pageLink("tickets", t("cp3.links.tickets"), "link-dashboard-tickets")}>
-            {p.tickets.isLoading || p.proposals?.isLoading ? <div className="space-y-2"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
+            {p.tickets.isLoading ? <div className="space-y-2"><Skeleton className="h-9 w-full" /><Skeleton className="h-9 w-full" /></div>
               : p.tickets.error ? <CardError onRetry={() => p.tickets.refetch()} testId="error-open-work" />
-              : !openTickets.length && !openProposals.length ? <p className="py-3 text-sm text-muted-foreground" data-testid="empty-open-work">{t("cp3.empty.openWork")}</p>
+              : !openTickets.length ? <p className="py-3 text-sm text-muted-foreground" data-testid="empty-open-work">{t("cp3.empty.openWork")}</p>
               : <div className="divide-y" data-testid="list-open-work">
                   {openTickets.map(tk => (
                     <Link key={tk.id} href={`/dashboard/tickets/${tk.id}`} className="flex min-h-[44px] items-center gap-3 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-md" data-testid={`row-open-ticket-${tk.id}`}>
@@ -296,14 +296,6 @@ export default function CustomerDashboard(p: CustomerDashboardProps) {
                       <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{tk.title}</span>
                         <span className="text-xs text-muted-foreground">{t("cp3.openWork.ticket")}</span></span>
                       <span className="shrink-0 text-xs text-muted-foreground">{t("cp3.kpi.ageDays", { count: calendarAge(tk.createdAt as unknown as string, today) ?? 0 })}</span>
-                    </Link>
-                  ))}
-                  {openProposals.map(pr => (
-                    <Link key={pr.id} href={`/dashboard/tools/proposals/${pr.id}`} className="flex min-h-[44px] items-center gap-3 py-2 hover:bg-muted/50 -mx-2 px-2 rounded-md" data-testid={`row-open-proposal-${pr.id}`}>
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground"><FileText className="h-4 w-4" /></span>
-                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium">{pr.title}</span>
-                        <span className="text-xs text-muted-foreground">{t("cp3.openWork.proposal")}{" \u00b7 "}{t(`cp3.proposalStatus.${pr.status}`, { defaultValue: t("cp3.proposalStatus.pending") })}</span></span>
-                      <span className="shrink-0 text-xs text-muted-foreground">{dates.day(pr.updatedAt ?? pr.createdAt)}</span>
                     </Link>
                   ))}
                 </div>}

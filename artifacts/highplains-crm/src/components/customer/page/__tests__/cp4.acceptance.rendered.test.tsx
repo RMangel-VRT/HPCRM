@@ -6,7 +6,7 @@ import { FileText } from "lucide-react";
 import { queryClient } from "@/lib/queryClient";
 import i18n from "@/i18n";
 import { CustomerCard } from "@/components/customer/page";
-import ProposalsPage from "@/components/customer/pages/ProposalsPage";
+import ProjectsPage from "@/components/customer/pages/ProjectsPage";
 import ServicesPage from "@/components/customer/pages/ServicesPage";
 import SnowPage from "@/components/customer/pages/SnowPage";
 import { TermPicker } from "@/components/customer/pages/BillingPage";
@@ -34,13 +34,11 @@ beforeEach(async () => { queryClient.clear(); fx.api.mockReset(); fx.navigate.mo
 afterEach(async () => { cleanup(); await i18n.changeLanguage("en"); });
 
 describe("CP4 acceptance corrections", () => {
-  it("proposals tab has no duplicate New proposal action (header Add owns it); worksheets keep theirs", async () => {
+  it("projects page has no New proposal action; worksheets keep theirs", async () => {
     fx.api.mockResolvedValue(ok([]));
-    wrap(<ProposalsPage customerId="c1" view="proposals" onViewChange={() => {}} />);
+    wrap(<ProjectsPage customerId="c1" view="worksheets" onViewChange={() => {}} />);
     await screen.findByTestId("page-empty-state-message");
     expect(screen.queryByTestId("button-new-proposal-customer")).toBeNull();
-    cleanup();
-    wrap(<ProposalsPage customerId="c1" view="worksheets" onViewChange={() => {}} />);
     expect(screen.getByTestId("button-new-crew-worksheet-customer")).toBeTruthy();
   });
 

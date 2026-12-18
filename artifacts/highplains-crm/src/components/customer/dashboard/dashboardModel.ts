@@ -64,7 +64,8 @@ type AttentionTicket = { createdAt?: string | Date | null; currentStatusId?: str
 export interface AttentionInput {
   customerId: string; today: string; services?: ServiceFulfillment[]; tickets?: AttentionTicket[];
   statuses?: { id: string; isFinal?: string | boolean | null }[];
-  proposals?: { status?: string | null }[]; missingSetupCount?: number; snowFlagCount?: number;
+  /** PC5: this customer's projects (PC1 list); replaces the retired draft-proposals input. */
+  projects?: { needsBillingCents: number }[]; missingSetupCount?: number; snowFlagCount?: number;
   managerName?: string | null; qboAttention?: boolean;
   terms?: (ContractSummaryTerm & { renewalDue?: boolean })[];
   isParent?: boolean; branchOpenTickets?: number; uncoveredBranches?: number;
@@ -87,8 +88,8 @@ export function evaluateAttention(input: AttentionInput): AttentionItem[] {
     if (input.snowFlagCount) add("snow", "snow", { manager: input.managerName || "" });
     const old = input.tickets?.filter(t => isOpenTicket(t, input.statuses) && (calendarAge(t.createdAt, input.today) ?? 0) > 30).length ?? 0;
     if (old) add("oldTickets", "tickets", { count: old });
-    const drafts = input.proposals?.filter(p => p.status === "draft").length ?? 0;
-    if (drafts) add("drafts", "proposals", { count: drafts });
+    const unbilled = input.projects?.filter(p => p.needsBillingCents > 0).length ?? 0;
+    if (unbilled) add("unbilled", "projects", { count: unbilled });
     if (input.missingSetupCount) result.push({ key: "setup", labelKey: "cp3.attention.setup", values: { count: input.missingSetupCount },
       href: `/dashboard/customers/${input.customerId}/edit` });
   }

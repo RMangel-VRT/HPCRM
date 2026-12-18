@@ -105,7 +105,24 @@ export function formatShortDate(value: string, lang: string, weekday = false): s
 export const projectKeys = {
   list: (companyId: string, userId: string) => [PROJECTS_API, companyId, userId, "list"] as const,
   counts: (companyId: string, userId: string) => [PROJECT_COUNTS_API, companyId, userId] as const,
+  /** PC5: one customer's projects; keeps the PROJECTS_API prefix so project invalidations refresh it. */
+  customer: (companyId: string, userId: string, customerId: string) => [PROJECTS_API, companyId, userId, "customer", customerId] as const,
 };
+
+/** PC5: the customer Projects page, its badge and the dashboard read the same query. */
+export function useCustomerProjects(companyId: string, userId: string, customerId: string | undefined, enabled = true) {
+  return useQuery<ProjectListDto>({
+    queryKey: projectKeys.customer(companyId, userId, customerId ?? ""),
+    queryFn: ({ signal }) => invoiceGet<ProjectListDto>(`${PROJECTS_API}?customerId=${encodeURIComponent(customerId!)}`, companyId, signal),
+    enabled: enabled && !!companyId && !!userId && !!customerId,
+    retry: false,
+    staleTime: 15_000,
+  });
+}
+
+/** PC5: projects with completed work waiting to be invoiced. */
+export const moneyWaitingCount = (items: readonly Pick<ProjectListItemDto, "needsBillingCents">[] | undefined) =>
+  (items ?? []).filter(p => p.needsBillingCents > 0).length;
 
 export function useProjectList(companyId: string, userId: string) {
   return useQuery<ProjectListDto>({

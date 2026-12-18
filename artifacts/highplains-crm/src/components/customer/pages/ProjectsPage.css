@@ -1,0 +1,9 @@
+/* PC5 customer Projects page: PC2's table and tiles (ProjectCenterPage.css), narrowed to one customer. Tokens only. */
+.customer-projects .customer-projects__tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 0; }
+@media (max-width: 640px) { .customer-projects .customer-projects__tiles { grid-template-columns: minmax(0, 1fr); } }
+.customer-projects .pc-card { margin-bottom: 0; }
+.customer-projects .customer-projects__table { min-width: 720px; }
+.customer-projects .customer-projects__table td:last-child, .customer-projects .customer-projects__table th:last-child { text-align: left; }
+/* Closed projects sort last and are muted. */
+.customer-projects .customer-projects__closed td { color: var(--pc-muted); }
+.customer-projects .customer-projects__closed td > * { opacity: 0.65; }

@@ -1,10 +1,5 @@
 import type { QuickBooksCard } from "@/lib/qboReview";
 
-/** Pending = not final. accepted, rejected and finalized are final. */
-export const FINAL_PROPOSAL_STATUSES = ["accepted", "rejected", "finalized"] as const;
-export const pendingProposalCount = (proposals: { status?: string | null }[]) =>
-  proposals.filter(p => !(FINAL_PROPOSAL_STATUSES as readonly string[]).includes(p.status ?? "")).length;
-
 type TicketLike = { completedAt?: unknown; currentStatusId?: string | null };
 type StatusLike = { id: string; isFinal?: string | boolean | null };
 const finalFlag = (v: unknown) => v === true || v === "true";

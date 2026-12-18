@@ -16,3 +16,5 @@ The app shell's sidebar crashes the whole page (error boundary) if `/api/schedul
 
 On the ticket page, also answer `/api/estimates/by-ticket/:id` (and `/api/tickets/:id/work`) with `null`, not `[]`: the estimate panel reads `.versions.find` and the `[]` answer trips the app error boundary.
 **How to apply:** when a fixture page shows "Something went wrong", log console-error argument stacks from puppeteer to find the component, then give that endpoint its real empty shape.
+
+On the customer page, answer `/api/customers/:id/quickbooks-card` with its real shape including a `customer` object (`{ qboSyncState, qboCustomerId }`) and `billsThroughParent`; a bare `{ reviews: [] }` crashes the page through the card-state helper. Answer `/api/invoices/feature` with `{ enabled: true }` when the page needs Invoice Center.

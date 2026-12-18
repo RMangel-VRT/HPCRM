@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useRoute, useLocation, useSearch, Link } from "wouter";
 import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
-import type { Customer, Contact, InsertNote, Ticket, ProposalWithDetails, PropertyManagementCompany, PropertyManager } from "@shared/schema";
+import type { Customer, Contact, InsertNote, Ticket, PropertyManagementCompany, PropertyManager } from "@shared/schema";
 import { insertNoteSchema } from "@shared/schema";
 import { CustomerContracts } from "@/components/contracts/CustomerContracts";
 import { useCustomerContractSummary, openSnowTriggerFlagCount } from "@/hooks/useCustomerContractSummary";
@@ -26,7 +26,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { CustomerSubNav, CustomerPageChips, type CustomerPageBadge } from "@/components/customer/CustomerSubNav";
 import {
-  CUSTOMER_PAGES, LEGACY_TAB_ALIASES, canonicalCustomerSearch, isPrivilegedRole, resolveView, visibleCustomerPages,
+  CUSTOMER_PAGES, LEGACY_TAB_ALIASES, canonicalCustomerSearch, isPrivilegedRole, legacyAliasView, resolveView, visibleCustomerPages,
   type CustomerPageKey,
 } from "@/components/customer/customerPages";
 import CustomerTicketsPage from "@/components/customer/pages/CustomerTicketsPage";
@@ -47,11 +47,12 @@ import PreviousContractsSection from "@/components/customer/pages/PreviousContra
 import ServicesPage from "@/components/customer/pages/ServicesPage";
 import DocumentsPage from "@/components/customer/documents/DocumentsPage";
 import PropertyPage from "@/components/customer/pages/PropertyPage";
-import ProposalsPage, { type ProposalsView } from "@/components/customer/pages/ProposalsPage";
+import ProjectsPage, { type ProjectsView } from "@/components/customer/pages/ProjectsPage";
+import { moneyWaitingCount, useCustomerProjects } from "@/lib/projectCenter";
 import BillingPage, { type BillingView } from "@/components/customer/pages/BillingPage";
 import SnowPage from "@/components/customer/pages/SnowPage";
 import { BranchesPage, ParentDashboardPage, ParentTicketsPage, useParentRollup } from "@/components/customer/pages/ParentPages";
-import { openTicketCount, pendingProposalCount, qboNeedsAttention } from "@/components/customer/customerBadges";
+import { openTicketCount, qboNeedsAttention } from "@/components/customer/customerBadges";
 import { recordRecentCustomer, removeRecentCustomer } from "@/lib/last-viewed-customer";
 
 const currentHash = () => (typeof window !== "undefined" ? window.location.hash : "");
@@ -74,7 +75,7 @@ export default function CustomerDetail() {
   const searchParams = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
   const rawTab = searchParams.get("tab") || "dashboard";
   const activeTab: string = LEGACY_TAB_ALIASES[rawTab]?.tab ?? rawTab;
-  const rawView = LEGACY_TAB_ALIASES[rawTab]?.view ?? searchParams.get("view") ?? null;
+  const rawView = legacyAliasView(rawTab, searchParams.get("view"));
 
   // Legacy ?tab= aliases canonicalize in place (replace), keeping every other param and the hash.
   useEffect(() => {
@@ -138,13 +139,8 @@ export default function CustomerDetail() {
       { headers: { "X-Company-Id": user!.activeCompanyId }, signal })).json(),
     enabled: !!user?.activeCompanyId && !!customer && !isParent,
   });
-  const proposalsQuery = useQuery<ProposalWithDetails[]>({
-    queryKey: ["/api/customers", id, "proposals", user?.activeCompanyId, user?.id, user?.activeRole],
-    queryFn: async ({ signal }) => (await apiRequest("GET", `/api/customers/${id}/proposals`, undefined,
-      { headers: { "X-Company-Id": user!.activeCompanyId }, signal })).json(),
-    enabled: !!id && !!user?.activeCompanyId && isPrivilegedUser && !!customer && !isParent,
-  });
-  const customerProposals = proposalsQuery.data ?? [];
+  // PC5: the Projects badge and dashboard read this customer's projects (PC1 list API).
+  const projectsQuery = useCustomerProjects(user?.activeCompanyId ?? "", user?.id ?? "", id, isPrivilegedUser && !!customer && !isParent);
   const qboCard = useQuery<QuickBooksCard>({
     queryKey: cardKey(id ?? "", user),
     queryFn: () => qboJson("GET", `/api/customers/${encodeURIComponent(id!)}/quickbooks-card`, user?.activeCompanyId),
@@ -185,7 +181,7 @@ export default function CustomerDetail() {
   const view = pageDef ? resolveView(pageDef.key, rawView) : null;
 
   const openTickets = isParent ? parentRollup.data?.totals.openTickets ?? 0 : openTicketCount(tickets, ticketStatuses);
-  const pendingProposals = pendingProposalCount(customerProposals);
+  const projectsMoneyWaiting = moneyWaitingCount(projectsQuery.data?.items);
   const qboState = qboCard.data ? cardState(qboCard.data) : null;
   const badges: Partial<Record<CustomerPageKey, CustomerPageBadge>> = {};
   const addBadge = (key: CustomerPageKey, count: number, warning = false) => { if (pages.includes(key) && count > 0) badges[key] = { count, warning }; };
@@ -193,7 +189,7 @@ export default function CustomerDetail() {
   if (!isParent) {
     addBadge("services", summarizeContractServices(demand.data?.rows ?? []).overdue, true);
     addBadge("snow", openSnowTriggerFlagCount(summary.data), true);
-    addBadge("proposals", pendingProposals);
+    addBadge("projects", projectsMoneyWaiting);
   }
   addBadge("billing", qboNeedsAttention(qboCard.data, qboState) ? 1 : 0, true);
 
@@ -348,7 +344,7 @@ export default function CustomerDetail() {
               accountManagerName={amName} accountManagerLoaded={amLoaded} tags={customer.tags ?? []} />
           : <CustomerDashboard customer={customer} pages={pages} privileged={isPrivilegedUser} canEditCustomer={canEditCustomer}
               contacts={contactsQuery} notes={notesQuery} tickets={ticketsQuery} ticketStatuses={ticketStatuses}
-              proposals={isPrivilegedUser ? proposalsQuery : undefined} summary={summary} services={services} demand={demand}
+              projects={isPrivilegedUser ? projectsQuery : undefined} summary={summary} services={services} demand={demand}
               qboCard={isPrivilegedUser ? qboCard : undefined} qboState={qboState} qboAttention={qboAttention}
               setup={setup} snowFlagCount={openSnowTriggerFlagCount(summary.data)}
               accountManagerName={amName} accountManagerLoaded={amLoaded} pmCompany={pmCompany} pmManager={pmManager} management={managedBy} />;
@@ -373,8 +369,8 @@ export default function CustomerDetail() {
         return <SnowPage customerId={customer.id} summary={summary.data} canOpenContract={isPrivilegedUser} />;
       case "property":
         return <PropertyPage customer={customer} canEditLocation={isPrivilegedUser} canEditLayers={isPrivilegedUser} canEditCustomer={canEditCustomer} />;
-      case "proposals":
-        return <ProposalsPage customerId={customer.id} view={(view ?? "proposals") as ProposalsView} onViewChange={setView} />;
+      case "projects":
+        return <ProjectsPage customerId={customer.id} view={(view ?? "projects") as ProjectsView} onViewChange={setView} />;
       case "contracts":
         return <div className="space-y-6"><CustomerContracts customerId={customer.id}>{null}</CustomerContracts>
           <PreviousContractsSection customerId={customer.id} /></div>;

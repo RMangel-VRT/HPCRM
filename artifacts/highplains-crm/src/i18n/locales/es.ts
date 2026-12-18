@@ -449,7 +449,7 @@ const es = {
     pages: {
       dashboard: "Panel", branches: "Sucursales", contacts: "Contactos", notes: "Notas", documents: "Documentos", communications: "Conversaciones",
       services: "Servicios", tickets: "Tickets", snow: "Nieve", property: "Propiedad",
-      proposals: "Propuestas", contracts: "Contratos", billing: "Facturación",
+      projects: "Proyectos", contracts: "Contratos", billing: "Facturación",
     },
     notAvailable: { title: "No disponible", body: "Esta página no está disponible para este cliente o tu rol.", back: "Volver al panel" },
     services: {
@@ -478,9 +478,13 @@ const es = {
       season: { base: "Todo el año", community: "Temporada de paisajismo", snow: "Temporada de nieve", custom: "Personalizada" },
       size: "Tamaño", acres: "Acres", complexity: "Complejidad", editLocationDesc: "Arrastra el pin o busca una dirección y guarda.",
     },
-    proposals: {
-      views: { proposals: "Propuestas", worksheets: "Hojas de cuadrilla", scopes: "Alcances visuales" },
-      newProposal: "Nueva propuesta", newWorksheet: "Nueva hoja", newScope: "Nuevo alcance visual", scopeTitle: "Alcance visual",
+    projects: {
+      views: { projects: "Proyectos", worksheets: "Hojas de cuadrilla", scopes: "Alcances visuales", "past-proposals": "Propuestas anteriores" },
+      tiles: { active: "Proyectos activos" }, step: "Paso",
+      openInProjectCenter: "Abrir en el Centro de proyectos",
+      empty: "Este cliente aún no tiene proyectos. Un proyecto comienza cuando se acepta un estimado.",
+      retiredNote: "Las propuestas se retiraron. Estas se conservan como referencia.",
+      newWorksheet: "Nueva hoja", newScope: "Nuevo alcance visual", scopeTitle: "Alcance visual",
       noVersion: "Sin versiones", fromTicket: "Del ticket", updated: "Actualizado", createFailed: "No se pudo crear. Inténtalo de nuevo.",
     },
     billing: {
@@ -615,7 +619,7 @@ const es = {
       overdue_one: "{{count}} servicio atrasado", overdue_other: "{{count}} servicios atrasados",
       snow: "Disparadores de nieve fuera del contrato \u00b7 asignado a {{manager}}",
       oldTickets_one: "{{count}} ticket abierto más de 30 días", oldTickets_other: "{{count}} tickets abiertos más de 30 días",
-      drafts_one: "{{count}} propuesta en borrador", drafts_other: "{{count}} propuestas en borrador",
+      unbilled_one: "{{count}} proyecto tiene trabajo completado sin facturar", unbilled_other: "{{count}} proyectos tienen trabajo completado sin facturar",
       setup_one: "Completar configuración: falta {{count}} dato", setup_other: "Completar configuración: faltan {{count}} datos",
       qbo: "QuickBooks requiere atención",
       ending_one: "El contrato termina en {{days}} día", ending_other: "El contrato termina en {{days}} días", ending: "El contrato termina en {{days}} días",
@@ -633,11 +637,10 @@ const es = {
     links: { allServices: "Todos los servicios", tickets: "Tickets", communications: "Conversaciones", notes: "Notas", allContacts: "Todos los contactos",
       openMap: "Abrir mapa", billing: "Facturación", allBranches: "Todas las sucursales" },
     services: { completedOn: "Hecho {{date}}", moreCompleted_one: "+ {{count}} completado más", moreCompleted_other: "+ {{count}} completados más" },
-    openWork: { ticket: "Ticket", proposal: "Propuesta" },
-    proposalStatus: { draft: "Borrador", sent: "Enviada", pending: "Pendiente", viewed: "Vista" },
+    openWork: { ticket: "Ticket" },
     activity: { serviceDone: "Servicio completado", ticketChange: "Ticket actualizado", noSubject: "(Sin asunto)" },
     channel: { email: "Correo", sms: "SMS", phone: "Teléfono", meeting: "Reunión", note: "Contacto registrado", other: "Otro" },
-    empty: { services: "Aún no hay servicios esta temporada.", openWork: "No hay tickets ni propuestas abiertos.", activity: "Sin actividad reciente." },
+    empty: { services: "Aún no hay servicios esta temporada.", openWork: "No hay tickets abiertos.", activity: "Sin actividad reciente." },
     people: { company: "Administración", manager: "Administrador", contacts: "Contactos", phone: "Teléfono", tags: "Etiquetas",
       hoaContacts_one: "{{count}} contacto de HOA: {{names}}", hoaContacts_other: "{{count}} contactos de HOA: {{names}}",
       contactCount_one: "{{count}} contacto: {{names}}", contactCount_other: "{{count}} contactos: {{names}}" },

@@ -128,14 +128,12 @@ describe("CP2 customer pages", () => {
     expect(html).not.toContain('data-testid="parent-tickets-notice"');
   });
 
-  it("billing badge flags a non-name review even when the card state is fine; finalized proposals and final tickets don't count", () => {
+  it("billing badge flags a non-name review even when the card state is fine; final tickets don't count", () => {
     fx.data["/api/customers|c1|quickbooks-card"] = { reviews: [{ id: "r1", kind: "address_changed" }], billTo: { name: "W", lines: [] } };
-    fx.data["/api/customers|c1|proposals"] = [{ id: "p", status: "finalized" }, { id: "q", status: "sent" }];
     fx.data["/api/customers|c1|tickets"] = [{ id: "t1", currentStatusId: "s-done" }, { id: "t2", currentStatusId: "s-open" }];
     fx.data["/api/ticket-type-statuses"] = [{ id: "s-done", isFinal: "true" }, { id: "s-open", isFinal: "false" }];
     const html = page("c1", "tab=dashboard");
     expect(html).toMatch(/data-testid="badge-count-billing" data-warning="true"[^>]*>1</);
-    expect(html).toMatch(/data-testid="badge-count-proposals"[^>]*>1</);
     expect(html).toMatch(/data-testid="badge-count-tickets"[^>]*>1</);
   });
 

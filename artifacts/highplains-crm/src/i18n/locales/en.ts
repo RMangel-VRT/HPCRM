@@ -448,7 +448,7 @@ const en = {
     pages: {
       dashboard: "Dashboard", branches: "Branches", contacts: "Contacts", notes: "Notes", documents: "Documents", communications: "Threads",
       services: "Services", tickets: "Tickets", snow: "Snow", property: "Property",
-      proposals: "Proposals", contracts: "Contracts", billing: "Billing",
+      projects: "Projects", contracts: "Contracts", billing: "Billing",
     },
     notAvailable: { title: "Not available", body: "This page isn't available for this customer or your role.", back: "Back to dashboard" },
     services: {
@@ -477,9 +477,13 @@ const en = {
       season: { base: "All year", community: "Landscape season", snow: "Snow season", custom: "Custom" },
       size: "Size", acres: "Acres", complexity: "Complexity", editLocationDesc: "Drag the pin or search an address, then save.",
     },
-    proposals: {
-      views: { proposals: "Proposals", worksheets: "Crew worksheets", scopes: "Visual scopes" },
-      newProposal: "New proposal", newWorksheet: "New worksheet", newScope: "New visual scope", scopeTitle: "Visual scope",
+    projects: {
+      views: { projects: "Projects", worksheets: "Crew worksheets", scopes: "Visual scopes", "past-proposals": "Past proposals" },
+      tiles: { active: "Active projects" }, step: "Step",
+      openInProjectCenter: "Open in Project Center",
+      empty: "No projects for this customer yet. A project starts when an estimate is accepted.",
+      retiredNote: "Proposals are retired. These are kept for reference.",
+      newWorksheet: "New worksheet", newScope: "New visual scope", scopeTitle: "Visual scope",
       noVersion: "No versions", fromTicket: "From ticket", updated: "Updated", createFailed: "Couldn't create it. Try again.",
     },
     billing: {
@@ -614,7 +618,7 @@ const en = {
       overdue_one: "{{count}} service overdue", overdue_other: "{{count}} services overdue",
       snow: "Snow triggers not in contract \u00b7 flagged to {{manager}}",
       oldTickets_one: "{{count}} ticket open more than 30 days", oldTickets_other: "{{count}} tickets open more than 30 days",
-      drafts_one: "{{count}} proposal still in draft", drafts_other: "{{count}} proposals still in draft",
+      unbilled_one: "{{count}} project has completed work not billed", unbilled_other: "{{count}} projects have completed work not billed",
       setup_one: "Finish setup: {{count}} detail missing", setup_other: "Finish setup: {{count}} details missing",
       qbo: "QuickBooks needs attention",
       ending_one: "Contract ends in {{days}} day", ending_other: "Contract ends in {{days}} days", ending: "Contract ends in {{days}} days",
@@ -632,11 +636,10 @@ const en = {
     links: { allServices: "All services", tickets: "Tickets", communications: "Threads", notes: "Notes", allContacts: "All contacts",
       openMap: "Open map", billing: "Billing", allBranches: "All branches" },
     services: { completedOn: "Done {{date}}", moreCompleted_one: "+ {{count}} more completed", moreCompleted_other: "+ {{count}} more completed" },
-    openWork: { ticket: "Ticket", proposal: "Proposal" },
-    proposalStatus: { draft: "Draft", sent: "Sent", pending: "Pending", viewed: "Viewed" },
+    openWork: { ticket: "Ticket" },
     activity: { serviceDone: "Service completed", ticketChange: "Ticket updated", noSubject: "(No subject)" },
     channel: { email: "Email", sms: "SMS", phone: "Phone", meeting: "Meeting", note: "Logged contact", other: "Other" },
-    empty: { services: "No services this season yet.", openWork: "No open tickets or proposals.", activity: "No recent activity." },
+    empty: { services: "No services this season yet.", openWork: "No open tickets.", activity: "No recent activity." },
     people: { company: "Management", manager: "Manager", contacts: "Contacts", phone: "Phone", tags: "Tags",
       hoaContacts_one: "{{count}} HOA contact: {{names}}", hoaContacts_other: "{{count}} HOA contacts: {{names}}",
       contactCount_one: "{{count}} contact: {{names}}", contactCount_other: "{{count}} contacts: {{names}}" },

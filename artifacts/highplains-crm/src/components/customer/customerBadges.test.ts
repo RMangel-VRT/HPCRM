@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isOpenTicket, openTicketCount, pendingProposalCount, qboNeedsAttention } from "./customerBadges";
+import { isOpenTicket, openTicketCount, qboNeedsAttention } from "./customerBadges";
+import { moneyWaitingCount } from "@/lib/projectCenter";
 
 const card = (over: Record<string, unknown> = {}) => ({ reviews: [], billTo: { name: "W", lines: [] }, ...over }) as any;
 
 describe("CP2 badge rules", () => {
-  it("finalized, accepted and rejected proposals are not pending", () => {
-    expect(pendingProposalCount([{ status: "draft" }, { status: "sent" }, { status: "finalized" }, { status: "accepted" }, { status: "rejected" }])).toBe(2);
+  it("PC5: the Projects badge counts only projects with money waiting", () => {
+    expect(moneyWaitingCount([{ needsBillingCents: 120000 }, { needsBillingCents: 0 }, { needsBillingCents: 0 }])).toBe(1);
+    expect(moneyWaitingCount(undefined)).toBe(0);
   });
   it("open tickets use the company's status isFinal by currentStatusId; completedAt only as fallback", () => {
     const statuses = [{ id: "s-done", isFinal: "true" }, { id: "s-open", isFinal: "false" }];
