@@ -47,7 +47,7 @@ import { rejectLegacyContractWrite, hasFrozenLegacyRows } from "../lib/legacyCon
 import { db, inTransaction } from "../db";
 import { logger } from "../lib/logger";
 import { eq, and, inArray, sql, gte, lte, isNull, ne } from "drizzle-orm";
-import { insertCustomerSchema, insertContactSchema, insertCompanySchema, insertCompanyUserSchema, insertSettingsSchema, insertNoteSchema, insertContractSchema, insertContractDocumentSchema, insertContractBuilderDocumentSchema, insertContractBuilderSectionSchema, insertContractBuilderVariableSchema, insertTicketTypeSchema, insertTicketTypeStatusSchema, insertTicketTypeFieldSchema, insertTicketSchema, insertTicketFieldValueSchema, insertTicketStatusHistorySchema, insertTicketCommentSchema, insertTicketLinkSchema, insertCustomerMapLayerSchema, insertCustomerMapDocumentSchema, insertEquipmentSchema, insertEquipmentFileSchema, insertEquipmentTicketSchema, insertEquipmentTicketStatusHistorySchema, insertSnowEventSchema, insertSnowEventPropertyImpactSchema, insertSnowEventAttachmentSchema, insertEmailTemplateSchema, insertEmailRuleSchema, SNOW_RANGES, tickets, ticketLinks, ticketTypes, ticketTypeStatuses, customers as customersTable, contacts as contactsTable, contracts as contractsTable, equipment as equipmentTable, users as usersTable, contractMonthlyAmounts, contractDocuments, contractServices, contractStatusHistory, companyUsers as companyUsersTable, insertCommunicationSchema, communications as communicationsTable, campaigns as campaignsTable, campaignItems as campaignItemsTable, chemicalProducts as chemicalProductsTable, insertChemicalProductSchema } from "@workspace/db";
+import { insertCustomerSchema, insertContactSchema, insertCompanySchema, insertCompanyUserSchema, insertSettingsSchema, insertNoteSchema, insertContractSchema, insertContractDocumentSchema, insertContractBuilderDocumentSchema, insertContractBuilderSectionSchema, insertContractBuilderVariableSchema, insertTicketTypeSchema, insertTicketTypeStatusSchema, insertTicketTypeFieldSchema, insertTicketSchema, insertTicketFieldValueSchema, insertTicketStatusHistorySchema, insertTicketCommentSchema, insertTicketLinkSchema, insertCustomerMapDocumentSchema, insertEquipmentSchema, insertEquipmentFileSchema, insertEquipmentTicketSchema, insertEquipmentTicketStatusHistorySchema, insertSnowEventSchema, insertSnowEventPropertyImpactSchema, insertSnowEventAttachmentSchema, insertEmailTemplateSchema, insertEmailRuleSchema, SNOW_RANGES, tickets, ticketLinks, ticketTypes, ticketTypeStatuses, customers as customersTable, contacts as contactsTable, contracts as contractsTable, equipment as equipmentTable, users as usersTable, contractMonthlyAmounts, contractDocuments, contractServices, contractStatusHistory, companyUsers as companyUsersTable, insertCommunicationSchema, communications as communicationsTable, campaigns as campaignsTable, campaignItems as campaignItemsTable, chemicalProducts as chemicalProductsTable, insertChemicalProductSchema } from "@workspace/db";
 import type { Customer, CaptureParams, CampaignItem, InsertCampaignItem, InsertTicketType, InsertTicketTypeStatus, Season, InsertCommunication, InsertCommunicationAuditLog, ServicePlanCategory, ChemicalProduct, InsertVisualScopeSheet } from "@workspace/db";
 import { insertServicePlanTemplateSchema, insertServicePlanTemplateItemSchema, insertCustomerServicePlanSchema } from "@workspace/db";
 import { sendPushToUser } from "../services/pushNotifications";
@@ -92,6 +92,7 @@ import { registerCustomerServices } from "./customerServices";
 import { registerCustomerNotePins } from "./customerNotePins";
 import { registerCustomerListSummary } from "./customerListSummary";
 import { registerCustomerDocuments } from "./customerDocuments";
+import { registerCustomerMapLayers } from "./customerMapLayers";
 import { registerCompanyDocuments } from "./companyDocuments";
 import { registerComposeEmailRoutes } from "./composeEmail";
 import { registerConversations } from "./conversations";
@@ -7538,137 +7539,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   });
 
-  // Customer Map Layers (KML) routes
-  app.get("/api/customers/:customerId/map-layers", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    const layers = await storage.getCustomerMapLayers(req.params.customerId, user.activeCompanyId);
-    res.json(layers);
-  });
-
-  app.post("/api/customers/:customerId/map-layers", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    if (user.activeRole === "field_manager" || user.activeRole === "chemical_manager" || user.activeRole === "field" || user.activeRole === "irrigation_manager" || user.activeRole === "landscape_supervisor") {
-      return res.status(403).send("Insufficient permissions");
-    }
-
-    const result = insertCustomerMapLayerSchema.safeParse({
-      ...req.body,
-      customerId: req.params.customerId,
-      companyId: user.activeCompanyId,
-    });
-    if (!result.success) {
-      return res.status(400).send(result.error.message);
-    }
-
-    try {
-      // Validate that the color is not already in use for this customer
-      const existingLayers = await storage.getCustomerMapLayers(req.params.customerId, user.activeCompanyId);
-      const colorInUse = existingLayers.some(
-        (layer) => layer.color.toUpperCase() === result.data.color.toUpperCase()
-      );
-      if (colorInUse) {
-        return res.status(400).send("This color is already in use for another layer. Please select a different color.");
-      }
-
-      // Set ACL on the uploaded file to allow company members to read it
-      const objectStorageService = new ObjectStorageService();
-      const objectFile = await objectStorageService.getObjectEntityFile(result.data.kmlPath);
-      await setObjectAclPolicy(objectFile, {
-        owner: user.id,
-        visibility: "private",
-        aclRules: [{
-          group: {
-            type: ObjectAccessGroupType.COMPANY_MEMBER,
-            id: user.activeCompanyId,
-          },
-          permission: ObjectPermission.READ,
-        }],
-      });
-
-      const layer = await storage.createCustomerMapLayer(result.data);
-      res.json(layer);
-    } catch (error) {
-      console.error("Error creating map layer:", error);
-      res.status(500).send("Failed to create map layer");
-    }
-  });
-
-  app.patch("/api/customers/:customerId/map-layers/:id", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    if (user.activeRole === "field_manager" || user.activeRole === "chemical_manager" || user.activeRole === "field" || user.activeRole === "irrigation_manager" || user.activeRole === "landscape_supervisor") {
-      return res.status(403).send("Insufficient permissions");
-    }
-
-    const layer = await storage.updateCustomerMapLayer(req.params.id, user.activeCompanyId, req.body);
-    if (!layer) {
-      return res.status(404).send("Layer not found");
-    }
-    res.json(layer);
-  });
-
-  app.delete("/api/customers/:customerId/map-layers/:id", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    if (user.activeRole === "field_manager" || user.activeRole === "chemical_manager" || user.activeRole === "field" || user.activeRole === "irrigation_manager" || user.activeRole === "landscape_supervisor") {
-      return res.status(403).send("Insufficient permissions");
-    }
-
-    await storage.deleteCustomerMapLayer(req.params.id, user.activeCompanyId);
-    res.status(200).send("Deleted");
-  });
-
-  // KML file upload URL
-  app.post("/api/customers/:customerId/map-layers/upload-url", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    if (user.activeRole === "field_manager" || user.activeRole === "chemical_manager" || user.activeRole === "field" || user.activeRole === "irrigation_manager" || user.activeRole === "landscape_supervisor") {
-      return res.status(403).send("Insufficient permissions");
-    }
-
-    const { fileName, contentType } = req.body;
-    if (!fileName) {
-      return res.status(400).send("fileName is required");
-    }
-
-    const timestamp = Date.now();
-    const safeName = fileName.replace(/[^a-zA-Z0-9.-]/g, "_");
-    // The relative path within .private directory (without .private prefix)
-    const relativePath = `map-layers/${user.activeCompanyId}/${req.params.customerId}/${timestamp}_${safeName}`;
-    const objectPath = `.private/${relativePath}`;
-
-    try {
-      const bucketId = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID;
-      if (!bucketId) {
-        return res.status(500).send("Object storage not configured");
-      }
-
-      const uploadURL = await signObjectURL({
-        bucketName: bucketId,
-        objectName: objectPath,
-        method: "PUT",
-        ttlSec: 900,
-      });
-
-      // Return path in format expected by /objects/:objectPath(*) endpoint
-      res.json({ uploadURL, objectPath: `/objects/${relativePath}` });
-    } catch (error) {
-      console.error("Error generating upload URL:", error);
-      res.status(500).send("Failed to generate upload URL");
-    }
-  });
+  // Customer Map Layers (KML) routes: list, create, replace file, delete, upload URL.
+  registerCustomerMapLayers(app);
 
   // Canonical handlers plus thin one-release /map-documents aliases.
   registerCustomerDocuments(app);

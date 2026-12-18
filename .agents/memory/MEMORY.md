@@ -96,3 +96,4 @@
 - [Stage colour rule](stage-colour-rule.md) — a job step's colour is its ticket's colour; money green, amber only for draft/waiting; tokens only, no hex.
 - [Signed-in screenshots](signed-in-screenshots.md) — dev sign-in is crew-only; shoot admin pages via dev server + intercepted /api fixtures, never seed.
 - [Settings modal direction](settings-modal-direction.md) — one registry owns settings pages; reads widen, writes never; S3–S5 written only after S1–S2 merge.
+- [Map layer direction](map-layer-direction.md) — server→dialog→Maps order; admin/office/mapping edit; one schema catalog; existing layer data untouched.

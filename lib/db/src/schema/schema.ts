@@ -1884,16 +1884,28 @@ export type InsertTicketLink = z.infer<typeof insertTicketLinkSchema>;
 export type TicketLink = typeof ticketLinks.$inferSelect;
 
 // Customer Map Layers - KML files for property mapping
-export type MapLayerCategory = "base" | "community" | "snow" | "custom";
-export type MapLayerType = 
-  // Base layers
-  | "community_outline"
-  // Community season layers
-  | "mowing" | "native_grass" | "landscape_beds" | "pet_stations"
-  // Snow season layers
-  | "atv_route" | "truck_plow" | "hand_shovel" | "ice_melt"
-  // Custom layer type
-  | "custom";
+// The only list of layer categories and catalog layer types (hand-synced with the other schema copy).
+export const MAP_LAYER_CATEGORIES = ["base", "community", "snow", "custom"] as const;
+export const MAP_LAYER_CATALOG = [
+  { type: "community_outline", category: "base",      label: "Community Outline",  color: "#00FFFF" },
+  { type: "mowing",            category: "community", label: "Mowing Zones",       color: "#00FF00" },
+  { type: "native_grass",      category: "community", label: "Native Grass Areas", color: "#ADFF2F" },
+  { type: "landscape_beds",    category: "community", label: "Landscape Beds",     color: "#FF6600" },
+  { type: "pet_stations",      category: "community", label: "Pet Stations",       color: "#FF00FF" },
+  { type: "atv_route",         category: "snow",      label: "ATV Routes",         color: "#FFD700" },
+  { type: "truck_plow",        category: "snow",      label: "Truck Plow",         color: "#FFFF00" },
+  { type: "hand_shovel",       category: "snow",      label: "Hand Shovel",        color: "#FF69B4" },
+  { type: "ice_melt",          category: "snow",      label: "Ice Melt",           color: "#FF0000" },
+  { type: "ice_melt_buckets",  category: "snow",      label: "Ice Melt Buckets",   color: "#00CED1" },
+] as const;
+export type MapLayerCategory = typeof MAP_LAYER_CATEGORIES[number];
+export type MapLayerType = typeof MAP_LAYER_CATALOG[number]["type"] | "custom";
+export const MAP_LAYER_TYPES: [MapLayerType, ...MapLayerType[]] = ["custom", ...MAP_LAYER_CATALOG.map(l => l.type)];
+/** Custom layers pair only with the custom category; catalog types must sit in their own category. */
+export function mapLayerTypeMatchesCategory(category: string, layerType: string): boolean {
+  if (category === "custom" || layerType === "custom") return category === layerType;
+  return MAP_LAYER_CATALOG.some(l => l.type === layerType && l.category === category);
+}
 
 // Preset colors optimized for satellite map visibility - high contrast, vibrant colors
 export const MAP_LAYER_PRESET_COLORS = [
@@ -1937,11 +1949,13 @@ export const insertCustomerMapLayerSchema = createInsertSchema(customerMapLayers
   createdAt: true,
   updatedAt: true,
 }).extend({
-  category: z.enum(["base", "community", "snow", "custom"]),
-  layerType: z.enum(["community_outline", "mowing", "native_grass", "landscape_beds", "pet_stations", "atv_route", "truck_plow", "hand_shovel", "ice_melt", "ice_melt_buckets", "custom"]),
+  category: z.enum(MAP_LAYER_CATEGORIES),
+  layerType: z.enum(MAP_LAYER_TYPES),
   color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#3B82F6"),
   isActive: z.enum(["true", "false"]).default("true"),
   displayOrder: z.number().int().default(0),
+}).refine((layer: { category: string; layerType: string }) => mapLayerTypeMatchesCategory(layer.category, layer.layerType), {
+  message: "Layer type does not belong to this category", path: ["layerType"],
 });
 
 export type InsertCustomerMapLayer = z.infer<typeof insertCustomerMapLayerSchema>;
