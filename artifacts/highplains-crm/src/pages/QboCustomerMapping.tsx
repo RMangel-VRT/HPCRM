@@ -1,10 +1,8 @@
 import { useState, useCallback, useEffect } from "react";
 import { useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
-import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
-import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { Button } from "@/components/ui/button";
@@ -978,16 +976,7 @@ function CrmCustomerMatching({ connectionStatus }: { connectionStatus: QboConnec
 
 // ── Main page ──────────────────────────────────────────────────────────────────
 export default function QboCustomerMapping() {
-  return <SettingsRailLayout activeKey="qbo-customers"><QboCustomerMappingContent /></SettingsRailLayout>;
-}
-
-function QboCustomerMappingContent() {
   const { t } = useTranslation();
-
-  useSetBreadcrumbs([
-    { label: t("settings.title"), href: "/dashboard/settings/features" },
-    { label: t("qboMapping.title") },
-  ], []);
 
   const { data: connectionStatus } = useQuery<QboConnectionStatus>({
     queryKey: ["/api/qbo/connection"],

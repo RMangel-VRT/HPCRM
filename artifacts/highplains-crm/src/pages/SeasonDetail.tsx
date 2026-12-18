@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
+import { useOpenSettings } from "@/components/settings/SettingsModal";
 import { useAuth } from "@/hooks/use-auth";
 import { useTranslation } from "react-i18next";
 import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
@@ -56,6 +57,7 @@ export default function SeasonDetail() {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
+  const openSettings = useOpenSettings();
 
   const { data: report, isLoading } = useQuery<SeasonReportData>({
     queryKey: ["/api/seasons", id, "report"],
@@ -189,7 +191,7 @@ export default function SeasonDetail() {
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon" aria-label={t("settings.rail.items.seasons")} onClick={() => navigate("/dashboard/settings/seasons")} data-testid="button-back-seasons">
+        <Button variant="ghost" size="icon" aria-label={t("settings.rail.items.seasons")} onClick={e => openSettings("seasons", e.currentTarget)} data-testid="button-back-seasons">
           <ArrowLeft className="w-4 h-4" />
         </Button>
         <div className="flex-1 min-w-0">

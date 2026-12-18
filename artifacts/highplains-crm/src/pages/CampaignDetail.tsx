@@ -1,6 +1,7 @@
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useParams } from "wouter";
+import { useOpenSettings } from "@/components/settings/SettingsModal";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/use-auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
@@ -130,6 +131,7 @@ export default function CampaignDetail() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [, navigate] = useLocation();
+  const openSettings = useOpenSettings();
   const [search, setSearch] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [filterExceptionsOnly, setFilterExceptionsOnly] = useState(false);
@@ -485,7 +487,7 @@ export default function CampaignDetail() {
               {resolvedName ? (
                 <button
                   type="button"
-                  onClick={() => navigate("/dashboard/settings/notification-templates")}
+                  onClick={e => openSettings("notification-templates", e.currentTarget)}
                   className="font-medium text-primary underline underline-offset-2 hover:opacity-75"
                   data-testid="link-notification-template"
                 >

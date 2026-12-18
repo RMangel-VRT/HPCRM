@@ -10,3 +10,9 @@ Rule: one shared registry of settings pages is the only source of page keys, ord
 **Why:** Randy approved the single-modal design (Spark-style) with wider view-only access accepted as a consequence, but explicitly no write widening.
 
 **How to apply:** Only S1 (shell) and S2 (visibility/view-only) were written up front; S3 (QuickBooks page), S4 (My account, Team) and S5 (catalogs, Labor rates, Snow billing) are written after S1–S2 merge against the code then — do not plan them from the design summary alone. QuickBooks review queue, Company documents, Notifications and Service checklists are not settings.
+
+Rule: the modal's settings-link interception must run before page-level unsaved-edit guards (window capture, not document), and a dirty page's own confirm dialog decides switch/close via `unsavedGuard.requestLeave`.
+
+**Why:** Email wording and Service calendar install document-capture link guards; if they ran first while dirty, the pending target became the legacy redirect route instead of a modal switch.
+
+**How to apply:** keep shared shell components that tests render without an auth provider (the sidebar) on prop-supplied viewers, not auth hooks; S2 permission work should change the registry roles only, not the link/redirect plumbing.

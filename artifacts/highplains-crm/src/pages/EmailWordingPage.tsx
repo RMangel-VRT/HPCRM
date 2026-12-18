@@ -10,11 +10,9 @@ import {
 } from "@workspace/api-client-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
 import { apiRequest } from "@/lib/queryClient";
 import { useInvoiceCenterFeature } from "@/lib/invoices";
 import { guardLinkClick, unsavedGuard } from "@/lib/unsavedGuard";
-import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -52,16 +50,14 @@ const errData = (e: unknown) => (e as { data?: unknown } | null)?.data as { fiel
 
 /* Outer shell: scope by company + user + role; a change remounts the body. */
 export default function EmailWordingPage() {
-  const { t } = useTranslation();
   const { user } = useAuth();
-  useSetBreadcrumbs([{ label: t("settings.title"), href: "/dashboard/settings" }, { label: t("emailWording.title") }], []);
   const companyId = user?.activeCompanyId ?? "";
   const role = user?.accessRole ?? "";
   const scope = `${companyId}|${user?.id ?? ""}|${role}`;
   useEffect(() => () => { unsavedGuard.setDirty(false); unsavedGuard.clearPending(); }, [scope]);
 
   return (
-    <SettingsRailLayout activeKey="email-wording">
+    <>
       {user && companyId ? (
         <WordingBody
           key={scope}
@@ -71,7 +67,7 @@ export default function EmailWordingPage() {
           canWrite={role === "admin"}
         />
       ) : <LoadingSkeleton />}
-    </SettingsRailLayout>
+    </>
   );
 }
 

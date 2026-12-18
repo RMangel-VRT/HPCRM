@@ -43,7 +43,7 @@ afterEach(() => { cleanup(); queryClient.clear(); fx.calls.length = 0; });
 describe("Settings › Company profile after the license move", () => {
   it("has no license field, links to Company documents, and saving never sends pesticideLicenseNumber", async () => {
     const { hook } = memoryLocation({ path: "/dashboard/settings/company" });
-    render(<QueryClientProvider client={queryClient}><Router hook={hook}><SettingsPage /></Router></QueryClientProvider>);
+    render(<QueryClientProvider client={queryClient}><Router hook={hook}><SettingsPage section="company" /></Router></QueryClientProvider>);
     const name = await screen.findByTestId("input-company-name") as HTMLInputElement;
     await waitFor(() => expect(name.value).toBe("High Plains Property Maintenance"));
     expect(screen.queryByTestId("input-pesticide-license-number")).toBeNull();

@@ -7,6 +7,7 @@ import { memoryLocation } from "wouter/memory-location";
 import SettingsPage from "./SettingsPage";
 import { apiRequest } from "@/lib/queryClient";
 import i18n from "@/i18n";
+import { canOpenSettingsPage, resolveSettingsKey, settingsPagesFor } from "../../../../lib/db/src/settingsPages";
 
 const fx = vi.hoisted(() => ({
   user: { id: "u1", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin", isSuperAdminBool: false },
@@ -17,7 +18,6 @@ const fx = vi.hoisted(() => ({
     featureFlags: JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: false }),
   },
   company: { pesticideLicenseNumber: "1" },
-  isolateFeatures: false,
 }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: fx.user }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
@@ -34,16 +34,6 @@ vi.mock("@tanstack/react-query", async importOriginal => ({
     isLoading: false, refetch: vi.fn(),
   }),
 }));
-// Only isolate the body for permission tests; the real rail and normal selector
-// remain unchanged, including the non-admin navigation regression below.
-vi.mock("@/components/nav/settingsNav", async importOriginal => {
-  const actual = await importOriginal<typeof import("@/components/nav/settingsNav")>();
-  return {
-    ...actual,
-    settingsSectionFor: (...args: Parameters<typeof actual.settingsSectionFor>) =>
-      fx.isolateFeatures ? "features" : actual.settingsSectionFor(...args),
-  };
-});
 vi.mock("@/components/ServicePlanTemplatesAdmin", () => ({ default: () => null }));
 vi.mock("@/components/ChemicalProductsAdmin", () => ({ default: () => null }));
 vi.mock("@/pages/CrewsAdmin", () => ({ default: () => null }));
@@ -58,7 +48,7 @@ function renderFeatures() {
   const loc = memoryLocation({ path: "/dashboard/settings/features" });
   return render(
     <QueryClientProvider client={client}>
-      <Router hook={loc.hook}><SettingsPage /></Router>
+      <Router hook={loc.hook}><SettingsPage section="features" /></Router>
     </QueryClientProvider>,
   );
 }
@@ -68,7 +58,6 @@ function qboSwitch() {
 
 beforeEach(async () => {
   fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin", isSuperAdminBool: false };
-  fx.isolateFeatures = false;
   fx.settings.featureFlags = JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: false });
   vi.mocked(apiRequest).mockReset();
   vi.mocked(apiRequest).mockResolvedValue(new Response("{}"));
@@ -131,9 +120,8 @@ describe("QuickBooks Write Access Features setting", () => {
     }, { headers: { "X-Company-Id": "c1" } }));
   });
 
-  it.each([false, true])("disables the isolated non-admin switch when writes are %s", enabled => {
+  it.each([false, true])("disables the non-admin switch when the Features body renders and writes are %s", enabled => {
     fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office", isSuperAdminBool: false };
-    fx.isolateFeatures = true;
     fx.settings.featureFlags = JSON.stringify({ tickets_v2: true, forecast_v2: false, qbo_write: enabled });
     renderFeatures();
     expect(qboSwitch().disabled).toBe(true);
@@ -142,14 +130,12 @@ describe("QuickBooks Write Access Features setting", () => {
     expect(qboSwitch().getAttribute("aria-checked")).toBe(String(enabled));
     expect(window.confirm).not.toHaveBeenCalled();
     expect(apiRequest).not.toHaveBeenCalled();
-    expect(screen.queryByTestId("rail-features")).toBeNull();
   });
 
   it("still excludes Features from non-admin navigation and direct links", () => {
-    fx.user = { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office", isSuperAdminBool: false };
-    renderFeatures();
-    expect(screen.queryByTestId("rail-features")).toBeNull();
-    expect(screen.queryByTestId("switch-qbo-write")).toBeNull();
-    expect(screen.getByTestId("rail-property-management").getAttribute("aria-current")).toBe("page");
+    const office = { activeRole: "office", isSuperAdminBool: false };
+    expect(settingsPagesFor(office).flatMap(group => group.pages).some(page => page.key === "features")).toBe(false);
+    expect(canOpenSettingsPage(office, "features")).toBe(false);
+    expect(resolveSettingsKey(office, "features")).toBe("property-management");
   });
 });

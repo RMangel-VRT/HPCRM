@@ -2324,6 +2324,7 @@ const en = {
   profile: {
     myMailbox: "My Mailbox",
     notifications: "Notifications",
+    settings: "Settings",
     language: "Language",
     theme: "Theme",
     help: "Help & support",
@@ -3327,6 +3328,9 @@ const en = {
   },
 
   settings: {
+    modal: {
+      close: "Close settings",
+    },
     sqlObjects: {
       title: "Database objects Publish can't carry",
       description: "Read-only status for the connected database. This screen never runs SQL.",

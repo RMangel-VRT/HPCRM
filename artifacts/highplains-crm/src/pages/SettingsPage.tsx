@@ -4,8 +4,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useLocation, Link } from "wouter";
-import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
+import { useLocation, useRouter, Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import { Button } from "@/components/ui/button";
@@ -13,8 +12,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
-import { settingsSectionFor } from "@/components/nav/settingsNav";
 import { SeasonRecords } from "@/pages/SeasonsPage";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
@@ -84,22 +81,18 @@ const pmManagerSchema = z.object({
   notes: z.string().optional(),
 });
 
-export default function SettingsPage() {
+/** One Settings modal section. Which sections a viewer may open is decided by the settings-page registry. */
+export default function SettingsPage({ section }: { section: string }) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const [location, navigate] = useLocation();
+  const router = useRouter();
+  const search = router.searchHook(router).replace(/^\?/, "");
   
   // Check if user is admin (can see all tabs) vs office (can only see Property Management)
   const isAdmin = currentUser?.accessRole === "admin" || currentUser?.isSuperAdminBool;
-  const getDefaultTab = () => settingsSectionFor(location, currentUser);
-  const activeTabState = getDefaultTab();
-  // Contracts is admin-only: guard direct URLs and role changes.
-  const activeTab = activeTabState === "contracts" && !isAdmin ? getDefaultTab() : activeTabState;
-
-  useSetBreadcrumbs([
-    { label: t("settings.title") },
-  ], []);
+  const activeTab = section;
   const [mowingMonths, setMowingMonths] = useState<string[]>([]);
   const [cleanupMonths, setCleanupMonths] = useState<string[]>([]);
   // Holds the whole stored flag object so saving never drops flags this page does not show.
@@ -195,8 +188,7 @@ export default function SettingsPage() {
 
   // Handle OAuth redirect params (?qbo=connected or ?qbo=error&reason=...)
   useEffect(() => {
-    const searchPart = location.includes("?") ? location.split("?")[1] : "";
-    const params = new URLSearchParams(searchPart);
+    const params = new URLSearchParams(search);
     const qboParam = params.get("qbo");
     if (!qboParam) return;
     if (qboParam === "connected") {
@@ -206,9 +198,9 @@ export default function SettingsPage() {
       const reason = params.get("reason") ?? "unknown";
       toast({ title: `${t("settings.qbo.oauthError")}: ${reason}`, variant: "destructive" });
     }
-    // Clean up URL params without full reload
-    const cleanPath = location.split("?")[0];
-    navigate(cleanPath, { replace: true });
+    // Clean up the OAuth params without a reload; the page underneath and the open Settings page stay.
+    const rest = search.split("&").filter(part => part && !/^(qbo|reason)=/.test(part)).join("&");
+    navigate(rest ? `${location}?${rest}` : location, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const updateSettingsMutation = useMutation({
@@ -513,30 +505,11 @@ export default function SettingsPage() {
   };
 
   if (isLoading) {
-    return (
-      <SettingsRailLayout activeKey={activeTab}>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-semibold tracking-tight">{t("settings.title")}</h1>
-          <p className="text-sm text-muted-foreground mt-1">{t("common.loading")}</p>
-        </div>
-      </div>
-      </SettingsRailLayout>
-    );
+    return <p className="text-sm text-muted-foreground">{t("common.loading")}</p>;
   }
 
   return (
-    <SettingsRailLayout activeKey={activeTab}>
     <div className="space-y-6">
-      <div>
-        <h1 className="text-3xl font-semibold tracking-tight" data-testid="text-page-title">
-          {t("settings.title")}
-        </h1>
-        <p className="text-sm text-muted-foreground mt-1">
-          {t("settings.manage")}
-        </p>
-      </div>
-
       <Tabs value={activeTab}>
 
         {isAdmin && <TabsContent value="documents"><DocumentSettingsCard /></TabsContent>}
@@ -1509,7 +1482,6 @@ export default function SettingsPage() {
         </DialogContent>
       </Dialog>
     </div>
-    </SettingsRailLayout>
   );
 }
 

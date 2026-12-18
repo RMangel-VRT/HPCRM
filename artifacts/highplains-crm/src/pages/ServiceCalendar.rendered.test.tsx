@@ -13,9 +13,8 @@ vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: fx.user }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: fx.toast }) }));
 vi.mock("@/hooks/use-breadcrumbs", () => ({ useSetBreadcrumbs: () => {} }));
 vi.mock("@/lib/queryClient", () => ({ apiRequest: (...a: unknown[]) => fx.api(...a) }));
-vi.mock("@/components/nav/SettingsRailLayout", () => ({ SettingsRailLayout: ({ children }: { children: unknown }) => children }));
 import ServiceCalendarPage, { toPayload, rowsFromEntries } from "@/pages/ServiceCalendarPage";
-import { QueryPreservingRedirect } from "@/components/nav/QueryPreservingRedirect";
+import { SettingsRedirect } from "@/components/nav/QueryPreservingRedirect";
 import { unsavedGuard } from "@/lib/unsavedGuard";
 import { STARTING_SERVICE_CALENDAR } from "../../../../lib/db/src/serviceCalendarContracts";
 import "@/i18n";
@@ -54,7 +53,7 @@ function mount(path = "/dashboard/settings/service-calendar") {
     <QueryClientProvider client={qc}><Router hook={loc.hook}>
       <Switch>
         <Route path="/dashboard/settings/service-calendar" component={ServiceCalendarPage} />
-        <Route path="/dashboard/settings/service-timing"><QueryPreservingRedirect to="/dashboard/settings/service-calendar" /></Route>
+        <Route path="/dashboard/settings/service-timing" component={SettingsRedirect} />
         <Route>elsewhere</Route>
       </Switch>
     </Router></QueryClientProvider>
@@ -291,9 +290,9 @@ describe("Service calendar settings", () => {
     expect(screen.getByTestId("button-retry")).toBeTruthy();
   });
 
-  it("redirects the old service-timing route", async () => {
+  it("redirects the old service-timing route into the Settings modal URL", async () => {
     const m = mount("/dashboard/settings/service-timing?x=1");
-    await screen.findByTestId("page-service-calendar");
-    expect(m.loc.history?.at(-1)).toBe("/dashboard/settings/service-calendar?x=1");
+    await screen.findByText("elsewhere");
+    expect(m.loc.history).toEqual(["/dashboard?x=1&settings=service-calendar"]);
   });
 });

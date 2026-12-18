@@ -44,6 +44,21 @@ describe("shared accessible rail", () => {
     expect(parent.className).not.toContain("pl-6");
     expect(child.className.includes("pl-6")).toBe(!isNarrow);
   });
+  it.each([false, true])("renders optional item icons before the label, muted or active-coloured; narrow=%s", isNarrow => {
+    narrow = isNarrow;
+    const Icon = ({ className }: { className?: string }) => <svg data-testid="item-icon" className={className} />;
+    render(<SectionRail title="Settings" ariaLabel="Settings sections" activeKey="company" sections={[{ items: [
+      { key: "company", label: "Company profile", href: "/company", icon: Icon },
+      { key: "seasons", label: "Seasons", href: "/seasons", icon: Icon },
+      { key: "plain", label: "Plain", href: "/plain" },
+    ] }]} />);
+    const [active, idle] = screen.getAllByTestId("item-icon");
+    expect(screen.getByTestId("rail-company").firstElementChild).toBe(active);
+    expect(active.getAttribute("class")).toContain("text-rail-active-icon");
+    expect(idle.getAttribute("class")).toContain("text-rail-muted");
+    expect(screen.getAllByTestId("item-icon")).toHaveLength(2);
+    expect(screen.getByTestId("rail-plain").querySelector("svg")).toBeNull();
+  });
   it("associates h3 headings with their lists using instance-unique, stable IDs", () => {
     const grouped = [...sections, { label: "System", items: [{ key: "database", label: "Database", href: "/database" }] }];
     const rails = <><SectionRail title="Settings" ariaLabel="First" sections={grouped} activeKey="company" />

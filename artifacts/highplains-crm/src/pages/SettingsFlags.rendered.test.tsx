@@ -28,7 +28,7 @@ import SettingsPage from "./SettingsPage";
 afterEach(() => { cleanup(); queryClient.clear(); onlineManager.setOnline(true); fx.calls = []; fx.user = { ...fx.user, activeCompanyId: "c1" }; });
 const tree = () => {
   const { hook } = memoryLocation({ path: "/dashboard/settings/features" });
-  return <QueryClientProvider client={queryClient}><Router hook={hook}><SettingsPage /></Router></QueryClientProvider>;
+  return <QueryClientProvider client={queryClient}><Router hook={hook}><SettingsPage section="features" /></Router></QueryClientProvider>;
 };
 
 describe("Settings feature flags", () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { settingsRailFor } from "@/components/nav/settingsNav";
+import { settingsPagesFor } from "../../../../lib/db/src/settingsPages";
 import { readFileSync } from "node:fs";
 
 const mockApiRequest = vi.fn();
@@ -41,15 +41,14 @@ describe("qboConnectMutationFn", () => {
     expect(result.authorizeUrl).toBeDefined();
     expect(typeof result.authorizeUrl).toBe("string");
   });
-  it("links directly to both real QuickBooks settings destinations from the shared rail", () => {
-    const sections = settingsRailFor({ activeRole: "admin" });
-    const integrations = sections.find(section => section.items.some(item => item.key === "billing"));
-    expect(integrations?.items.map(({ key, href }) => ({ key, href }))).toEqual([
-      { key: "billing", href: "/dashboard/settings/billing" },
-      { key: "qbo-customers", href: "/dashboard/settings/qbo-customers" },
-    ]);
-    expect(settingsRailFor({ activeRole: "office" }).flatMap(section => section.items).some(item => item.key === "billing")).toBe(false);
+  it("lists both real QuickBooks settings pages together in the Settings registry", () => {
+    const groups = settingsPagesFor({ activeRole: "admin" });
+    const integrations = groups.find(group => group.pages.some(page => page.key === "billing"));
+    expect(integrations?.key).toBe("integrations");
+    expect(integrations?.pages.map(page => page.key)).toEqual(["billing", "qbo-customers"]);
+    expect(settingsPagesFor({ activeRole: "office" }).flatMap(group => group.pages).some(page => page.key === "billing")).toBe(false);
     const page = readFileSync(new URL("./QboCustomerMapping.tsx", import.meta.url), "utf8");
-    expect(page).toContain('<SettingsRailLayout activeKey="qbo-customers">');
+    expect(page).not.toContain("SettingsRailLayout");
+    expect(page).not.toContain("useSetBreadcrumbs");
   });
 });

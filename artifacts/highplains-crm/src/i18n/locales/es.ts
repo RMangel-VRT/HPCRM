@@ -2328,6 +2328,7 @@ const es = {
   profile: {
     myMailbox: "Mi buzón",
     notifications: "Notificaciones",
+    settings: "Configuración",
     language: "Idioma",
     theme: "Tema",
     help: "Ayuda y soporte",
@@ -3329,6 +3330,9 @@ const es = {
 
 
   settings: {
+    modal: {
+      close: "Cerrar configuración",
+    },
     sqlObjects: {
       title: "Objetos de base de datos que Publish no transfiere",
       description: "Estado de solo lectura de la base de datos conectada. Esta pantalla nunca ejecuta SQL.",

@@ -11,7 +11,7 @@ import {
   SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { LogOut, HelpCircle, Mail, Phone, MessageSquare, Bell, Languages, ChevronsUpDown } from "lucide-react";
+import { LogOut, HelpCircle, Mail, Phone, MessageSquare, Bell, Languages, ChevronsUpDown, Settings } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -24,7 +24,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import RoleBadge from "./RoleBadge";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import ThemeToggle from "./ThemeToggle";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import logoImage from "@assets/LOGO_-_SPREAD-06_1773353516653.png";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -40,6 +40,8 @@ import { useMentionsCount } from "@/lib/notifications";
 import { useQboReviewCount } from "@/lib/qboReview";
 import { useInvoiceCenterFeature } from "@/lib/invoices";
 import { useInvoicingCounts } from "@/hooks/use-invoicing-counts";
+import { useOpenSettingsFor } from "@/components/settings/SettingsModal";
+import { settingsParam } from "@/components/settings/settingsUrl";
 
 const CUSTOMERS_LIST_PATH = "/dashboard/customers";
 // Mirrors the notifications route allowedRoles in App.tsx (crew_supervisor and mapping excluded).
@@ -67,6 +69,8 @@ export default function AppSidebar({
   userId = null,
 }: AppSidebarProps) {
   const [location, navigate] = useLocation();
+  const settingsOpen = settingsParam(useSearch()) !== null;
+  const openSettings = useOpenSettingsFor({ activeRole: userRole, isSuperAdminBool: isSuperAdmin });
   const { t, i18n } = useTranslation();
   const { state: sidebarState } = useSidebar();
   const sidebarExpanded = sidebarState === "expanded";
@@ -108,6 +112,8 @@ export default function AppSidebar({
     [userRole, activeTags, isSuperAdmin],
   );
   const groups = getNavForUser(navUser);
+  // The profile-menu Settings item follows the sidebar Settings item's visibility.
+  const canSeeSettings = groups.some(group => group.items.some(item => item.key === "settings"));
 
   const isAdminOrOffice = accessRole(userRole) === "admin" || accessRole(userRole) === "office";
 
@@ -198,7 +204,7 @@ export default function AppSidebar({
                   <SidebarMenuItem key={item.key}>
                     <SidebarMenuButton
                       asChild
-                      isActive={navItemIsActive(item, location)}
+                      isActive={navItemIsActive(item, location) || (item.key === "settings" && settingsOpen)}
                       className={
                         isCustomersAnchor
                           ? "relative data-[active=true]:after:absolute data-[active=true]:after:right-0 data-[active=true]:after:top-0 data-[active=true]:after:bottom-0 data-[active=true]:after:w-[3px] data-[active=true]:after:bg-sidebar-primary"
@@ -247,6 +253,16 @@ export default function AppSidebar({
                   <Bell className="w-4 h-4 mr-2" />
                   {t("profile.notifications")}
                 </Link>
+              </DropdownMenuItem>
+            )}
+            {canSeeSettings && (
+              <DropdownMenuItem
+                onSelect={() => openSettings(null, document.querySelector('[data-testid="button-profile-menu"]'))}
+                className="cursor-pointer"
+                data-testid="menu-profile-settings"
+              >
+                <Settings className="w-4 h-4 mr-2" />
+                {t("profile.settings")}
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />

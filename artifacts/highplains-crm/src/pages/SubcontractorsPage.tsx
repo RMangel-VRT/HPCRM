@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Pencil, FileText, Upload } from "lucide-react";
-import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
 import { apiRequest } from "@/lib/queryClient";
 import {
   SNOW_QUERY_OPTIONS, SUB_HANDLES, apiErrorText, invalidateSnowRoster, shortDate, shortDateYear, snowJson, subcontractorsKey, teamMembersKey,
@@ -67,7 +65,6 @@ export default function SubcontractorsPage() {
   const { user } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
-  useSetBreadcrumbs([{ label: t("settings.title"), href: "/dashboard/settings" }, { label: t("subcontractors.title") }], []);
   const companyId = user?.activeCompanyId ?? null;
   const currentCompany = useRef<string | null>(null);
   currentCompany.current = companyId;
@@ -175,7 +172,7 @@ export default function SubcontractorsPage() {
   };
 
   return (
-    <SettingsRailLayout activeKey="subcontractors">
+    <>
       <div className="space-y-6" data-testid="subcontractors-page">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
@@ -362,6 +359,6 @@ export default function SubcontractorsPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </SettingsRailLayout>
+    </>
   );
 }

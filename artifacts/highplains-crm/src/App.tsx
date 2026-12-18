@@ -19,8 +19,8 @@ import "@/i18n";
 import AppSidebar from "@/components/AppSidebar";
 import { usePrefersReducedMotion } from "@/hooks/use-reduced-motion";
 import TopbarMenus from "@/components/nav/TopbarMenus";
-import { OperationsRedirect, PlantPaletteRedirect, ProjectsInProgressRedirect, QueryPreservingRedirect, SeasonsRedirect } from "@/components/nav/QueryPreservingRedirect";
-import { isSettingsRailPage } from "@/components/nav/settingsNav";
+import { OperationsRedirect, PlantPaletteRedirect, ProjectsInProgressRedirect, QueryPreservingRedirect, SeasonsRedirect, SettingsRedirect } from "@/components/nav/QueryPreservingRedirect";
+import SettingsModal from "@/components/settings/SettingsModal";
 import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 import { workPage } from "@/components/nav/workNav";
 import { isInvoicingPage, useInvoiceCenterFeature } from "@/lib/invoices";
@@ -65,8 +65,6 @@ const InvoicingQboReviewPage = lazy(() => import("@/pages/InvoicingHub").then(m 
 const InvoiceEditorPage = lazy(() => import("@/pages/InvoiceEditor"));
 const MyTickets = lazy(() => import("@/pages/MyTickets"));
 const UsersPage = lazy(() => import("@/pages/UsersPage"));
-const SettingsPage = lazy(() => import("@/pages/SettingsPage"));
-const EmailWordingPage = lazy(() => import("@/pages/EmailWordingPage"));
 const PropertyMapsPage = lazy(() => import("@/pages/PropertyMapsPage"));
 const SchedulingPage = lazy(() => import("@/pages/SchedulingPage"));
 const RoutesPage = lazy(() => import("@/pages/RoutesPage"));
@@ -87,7 +85,6 @@ const SnowEquipment = lazy(() => import("@/pages/SnowEquipment"));
 const SnowPlanPage = lazy(() => import("@/pages/SnowPlan"));
 const SnowTeamsPage = lazy(() => import("@/pages/SnowTeams"));
 const SnowPeoplePage = lazy(() => import("@/pages/SnowPeople"));
-const SubcontractorsPage = lazy(() => import("@/pages/SubcontractorsPage"));
 const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
 const ProposalMaker = lazy(() => import("@/pages/ProposalMaker"));
 const ProposalDraft = lazy(() => import("@/pages/ProposalDraft"));
@@ -108,8 +105,6 @@ const CampaignItemDetail = lazy(() => import("@/pages/CampaignItemDetail"));
 const SeasonDetail = lazy(() => import("@/pages/SeasonDetail"));
 const ServiceChecklistsPage = lazy(() => import("@/pages/ServiceChecklistsPage"));
 const PropertyDetail = lazy(() => import("@/pages/PropertyDetail"));
-const SharedMailboxesAndOversightPage = lazy(() => import("@/pages/SharedMailboxesAndOversightPage"));
-const ChemicalNotificationTemplates = lazy(() => import("@/pages/ChemicalNotificationTemplates"));
 const FlagsInboxPage = lazy(() => import("@/pages/FlagsInboxPage"));
 const FlagDetailPage = lazy(() => import("@/pages/FlagDetailPage"));
 const PlantLibrary = lazy(() => import("@/pages/PlantLibrary"));
@@ -125,10 +120,8 @@ const EquipmentFeesCatalog = lazy(() => import("@/pages/EquipmentFeesCatalog"));
 const ServicesCatalog = lazy(() => import("@/pages/ServicesCatalog"));
 const LaborRatesPreview = lazy(() => import("@/pages/LaborRatesPreview"));
 const QuickBooksSetup = lazy(() => import("@/pages/QuickBooksSetup"));
-const QboCustomerMapping = lazy(() => import("@/pages/QboCustomerMapping"));
 const CampaignGeneratePage = lazy(() => import("@/pages/CampaignGeneratePage"));
 const CompanyDocumentsPage = lazy(() => import("@/pages/CompanyDocumentsPage"));
-const ServiceCalendarPage = lazy(() => import("@/pages/ServiceCalendarPage"));
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -190,7 +183,7 @@ function Router() {
   const [location] = useLocation();
   // Invoicing only drops the main padding once the Invoice Center rail actually renders (flag on).
   const invoiceFeature = useInvoiceCenterFeature(user?.activeCompanyId, user?.id, !!user && isInvoicingPage(location));
-  const isRailPage = isSettingsRailPage(location) || !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
+  const isRailPage = !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
   const isVisualScopeDraft = /^\/dashboard\/tools\/visual-scope\/[^/]+/.test(location);
   const isCustomerDetail =
     /^\/dashboard\/customers\/[^/]+(\/|$)/.test(location) &&
@@ -461,30 +454,25 @@ function Router() {
         />
         <ProtectedRoute path="/dashboard/communications/:tab?" component={CommunicationsCenter} allowedRoles={["admin", "office", "field", "field_manager", "chemical_manager", "irrigation_manager", "shop_manager", "mapping", "landscape_supervisor"]} />
         <ProtectedRoute path="/dashboard/company-documents" component={CompanyDocumentsPage} />
-        <ProtectedRoute path="/dashboard/settings/shared-mailboxes" component={SharedMailboxesAndOversightPage} allowedRoles={["admin", "office"]} />
-        <Route path="/dashboard/settings/mailbox-accounts">
-          <QueryPreservingRedirect to="/dashboard/settings/shared-mailboxes" />
-        </Route>
+        {/* Settings pages open in the Settings modal; old URLs redirect behind their previous role gates. */}
+        <ProtectedRoute path="/dashboard/settings/shared-mailboxes" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/mailbox-accounts" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
         <Route path="/dashboard/settings/my-mailbox">
-          <Redirect to={user?.isSuperAdminBool || user?.accessRole === "admin" || user?.accessRole === "office"
-            ? "/dashboard/settings/shared-mailboxes" : "/dashboard"} replace />
+          {user?.isSuperAdminBool || user?.accessRole === "admin" || user?.accessRole === "office"
+            ? <SettingsRedirect /> : <Redirect to="/dashboard" replace />}
         </Route>
-        <Route path="/dashboard/settings/email-templates">
-          <QueryPreservingRedirect to="/dashboard/settings/email-wording" />
-        </Route>
-        <ProtectedRoute path="/dashboard/settings/email-wording" component={EmailWordingPage} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/notification-templates" component={ChemicalNotificationTemplates} allowedRoles={["admin"]} />
-        <ProtectedRoute path="/dashboard/settings/qbo-customers" component={QboCustomerMapping} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/service-calendar" component={ServiceCalendarPage} allowedRoles={["admin", "office"]} />
-        <Route path="/dashboard/settings/service-timing">
-          <QueryPreservingRedirect to="/dashboard/settings/service-calendar" />
-        </Route>
-        <ProtectedRoute path="/dashboard/settings/crews" component={SettingsPage} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/subcontractors" component={SubcontractorsPage} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/email-templates" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/email-wording" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/notification-templates" component={SettingsRedirect} allowedRoles={["admin"]} />
+        <ProtectedRoute path="/dashboard/settings/qbo-customers" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/service-calendar" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/service-timing" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/crews" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/subcontractors" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/reports" component={ReportsPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/users" component={UsersPage} allowedRoles={["admin"]} />
-        <ProtectedRoute path="/dashboard/settings" component={SettingsPage} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/settings/:tab" component={SettingsPage} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/settings/:tab" component={SettingsRedirect} allowedRoles={["admin", "office"]} />
         <Route path="/access-denied" component={AccessDenied} />
         <Route path="/">
           <DefaultRedirect user={user} />
@@ -514,6 +502,7 @@ function Router() {
               onLogout={() => logoutMutation.mutate()}
               isCustomerDetail={isCustomerDetail}
             />
+            <SettingsModal />
             <div className="flex min-w-0 flex-col flex-1 overflow-hidden">
               <header className="flex items-center justify-between p-4 border-b bg-background">
                 <SidebarTrigger data-testid="button-sidebar-toggle" />

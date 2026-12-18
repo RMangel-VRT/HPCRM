@@ -5,10 +5,8 @@ import { useLocation } from "wouter";
 import { AlertTriangle, CalendarDays, CalendarRange, ClipboardCheck, Lock, Repeat, RotateCcw } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { useSetBreadcrumbs } from "@/hooks/use-breadcrumbs";
 import { apiRequest } from "@/lib/queryClient";
 import { guardLinkClick, unsavedGuard } from "@/lib/unsavedGuard";
-import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -36,7 +34,6 @@ export default function ServiceCalendarPage() {
   const { t } = useTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
-  useSetBreadcrumbs([{ label: t("settings.title"), href: "/dashboard/settings" }, { label: t("serviceCalendar.title") }], []);
   const companyId = user?.activeCompanyId ?? "";
   const role = user?.activeRole ?? "";
   const scope = `${companyId}|${user?.id ?? ""}|${role}`;
@@ -60,7 +57,7 @@ export default function ServiceCalendarPage() {
   const onDirty = useCallback((d: boolean) => { dirtyRef.current = d; }, []);
 
   return (
-    <SettingsRailLayout activeKey="service-calendar">
+    <>
       {user && companyId ? (
         <CalendarBody
           key={scope}
@@ -71,7 +68,7 @@ export default function ServiceCalendarPage() {
           onDirty={onDirty}
         />
       ) : null}
-    </SettingsRailLayout>
+    </>
   );
 }
 

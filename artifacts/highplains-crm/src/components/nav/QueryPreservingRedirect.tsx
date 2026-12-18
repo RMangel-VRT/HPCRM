@@ -1,7 +1,9 @@
-import { Redirect, useRouter } from "wouter";
+import { Redirect, useLocation, useRouter } from "wouter";
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/hooks/use-auth";
+import { joinPathSearch, settingsKeyForPath, withSettingsParam } from "@/components/settings/settingsUrl";
 import { PLANT_LIBRARY_PATH } from "./estimatesRail";
 
 /** Keep deep-link filters when retiring a navigation entry or route alias. */
@@ -22,8 +24,22 @@ export function ProjectsInProgressRedirect() {
   return <Redirect to={PROJECTS_NEEDS_BILLING_PATH} />;
 }
 
+/**
+ * Retired settings URLs (/dashboard/settings[/<key or alias>], /dashboard/seasons)
+ * open the Settings modal over the Dashboard, keeping every other query parameter.
+ * Routes keep their role gates; the modal then applies the page's own open check.
+ */
+export function SettingsRedirect() {
+  const { user } = useAuth();
+  const [path] = useLocation();
+  const router = useRouter();
+  const search = router.searchHook(router).replace(/^\?/, "");
+  const key = settingsKeyForPath(user, path);
+  return <Redirect to={joinPathSearch("/dashboard", withSettingsParam(search, key ?? null))} replace />;
+}
+
 export function SeasonsRedirect() {
-  return <QueryPreservingRedirect to="/dashboard/settings/seasons" />;
+  return <SettingsRedirect />;
 }
 
 /** One notice per bookmark navigation, including React StrictMode effect replay. */

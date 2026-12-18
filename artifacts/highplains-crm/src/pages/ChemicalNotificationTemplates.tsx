@@ -7,7 +7,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useToast } from "@/hooks/use-toast";
 import { useTranslation } from "react-i18next";
-import { SettingsRailLayout } from "@/components/nav/SettingsRailLayout";
 import { format } from "date-fns";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -102,9 +101,7 @@ const templateUrl = "/api/chemical-notification-templates";
 export default function ChemicalNotificationTemplates() {
   const { user } = useAuth();
   const companyId = user?.activeCompanyId;
-  return <SettingsRailLayout activeKey="notification-templates">
-    {companyId && <ChemicalNotificationTemplatesContent key={companyId} companyId={companyId} />}
-  </SettingsRailLayout>;
+  return companyId ? <ChemicalNotificationTemplatesContent key={companyId} companyId={companyId} /> : null;
 }
 
 function ChemicalNotificationTemplatesContent({ companyId }: { companyId: string }) {
