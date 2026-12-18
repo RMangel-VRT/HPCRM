@@ -43,7 +43,7 @@ describe("SnowMapButtons", () => {
     const map = screen.getByTestId("button-snow-map-c1");
     expect(map.className).toContain("est-warn");
     fireEvent.click(map);
-    expect(loc.history.at(-1)).toBe("/dashboard/maps?customerId=c1");
+    expect(loc.history.at(-1)).toBe("/dashboard/maps?customerId=c1&tab=edit");
     fireEvent.click(screen.getByTestId("button-snow-pdf-c1"));
     expect(loc.history.at(-1)).toBe("/dashboard/customers/c1?tab=documents&filter=snow_map");
   });

@@ -4382,6 +4382,12 @@ const en = {
     chooseFile: "Choose file",
     noFileChosen: "No file chosen",
     acceptsKml: "Accepts .kml or .kmz files.",
+    layersHeading: "Property Maps & Layers",
+    customLayer: "Custom Layer",
+    deleteLayer: "Delete {{name}}",
+    layerDeleteFailed: "The layer couldn't be deleted. Try again.",
+    propertyNotFound: "That property wasn't found.",
+    propertyLoadFailed: "That property couldn't be loaded. Try again.",
   },
   routeMap: {
     title: "Route Planning Map",

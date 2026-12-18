@@ -4384,6 +4384,12 @@ const es = {
     chooseFile: "Elegir archivo",
     noFileChosen: "Ningún archivo elegido",
     acceptsKml: "Acepta archivos .kml o .kmz.",
+    layersHeading: "Mapas y capas de la propiedad",
+    customLayer: "Capa personalizada",
+    deleteLayer: "Eliminar {{name}}",
+    layerDeleteFailed: "No se pudo eliminar la capa. Inténtelo de nuevo.",
+    propertyNotFound: "No se encontró esa propiedad.",
+    propertyLoadFailed: "No se pudo cargar esa propiedad. Inténtelo de nuevo.",
   },
   routeMap: {
     title: "Mapa de Planificacion de Rutas",

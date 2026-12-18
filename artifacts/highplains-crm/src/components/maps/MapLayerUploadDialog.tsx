@@ -32,7 +32,7 @@ class StorageUploadError extends Error {}
  * One user-facing sentence for a failed upload. API errors arrive as `Error("<status>: <body>")`
  * from apiRequest; the map-layer routes answer `{ code, message }`, so show that message.
  */
-export function mapLayerUploadErrorMessage(error: unknown, t: TFunction): string {
+export function mapLayerUploadErrorMessage(error: unknown, t: TFunction, fallbackKey = "propertyMaps.layerCreateFailed"): string {
   if (error instanceof StorageUploadError) return t("propertyMaps.fileUploadFailed");
   const raw = error instanceof Error ? error.message : "";
   if (raw === "company-changed") return t("propertyMaps.companyChanged");
@@ -43,7 +43,13 @@ export function mapLayerUploadErrorMessage(error: unknown, t: TFunction): string
       if (typeof body?.message === "string" && body.message.trim()) return body.message.trim();
     } catch { /* not JSON: fall back */ }
   }
-  return t("propertyMaps.layerCreateFailed");
+  return t(fallbackKey);
+}
+
+/** Layer writes change the layer list and the Snow Plan's "has map" state. */
+export function invalidateMapLayerReads(customerId: string) {
+  void queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "map-layers"] });
+  void queryClient.invalidateQueries({ queryKey: ["/api/snow/plan"] });
 }
 
 const contentTypeFor = (file: File) =>
@@ -119,7 +125,7 @@ export default function MapLayerUploadDialog({ customerId, layers, open, onOpenC
           : { name: trimmedName || preset?.label || layerType, layerType, category, kmlPath: objectPath, color: chosenColor });
       }
       scope.assertSameCompany(started);
-      void queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "map-layers"] });
+      invalidateMapLayerReads(customerId);
       toast({ title: t("propertyMaps.layerUploaded") });
       reset();
       onOpenChange(false);

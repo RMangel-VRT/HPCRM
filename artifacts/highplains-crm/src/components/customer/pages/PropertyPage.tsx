@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import { Edit, Layers, Maximize2, Ruler, Trash2, Upload, MapPin } from "lucide-react";
 import { MAP_LAYER_CATALOG, type Customer, type CustomerMapLayer } from "@shared/schema";
-import { queryClient } from "@/lib/queryClient";
 import { useCustomerScope } from "@/lib/customerScope";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
@@ -15,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import LayerMapViewer from "@/components/LayerMapViewer";
-import MapLayerUploadDialog from "@/components/maps/MapLayerUploadDialog";
+import MapLayerUploadDialog, { invalidateMapLayerReads } from "@/components/maps/MapLayerUploadDialog";
 import CustomerLocationEditor from "@/components/CustomerLocationEditor";
 import CustomerSchedulingSection from "@/components/CustomerSchedulingSection";
 import SiteDetailsCard from "@/components/customer/SiteDetailsCard";
@@ -48,7 +47,7 @@ export default function PropertyPage({ customer, canEditLocation, canEditLayers,
   useEffect(() => { setHidden(new Set()); }, [customerId]);
   const shown = useMemo(() => new Set(layers.filter(l => !hidden.has(l.id)).map(l => l.id)), [layers, hidden]);
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ["/api/customers", customerId, "map-layers"] });
+  const invalidate = () => invalidateMapLayerReads(customerId);
   const deleteLayer = useMutation({
     mutationFn: (layerId: string) => scope.request("DELETE", `/api/customers/${customerId}/map-layers/${layerId}`),
     onSuccess: () => { invalidate(); toast({ title: t("propertyMaps.layerDeleted") }); },

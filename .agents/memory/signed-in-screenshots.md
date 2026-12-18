@@ -21,3 +21,6 @@ On the customer page, answer `/api/customers/:id/quickbooks-card` with its real 
 
 Dev-server Vite overlay "(unknown runtime error)" during puppeteer runs is usually Chromium's benign "ResizeObserver loop completed…" notice when a Radix Select opens; remove `vite-error-overlay` before clicks/screenshots or it swallows the next click.
 **How to apply:** record window `error` events in a plain-string `evaluateOnNewDocument` script — a TS function body passed through tsx can break in the page and silently skip later listeners.
+
+For flows that must show real server reads after a write (e.g. Snow Plan after a layer upload), forward the page's API calls to a small harness that mounts the real route modules on the development database as an existing fixture-company admin (the Synthetic SB2 company has an admin, a dated snow season and snow-contract properties). Undo any rows created, through the UI, before finishing.
+**Why:** intercepted fixtures cannot prove a server-computed state change; the fixture admin avoids changing real users' roles.

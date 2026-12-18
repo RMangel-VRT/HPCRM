@@ -75,7 +75,7 @@ export function SnowMapButtons({ property, canEdit, size = "sm" }: { property: S
     <Button ref={mapRef} type="button" variant="outline" size="sm" draggable={false} aria-label={mapLabel}
       className={`${base} ${mapMissing ? amber : ""} ${mapMissing && !canEdit ? "pointer-events-none" : ""}`}
       disabled={mapMissing && !canEdit} data-testid={`button-snow-map-${property.id}`} data-state-map={mapMissing ? "missing" : "has"}
-      onClick={() => mapMissing ? navigate(`/dashboard/maps?customerId=${encodeURIComponent(property.id)}`) : setViewer(true)}>
+      onClick={() => mapMissing ? navigate(`/dashboard/maps?customerId=${encodeURIComponent(property.id)}&tab=edit`) : setViewer(true)}>
       <MapIcon className="h-3.5 w-3.5" />
     </Button>
   );
