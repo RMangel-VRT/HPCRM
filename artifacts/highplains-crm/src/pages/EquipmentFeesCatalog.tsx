@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Pencil, Plus, Power, RotateCcw, Truck, Receipt } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, centsToInput, fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
@@ -43,6 +44,8 @@ function QuickItemDialog(props: { item: QuickItem | null; initialKind: QuickKind
   const qc = useQueryClient();
   const [form, setForm] = useState<FormState>(() => toForm(item, initialKind));
   const [errors, setErrors] = useState<FormErrors>({});
+  const { activeSet } = useRevenueGrid(companyId);
+  const umbrellaOptions = useMemo(() => activePostingOptions(UMBRELLA_KEYS, activeSet, form.umbrellaKey), [activeSet, form.umbrellaKey]);
   const save = useMutation({
     mutationFn: (body: Partial<QuickItemEditable>) =>
       item ? sendJson<QuickItem>("PATCH", `${QUICK_ITEMS_API}/${item.id}`, companyId, body) : sendJson<QuickItem>("POST", QUICK_ITEMS_API, companyId, body),
@@ -119,7 +122,7 @@ function QuickItemDialog(props: { item: QuickItem | null; initialKind: QuickKind
             <Label htmlFor="qi-umbrella">{t("equipmentFees.field.umbrella")}</Label>
             <Select value={form.umbrellaKey} onValueChange={(v) => setForm((f) => ({ ...f, umbrellaKey: v as UmbrellaKey, umbrellaTouched: true }))}>
               <SelectTrigger id="qi-umbrella" data-testid="select-umbrella"><SelectValue /></SelectTrigger>
-              <SelectContent>{UMBRELLA_KEYS.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
+              <SelectContent>{umbrellaOptions.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{t("equipmentFees.field.umbrellaHint")}</p>
           </div>

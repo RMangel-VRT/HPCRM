@@ -157,6 +157,14 @@
   --ts-done:    #4f8524;
   --ts-lost:    #a83a2b;
 
+  /* ── Revenue trade identity colours (RC1) — trade identity, never status ── */
+  --trade-maintenance: #2f7a5f;
+  --trade-chemical:    #6d7a12;
+  --trade-snow:        #4a5aa8;
+  --trade-landscape:   #7a5a3a;
+  --trade-irrigation:  #0b7d90;
+  --trade-fees:        #74786f;
+
   --tt-tint:  15%;
   --tt-tint2: 13%;
   --tt-on-hue: #ffffff;
@@ -318,6 +326,14 @@
   --ts-waiting: #dcb03c;
   --ts-done:    #8cc63f;
   --ts-lost:    #e0705f;
+
+  /* Revenue trade identity colours re-stepped for dark mode (RC1). */
+  --trade-maintenance: #6fcfa8;
+  --trade-chemical:    #c5d35a;
+  --trade-snow:        #9aa8f0;
+  --trade-landscape:   #d2a877;
+  --trade-irrigation:  #5fd0e2;
+  --trade-fees:        #b9bdb4;
 
   --tt-tint:  24%;
   --tt-tint2: 17%;

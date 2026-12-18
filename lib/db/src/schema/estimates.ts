@@ -140,7 +140,7 @@ export const estimateLines = pgTable("estimate_lines", {
   check("estimate_lines_quantity_check", sql`${t.quantity} > 0`),
   check("estimate_lines_price_check", sql`${t.unitPriceCents} >= 0`),
   check("estimate_lines_cost_check", sql`${t.unitCostCents} >= 0`),
-  check("estimate_lines_umbrella_check", sql`${t.umbrellaKey} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges')`),
+  check("estimate_lines_umbrella_check", sql`${t.umbrellaKey} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','landscape_equipment','irrigation_equipment')`),
   primaryKey({ name: "estimate_lines_pkey", columns: [t.id] }),
   foreignKey({ name: "estimate_lines_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "estimate_lines_hardscape_catalog_item_id_fkey", columns: [t.hardscapeCatalogItemId], foreignColumns: [hardscapeCatalogItems.id] }).onDelete("set null"),

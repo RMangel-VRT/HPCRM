@@ -201,11 +201,11 @@ describe("RecordWorkDialog & WorkRecordedCard (TJ2)", () => {
     fireEvent.change(searchInput, { target: { value: "mulch" } });
 
     await waitFor(() => {
-      expect(fetchSpy).toHaveBeenCalled();
+      const urls = fetchSpy.mock.calls.map(([u]) => String(u));
+      expect(urls.some((u) => u.startsWith("/api/invoices/picker/"))).toBe(true);
     });
 
     const urls = fetchSpy.mock.calls.map(([u]) => String(u));
-    expect(urls.some((u) => u.startsWith("/api/invoices/picker/"))).toBe(true);
     expect(urls.some((u) => u.includes("/api/estimates/"))).toBe(false);
     expect(urls.some((u) => u.includes("labor-rates"))).toBe(false);
   });

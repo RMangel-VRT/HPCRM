@@ -10,6 +10,7 @@
     "./estimate-math": "./src/estimateMath.ts",
     "./invoice-contracts": "./src/invoiceContracts.ts",
     "./statement-contracts": "./src/statementContracts.ts",
+    "./revenue-grid": "./src/revenueGrid.ts",
     "./revenue-streams": "./src/revenueStreams.ts",
     "./contract-non-renewal": "./src/contractNonRenewal.ts",
     "./active-customers": "./src/activeCustomers.ts",

@@ -14934,6 +14934,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // ─── QuickBooks Online ────────────────────────────────────────────────────────
   const qboRouter = (await import("./qbo")).default;
   app.use("/api/qbo", qboRouter);
+  const revenueGridRouter = (await import("./revenueGrid")).default;
+  app.use("/api/revenue-grid", revenueGridRouter);
 
   // ─── Chemical Products CRUD ──────────────────────────────────────────────────
 

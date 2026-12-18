@@ -3,8 +3,8 @@ import request from "supertest";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   cachedItems: vi.fn(), createItem: vi.fn(), incomeAccounts: vi.fn(), linkItem: vi.fn(), listUmbrellas: vi.fn(),
-  pullItems: vi.fn(), unlinkItem: vi.fn(), connection: vi.fn(), writeEnabled: vi.fn(),
-  invoiceEnabled: vi.fn(),
+  listRevenueGrid: vi.fn(), pullItems: vi.fn(), setUmbrellaActive: vi.fn(), unlinkItem: vi.fn(),
+  connection: vi.fn(), writeEnabled: vi.fn(), invoiceEnabled: vi.fn(),
 }));
 vi.mock("../storage", () => ({ storage: { getQboConnection: mocks.connection } }));
 vi.mock("../services/qboClient", () => ({ isQboWriteEnabled: mocks.writeEnabled }));
@@ -14,6 +14,7 @@ vi.mock("../services/qboItems", async original => {
   return { ...actual, ...mocks };
 });
 import router from "./qboItems";
+import revenueGridRouter from "./revenueGrid";
 import { QboItemError } from "../services/qboItems";
 function appFor(role: string | null = "admin", company: string | null = "a") {
   const app = express(); app.use(express.json());
@@ -21,20 +22,34 @@ function appFor(role: string | null = "admin", company: string | null = "a") {
     req.isAuthenticated = (() => role !== null) as typeof req.isAuthenticated;
     req.user = { activeRole: role, activeCompanyId: company } as Express.User; next();
   });
-  app.use("/api/qbo", router); return app;
+  app.use("/api/qbo", router);
+  app.use("/api/revenue-grid", revenueGridRouter);
+  return app;
 }
 const paths = [["get", "/umbrellas"], ["post", "/items/pull"], ["get", "/items/cache"], ["get", "/items/income-accounts"],
-  ["post", "/umbrellas/link"], ["post", "/umbrellas/unlink"], ["post", "/umbrellas/create-in-qbo"]] as const;
+  ["post", "/umbrellas/link"], ["post", "/umbrellas/unlink"], ["post", "/umbrellas/active"], ["post", "/umbrellas/create-in-qbo"]] as const;
 it("hides and rejects contract item setup while Invoice Center is off", async () => {
   mocks.listUmbrellas.mockResolvedValue([{ key: "plants" }, { key: "grounds_contract" }]);
   expect((await request(appFor()).get("/api/qbo/umbrellas")).body.items).toEqual([{ key: "plants" }]);
   expect((await request(appFor()).post("/api/qbo/umbrellas/link").send({ key: "grounds_contract", qboItemId: "id" })).status).toBe(404);
+  expect((await request(appFor()).post("/api/qbo/umbrellas/active").send({ key: "grounds_contract", isActive: true })).status).toBe(404);
   mocks.invoiceEnabled.mockResolvedValue(true);
   expect((await request(appFor()).get("/api/qbo/umbrellas")).body.items).toHaveLength(2);
   for (const key of ["grounds_contract", "chemical_contract", "snow_contract", "snow_services"]) {
     expect((await request(appFor()).post("/api/qbo/umbrellas/link").send({ key, qboItemId: "id" })).status).toBe(200);
     expect(mocks.linkItem).toHaveBeenLastCalledWith("a", key, "id");
+    expect((await request(appFor()).post("/api/qbo/umbrellas/active").send({ key, isActive: false })).status).toBe(200);
+    expect(mocks.setUmbrellaActive).toHaveBeenLastCalledWith("a", key, false);
   }
+});
+it("exposes GET /api/revenue-grid to any signed-in company user without QBO item details", async () => {
+  mocks.listRevenueGrid.mockResolvedValue([{ key: "maintenance_labor", trade: "maintenance", type: "labor", label: "Maintenance Labor", isActive: false }]);
+  expect((await request(appFor(null)).get("/api/revenue-grid")).status).toBe(401);
+  expect((await request(appFor("field", null)).get("/api/revenue-grid")).status).toBe(403);
+  expect((await request(appFor("field")).get("/api/revenue-grid").set("X-Company-Id", "b")).status).toBe(409);
+  const res = await request(appFor("field")).get("/api/revenue-grid");
+  expect(res.status).toBe(200);
+  expect(res.body).toEqual({ items: [{ key: "maintenance_labor", trade: "maintenance", type: "labor", label: "Maintenance Labor", isActive: false }] });
 });
 beforeEach(() => {
   vi.resetAllMocks();

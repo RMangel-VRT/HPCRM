@@ -17,6 +17,7 @@ export async function invoiceQboContext(tx: AppTransaction | typeof db, companyI
     const item = binding.qboItemId ? byId.get(binding.qboItemId) : null;
     if (item?.active && supportedItem(item.type) && binding.qboSyncedAt) items[binding.key] = item.qboId;
   }
+  if (!items.plants && items.landscape_materials) items.plants = items.landscape_materials;
   const reviews = await tx.select({ id: qboCustomerReviews.id }).from(qboCustomerReviews).where(and(
     eq(qboCustomerReviews.companyId, companyId), eq(qboCustomerReviews.customerId, customerId), eq(qboCustomerReviews.status, "open")));
   const [remote] = customer?.qboCustomerId ? await tx.select({ active: qboCustomerCache.active }).from(qboCustomerCache)

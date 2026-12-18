@@ -1,5 +1,5 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { qboItemCache, qboUmbrellaItems, UMBRELLA_DEFAULTS, CONTRACT_ITEM_DEFAULTS, type QboItemCache } from "@workspace/db";
+import { qboItemCache, qboUmbrellaItems, POSTING_GRID_ITEMS, POSTING_KEY_META, POSTING_KEYS, postingType, type PostingKey, type QboItemCache } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { qboRequest } from "./qboClient";
 
@@ -37,7 +37,14 @@ async function serialized<T>(companyId: string, work: (tx: AppTransaction) => Pr
   });
 }
 export async function provisionUmbrellas(companyId: string, tx: AppTransaction | typeof db = db) {
-  await tx.insert(qboUmbrellaItems).values([...UMBRELLA_DEFAULTS, ...CONTRACT_ITEM_DEFAULTS].map((row, sortOrder) => ({ ...row, companyId, sortOrder })))
+  await tx.insert(qboUmbrellaItems).values(POSTING_GRID_ITEMS.map((row, sortOrder) => ({
+    key: row.key,
+    label: row.label,
+    description: row.description,
+    isActive: row.defaultActive,
+    companyId,
+    sortOrder,
+  })))
     .onConflictDoNothing({ target: [qboUmbrellaItems.companyId, qboUmbrellaItems.key] });
 }
 async function upsert(tx: AppTransaction, companyId: string, row: CachedItem, fetchedAt: Date) {
@@ -65,9 +72,39 @@ export async function listUmbrellas(companyId: string) {
     db.select().from(qboItemCache).where(eq(qboItemCache.companyId, companyId)),
   ]);
   const byId = new Map(cache.map(r => [r.qboId, r]));
-  return items.map(row => ({ ...row, bindingStatus: !row.qboItemId ? "unlinked"
-    : !byId.has(row.qboItemId) || !row.qboSyncedAt ? "missing"
-    : !byId.get(row.qboItemId)!.active || !supportedItem(byId.get(row.qboItemId)!.type) ? "inactive" : "active" }));
+  return items.map(row => {
+    const cached = row.qboItemId ? byId.get(row.qboItemId) : undefined;
+    return {
+      ...row,
+      incomeAccountName: cached?.incomeAccountName ?? null,
+      bindingStatus: !row.qboItemId ? "unlinked"
+        : !cached || !row.qboSyncedAt ? "missing"
+        : !cached.active || !supportedItem(cached.type) ? "inactive" : "active",
+    };
+  });
+}
+export async function setUmbrellaActive(companyId: string, key: PostingKey, isActive: boolean) {
+  return serialized(companyId, async tx => {
+    await tx.update(qboUmbrellaItems).set({ isActive, updatedAt: new Date() })
+      .where(and(eq(qboUmbrellaItems.companyId, companyId), eq(qboUmbrellaItems.key, key)));
+  });
+}
+export async function listRevenueGrid(companyId: string) {
+  await provisionUmbrellas(companyId);
+  const rows = await db.select({ key: qboUmbrellaItems.key, label: qboUmbrellaItems.label, isActive: qboUmbrellaItems.isActive })
+    .from(qboUmbrellaItems).where(eq(qboUmbrellaItems.companyId, companyId));
+  const byKey = new Map(rows.map(r => [r.key, r]));
+  return POSTING_KEYS.map(key => {
+    const meta = POSTING_KEY_META[key];
+    const row = byKey.get(key);
+    return {
+      key,
+      trade: meta.trade,
+      type: meta.type,
+      label: row?.label ?? meta.label,
+      isActive: row?.isActive ?? meta.defaultActive,
+    };
+  });
 }
 export async function cachedItems(companyId: string, search = "", type?: string) {
   const rows = await db.select().from(qboItemCache).where(eq(qboItemCache.companyId, companyId)).orderBy(qboItemCache.name);
@@ -144,7 +181,8 @@ export async function incomeAccounts(companyId: string) {
   }
 }
 export function defaultItemType(key: string) {
-  return ["landscape_labor", "irrigation_labor", "fees_surcharges", ...CONTRACT_ITEM_DEFAULTS.map(r => r.key)].includes(key) ? "Service" as const : "NonInventory" as const;
+  return (POSTING_KEYS as readonly string[]).includes(key) && postingType(key as PostingKey) === "materials"
+    ? "NonInventory" as const : "Service" as const;
 }
 export async function createItem(companyId: string, input: { key: string; name: string; type?: "Service" | "NonInventory"; incomeAccountId: string }) {
   let remoteCreated = false;

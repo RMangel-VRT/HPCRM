@@ -1,17 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { QUICK_ITEM_KINDS, QUICK_ITEM_UNITS, UMBRELLA_KEYS, createQuickItemSchema, patchQuickItemSchema } from "./estimateSetup";
+import { QUICK_ITEM_KINDS, QUICK_ITEM_UNITS, UMBRELLA_KEYS, QBO_ITEM_KEYS, createQuickItemSchema, patchQuickItemSchema } from "./estimateSetup";
+import { ESTIMATE_POSTING_KEYS, POSTING_KEYS } from "../../../../lib/db/src/revenueGrid";
 import { LINE_TINT } from "../lib/estimateBuilder";
 
 describe("services catalog shared contracts", () => {
-  it("keeps kinds, units and the six umbrellas in sync with database contracts", () => {
+  it("keeps kinds, units and posting grid keys in sync with database contracts", () => {
     const source = readFileSync(new URL("../../../../lib/db/src/schema/estimateSetup.ts", import.meta.url), "utf8");
-    for (const [name, list] of Object.entries({ QUICK_ITEM_KINDS, UMBRELLA_KEYS })) {
-      const match = source.match(new RegExp(`export const ${name} = (\\[[^\\n]+?\\]) as const`));
-      expect(match, name).not.toBeNull();
-      expect(JSON.parse(match![1])).toEqual(list);
-    }
-    expect(UMBRELLA_KEYS).toHaveLength(6);
+    const kindMatch = source.match(/export const QUICK_ITEM_KINDS = (\[[^\n]+?\]) as const/);
+    expect(kindMatch, "QUICK_ITEM_KINDS").not.toBeNull();
+    expect(JSON.parse(kindMatch![1])).toEqual(QUICK_ITEM_KINDS);
+    expect(source).toContain("export const UMBRELLA_KEYS = ESTIMATE_POSTING_KEYS");
+    expect(source).toContain("export const QBO_ITEM_KEYS = POSTING_KEYS");
+    expect(UMBRELLA_KEYS).toEqual(ESTIMATE_POSTING_KEYS);
+    expect(UMBRELLA_KEYS).toHaveLength(13);
+    expect(QBO_ITEM_KEYS).toEqual(POSTING_KEYS);
+    expect(QBO_ITEM_KEYS).toHaveLength(19);
     expect(source).toContain("export const QUICK_ITEM_UNITS = ESTIMATE_UNITS");
     expect(QUICK_ITEM_UNITS).toHaveLength(14);
   });

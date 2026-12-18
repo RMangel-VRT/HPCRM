@@ -18,5 +18,6 @@ export * from "./required-extensions";
 export * from "./password";
 export * from "./legacy-chem-email-keys";
 export * from "./flag-tags";
+export * from "./revenueGrid";
 export * from "./snowBillingPricing";
 export * from "./snowBillingContracts";

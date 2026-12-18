@@ -1,6 +1,7 @@
 /** Driver-free Estimate Builder request contracts, shared by CRM and API. */
 import { z } from "zod/v4";
 import { ESTIMATE_UNITS } from "./estimateUnits";
+import { ESTIMATE_POSTING_KEYS } from "./revenueGrid";
 import { companyDocumentEmailInput } from "./companyDocumentContracts";
 
 /** Copy provenance, keyed by IDs from the immediate source version. */
@@ -101,7 +102,7 @@ export const estimateReasonSchema = z.object({ reason: z.string().trim().min(1).
 export const emptyEstimateActionSchema = z.object({}).strict();
 export const reviseEstimateSchema = z.object({ firstEdit: z.literal(true).optional() }).strict();
 export const ESTIMATE_LIST_STATUSES = ["open", "sent", "accepted", "declined", "void"] as const;
-export const ESTIMATE_UMBRELLAS = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges"] as const;
+export const ESTIMATE_UMBRELLAS = ESTIMATE_POSTING_KEYS;
 export type EstimateUmbrella = typeof ESTIMATE_UMBRELLAS[number];
 export const estimateIdSchema = z.string().trim().min(1).max(200);
 const name = z.string().trim().min(1).max(500);

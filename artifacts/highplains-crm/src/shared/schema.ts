@@ -4742,12 +4742,9 @@ export const TICKET_WORK_LINE_TYPES = [
 ] as const;
 export type TicketWorkLineType = (typeof TICKET_WORK_LINE_TYPES)[number];
 
-export const TICKET_WORK_LINE_CATEGORIES = [
-  "plants",
-  "landscape_materials",
-  "irrigation_materials",
-  "fees_surcharges",
-] as const;
+import { TICKET_WORK_POSTING_KEYS } from "../../../../lib/db/src/revenueGrid";
+
+export const TICKET_WORK_LINE_CATEGORIES = TICKET_WORK_POSTING_KEYS;
 export type TicketWorkLineCategory = (typeof TICKET_WORK_LINE_CATEGORIES)[number];
 
 export const TICKET_WORK_LINE_PRICE_SOURCES = ["catalog", "custom"] as const;

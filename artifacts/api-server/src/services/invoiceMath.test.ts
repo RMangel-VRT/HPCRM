@@ -16,7 +16,7 @@ describe("driver-free invoice contracts and exact math", () => {
   it.each(INVOICE_PREFIXES.flatMap(prefix => INVOICE_CATEGORIES.map(category => [prefix, category] as const)))("checks %s/%s eligibility", (prefix, category) => {
     const allowed = category === "fees_surcharges" || (prefix === "SN" ? category.startsWith("snow_")
       : prefix === "MA" ? ["grounds_contract", "chemical_contract"].includes(category)
-        : !["grounds_contract", "chemical_contract", "snow_contract", "snow_services"].includes(category));
+        : !["grounds_contract", "chemical_contract", "snow_contract", "snow_services", "snow_materials", "snow_equipment"].includes(category));
     expect(categoryAllowedOnPrefix(prefix, category)).toBe(allowed);
   });
   it.each(["0", "-1", "1.001", "1e2", " 1", "10000000000", "NaN", ""])("rejects unsupported quantity %s without rounding", quantity => {

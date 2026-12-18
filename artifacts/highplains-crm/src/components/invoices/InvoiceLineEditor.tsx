@@ -12,6 +12,8 @@ import { QUICK_ITEMS_API, SERVICE_CATEGORIES_API } from "@/lib/estimateSettings"
 import type { EstimateLineDto, EstimateLineType, EstimatePriceSource, EstimateSectionDto, EstimateUmbrella } from "@/lib/estimateBuilder";
 import { INVOICE_PICKER_BASE, PickerApiContext, invoicePickerApi, type PickerLinePreview } from "@/lib/pickerSources";
 import { useAuth } from "@/hooks/use-auth";
+import { useRevenueGrid } from "@/hooks/use-revenue-grid";
+import { isLaborPostingKey, UMBRELLA_KEYS } from "@shared/estimateSetup";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 import type { InvoiceDetailDto } from "@/lib/invoices";
 import { INVOICE_CATEGORIES_BY_PREFIX, type InvoiceCategory, type InvoiceLineDto } from "@shared/schema";
@@ -26,7 +28,7 @@ const PRICE_SOURCES: readonly EstimatePriceSource[] = ["catalog", "contract", "r
 /** Legacy (NULL lineType) lines get an icon from their category and stay free lines. */
 export function invoiceDisplayType(l: Pick<InvoiceLineDto, "lineType" | "category">): EstimateLineType {
   if (l.lineType) return l.lineType;
-  if (l.category === "landscape_labor" || l.category === "irrigation_labor") return "labor";
+  if (isLaborPostingKey(l.category)) return "labor";
   if (l.category === "plants") return "plant";
   if (l.category === "fees_surcharges") return "fee";
   return "custom";
@@ -78,11 +80,13 @@ export function InvoiceLineEditor({ invoice, editable, companyId, base, run }: {
   const canSave = ["admin", "office"].includes(accessRole(String(user?.activeRole ?? "")));
   const pickerApi = useMemo(() => invoicePickerApi(invoice.id, canSave, invoice.invoicePrefix), [invoice.id, canSave, invoice.invoicePrefix]);
   const [addFor, setAddFor] = useState<{ type: EstimateLineType; groupId: string; initial: AddLineInitial } | null>(null);
+  const { activeSet } = useRevenueGrid(companyId);
   const allowed = INVOICE_CATEGORIES_BY_PREFIX[invoice.invoicePrefix];
   const umbrellas = useMemo(() => allowed.filter((c): c is InvoiceCategory & EstimateUmbrella =>
-    ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges"].includes(c)), [allowed]);
-  /** MA/SN contract categories: one-off Custom lines only (no catalog holds them). */
-  const extraCategories = useMemo(() => allowed.filter((c) => !(umbrellas as readonly string[]).includes(c)), [allowed, umbrellas]);
+    (UMBRELLA_KEYS as readonly string[]).includes(c) && activeSet.has(c)), [allowed, activeSet]);
+  /** MA/SN contract & snow categories: one-off Custom lines only (no catalog holds them). */
+  const extraCategories = useMemo(() => allowed.filter((c) =>
+    !(UMBRELLA_KEYS as readonly string[]).includes(c) && activeSet.has(c)), [allowed, activeSet]);
   const sectioned = isSectioned(invoice.lines);
   const byId = useMemo(() => new Map(invoice.lines.map((l) => [l.id, l])), [invoice.lines]);
   const groups = useMemo(() => groupLines(invoice.lines), [invoice.lines]);

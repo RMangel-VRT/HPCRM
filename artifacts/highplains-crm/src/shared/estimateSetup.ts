@@ -1,22 +1,44 @@
 /** Frontend-safe mirror of lib/db/src/schema/estimateSetup.ts (no pg imports). Keep in sync. */
 import { z } from "zod";
 import { ESTIMATE_UNITS } from "../../../../lib/db/src/estimateUnits";
+import {
+  ESTIMATE_POSTING_KEYS,
+  POSTING_KEYS,
+  POSTING_KEY_META,
+  type PostingKey,
+} from "../../../../lib/db/src/revenueGrid";
 export { ESTIMATE_UNITS, normalizeEstimateUnit, formatEstimateUnit } from "../../../../lib/db/src/estimateUnits";
+export {
+  REVENUE_TRADES,
+  REVENUE_TYPES,
+  POSTING_KEYS,
+  POSTING_KEY_META,
+  POSTING_GRID_ITEMS,
+  ESTIMATE_POSTING_KEYS,
+  INVOICE_ONLY_POSTING_KEYS,
+  LABOR_POSTING_KEYS,
+  TICKET_WORK_POSTING_KEYS,
+  postingTrade,
+  postingType,
+  isLaborPostingKey,
+  type RevenueTrade,
+  type RevenueType,
+  type PostingKey,
+  type PostingKeyMeta,
+} from "../../../../lib/db/src/revenueGrid";
 
-export const UMBRELLA_KEYS = ["plants", "landscape_materials", "irrigation_materials", "landscape_labor", "irrigation_labor", "fees_surcharges"] as const;
+export const UMBRELLA_KEYS = ESTIMATE_POSTING_KEYS;
 export type UmbrellaKey = (typeof UMBRELLA_KEYS)[number];
-/** QuickBooks items for contract billing; never offered in estimate pickers (those stay on the six UMBRELLA_KEYS). */
+/** QuickBooks items for contract billing; never offered in estimate pickers. */
 export const CONTRACT_ITEM_KEYS = ["grounds_contract", "chemical_contract", "snow_contract", "snow_services"] as const;
 export type ContractItemKey = (typeof CONTRACT_ITEM_KEYS)[number];
-export type QboItemKey = UmbrellaKey | ContractItemKey;
-export const UMBRELLA_DEFAULTS = [
-  { key: "plants", label: "Plants", description: "Trees, shrubs, perennials and other plant material." },
-  { key: "landscape_materials", label: "Landscape Materials", description: "Mulch, soil, rock, pavers and other landscape materials." },
-  { key: "irrigation_materials", label: "Irrigation Materials", description: "Irrigation parts, pipe, fittings and controllers." },
-  { key: "landscape_labor", label: "Landscape Labor", description: "Landscape labor and equipment charges." },
-  { key: "irrigation_labor", label: "Irrigation Labor", description: "Irrigation installation, service and repair labor." },
-  { key: "fees_surcharges", label: "Fees & Surcharges", description: "Disposal, delivery, permits and other fees or surcharges." },
-] as const;
+export const QBO_ITEM_KEYS = POSTING_KEYS;
+export type QboItemKey = PostingKey;
+export const UMBRELLA_DEFAULTS = UMBRELLA_KEYS.map((key) => ({
+  key,
+  label: POSTING_KEY_META[key].label,
+  description: POSTING_KEY_META[key].description,
+}));
 export const QUICK_ITEM_UNITS = ESTIMATE_UNITS;
 export type QuickItemUnit = (typeof QUICK_ITEM_UNITS)[number];
 export const QUICK_ITEM_KINDS = ["equipment", "fee", "service"] as const;
@@ -62,5 +84,6 @@ export interface EstimateQuickItem {
 export interface QboUmbrellaItem {
   id: string; key: QboItemKey; label: string; description: string | null; qboItemId: string | null; qboItemName: string | null;
   qboItemType: QboItemType | string | null; qboSyncedAt: string | null; sortOrder: number;
+  isActive: boolean; incomeAccountName?: string | null;
 }
 export interface QboItemCacheRow { qboId: string; name: string; type: string; incomeAccountName: string | null; active: boolean; fetchedAt: string }

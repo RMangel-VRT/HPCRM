@@ -1,10 +1,14 @@
 import { apiRequest } from "@/lib/queryClient";
 import { companyHeaders, formatCents } from "@/lib/hardscapeCatalog";
-import type { EstimateQuickItem, EstimateServiceCategory, QboItemCacheRow, QboItemType, QboUmbrellaItem, UmbrellaKey, QuickItemKind as QuickKind } from "@shared/estimateSetup";
+import {
+  postingType,
+  type EstimateQuickItem, type EstimateServiceCategory, type QboItemCacheRow, type QboItemKey, type QboItemType, type QboUmbrellaItem, type UmbrellaKey, type QuickItemKind as QuickKind,
+} from "@shared/estimateSetup";
 
 /** Frontend-safe mirrors of the Slice 2.3 API shapes. */
 export const QUICK_ITEMS_API = "/api/quick-items";
 export const QBO_UMBRELLAS_API = "/api/qbo/umbrellas";
+export const REVENUE_GRID_API = "/api/revenue-grid";
 export const QBO_ITEM_CACHE_API = "/api/qbo/items/cache";
 export const QBO_ITEM_PULL_API = "/api/qbo/items/pull";
 export const QBO_INCOME_ACCOUNTS_API = "/api/qbo/items/income-accounts";
@@ -47,8 +51,8 @@ export interface RatePreviewResponse { items: RatePreviewRow[] }
 export function defaultUmbrellaForKind(kind: QuickKind): UmbrellaKey {
   return kind === "fee" ? "fees_surcharges" : "landscape_labor";
 }
-export function defaultQboType(key: UmbrellaKey): QboItemType {
-  return key === "landscape_labor" || key === "irrigation_labor" || key === "fees_surcharges" ? "Service" : "NonInventory";
+export function defaultQboType(key: QboItemKey): QboItemType {
+  return postingType(key) === "materials" ? "NonInventory" : "Service";
 }
 
 /** Money cell: exact cents first, else server text, else null (render as em dash). */

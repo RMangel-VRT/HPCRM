@@ -117,7 +117,7 @@ export const invoiceLines = pgTable("invoice_lines", {
   uniqueIndex("invoice_lines_live_source_v2_idx").on(t.companyId, t.sourceType, t.sourceId).where(sql`${t.live} AND ${t.sourceId} IS NOT NULL AND ${t.sourceType} <> 'estimate_line'`),
   uniqueIndex("invoice_lines_estimate_line_once_per_invoice_idx").on(t.invoiceId, t.sourceId).where(sql`${t.live} AND ${t.sourceType} = 'estimate_line'`),
   index("invoice_lines_invoice_order_idx").on(t.invoiceId, t.displayOrder),
-  check("invoice_lines_category_check", sql`${t.category} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services')`),
+  check("invoice_lines_category_check", sql`${t.category} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','snow_materials','snow_equipment','landscape_equipment','irrigation_equipment')`),
   check("invoice_lines_quantity_check", sql`${t.quantity} IS NULL OR ${t.quantity} > 0`),
   check("invoice_lines_rate_cents_check", sql`${t.rateCents} IS NULL OR ${t.rateCents} >= 0`),
   check("invoice_lines_progress_fraction_check", sql`${t.progressFraction} IS NULL OR (${t.progressFraction} > 0 AND ${t.progressFraction} <= 1)`),

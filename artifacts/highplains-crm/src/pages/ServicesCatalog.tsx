@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { FolderCog, Pencil, Plus, Power, RotateCcw, Sprout } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, centsToInput, fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
@@ -58,6 +59,8 @@ function ServiceDialog(props: { item: QuickItem | null; categories: ServiceCateg
   const active = categories.filter((c) => c.isActive);
   const [form, setForm] = useState<ServiceForm>(() => toServiceForm(item, active.find((c) => c.id === initialCategoryId) ?? active[0]));
   const [errors, setErrors] = useState<ServiceErrors>({});
+  const { activeSet } = useRevenueGrid(companyId);
+  const umbrellaOptions = useMemo(() => activePostingOptions(UMBRELLA_KEYS, activeSet, form.umbrellaKey), [activeSet, form.umbrellaKey]);
   // Editing an item whose category is inactive keeps that association selectable (unrelated edits preserve it).
   const options = categories.filter((c) => c.isActive || c.id === item?.serviceCategoryId);
 
@@ -160,7 +163,7 @@ function ServiceDialog(props: { item: QuickItem | null; categories: ServiceCateg
             <Label htmlFor="svc-umbrella">{t("servicesCatalog.field.umbrella")}</Label>
             <Select value={form.umbrellaKey} onValueChange={(v) => setForm((f) => ({ ...f, umbrellaKey: v as UmbrellaKey, umbrellaTouched: true }))}>
               <SelectTrigger id="svc-umbrella" data-testid="select-umbrella"><SelectValue /></SelectTrigger>
-              <SelectContent>{UMBRELLA_KEYS.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
+              <SelectContent>{umbrellaOptions.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{t("servicesCatalog.field.umbrellaHint")}</p>
           </div>
@@ -192,6 +195,8 @@ function CategoryDialog(props: { category: ServiceCategory | null; companyId: st
   const [unit, setUnit] = useState<QuickUnit>(category ? normalizeEstimateUnit(category.defaultUnit) ?? category.defaultUnit : UNIT_FALLBACK);
   const [isActive, setIsActive] = useState(category?.isActive ?? true);
   const [errors, setErrors] = useState<{ name?: string; form?: string }>({});
+  const { activeSet } = useRevenueGrid(companyId);
+  const umbrellaOptions = useMemo(() => activePostingOptions(UMBRELLA_KEYS, activeSet, umbrella), [activeSet, umbrella]);
   const save = useMutation({
     mutationFn: (body: Partial<ServiceCategoryEditable>) =>
       category ? sendJson<ServiceCategory>("PATCH", `${SERVICE_CATEGORIES_API}/${category.id}`, companyId, body)
@@ -236,7 +241,7 @@ function CategoryDialog(props: { category: ServiceCategory | null; companyId: st
             <Label htmlFor="cat-umbrella">{t("servicesCatalog.category.umbrella")}</Label>
             <Select value={umbrella} onValueChange={(v) => setUmbrella(v as UmbrellaKey)}>
               <SelectTrigger id="cat-umbrella" data-testid="select-category-umbrella"><SelectValue /></SelectTrigger>
-              <SelectContent>{UMBRELLA_KEYS.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
+              <SelectContent>{umbrellaOptions.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{t("servicesCatalog.category.umbrellaHint")}</p>
           </div>

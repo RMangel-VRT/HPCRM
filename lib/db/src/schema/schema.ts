@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { TICKET_WORK_POSTING_KEYS } from "../revenueGrid";
 export { snowNeedInput, snowNeedsInput, snowSitePatch } from "../snowPlanContracts";
 
 export const snowSiteSettings = pgTable("snow_site_settings", {
@@ -4965,12 +4966,7 @@ export const TICKET_WORK_LINE_TYPES = [
 ] as const;
 export type TicketWorkLineType = (typeof TICKET_WORK_LINE_TYPES)[number];
 
-export const TICKET_WORK_LINE_CATEGORIES = [
-  "plants",
-  "landscape_materials",
-  "irrigation_materials",
-  "fees_surcharges",
-] as const;
+export const TICKET_WORK_LINE_CATEGORIES = TICKET_WORK_POSTING_KEYS;
 export type TicketWorkLineCategory = (typeof TICKET_WORK_LINE_CATEGORIES)[number];
 
 export const TICKET_WORK_LINE_PRICE_SOURCES = ["catalog", "custom"] as const;
@@ -5002,7 +4998,7 @@ export const ticketWorkLines = pgTable("ticket_work_lines", {
   check("ticket_work_lines_line_type_check", sql`${table.lineType} IN ('plant', 'hardscape', 'irrigation', 'equipment', 'service', 'fee', 'custom')`),
   check("ticket_work_lines_quantity_check", sql`${table.quantity} > 0`),
   check("ticket_work_lines_unit_price_cents_check", sql`${table.unitPriceCents} >= 0`),
-  check("ticket_work_lines_category_check", sql`${table.category} IN ('plants', 'landscape_materials', 'irrigation_materials', 'fees_surcharges')`),
+  check("ticket_work_lines_category_check", sql`${table.category} IN ('plants','landscape_materials','irrigation_materials','fees_surcharges','maintenance_materials','chemical_materials','maintenance_equipment','landscape_equipment','irrigation_equipment')`),
   check("ticket_work_lines_price_source_check", sql`${table.priceSource} IN ('catalog', 'custom')`),
 ]);
 

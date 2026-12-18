@@ -11,6 +11,7 @@ import {
 } from "@shared/schema";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 import { useAuth } from "@/hooks/use-auth";
+import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
@@ -161,6 +162,11 @@ export function RecordWorkDialog({
   const { user } = useAuth();
   const qc = useQueryClient();
 
+  const { activeSet } = useRevenueGrid(companyId);
+  const activeTicketWorkCategories = useMemo(
+    () => activePostingOptions(TICKET_WORK_LINE_CATEGORIES, activeSet),
+    [activeSet],
+  );
   const canSaveToCatalog = ["admin", "office"].includes(accessRole(String(user?.activeRole ?? "")));
   const pickerApi = useMemo(() => ticketPickerApi(canSaveToCatalog), [canSaveToCatalog]);
 
@@ -583,7 +589,7 @@ export function RecordWorkDialog({
                 sectionId={`ticket-work-${ticketId}`}
                 customerId={customerId ?? ""}
                 companyId={companyId}
-                allowedUmbrellas={TICKET_WORK_LINE_CATEGORIES}
+                allowedUmbrellas={activeTicketWorkCategories}
                 excludeTypes={["labor"]}
                 onOpen={handleSearchOpen}
               />
@@ -864,7 +870,7 @@ export function RecordWorkDialog({
         customerId={customerId ?? ""}
         companyId={companyId}
         initial={catalogPicker?.initial}
-        allowedUmbrellas={TICKET_WORK_LINE_CATEGORIES}
+        allowedUmbrellas={activeTicketWorkCategories}
         onClose={() => setCatalogPicker(null)}
         onSubmit={handleAddLineFromDialog}
       />

@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ArrowLeft, Search } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { parseDollarsToCents } from "@/lib/hardscapeCatalog";
 import {
   DEFAULT_UMBRELLA, FREE_UNITS, UMBRELLAS, validQuantity,
@@ -144,7 +145,7 @@ function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, 
 
   const title = t(`estimateBuilder.picker.title.${type}`);
   if (freeMode) {
-    return <FreeForm type={type} title={title} allowedUmbrellas={allowedUmbrellas} pending={pending} quantity={quantity} setQuantity={setQuantity} qtyError={qtyError}
+    return <FreeForm type={type} title={title} companyId={companyId} allowedUmbrellas={allowedUmbrellas} pending={pending} quantity={quantity} setQuantity={setQuantity} qtyError={qtyError}
       onBack={() => setFreeMode(false)} onCancel={onClose}
       onSubmit={(fields) => void submit(fields)} />;
   }
@@ -243,17 +244,22 @@ function PickerBody({ type, sectionId, customerId, companyId, initial, onClose, 
   );
 }
 
-function FreeForm({ type, title, pending, quantity, setQuantity, qtyError, onBack, onCancel, onSubmit, allowedUmbrellas }: {
+function FreeForm({ type, title, companyId, pending, quantity, setQuantity, qtyError, onBack, onCancel, onSubmit, allowedUmbrellas }: {
+  companyId: string;
   allowedUmbrellas?: readonly EstimateUmbrella[];
   type: EstimateLineType; title: string; pending: boolean; quantity: string; setQuantity: (v: string) => void; qtyError: string | null;
   onBack?: () => void; onCancel: () => void; onSubmit: (fields: Record<string, unknown>) => void;
 }) {
   const { t } = useTranslation();
+  const { activeSet } = useRevenueGrid(companyId);
   const [name, setName] = useState("");
   const [detail, setDetail] = useState("");
   const [unit, setUnit] = useState<string>(type === "fee" || type === "custom" ? "EA" : type === "service" ? "1,000 SF" : "HR");
   const [rate, setRate] = useState("");
-  const umbrellas = allowedUmbrellas ? UMBRELLAS.filter((u) => allowedUmbrellas.includes(u)) : UMBRELLAS;
+  const umbrellas = useMemo(() => {
+    const base = allowedUmbrellas ? UMBRELLAS.filter((u) => allowedUmbrellas.includes(u)) : UMBRELLAS;
+    return activePostingOptions(base, activeSet);
+  }, [allowedUmbrellas, activeSet]);
   const preferred = DEFAULT_UMBRELLA[type as "service" | "equipment" | "fee" | "custom"] ?? "landscape_materials";
   const [umbrella, setUmbrella] = useState<EstimateUmbrella>(umbrellas.includes(preferred) ? preferred : umbrellas[0] ?? preferred);
   const [errs, setErrs] = useState<{ name?: string; rate?: string }>({});

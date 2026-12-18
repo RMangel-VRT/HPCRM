@@ -18,7 +18,7 @@ export const QBO_CUSTOMERS_PATH = "/dashboard/settings/qbo-customers";
 export const MONTHLY_RUN_API = `${INVOICES_API}/runs/monthly`;
 export const INVOICING_MONTHLY_RUN_PATH = `${INVOICING_BASE}/runs/monthly`;
 /** Contract billing item keys for the QuickBooks setup card; estimates keep their six UMBRELLA_KEYS. */
-import { CONTRACT_ITEM_KEYS, type ContractItemKey } from "@shared/estimateSetup";
+import { CONTRACT_ITEM_KEYS, LABOR_POSTING_KEYS, type ContractItemKey } from "@shared/estimateSetup";
 export { CONTRACT_ITEM_KEYS, type ContractItemKey };
 export const isContractItemKey = (k: string): k is ContractItemKey => (CONTRACT_ITEM_KEYS as readonly string[]).includes(k);
 /** First day of next month in Colorado time, as YYYY-MM-01. */
@@ -35,7 +35,7 @@ export const monthlyRunKeys = {
 export const invoiceEditorPath = (id: string) => `${INVOICING_BASE}/invoices/${encodeURIComponent(id)}`;
 export const isInvoicingPage = (location: string) => location === INVOICING_BASE || location.startsWith(`${INVOICING_BASE}/`);
 
-export const LABOR_CATEGORIES: readonly InvoiceCategory[] = ["landscape_labor", "irrigation_labor"];
+export const LABOR_CATEGORIES: readonly InvoiceCategory[] = LABOR_POSTING_KEYS;
 
 /** Labor-rate menu shape returned by GET /:id/labor-rates (previewEstimateRates). */
 export interface InvoiceLaborRates {

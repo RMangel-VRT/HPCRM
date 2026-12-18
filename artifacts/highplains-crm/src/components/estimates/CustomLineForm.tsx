@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, BookPlus } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
+import { useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
 import { SERVICE_CATEGORIES_API, type ServiceCategory } from "@/lib/estimateSettings";
 import { validQuantity, type EstimateLineType, type EstimateUmbrella } from "@/lib/estimateBuilder";
@@ -71,23 +72,28 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
     staleTime: 30_000,
     queryFn: ({ signal }) => fetchJson<ServiceCategory[]>(api.serviceCategoriesUrl, companyId, signal),
   });
-  const offered = (umbrella: EstimateUmbrella) => !allowedUmbrellas || allowedUmbrellas.includes(umbrella);
-  const activeCats = useMemo(() => (cats.data ?? []).filter((c) => c.isActive && (!allowedUmbrellas || allowedUmbrellas.includes(c.defaultUmbrellaKey)))
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)), [cats.data, allowedUmbrellas]);
+  const { activeSet } = useRevenueGrid(companyId);
+  const visibleExtraCategories = useMemo(
+    () => extraCategories?.filter((k) => activeSet.has(k)),
+    [extraCategories, activeSet],
+  );
+  const offered = (umbrella: EstimateUmbrella) => activeSet.has(umbrella) && (!allowedUmbrellas || allowedUmbrellas.includes(umbrella));
+  const activeCats = useMemo(() => (cats.data ?? []).filter((c) => c.isActive && activeSet.has(c.defaultUmbrellaKey) && (!allowedUmbrellas || allowedUmbrellas.includes(c.defaultUmbrellaKey)))
+    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)), [cats.data, allowedUmbrellas, activeSet]);
 
   // Hidden or inactive categories resolve to no target: never reused, never submitted.
   const target: Target | null = useMemo(() => {
     if (!categoryId) return null;
     if (categoryId.startsWith(INV)) {
       const key = categoryId.slice(INV.length);
-      return extraCategories?.includes(key) ? { umbrella: key, save: { reason: "invoiceOnly" } } : null;
+      return visibleExtraCategories?.includes(key) ? { umbrella: key, save: { reason: "invoiceOnly" } } : null;
     }
     if (categoryId.startsWith(SVC)) {
       const c = activeCats.find((x) => x.id === categoryId.slice(SVC.length));
       return c ? { umbrella: c.defaultUmbrellaKey, save: { catalog: "service", serviceCategoryId: c.id } } : null;
     }
     return FIXED_TARGETS[categoryId as keyof typeof FIXED_TARGETS] ?? null;
-  }, [categoryId, activeCats, extraCategories]);
+  }, [categoryId, activeCats, visibleExtraCategories]);
 
   const saveTarget = target && "catalog" in target.save ? target.save : null;
   const catalogName = (c: SaveCatalog) => t(`estimateBuilder.customLine.catalogName.${c}`);
@@ -194,7 +200,7 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
             {FIXED_BEFORE.filter((k) => offered(FIXED_TARGETS[k].umbrella)).map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
             {activeCats.map((c) => chipBtn(`${SVC}${c.id}`, c.name))}
             {FIXED_AFTER.filter((k) => offered(FIXED_TARGETS[k].umbrella)).map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
-            {extraCategories?.map((k) => chipBtn(`${INV}${k}`, t(`invoiceCenter.category.${k}`)))}
+            {visibleExtraCategories?.map((k) => chipBtn(`${INV}${k}`, t(`invoiceCenter.category.${k}`)))}
           </div>
           {cats.isError && (
             <p className="text-xs text-muted-foreground" data-testid="error-custom-service-categories">

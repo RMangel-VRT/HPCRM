@@ -1,4 +1,5 @@
 import type { InvoiceCategory, InvoicePushReadiness, InvoiceReadinessProblem, InvoiceReadinessWarning } from "@workspace/db/invoice-contracts";
+import { LABOR_POSTING_KEYS } from "@workspace/db/revenue-grid";
 import { calculateExtendedCents } from "./estimateMath";
 import { applyDiscount, allocate, type VersionDiscounts, type DiscountSetting } from "@workspace/db/estimate-math";
 
@@ -6,7 +7,7 @@ type MoneyLine = { id?: string; displayOrder?: number; category: InvoiceCategory
 export function computeInvoiceTotals(lines: readonly MoneyLine[], discounts: VersionDiscounts = {}, surcharge?: DiscountSetting | null) {
   const subtotalCents = computeInvoiceSubtotal(lines);
   const revenues = lines.map(l => BigInt(l.amountCents ?? 0));
-  const isLabor = (l: MoneyLine) => l.category === "landscape_labor" || l.category === "irrigation_labor";
+  const isLabor = (l: MoneyLine) => (LABOR_POSTING_KEYS as readonly string[]).includes(l.category);
   const laborWeights = lines.map((l, i) => isLabor(l) ? revenues[i] : 0n);
   const laborBase = laborWeights.reduce((s, v) => s + v, 0n);
   const labor = applyDiscount(laborBase, discounts.labor);

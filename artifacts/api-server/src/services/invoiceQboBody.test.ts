@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { InvoiceDetailDto } from "@workspace/db/invoice-contracts";
+import { POSTING_KEYS } from "@workspace/db/revenue-grid";
 import { buildInvoiceQboBody, centsDollars, dollarsCents } from "./invoiceQboBody";
 import { invoiceQboMirrors, qboRequestId } from "./invoiceQbo";
+import { categoryLabel } from "./documents/categories";
 
 describe("QuickBooks encoded request IDs", () => {
   it("uses the first 40 lowercase SHA-256 hex characters even for short keys", () => {
@@ -81,5 +83,41 @@ describe("exact shared invoice QuickBooks body", () => {
       .toEqual({ qboInvoiceId: "42", qboSyncToken: "0", qboDocNumber: "PR-1001", totalCents: 11251, balanceCents: 11251,
         taxCents: 1250, dueDate: "2026-12-25", termsLabel: "Net 30" });
     expect(() => invoiceQboMirrors({ Id: "42", SyncToken: "0", DocNumber: "foreign" }, "PR-1001")).toThrow();
+  });
+  it("splits labor discount across maintenance_labor and landscape_labor on one invoice using LABOR_POSTING_KEYS", () => {
+    const d = detail({
+      laborDiscountCents: 1501,
+      totalDiscountCents: 0,
+      lines: [
+        { id: "m1", displayOrder: 0, category: "maintenance_labor", description: "Maintenance crew", quantity: "2.00", rateCents: 5000, amountCents: 10000 },
+        { id: "l1", displayOrder: 1, category: "landscape_labor", description: "Landscape crew", quantity: "1.00", rateCents: 10000, amountCents: 10000 },
+        { id: "p1", displayOrder: 2, category: "plants", description: "Shrubs", quantity: "1", rateCents: 5000, amountCents: 5000 },
+      ],
+    });
+    const body = buildInvoiceQboBody(d, "customer-proof", {
+      ...items,
+      maintenance_labor: "maint-labor-item",
+    }, "2026-11-25");
+    const discountLines = body.Line.filter((l: any) => l.Amount < 0);
+    expect(discountLines).toEqual([
+      {
+        DetailType: "SalesItemLineDetail",
+        Description: "Winter labor discount (10%)",
+        Amount: -7.51,
+        SalesItemLineDetail: { ItemRef: { value: "maint-labor-item" }, Qty: 1, UnitPrice: -7.51 },
+      },
+      {
+        DetailType: "SalesItemLineDetail",
+        Description: "Winter labor discount (10%)",
+        Amount: -7.5,
+        SalesItemLineDetail: { ItemRef: { value: "labor-item" }, Qty: 1, UnitPrice: -7.5 },
+      },
+    ]);
+  });
+  it("provides a customer-facing PDF label for every posting key without throwing", () => {
+    for (const key of POSTING_KEYS) {
+      expect(categoryLabel(key)).toBeTruthy();
+    }
+    expect(() => categoryLabel("not_a_real_key")).toThrow("INVALID_DOCUMENT_CATEGORY");
   });
 });

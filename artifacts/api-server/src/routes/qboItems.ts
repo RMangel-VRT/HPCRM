@@ -5,13 +5,14 @@ import type { UserWithContext } from "../auth";
 import { estimateAccess } from "../lib/estimateAccess";
 import { storage } from "../storage";
 import { isQboWriteEnabled } from "../services/qboClient";
-import { cachedItems, createItem, incomeAccounts, linkItem, listUmbrellas, pullItems, QboItemError, unlinkItem } from "../services/qboItems";
+import { cachedItems, createItem, incomeAccounts, linkItem, listUmbrellas, pullItems, QboItemError, setUmbrellaActive, unlinkItem } from "../services/qboItems";
 import { logger } from "../lib/logger";
 import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
 
 const router = Router();
 const keySchema = z.object({ key: z.enum(QBO_ITEM_KEYS) }).strict();
 const linkSchema = keySchema.extend({ qboItemId: z.string().trim().min(1).max(200) });
+const activeSchema = keySchema.extend({ isActive: z.boolean() }).strict();
 const createSchema = keySchema.extend({
   name: z.string().trim().min(1).max(100), incomeAccountId: z.string().trim().min(1).max(200),
   type: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(["Service", "NonInventory"]).optional()),
@@ -62,6 +63,12 @@ router.post("/umbrellas/unlink", estimateAccess, contractFeature, handle(async (
   const parsed = keySchema.safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message: "Valid key is required" }); return; }
   await unlinkItem((req.user as UserWithContext).activeCompanyId, parsed.data.key);
+  res.json({ ok: true });
+}));
+router.post("/umbrellas/active", estimateAccess, contractFeature, handle(async (req, res) => {
+  const parsed = activeSchema.safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message: "Valid key and isActive boolean are required" }); return; }
+  await setUmbrellaActive((req.user as UserWithContext).activeCompanyId, parsed.data.key, parsed.data.isActive);
   res.json({ ok: true });
 }));
 router.post("/umbrellas/create-in-qbo", estimateAccess, contractFeature, connected, handle(async (req, res) => {

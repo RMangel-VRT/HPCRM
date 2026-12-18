@@ -1,4 +1,5 @@
 import type { InvoiceDetailDto, InvoiceCategory } from "@workspace/db/invoice-contracts";
+import { LABOR_POSTING_KEYS } from "@workspace/db/revenue-grid";
 import { allocate, basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { InvoiceError } from "./invoiceErrors";
 import { customerSafeDetail } from "./documents/customerSafeDetail";
@@ -50,7 +51,7 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
     return sales(l.category, qboLineDescription(l.description, l.detail, l.lineType), Number(l.quantity), centsDollars(l.rateCents), l.amountCents);
   });
   // Split by category, not line: category's first display position/id breaks ties.
-  const categories = [...new Set(lines.filter(l => ["landscape_labor", "irrigation_labor"].includes(l.category)).map(l => l.category))];
+  const categories = [...new Set(lines.filter(l => (LABOR_POSTING_KEYS as readonly string[]).includes(l.category)).map(l => l.category))];
   const weights = categories.map(c => lines.filter(l => l.category === c).reduce((n, l) => n + BigInt(l.amountCents!), 0n));
   const shares = allocate(BigInt(d.laborDiscountCents), weights, categories.map(c => {
     const l = lines.find(l => l.category === c)!; return { id: l.id, sortOrder: l.displayOrder };

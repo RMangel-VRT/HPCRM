@@ -1,28 +1,66 @@
 import { useEffect, useRef, useState } from "react";
-import type { FormEvent, MutableRefObject } from "react";
+import type { ComponentType, FormEvent, MutableRefObject } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
-import { AlertTriangle, CheckCircle2, CircleDashed, Link2, Plus, RefreshCw, Search, Sparkles, Unlink } from "lucide-react";
+import {
+  AlertTriangle, CheckCircle2, CircleDashed, Droplet, FileText, FlaskConical, Hammer, Link2,
+  Mountain, Package, Plus, Receipt, RefreshCw, Scissors, Search, Snowflake, Sparkles, Truck, Unlink,
+} from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, fetchJson } from "@/lib/hardscapeCatalog";
 import {
   QBO_INCOME_ACCOUNTS_API, QBO_ITEM_CACHE_API, QBO_ITEM_PULL_API, QBO_UMBRELLAS_API, QBO_WRITE_SETTINGS_PATH,
-  defaultQboType, isCacheStale, parseConflict, scopeOf, sendJson,
+  REVENUE_GRID_API, defaultQboType, isCacheStale, parseConflict, scopeOf, sendJson,
   type DuplicateConflict, type IncomeAccount, type ItemCacheResponse, type PullResult, type QboItemType, type Umbrella, type UmbrellasResponse,
 } from "@/lib/estimateSettings";
+import {
+  POSTING_GRID_ITEMS, REVENUE_TRADES, REVENUE_TYPES,
+  type PostingKey, type RevenueTrade, type RevenueType,
+} from "@shared/estimateSetup";
 import { isContractItemKey } from "@/lib/invoices";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
 import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+type IconComp = ComponentType<{ className?: string }>;
+
+const TRADE_ICON: Record<RevenueTrade, IconComp> = {
+  maintenance: Scissors,
+  chemical: FlaskConical,
+  snow: Snowflake,
+  landscape: Mountain,
+  irrigation: Droplet,
+  fees: Receipt,
+};
+
+const TYPE_ICON: Record<RevenueType, IconComp> = {
+  contract: FileText,
+  labor: Hammer,
+  materials: Package,
+  equipment: Truck,
+  fee: Receipt,
+};
+
+/** Primary posting key for each (trade, type) grid slot; `plants` lives as a sub-row inside landscape · materials. */
+const GRID_CELL_KEY: Partial<Record<RevenueTrade, Partial<Record<RevenueType, PostingKey>>>> = (() => {
+  const map: Partial<Record<RevenueTrade, Partial<Record<RevenueType, PostingKey>>>> = {};
+  for (const meta of POSTING_GRID_ITEMS) {
+    if (meta.key === "plants") continue;
+    map[meta.trade] ??= {};
+    map[meta.trade]![meta.type] = meta.key;
+  }
+  return map;
+})();
 
 function fmtDate(iso: string | null, lang: string): string {
   if (!iso) return "";
@@ -284,7 +322,7 @@ export default function QuickBooksSetup() {
 }
 
 function QuickBooksSetupContent() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { user } = useAuth();
   const { toast } = useToast();
   const qc = useQueryClient();
@@ -301,6 +339,7 @@ function QuickBooksSetupContent() {
     queryFn: ({ signal }) => fetchJson<UmbrellasResponse>(QBO_UMBRELLAS_API, companyId, signal),
     enabled: !!user,
   });
+
   const unlink = useMutation({
     mutationFn: (u: Umbrella) => sendJson("POST", `${QBO_UMBRELLAS_API}/unlink`, companyId, { key: u.key }),
     onSuccess: (_d, u) => {
@@ -314,18 +353,46 @@ function QuickBooksSetupContent() {
     },
   });
 
+  const toggleActive = useMutation({
+    mutationFn: ({ key, isActive }: { key: PostingKey; isActive: boolean }) =>
+      sendJson("POST", `${QBO_UMBRELLAS_API}/active`, companyId, { key, isActive }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [QBO_UMBRELLAS_API] });
+      qc.invalidateQueries({ queryKey: [REVENUE_GRID_API] });
+    },
+    onError: (err) => {
+      if (scope !== scopeRef.current) return;
+      toast({ title: t("qboSetup.actionFailed"), description: apiErrorMessage(err), variant: "destructive" });
+    },
+  });
+
   const umbrellas = [...(data?.items ?? [])].sort((a, b) => a.sortOrder - b.sortOrder);
+  const byKey = new Map<PostingKey, Umbrella>(umbrellas.map((u) => [u.key, u]));
   const writeEnabled = !!data?.qboWriteEnabled;
-  const estimateUmbrellas = umbrellas.filter((u) => !isContractItemKey(u.key));
-  const contractUmbrellas = umbrellas.filter((u) => isContractItemKey(u.key));
-  const linkedCount = estimateUmbrellas.filter((u) => u.bindingStatus === "active").length;
-  const lang = i18n.language;
+  const landscapeMaterials = byKey.get("landscape_materials");
+  const plantsUmbrella = byKey.get("plants");
+
+  const activeItems = umbrellas.filter((u) => u.isActive !== false);
+  const linkedCount = activeItems.filter((u) => {
+    if (u.bindingStatus === "active") return true;
+    if (u.key === "plants" && landscapeMaterials?.bindingStatus === "active") return true;
+    return false;
+  }).length;
+
   const open = (mode: "link" | "create", umbrella: Umbrella) => setDialog({ mode, umbrella, n: Date.now() });
 
-  const createButton = (u: Umbrella) => {
+  const createButton = (u: Umbrella, compact = false) => {
     const btn = (
-      <Button size="sm" disabled={!writeEnabled} onClick={() => open("create", u)} data-testid={`button-create-${u.key}`}>
-        <Plus className="mr-1 h-3.5 w-3.5" />{t("qboSetup.create")}
+      <Button
+        size="sm"
+        variant={compact ? "ghost" : "default"}
+        className={compact ? "h-6 px-1.5 text-[11px]" : "h-7 px-2 text-xs"}
+        disabled={!writeEnabled}
+        onClick={() => open("create", u)}
+        data-testid={`button-create-${u.key}`}
+      >
+        <Plus className="mr-1 h-3 w-3" />
+        {t("qboSetup.create")}
       </Button>
     );
     if (writeEnabled) return btn;
@@ -337,63 +404,175 @@ function QuickBooksSetupContent() {
     );
   };
 
-  const renderRow = (u: Umbrella) => {
-                  const linked = u.bindingStatus !== "unlinked" && !!u.qboItemId;
-                  const warn = u.bindingStatus === "missing" || u.bindingStatus === "inactive";
-                  return (
-                    <li key={u.key} className="grid gap-3 border-b px-4 py-4 last:border-b-0 sm:grid-cols-[1fr_auto] sm:items-center" data-testid={`row-umbrella-${u.key}`}>
-                      <div className="flex min-w-0 gap-3">
-                        <span className="mt-0.5 shrink-0">
-                          {warn ? <AlertTriangle className="h-5 w-5 text-[hsl(var(--est-warn))]" />
-                            : linked ? <CheckCircle2 className="h-5 w-5 text-primary" /> : <CircleDashed className="h-5 w-5 text-muted-foreground" />}
-                        </span>
-                        <div className="min-w-0">
-                          <p className="font-semibold">{t(`qboSetup.umbrella.${u.key}`)}</p>
-                          <p className="text-xs text-muted-foreground" data-testid={`text-umbrella-desc-${u.key}`}>{t(`qboSetup.umbrellaDesc.${u.key}`)}</p>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs" data-testid={`status-umbrella-${u.key}`}>
-                            {linked ? (
-                              <>
-                                <span className="font-medium">{u.qboItemName}</span>
-                                {u.qboItemType && <span className="rounded-full border px-2 py-0.5 text-[11px]">{u.qboItemType}</span>}
-                                {warn && <span className="font-medium text-[hsl(var(--est-warn))]">{u.bindingStatus === "missing" ? t("qboSetup.missing") : t("qboSetup.inactiveItem")}</span>}
-                                {u.qboSyncedAt && <span className="text-muted-foreground">{t("qboSetup.synced", { date: fmtDate(u.qboSyncedAt, lang) })}</span>}
-                              </>
-                            ) : <span className="italic text-muted-foreground">{t("qboSetup.notLinked")}</span>}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap gap-2 sm:justify-end">
-                        {linked ? (
-                          <>
-                            <Button size="sm" variant="outline" onClick={() => open("link", u)} data-testid={`button-change-${u.key}`}>{t("qboSetup.change")}</Button>
-                            <Button size="sm" variant="ghost" disabled={unlink.isPending} onClick={() => unlink.mutate(u)} data-testid={`button-unlink-${u.key}`}>
-                              <Unlink className="mr-1 h-3.5 w-3.5" />{t("qboSetup.unlink")}
-                            </Button>
-                          </>
-                        ) : (
-                          <>
-                            {createButton(u)}
-                            <Button size="sm" variant="outline" onClick={() => open("link", u)} data-testid={`button-link-${u.key}`}>
-                              <Link2 className="mr-1 h-3.5 w-3.5" />{t("qboSetup.link")}
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </li>
-                  );
+  const renderActions = (u: Umbrella, compact = false) => {
+    const linked = u.bindingStatus !== "unlinked" && !!u.qboItemId;
+    const btnClass = compact ? "h-6 px-1.5 text-[11px]" : "h-7 px-2 text-xs";
+    if (linked) {
+      return (
+        <div className="flex flex-wrap items-center gap-1">
+          <Button size="sm" variant="outline" className={btnClass} onClick={() => open("link", u)} data-testid={`button-change-${u.key}`}>
+            {t("qboSetup.change")}
+          </Button>
+          <Button size="sm" variant="ghost" className={btnClass} disabled={unlink.isPending} onClick={() => unlink.mutate(u)} data-testid={`button-unlink-${u.key}`}>
+            <Unlink className="mr-1 h-3 w-3" />
+            {t("qboSetup.unlink")}
+          </Button>
+        </div>
+      );
+    }
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {createButton(u, compact)}
+        <Button size="sm" variant="outline" className={btnClass} onClick={() => open("link", u)} data-testid={`button-link-${u.key}`}>
+          <Link2 className="mr-1 h-3 w-3" />
+          {t("qboSetup.link")}
+        </Button>
+      </div>
+    );
+  };
+
+  const renderPlantsSubRow = (plants: Umbrella) => {
+    const hasOwnLink = plants.bindingStatus !== "unlinked" && !!plants.qboItemId;
+    const warn = plants.bindingStatus === "missing" || plants.bindingStatus === "inactive";
+    const isActive = plants.isActive !== false;
+    return (
+      <div
+        className={cn(
+          "mt-2.5 border-t border-dashed pt-2 text-[11px]",
+          !isActive && "opacity-65",
+        )}
+        data-testid="row-umbrella-plants"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-medium text-muted-foreground" data-testid="text-plants-status">
+            {hasOwnLink ? t("qboSetup.plantsOwn") : t("qboSetup.plantsFollows")}
+          </span>
+          <Switch
+            checked={isActive}
+            disabled={toggleActive.isPending}
+            onCheckedChange={(checked) => toggleActive.mutate({ key: plants.key, isActive: checked })}
+            aria-label={t("qboSetup.toggleActive", { label: t("qboSetup.umbrella.plants") })}
+            className="scale-75 origin-right"
+            data-testid="switch-active-plants"
+          />
+        </div>
+        {hasOwnLink && (
+          <div className="mt-1 space-y-0.5" data-testid="status-umbrella-plants">
+            <p className="truncate font-medium text-foreground">{plants.qboItemName}</p>
+            {plants.incomeAccountName && (
+              <p className="truncate text-muted-foreground">{plants.incomeAccountName}</p>
+            )}
+            {warn && (
+              <p className="font-medium text-[hsl(var(--est-warn))]">
+                {plants.bindingStatus === "missing" ? t("qboSetup.missing") : t("qboSetup.inactiveItem")}
+              </p>
+            )}
+          </div>
+        )}
+        <div className="mt-1.5">
+          {renderActions(plants, true)}
+        </div>
+      </div>
+    );
+  };
+
+  const renderCell = (trade: RevenueTrade, type: RevenueType) => {
+    const key = GRID_CELL_KEY[trade]?.[type];
+    const u = key ? byKey.get(key) : undefined;
+    if (!u) {
+      return (
+        <td key={type} className="border-b border-r px-3 py-3 text-center align-middle text-muted-foreground/50 last:border-r-0">
+          <span aria-hidden="true">—</span>
+        </td>
+      );
+    }
+
+    const linked = u.bindingStatus !== "unlinked" && !!u.qboItemId;
+    const warn = u.bindingStatus === "missing" || u.bindingStatus === "inactive";
+    const isActive = u.isActive !== false;
+
+    return (
+      <td
+        key={type}
+        className={cn(
+          "border-b border-r p-3 align-top last:border-r-0 transition-colors",
+          !isActive && "bg-muted/25",
+        )}
+        data-testid={`row-umbrella-${u.key}`}
+      >
+        <div className={cn("flex h-full flex-col justify-between gap-2", !isActive && "opacity-75")}>
+          <div>
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex min-w-0 items-center gap-1.5">
+                {warn ? (
+                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--est-warn))]" />
+                ) : linked ? (
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-primary" />
+                ) : (
+                  <CircleDashed className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="truncate text-xs font-semibold leading-tight" title={t(`qboSetup.umbrella.${u.key}`)}>
+                  {t(`qboSetup.umbrella.${u.key}`)}
+                </span>
+              </div>
+              <Switch
+                checked={isActive}
+                disabled={toggleActive.isPending}
+                onCheckedChange={(checked) => toggleActive.mutate({ key: u.key, isActive: checked })}
+                aria-label={t("qboSetup.toggleActive", { label: t(`qboSetup.umbrella.${u.key}`) })}
+                className="shrink-0 scale-90 origin-right"
+                data-testid={`switch-active-${u.key}`}
+              />
+            </div>
+
+            <div className="mt-1.5 space-y-0.5 text-xs" data-testid={`status-umbrella-${u.key}`}>
+              {linked ? (
+                <>
+                  <p className="truncate font-medium text-foreground" title={u.qboItemName ?? undefined}>
+                    {u.qboItemName}
+                  </p>
+                  {u.incomeAccountName && (
+                    <p className="truncate text-[11px] text-muted-foreground" title={u.incomeAccountName}>
+                      {u.incomeAccountName}
+                    </p>
+                  )}
+                  {warn && (
+                    <p className="text-[11px] font-medium text-[hsl(var(--est-warn))]">
+                      {u.bindingStatus === "missing" ? t("qboSetup.missing") : t("qboSetup.inactiveItem")}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <p className="italic text-muted-foreground">{t("qboSetup.notLinkedShort")}</p>
+              )}
+            </div>
+          </div>
+
+          <div className="pt-1">
+            {renderActions(u)}
+          </div>
+
+          {u.key === "landscape_materials" && plantsUmbrella && renderPlantsSubRow(plantsUmbrella)}
+        </div>
+      </td>
+    );
   };
 
   return (
     <TooltipProvider delayDuration={150}>
       <SectionRailLayout rail={<ProjectCenterRail activeKey="quickbooks" />}>
-        <div className="mx-auto max-w-5xl" data-testid="page-quickbooks-setup">
+        <div className="mx-auto max-w-7xl" data-testid="page-quickbooks-setup">
           <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
             <div className="min-w-0">
               <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[hsl(var(--rail-active-icon))]">{t("estimates.settings")}</p>
               <h1 className="mt-1 text-2xl font-bold tracking-tight" data-testid="text-page-title">{t("qboSetup.title")}</h1>
-              <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("qboSetup.subtitle")}</p>
+              <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t("qboSetup.gridSubtitle")}</p>
             </div>
-            {data && <p className="text-sm font-semibold tabular-nums" data-testid="text-progress">{t("qboSetup.progress", { done: linkedCount })}</p>}
+            {data && (
+              <p className="text-sm font-semibold tabular-nums" data-testid="text-progress">
+                {t("qboSetup.progressGrid", { done: linkedCount, total: activeItems.length })}
+              </p>
+            )}
           </header>
 
           {data && !writeEnabled && (
@@ -410,21 +589,56 @@ function QuickBooksSetupContent() {
                 <Button variant="outline" onClick={() => refetch()} data-testid="button-retry">{t("qboSetup.retry")}</Button>
               </div>
             ) : isLoading ? (
-              <div role="status" aria-label={t("qboSetup.loading")} className="space-y-2 p-3">{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-14 w-full" />)}</div>
+              <div role="status" aria-label={t("qboSetup.loading")} className="space-y-2 p-3">
+                {[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-16 w-full" />)}
+              </div>
             ) : (
-              <ul>
-                {estimateUmbrellas.map(renderRow)}
-              </ul>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[920px] border-collapse text-left" data-testid="table-revenue-grid">
+                  <thead>
+                    <tr className="border-b bg-muted/40 text-xs font-semibold text-muted-foreground">
+                      <th className="w-40 border-r px-3 py-2.5">{/* Trade column */}</th>
+                      {REVENUE_TYPES.map((type) => {
+                        const Icon = TYPE_ICON[type];
+                        return (
+                          <th key={type} className="border-r px-3 py-2.5 last:border-r-0">
+                            <span className="inline-flex items-center gap-1.5">
+                              <Icon className="h-3.5 w-3.5" />
+                              {t(`qboSetup.typeCol.${type}`)}
+                            </span>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {REVENUE_TRADES.map((trade) => {
+                      const TradeIcon = TRADE_ICON[trade];
+                      const tradeVar = `var(--trade-${trade})`;
+                      return (
+                        <tr key={trade} data-testid={`row-trade-${trade}`}>
+                          <th scope="row" className="border-b border-r px-3 py-3 align-top font-normal">
+                            <span
+                              className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold"
+                              style={{
+                                color: tradeVar,
+                                backgroundColor: `color-mix(in srgb, ${tradeVar} 12%, transparent)`,
+                                borderColor: `color-mix(in srgb, ${tradeVar} 30%, transparent)`,
+                              }}
+                            >
+                              <TradeIcon className="h-3.5 w-3.5 shrink-0" />
+                              {t(`qboSetup.trade.${trade}`)}
+                            </span>
+                          </th>
+                          {REVENUE_TYPES.map((type) => renderCell(trade, type))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
-
-          {contractUmbrellas.length > 0 && !isError && !isLoading && (
-            <section className="mt-6" data-testid="group-contract-billing">
-              <h2 className="text-sm font-semibold">{t("qboSetup.contractGroup")}</h2>
-              <p className="mt-0.5 text-xs text-muted-foreground">{t("qboSetup.contractGroupBody")}</p>
-              <ul className="mt-2 overflow-hidden rounded-md border bg-card">{contractUmbrellas.map(renderRow)}</ul>
-            </section>
-          )}
 
           <section className="mt-6 rounded-md border border-dashed bg-muted/30 p-5 opacity-70" aria-disabled="true" data-testid="panel-cleanup-teaser">
             <div className="flex flex-wrap items-start justify-between gap-3">
