@@ -217,7 +217,7 @@ describe.skipIf(chromiumUnavailable)("PB3 progress billing PDF sequence & issued
     const p1Flat = flatText(p1Text);
     expect(p1Flat).toContain("Progress 1 – work completed through Nov 3, 2026");
     expect(p1Flat).toContain(dep.number);
-    expect(p1Flat).toContain("Done to date: 60% · previously billed $12,125.00");
+    expect(p1Flat).toContain("Complete to date: 60% · previously billed $12,125.00");
     expect(p1Flat).toContain("Progress invoice: amounts reflect work completed to date on the accepted estimate");
 
     // 3. Progress 2
@@ -236,7 +236,7 @@ describe.skipIf(chromiumUnavailable)("PB3 progress billing PDF sequence & issued
     const p2Flat = flatText(p2Text);
     expect(p2Flat).toContain("Progress 2 – work completed through Dec 1, 2026");
     expect(p2Flat).toContain(`${dep.number}, ${p1.number}`);
-    expect(p2Flat).toContain("Done to date: 26 of 26 zones · previously billed $11,500.00");
+    expect(p2Flat).toContain("Complete to date: 26 of 26 zones · previously billed $11,500.00");
     expect(p2Flat).toContain("Project discount – this invoice's share of the $6,510.00 estimate discount");
 
     // 4. Final (remaining) — render as draft first, then issue
@@ -259,6 +259,16 @@ describe.skipIf(chromiumUnavailable)("PB3 progress billing PDF sequence & issued
     const p2AfterVoid = await readIssuedInvoicePdf(companyId, p2.id);
     expect(p2AfterVoid.buffer.equals(p2PdfInitial.buffer)).toBe(true);
     expect(pdfText(p2AfterVoid.buffer)).toContain(`${dep.number}, ${p1.number}`);
+
+    // Freeze test 3 (PC4 wording): a PDF issued before the "Complete to date" change keeps its
+    // stored bytes, including the old "Done to date" line; only new renders use the new wording.
+    const [p1Row] = await db.select({ key: invoices.pdfObjectKey }).from(invoices)
+      .where(and(eq(invoices.companyId, companyId), eq(invoices.id, p1.id)));
+    const legacyBytes = Buffer.concat([p1Pdf.buffer, Buffer.from("\n% legacy render: Done to date: 60%\n")]);
+    frozenStore.set(p1Row.key!, legacyBytes);
+    await ensureIssuedInvoicePdf(companyId, p1.id);
+    const p1AfterWording = await readIssuedInvoicePdf(companyId, p1.id);
+    expect(p1AfterWording.buffer.equals(legacyBytes)).toBe(true);
 
     // Meanwhile, a new draft created after voiding Progress 1 omits voided Progress 1 from its progress box.
     const rebill = await billProjectRemaining(companyId, actor, estimate.id);

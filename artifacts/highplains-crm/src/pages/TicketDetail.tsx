@@ -87,6 +87,8 @@ import { RfpOnboardingChecklist } from "@/components/tickets/RfpOnboardingCheckl
 import { TicketEstimatePanel } from "@/components/estimates/TicketEstimatePanel";
 import { EditQuotedPriceField, TicketInvoicingCard, TicketInvoiceGuidedCard, guidedInvoiceStep } from "@/components/invoices/TicketInvoicing";
 import { ProjectBillingPanel } from "@/components/projectBilling/ProjectBillingPanel";
+import { ProjectProgressCard } from "@/components/projectBilling/ProjectProgressCard";
+import { ProjectStepBand } from "@/components/projectBilling/ProjectStepBand";
 import {
   centsToInput,
   dollarsToCents,
@@ -1430,6 +1432,14 @@ export default function TicketDetail() {
 
   return (
     <div className="space-y-4 pb-24">
+      {acceptedTicketEstimate && (
+        <ProjectStepBand
+          estimateId={acceptedTicketEstimate.id}
+          title={ticket.title}
+          customerName={customer?.name}
+          managerName={assignedUser ? teamMembers.find((m) => m.id === assignedUser.id)?.name ?? assignedUser.email : null}
+        />
+      )}
       <div
         className="rounded-xl border border-t-4 overflow-hidden -mx-1"
         style={{
@@ -1949,6 +1959,13 @@ export default function TicketDetail() {
               </div>
             );
           })()}
+          {acceptedTicketEstimate && (
+            <ProjectProgressCard
+              estimateId={acceptedTicketEstimate.id}
+              ticketId={ticket.id}
+              onBillWork={() => setAutoOpenProjectBilling("work")}
+            />
+          )}
           {acceptedTicketEstimate && (
             <ProjectBillingPanel
               estimateId={acceptedTicketEstimate.id}

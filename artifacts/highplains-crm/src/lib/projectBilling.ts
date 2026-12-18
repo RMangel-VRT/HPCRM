@@ -9,8 +9,10 @@ import {
   type InvoiceDetailDto,
 } from "@/lib/invoices";
 import { invalidateInvoiceSources } from "@/lib/invoiceSources";
+import { PROJECT_COUNTS_API, PROJECTS_API } from "@/lib/projectCenter";
 import type {
   ProgressBillLineInput,
+  RecordProjectProgressInput,
   ProjectLedgerDto,
   ProjectLedgerInvoiceDto,
   ProjectLedgerLineDto,
@@ -102,6 +104,50 @@ export function invalidateProjectBilling(
     void queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId] });
     void queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "details"] });
   }
+}
+
+/** PC4 "Update progress": records complete to date without billing (admin and office only). */
+export function recordProjectProgress(
+  companyId: string,
+  target: { ticketId: string } | { estimateId: string },
+  body: RecordProjectProgressInput,
+) {
+  const url = "ticketId" in target
+    ? `/api/tickets/${encodeURIComponent(target.ticketId)}/progress`
+    : `/api/estimates/${encodeURIComponent(target.estimateId)}/progress`;
+  return invoiceSend<ProjectLedgerDto>("POST", url, companyId, body);
+}
+
+/** After recording progress: the ledgers plus the Project Center list and rail counts. */
+export function invalidateProjectProgress(
+  companyId: string,
+  userId: string,
+  estimateId?: string | null,
+  ticketId?: string | null,
+) {
+  invalidateProjectBilling(companyId, userId, estimateId, ticketId);
+  void queryClient.invalidateQueries({ queryKey: [PROJECTS_API] });
+  void queryClient.invalidateQueries({ queryKey: [PROJECT_COUNTS_API] });
+}
+
+/** Line net after discount shares (rules: amount − labor share − total share). */
+export const lineNetCents = (line: Pick<ProjectLedgerLineDto, "amountCents" | "laborDiscountShareCents" | "totalDiscountShareCents">) =>
+  line.amountCents - line.laborDiscountShareCents - line.totalDiscountShareCents;
+
+/** Rules: value complete = round(line net × complete to date). */
+export const valueCompleteCents = (line: Parameters<typeof lineNetCents>[0], fraction: number) =>
+  Math.round(lineNetCents(line) * Math.max(0, Math.min(1, fraction)));
+
+/** Accepted (non-removed) lines grouped by section, in ledger order. */
+export function groupLinesBySection(lines: ProjectLedgerLineDto[]): Array<{ name: string; lines: ProjectLedgerLineDto[] }> {
+  const groups = new Map<string, ProjectLedgerLineDto[]>();
+  for (const line of lines) {
+    if (line.removed) continue;
+    const list = groups.get(line.section);
+    if (list) list.push(line);
+    else groups.set(line.section, [line]);
+  }
+  return [...groups].map(([name, sectionLines]) => ({ name, lines: sectionLines }));
 }
 
 export function projectBillingPanelHref(ticketId: string | null | undefined, estimateId: string, billWork = false): string {
@@ -389,7 +435,9 @@ export function projectBillingErrorMessage(error: unknown, t: T): string {
           body.error === "NOTHING_TO_BILL" ||
           body.error === "JOB_CLOSED" ||
           body.error === "ESTIMATE_VOIDED" ||
-          body.error === "NO_ACCEPTED_ESTIMATE"
+          body.error === "NO_ACCEPTED_ESTIMATE" ||
+          body.error === "LINE_NOT_ON_ESTIMATE" ||
+          body.error === "QUANTITY_OVER_LINE"
         ) {
           return t(`projectBilling.errors.${body.error}`);
         }

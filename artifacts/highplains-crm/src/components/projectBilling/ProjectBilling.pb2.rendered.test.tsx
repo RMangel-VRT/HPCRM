@@ -413,7 +413,7 @@ describe("PB2 ProjectBillingPanel", () => {
     fireEvent.click(screen.getByTestId("button-mode-percent"));
     expect(screen.getByTestId("pb-cell-drip-inv-1031").textContent).toBe("25%");
 
-    // Mode 3: Done to date
+    // Mode 3: Complete to date
     fireEvent.click(screen.getByTestId("button-mode-done"));
     expect(screen.getByTestId("pb-cell-drip-inv-1031").textContent).toContain("advance");
     expect(screen.getByTestId("pb-cell-drip-inv-1031").textContent).toContain("25%");
@@ -641,7 +641,7 @@ describe("PB2 Invoice page box & SourceJobCard", () => {
     acceptedEstimate: { id: "est-1042", number: "EST-1042", version: 2, totalCents: 25999000 },
   };
 
-  it("renders sequence chips in order, links Open project billing and Bill next to existing draft, and updates SourceJobCard wording", async () => {
+  it("renders sequence chips in order, links Open project billing and Create next invoice to existing draft, and updates SourceJobCard wording", async () => {
     const ledger = buildEst1042Ledger({ includeDraft: true });
     routes({
       "GET /api/estimates/est-1042/billing": ledger,
@@ -676,7 +676,7 @@ describe("PB2 Invoice page box & SourceJobCard", () => {
     );
   });
 
-  it("links Bill next to the ticket work dialog when no draft exists", async () => {
+  it("links Create next invoice to the ticket work dialog when no draft exists", async () => {
     const ledger = buildEst1042Ledger({ includeDraft: false });
     routes({
       "GET /api/estimates/est-1042/billing": ledger,
@@ -684,7 +684,7 @@ describe("PB2 Invoice page box & SourceJobCard", () => {
 
     mount(<ProjectBillingInvoiceBox invoice={baseInvoice} companyId="c1" userId="u1" />);
     const box = await screen.findByTestId("box-invoice-project-billing");
-    expect(within(box).getByTestId("button-bill-next").textContent).toBe("Bill next");
+    expect(within(box).getByTestId("button-bill-next").textContent).toBe("Create next invoice");
     expect(within(box).getByTestId("button-bill-next").getAttribute("href")).toBe(
       "/dashboard/tickets/tkt-1042?bill=work#project-billing",
     );
@@ -789,7 +789,7 @@ describe("PB2 Invoice Center list tags", () => {
 
     mount(<ProjectBillingPanel estimateId="est-1042" />);
     expect((await screen.findByTestId("text-project-billing-title")).textContent).toBe("Facturación del proyecto");
-    expect(screen.getByTestId("button-bill-deposit").textContent).toBe("Facturar depósito");
+    expect(screen.getByTestId("button-bill-deposit").textContent).toBe("Crear factura de depósito");
   });
 
   it("treats 1 EA as a quantity input and only lump-sum units (lot, ls, l.s., job, lump sum) as % (SB4c §E.2)", async () => {

@@ -146,7 +146,7 @@ function buildProgressLineDetail(
   const doneSpec = ledgerLine
     ? { unit: ledgerLine.unit, quantity: ledgerLine.quantity }
     : { unit: line.unit, quantity: line.quantity ?? "1" };
-  return `Done to date: ${formatDoneLabel(doneSpec, doneFrac)} · previously billed ${money(billedBefore, true)}`;
+  return `Complete to date: ${formatDoneLabel(doneSpec, doneFrac)} · previously billed ${money(billedBefore, true)}`;
 }
 function buildInvoiceProgress(
   detail: InvoiceDetailDto,

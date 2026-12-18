@@ -1,0 +1,58 @@
+/* PC4 Progress card and Update progress dialog. PC0 tokens only; never hex. */
+.pp {
+  --pp-paper: hsl(var(--background));
+  --pp-ink: hsl(var(--foreground));
+  --pp-muted: hsl(var(--muted-foreground));
+  --pp-line: hsl(var(--border));
+  --pp-work: var(--stage-work);
+  --pp-bill: var(--stage-billing);
+  --pp-grey: var(--stage-closed);
+}
+.pp-bill-btn {
+  background: var(--pp-bill); border-color: var(--pp-bill); color: var(--pp-paper); font-weight: 600;
+}
+.pp-bill-btn:hover { background: var(--pp-bill); filter: brightness(1.08); }
+
+.pp-callout {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 10px 14px; border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--pp-bill) 25%, var(--pp-paper));
+  background: color-mix(in srgb, var(--pp-bill) 7%, var(--pp-paper));
+  box-shadow: inset 4px 0 0 var(--pp-bill);
+}
+.pp-callout b { color: var(--pp-bill); }
+.pp-callout small { display: block; font-size: 12.5px; color: var(--pp-muted); }
+.pp-callout--ahead {
+  border-color: color-mix(in srgb, var(--pp-grey) 30%, var(--pp-paper));
+  background: color-mix(in srgb, var(--pp-grey) 7%, var(--pp-paper));
+  box-shadow: inset 4px 0 0 var(--pp-grey);
+}
+.pp-callout--ahead b { color: color-mix(in srgb, var(--pp-grey) 60%, var(--pp-ink)); }
+
+.pp-bar-label { display: flex; justify-content: space-between; gap: 8px; margin: 8px 0 3px; font-size: 12.5px; }
+.pp-bar-label span:last-child { font-variant-numeric: tabular-nums; color: var(--pp-muted); }
+.pp-stack { display: flex; height: 12px; overflow: hidden; border-radius: 99px; background: hsl(var(--muted)); }
+.pp-stack i { display: block; height: 100%; }
+.pp-seg-work { background: var(--pp-work); }
+.pp-seg-paid { background: var(--pp-bill); }
+.pp-seg-sent { background: color-mix(in srgb, var(--pp-bill) 50%, var(--pp-paper)); }
+.pp-seg-draft { background: repeating-linear-gradient(45deg, var(--money-draft) 0 4px, var(--money-draft-2) 4px 8px); }
+.pp-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; font-size: 12px; color: var(--pp-muted); }
+.pp-legend i { display: inline-block; width: 10px; height: 10px; margin-right: 5px; border-radius: 3px; vertical-align: -1px; }
+.pp-needs b { color: var(--pp-bill); }
+
+.pp-visit { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12.5px; color: var(--pp-work); }
+.pp-visit a { text-decoration: underline; text-underline-offset: 2px; }
+.pp-visit--unscheduled { color: color-mix(in srgb, var(--money-draft) 75%, var(--pp-ink)); }
+
+.pp-check { color: var(--pp-bill); }
+.pp-table th { font-weight: 600; color: var(--pp-muted); }
+.pp-section-row td {
+  padding-top: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--pp-muted);
+}
+
+.pp-warn { color: color-mix(in srgb, var(--money-draft) 80%, var(--pp-ink)); }
+.pp-warn-box {
+  border: 1px solid color-mix(in srgb, var(--money-draft) 35%, var(--pp-paper));
+  background: color-mix(in srgb, var(--money-draft) 8%, var(--pp-paper));
+}
+.pp-footer-needs { font-weight: 700; color: var(--pp-bill); }

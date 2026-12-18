@@ -227,7 +227,7 @@ function ProjectBillingPanelLoaded({
       const frac = cell.fraction ?? (line.amountCents > 0 ? cell.amountCents / line.amountCents : 0);
       return formatPct(frac);
     }
-    // Done to date mode
+    // Complete to date mode
     if (inv.stage === "deposit") {
       const frac = cell.fraction ?? (line.amountCents > 0 ? cell.amountCents / line.amountCents : 0);
       return (

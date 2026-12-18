@@ -330,7 +330,7 @@ describe("PB3 progress billing invoice PDF model", () => {
     expect(model.progress!.remainingAfterCents).toBe(26_000_000 - depInv.totalCents - p1Inv.totalCents - p2Inv.totalCents);
 
     const dripLine = model.groups.flatMap(g => g.lines).find(l => l.description === "Drip zones");
-    expect(dripLine?.progress).toBe("Done to date: 26 of 26 zones · previously billed $11,500.00");
+    expect(dripLine?.progress).toBe("Complete to date: 26 of 26 zones · previously billed $11,500.00");
     // Authoritative stored amountCents preserved verbatim ($29,900 - $11,500 = $18,400)
     expect(dripLine?.amountCents).toBe(1_840_000);
   });
@@ -348,12 +348,12 @@ describe("PB3 progress billing invoice PDF model", () => {
     }
   });
 
-  it("formats lump-sum lines as percent done to date", () => {
+  it("formats lump-sum lines as percent complete to date", () => {
     const { ledger, details } = buildSampleProject(EST_1042_BILLS);
     const model = buildInvoiceDocumentModel(details.get("inv-p1")!, display, "2026-12-15", ledger);
     expect(model.progress!.stageLabel).toBe("Progress 1 – work completed through Nov 3, 2026");
     const mainLine = model.groups.flatMap(g => g.lines).find(l => l.description.startsWith("Mainline"));
-    expect(mainLine?.progress).toBe("Done to date: 60% · previously billed $12,125.00");
+    expect(mainLine?.progress).toBe("Complete to date: 60% · previously billed $12,125.00");
   });
 
   it("enforces the 'as of this invoice' rule so later invoices do not alter earlier boxes", () => {
@@ -423,7 +423,7 @@ describe("PB3 progress billing invoice PDF template", () => {
     expect(p2Html).toContain("<strong>Progress 2 – work completed through Dec 1, 2026</strong>");
     expect(p2Html).toContain("PR-1031, PR-1044");
     expect(p2Html).toContain("Project discount – this invoice's share of the $6,510.00 estimate discount");
-    expect(p2Html).toContain("Done to date: 26 of 26 zones · previously billed $11,500.00");
+    expect(p2Html).toContain("Complete to date: 26 of 26 zones · previously billed $11,500.00");
     expect(p2Html).toContain("Progress invoice: amounts reflect work completed to date on the accepted estimate, less amounts billed on earlier invoices.");
 
     // Deposit

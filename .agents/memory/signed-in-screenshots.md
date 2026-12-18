@@ -13,3 +13,6 @@ Capture them instead from the real running CRM dev server with puppeteer-core (i
 
 The app shell's sidebar crashes the whole page (error boundary) if `/api/scheduling/queue` is answered with the generic empty `[]`; answer it with `{ needsScheduling: [], slipped: [] }`. Other unknown endpoints tolerate `[]`.
 **Why:** the badge reads `.needsScheduling.length` without a guard.
+
+On the ticket page, also answer `/api/estimates/by-ticket/:id` (and `/api/tickets/:id/work`) with `null`, not `[]`: the estimate panel reads `.versions.find` and the `[]` answer trips the app error boundary.
+**How to apply:** when a fixture page shows "Something went wrong", log console-error argument stacks from puppeteer to find the component, then give that endpoint its real empty shape.

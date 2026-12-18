@@ -1,5 +1,7 @@
 import { EstimateInvoicingPanel } from "@/components/invoices/TicketInvoicing";
 import { ProjectBillingPanel } from "@/components/projectBilling/ProjectBillingPanel";
+import { ProjectProgressCard } from "@/components/projectBilling/ProjectProgressCard";
+import { ProjectStepBand } from "@/components/projectBilling/ProjectStepBand";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EXHIBITS_KEY } from "../../../../lib/db/src/plantExhibitContracts";
 import { estimateCatalogReference, estimateHasMultipleVersions, type EstimateCatalogReference, type EstimateOrderInput } from "../../../../lib/db/src/estimateContracts";
@@ -221,6 +223,8 @@ function BuilderContent({ id }: { id: string }) {
   const [ticketDialog, setTicketDialog] = useState<"link" | "unlink" | null>(null);
   const [ticketBusy, setTicketBusy] = useState(false);
   const [ticketError, setTicketError] = useState<string | null>(null);
+  // PC4: the Progress card's Create invoice opens the billing panel's work dialog.
+  const [autoOpenProjectBilling, setAutoOpenProjectBilling] = useState<"work" | null>(null);
   const [locationConflict, setLocationConflict] = useState<EstimateWorkLocationConflict | null>(null);
   const [needPrice, setNeedPrice] = useState<string[] | null>(null);
   const [emailOutcome, setEmailOutcome] = useState<"recover" | "recordUnavailable" | "uncertain" | null>(null);
@@ -713,6 +717,14 @@ function BuilderContent({ id }: { id: string }) {
     <>
       <div className={shell} data-testid="page-estimate-builder" data-editable={editable ? "true" : "false"}>
         <div className="mb-2">{back}</div>
+        {v.status === "accepted" && !data.voidedAt && (
+          <ProjectStepBand
+            key={`band-${companyId}|${user?.id}|${data.id}`}
+            estimateId={data.id}
+            title={ticketTitle}
+            customerName={customerName}
+          />
+        )}
         <IdentityHeaderCard testId="header-estimate-identity">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -888,11 +900,21 @@ function BuilderContent({ id }: { id: string }) {
         <TicketAdvanceNotice key={`${companyId}|${user?.id}|${user?.activeRole}|${id}`} estimate={data} />
         <EstimateInvoicingPanel key={`invoicing-${companyId}|${user?.id}|${data.id}`} estimateId={data.id} />
         {v.status === "accepted" && !data.voidedAt && (
-          <div className="mt-4">
+          <div className="mt-4 space-y-4">
+            <ProjectProgressCard
+              key={`pp-${companyId}|${user?.id}|${data.id}`}
+              estimateId={data.id}
+              onBillWork={() => {
+                setAutoOpenProjectBilling("work");
+                document.getElementById("project-billing")?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+              }}
+            />
             <ProjectBillingPanel
               key={`pb-${companyId}|${user?.id}|${data.id}`}
               estimateId={data.id}
               title={t("projectBilling.estimateSectionTitle")}
+              autoOpenDialog={autoOpenProjectBilling}
+              onOpenDialogConsumed={() => setAutoOpenProjectBilling(null)}
             />
           </div>
         )}

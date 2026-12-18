@@ -96,8 +96,10 @@ export function BillWorkDialog({
         initial[line.id] = 1;
       } else {
         const draftCell = existingDraft ? line.cells[existingDraft.id] : undefined;
-        const draftDone = draftCell?.doneToDate;
-        initial[line.id] = draftDone != null ? Math.max(doneBefore, Math.min(1, draftDone)) : doneBefore;
+        const draftDone = draftCell?.doneToDate ?? 0;
+        // PC4: start from recorded progress when it is ahead of what is billed or drafted.
+        const recorded = line.completeToDate ?? 0;
+        initial[line.id] = Math.min(1, Math.max(doneBefore, recorded, draftDone));
       }
     }
     setTargets(initial);
