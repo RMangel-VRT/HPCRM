@@ -396,7 +396,9 @@ export async function reviseInvoice(companyId: string, userId: string, id: strin
       supersedesInvoiceId: old.id, createdById: userId, issuedAt: null, issuedById: null,
       workLocationLabel: location?.name ?? old.workLocationLabel,
       workLocationDescription: location?.address ?? old.workLocationDescription,
-      pdfObjectKey: null, deliveryState: "not_sent", cancelledAt: null, cancelReason: null }).returning();
+      pdfObjectKey: null, deliveryState: "not_sent", cancelledAt: null, cancelReason: null,
+      // RC2: a revision posts its existing keys to the items the invoice first used.
+      qboItemMap: old.qboItemMap }).returning();
     await setInvoiceStatus(tx, companyId, old.id, "issued", false);
     const originals = await tx.select().from(invoiceLines).where(linesWhere(companyId, old.id));
     const lineIds: Record<string, string> = {};

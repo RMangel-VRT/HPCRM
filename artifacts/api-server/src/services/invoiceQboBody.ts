@@ -38,6 +38,27 @@ function label(d: InvoiceDetailDto, kind: "labor" | "total") {
   const value = kind === "labor" ? d.laborDiscountValue : d.totalDiscountValue;
   return setting === "percent" && value != null ? `${text} (${basisPointsToPercentString(value)}%)` : text;
 }
+/** RC2: posting keys an invoice's QuickBooks body uses. Labor-discount lines
+ * reuse their lines' labor keys; the fuel surcharge posts on fees_surcharges. */
+export function invoiceQboKeys(d: Pick<InvoiceDetailDto, "lines" | "fuelSurchargeCents">): InvoiceCategory[] {
+  const keys = new Set<InvoiceCategory>(d.lines.map(l => l.category));
+  if (d.fuelSurchargeCents > 0) keys.add("fees_surcharges");
+  return [...keys];
+}
+/** RC2 rule 8: frozen items win; current bindings only for keys new to the invoice. */
+export function mergeQboItems(frozen: Partial<Record<InvoiceCategory, string>> | null | undefined,
+  current: Partial<Record<InvoiceCategory, string>>): Partial<Record<InvoiceCategory, string>> {
+  const merged: Partial<Record<InvoiceCategory, string>> = { ...current };
+  for (const [key, item] of Object.entries(frozen ?? {})) if (typeof item === "string" && item) merged[key as InvoiceCategory] = item;
+  return merged;
+}
+/** The map an invoice records: the item for each key it used, kept alongside earlier frozen keys. */
+export function usedQboItemMap(keys: readonly InvoiceCategory[], items: Partial<Record<InvoiceCategory, string>>,
+  frozen?: Partial<Record<InvoiceCategory, string>> | null): Partial<Record<InvoiceCategory, string>> {
+  const map: Partial<Record<InvoiceCategory, string>> = { ...(frozen ?? {}) };
+  for (const key of keys) if (items[key] && !map[key]) map[key] = items[key];
+  return map;
+}
 export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, items: Partial<Record<InvoiceCategory, string>>, today: string) {
   const sales = (category: InvoiceCategory, description: string, qty: number, unitPrice: number, amount: number) => {
     const item = items[category];

@@ -9,6 +9,8 @@ import type { EstimateDiscountKind } from "../estimateContracts";
 import { type InvoicePrefix, type InvoiceStatus, type InvoiceCategory, type InvoiceBillingStage, type INVOICE_KINDS, type INVOICE_SOURCE_TYPES, type InvoiceRateSource, type InvoicePhotoSourceType, type InvoicePhotoPlacement } from "../invoiceContracts";
 export * from "../invoiceContracts";
 
+/** Frozen per-invoice item map (RC2). */
+export type InvoiceQboItemMap = Partial<Record<InvoiceCategory, string>>;
 const id = () => varchar("id").notNull().default(sql`gen_random_uuid()`);
 const company = () => varchar("company_id").notNull();
 const user = (column: string) => varchar(column);
@@ -47,6 +49,9 @@ export const invoices = pgTable("invoices", {
   qboInvoiceId: text("qbo_invoice_id"), qboSyncToken: text("qbo_sync_token"),
   qboDocNumber: text("qbo_doc_number"), qboLastSyncedAt: timestamp("qbo_last_synced_at"),
   qboObservedSyncToken: text("qbo_observed_sync_token"),
+  // RC2: posting key -> QuickBooks item id this invoice posted to. Written at
+  // issue and after each successful update; reused by revisions and drift repair.
+  qboItemMap: jsonb("qbo_item_map").$type<InvoiceQboItemMap>(),
   paidAt: timestamp("paid_at"),
   supersedesInvoiceId: varchar("supersedes_invoice_id"),
   supplementsInvoiceId: varchar("supplements_invoice_id"),

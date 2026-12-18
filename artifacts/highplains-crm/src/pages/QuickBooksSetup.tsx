@@ -22,6 +22,7 @@ import {
 } from "@shared/estimateSetup";
 import { isContractItemKey } from "@/lib/invoices";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
+import { FreezeQboItemsCard, FREEZE_QBO_ITEMS_STATUS_KEY } from "@/components/invoices/FreezeQboItemsCard";
 import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+
+/** RC2: a link change refused until issued invoices are frozen (409 FREEZE_REQUIRED). */
+function isFreezeRequired(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const m = msg.match(/^409: ([\s\S]*)$/);
+  if (!m) return false;
+  try { return JSON.parse(m[1])?.error === "FREEZE_REQUIRED"; } catch { return false; }
+}
 
 type IconComp = ComponentType<{ className?: string }>;
 
@@ -124,7 +133,7 @@ function LinkDialog({ umbrella, ctx, onClose }: { umbrella: Umbrella; ctx: Ctx; 
       toast({ title: t("qboSetup.linkedToast"), description: t(`qboSetup.umbrella.${umbrella.key}`) });
       onClose();
     },
-    onError: (err) => setError(apiErrorMessage(err)),
+    onError: (err) => { if (isFreezeRequired(err)) qc.invalidateQueries({ queryKey: FREEZE_QBO_ITEMS_STATUS_KEY }); setError(apiErrorMessage(err)); },
   });
   const items = cache.data?.items ?? [];
   const lastPulledAt = cache.data?.lastPulledAt ?? null;
@@ -200,6 +209,7 @@ function CreateDialog({ umbrella, ctx, onClose }: { umbrella: Umbrella; ctx: Ctx
   const [incomeAccountId, setIncomeAccountId] = useState<string | undefined>(undefined);
   const [errors, setErrors] = useState<{ name?: string; account?: string; form?: string }>({});
   const [conflict, setConflict] = useState<DuplicateConflict | null>(null);
+  const refreshFreeze = () => { void qc.invalidateQueries({ queryKey: FREEZE_QBO_ITEMS_STATUS_KEY }); };
   const accounts = useQuery<IncomeAccount[]>({
     queryKey: [QBO_INCOME_ACCOUNTS_API, user?.activeCompanyId, user?.id, user?.activeRole],
     queryFn: ({ signal }) => fetchJson<IncomeAccount[]>(QBO_INCOME_ACCOUNTS_API, ctx.companyId, signal),
@@ -216,6 +226,8 @@ function CreateDialog({ umbrella, ctx, onClose }: { umbrella: Umbrella; ctx: Ctx
       sendJson("POST", `${QBO_UMBRELLAS_API}/create-in-qbo`, ctx.companyId, body),
     onSuccess: () => done(t("qboSetup.createdToast")),
     onError: (err) => {
+      // RC2 rebind guard: not a duplicate-name conflict; show the server's freeze instruction.
+      if (isFreezeRequired(err)) { refreshFreeze(); setErrors({ form: apiErrorMessage(err) }); return; }
       const c = parseConflict(err);
       if (c) { setConflict(c); setErrors({}); return; }
       setErrors({ form: apiErrorMessage(err) });
@@ -232,7 +244,7 @@ function CreateDialog({ umbrella, ctx, onClose }: { umbrella: Umbrella; ctx: Ctx
       return sendJson("POST", `${QBO_UMBRELLAS_API}/link`, ctx.companyId, { key: umbrella.key, qboItemId: candidate.qboId });
     },
     onSuccess: () => done(t("qboSetup.linkedToast")),
-    onError: (err) => setErrors({ form: apiErrorMessage(err) }),
+    onError: (err) => { if (isFreezeRequired(err)) refreshFreeze(); setErrors({ form: apiErrorMessage(err) }); },
   });
 
   function submit(e: FormEvent) {
@@ -348,6 +360,7 @@ function QuickBooksSetupContent() {
       toast({ title: t("qboSetup.unlinked"), description: t(`qboSetup.umbrella.${u.key}`) });
     },
     onError: (err) => {
+      if (isFreezeRequired(err)) void qc.invalidateQueries({ queryKey: FREEZE_QBO_ITEMS_STATUS_KEY });
       if (scope !== scopeRef.current) return;
       toast({ title: t("qboSetup.actionFailed"), description: apiErrorMessage(err), variant: "destructive" });
     },
@@ -581,6 +594,8 @@ function QuickBooksSetupContent() {
               {isAdmin && <Link href={QBO_WRITE_SETTINGS_PATH} className="font-semibold text-primary hover:underline" data-testid="link-qbo-settings">{t("qboSetup.openSettings")}</Link>}
             </div>
           )}
+
+          {isAdmin && companyId && user?.id && <FreezeQboItemsCard companyId={companyId} userId={user.id} />}
 
           <section className="mt-5 overflow-hidden rounded-md border bg-card" data-testid="card-umbrellas">
             {isError ? (

@@ -15,6 +15,7 @@ import { listInvoices, readInvoice, readInvoiceEvents } from "../services/invoic
 import { renderInvoicePdf } from "../services/invoicePdf";
 import { pushInvoice, voidInvoice } from "../services/invoiceQbo";
 import { updateQboInvoice, acknowledgeInvoiceDrift } from "../services/invoiceQbo";
+import { countUnfrozenIssuedInvoices, freezeIssuedInvoiceItems } from "../services/invoiceQboFreeze";
 import { paymentPullStatus, pullPayments, requestPaymentRefresh } from "../services/invoicePayments";
 import { acknowledgeInvoiceDriftSchema, refreshInvoicePaymentsSchema } from "@workspace/db/invoice-contracts";
 import { countOutdatedIssuedInvoicePdfs, ensureIssuedInvoicePdf, readIssuedInvoicePdf, rebuildIssuedInvoicePdfs } from "../services/invoiceIssuedPdf";
@@ -103,6 +104,18 @@ export function registerInvoiceRoutes(app: Express) {
     if (!await isInvoiceCenterEnabled(u.activeCompanyId)) throw new InvoiceError(404, "FEATURE_DISABLED");
     const body = rebuildIssuedPdfsBody.parse(req.body ?? {});
     res.json(await rebuildIssuedInvoicePdfs(u.activeCompanyId, { limit: body.limit }));
+  }));
+  // RC2: admin-only, run manually. Deliberately not behind the Invoice Center
+  // flag: the item-link guard on QuickBooks setup depends on it either way.
+  router.get("/admin/freeze-qbo-items/status", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (accessRole(u.activeRole) !== "admin") throw new InvoiceError(403, "ADMIN_REQUIRED");
+    res.json({ remaining: await countUnfrozenIssuedInvoices(u.activeCompanyId) });
+  }));
+  router.post("/admin/freeze-qbo-items", handle(async (req, res) => {
+    const u = req.user as UserWithContext;
+    if (accessRole(u.activeRole) !== "admin") throw new InvoiceError(403, "ADMIN_REQUIRED");
+    res.json(await freezeIssuedInvoiceItems(u.activeCompanyId));
   }));
   router.use(handle(async (req, res, next) => {
     if (!await isInvoiceCenterEnabled((req.user as UserWithContext).activeCompanyId)) {

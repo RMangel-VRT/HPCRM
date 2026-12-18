@@ -97,3 +97,4 @@
 - [Signed-in screenshots](signed-in-screenshots.md) — dev sign-in is crew-only; shoot admin pages via dev server + intercepted /api fixtures, never seed.
 - [Settings modal direction](settings-modal-direction.md) — one registry owns settings pages; reads widen, writes never; S3–S5 written only after S1–S2 merge.
 - [Map layer direction](map-layer-direction.md) — server→dialog→Maps order; admin/office/mapping edit; one schema catalog; existing layer data untouched.
+- [Frozen QuickBooks item maps](frozen-qbo-item-maps.md) — updates reuse first-posted items; rebinding blocked until admin freeze; plants judged by effective item.

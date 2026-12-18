@@ -48,16 +48,19 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     .from(invoiceSends).where(and(eq(invoiceSends.companyId, companyId), inArray(invoiceSends.invoiceId, family.map(r => r.id)),
       eq(invoiceSends.status, "sent"))).orderBy(desc(invoiceSends.sentAt));
   let revisionChanges: InvoiceDetailDto["revisionChanges"];
+  let frozenItems = invoice.qboItemMap;
   if (invoice.supersedesInvoiceId) {
     const [old] = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.id, invoice.supersedesInvoiceId)));
     const before = await tx.select().from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoice.supersedesInvoiceId)));
     const [started] = await tx.select({ detail: invoiceEvents.detail }).from(invoiceEvents).where(and(
       eq(invoiceEvents.companyId, companyId), eq(invoiceEvents.invoiceId, invoice.id), eq(invoiceEvents.kind, "revision_started"))).limit(1);
     const ids = (started?.detail as { lineIds?: Record<string, string> } | null)?.lineIds;
+    // An open revision posts with its issued predecessor's frozen items (RC2).
+    if (invoice.status === "draft" && old?.qboItemMap) frozenItems = old.qboItemMap;
     if (old && ids) revisionChanges = invoiceRevisionDiff(before, lines, ids, old.preTaxTotalCents, invoice.preTaxTotalCents);
   }
   const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines,
-    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context, invoice.fuelSurchargeCents);
+    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context, invoice.fuelSurchargeCents, frozenItems);
   const mismatch = invoice.supplementsInvoiceId || invoice.billingStage != null || lines.some(l => l.sourceType === "estimate_line")
     ? await estimateTotalProblem(tx, companyId, invoice.id, invoiceGoodsTotalCents(invoice)) : null;
   if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }

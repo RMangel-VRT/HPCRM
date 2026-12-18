@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { qboItemCache, qboUmbrellaItems, POSTING_GRID_ITEMS, POSTING_KEY_META, POSTING_KEYS, postingType, type PostingKey, type QboItemCache } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { qboRequest } from "./qboClient";
+import { countUnfrozenIssuedInvoices, lockQboItems } from "./invoiceQboFreeze";
 
 export class QboItemError extends Error {
   constructor(public status: number, message: string, public details: Record<string, unknown> = {}) { super(message); }
@@ -31,7 +32,7 @@ async function query(companyId: string, text: string, entity: "Item" | "Account"
  * No local writes occur until the entire remote operation has succeeded. */
 async function serialized<T>(companyId: string, work: (tx: AppTransaction) => Promise<T>) {
   return db.transaction(async tx => {
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`qbo-items:${companyId}`},0))`);
+    await lockQboItems(tx, companyId);
     await provisionUmbrellas(companyId, tx);
     return work(tx);
   });
@@ -64,6 +65,22 @@ async function upsertBatch(tx: AppTransaction, companyId: string, rows: CachedIt
 async function bind(tx: AppTransaction, companyId: string, key: string, item: CachedItem, now: Date) {
   await tx.update(qboUmbrellaItems).set({ qboItemId: item.qboId, qboItemName: item.name, qboItemType: item.type,
     qboSyncedAt: now, updatedAt: now }).where(and(eq(qboUmbrellaItems.companyId, companyId), eq(qboUmbrellaItems.key, key as typeof qboUmbrellaItems.$inferSelect.key)));
+}
+export const FREEZE_REQUIRED_MESSAGE = "Issued invoices must keep the QuickBooks items they posted to. "
+  + "An admin must run \"Freeze issued invoices\" on this QuickBooks setup page before any item link is changed.";
+/** RC2 rebind guard. Changing the item a key already posts to (its own binding,
+ * or the plants fallback to landscape_materials) is refused while any issued
+ * invoice has no frozen item map. First-time binding is always allowed, as is
+ * a link that leaves the effective item unchanged. */
+async function assertRebindAllowed(tx: AppTransaction, companyId: string, key: string, next: (own: string | null, fallback: string | null) => string | null) {
+  const rows = await tx.select({ key: qboUmbrellaItems.key, qboItemId: qboUmbrellaItems.qboItemId })
+    .from(qboUmbrellaItems).where(eq(qboUmbrellaItems.companyId, companyId));
+  const own = rows.find(r => r.key === key)?.qboItemId ?? null;
+  const fallback = key === "plants" ? rows.find(r => r.key === "landscape_materials")?.qboItemId ?? null : null;
+  const effective = own ?? fallback;
+  if (!effective || effective === next(own, fallback)) return;
+  const unfrozen = await countUnfrozenIssuedInvoices(companyId, tx);
+  if (unfrozen > 0) throw new QboItemError(409, FREEZE_REQUIRED_MESSAGE, { error: "FREEZE_REQUIRED", code: "FREEZE_REQUIRED", unfrozen });
 }
 export async function listUmbrellas(companyId: string) {
   await provisionUmbrellas(companyId);
@@ -154,11 +171,14 @@ export async function linkItem(companyId: string, key: string, qboId: string) {
     const [item] = await tx.select().from(qboItemCache).where(and(eq(qboItemCache.companyId, companyId), eq(qboItemCache.qboId, qboId)));
     if (!item) throw new QboItemError(404, "Pull items first: this QuickBooks item is not cached for this company");
     if (!item.active || !supportedItem(item.type)) throw new QboItemError(400, "Choose an active Service or NonInventory item");
+    await assertRebindAllowed(tx, companyId, key, () => item.qboId);
     await bind(tx, companyId, key, item, item.fetchedAt);
   });
 }
 export async function unlinkItem(companyId: string, key: string) {
   return serialized(companyId, async tx => {
+    // Unlinking plants falls back to landscape_materials' item.
+    await assertRebindAllowed(tx, companyId, key, (_own, fallback) => fallback);
     await tx.update(qboUmbrellaItems).set({ qboItemId: null, qboItemName: null, qboItemType: null, qboSyncedAt: null, updatedAt: new Date() })
       .where(and(eq(qboUmbrellaItems.companyId, companyId), eq(qboUmbrellaItems.key, key as typeof qboUmbrellaItems.$inferSelect.key)));
   });
@@ -188,6 +208,8 @@ export async function createItem(companyId: string, input: { key: string; name: 
   let remoteCreated = false;
   try {
     return await serialized(companyId, async tx => {
+      // Before any QuickBooks call: a new item always differs from an existing binding.
+      await assertRebindAllowed(tx, companyId, input.key, () => null);
       const escaped = input.name.replace(/'/g, "''");
       const matches = await query(companyId, `SELECT * FROM Item WHERE Name = '${escaped}' AND Active IN (true,false) MAXRESULTS 1000`, "Item");
       if (matches.length) {

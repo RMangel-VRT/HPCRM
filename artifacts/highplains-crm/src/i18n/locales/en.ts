@@ -2072,6 +2072,18 @@ const en = {
     plantsFollows: "Plants: follows Landscape materials",
     toggleActive: "Toggle {{label}} active",
     activeSaved: "Posting cell updated",
+    freeze: {
+      title: "Freeze issued invoices",
+      description: "Run once before changing any item link. Records on each issued invoice the QuickBooks items it posted to, so later revisions and repairs keep that year's revenue where it was first booked. Nothing is sent to QuickBooks.",
+      button: "Freeze issued invoices",
+      remaining_one: "{{count}} issued invoice still needs freezing", remaining_other: "{{count}} issued invoices still need freezing",
+      upToDate: "All issued invoices are frozen. Item links can be changed.",
+      result: "Frozen {{frozen}} · already frozen {{alreadyFrozen}}",
+      missingHeading_one: "{{count}} invoice uses an item that is not linked", missingHeading_other: "{{count}} invoices use items that are not linked",
+      missingBody: "Link the missing items below (first-time links are allowed), then run Freeze again.",
+      statusError: "Could not check freeze status",
+      errorFallback: "Could not freeze issued invoices",
+    },
   },
   estimates: {
     projectLabel: "Project",

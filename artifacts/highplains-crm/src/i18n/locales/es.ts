@@ -2073,6 +2073,18 @@ const es = {
     plantsFollows: "Plantas: usa Materiales de paisajismo",
     toggleActive: "Activar o desactivar {{label}}",
     activeSaved: "Celda actualizada",
+    freeze: {
+      title: "Congelar facturas emitidas",
+      description: "Ejecútelo una vez antes de cambiar cualquier vínculo de artículo. Guarda en cada factura emitida los artículos de QuickBooks que usó, para que revisiones y reparaciones posteriores mantengan los ingresos de ese año donde se registraron. No se envía nada a QuickBooks.",
+      button: "Congelar facturas emitidas",
+      remaining_one: "Falta congelar {{count}} factura emitida", remaining_other: "Faltan congelar {{count}} facturas emitidas",
+      upToDate: "Todas las facturas emitidas están congeladas. Ya se pueden cambiar los vínculos.",
+      result: "Congeladas {{frozen}} · ya congeladas {{alreadyFrozen}}",
+      missingHeading_one: "{{count}} factura usa un artículo sin vincular", missingHeading_other: "{{count}} facturas usan artículos sin vincular",
+      missingBody: "Vincule los artículos que faltan (los vínculos nuevos están permitidos) y vuelva a congelar.",
+      statusError: "No se pudo comprobar el estado de congelación",
+      errorFallback: "No se pudieron congelar las facturas emitidas",
+    },
   },
   estimates: {
     projectLabel: "Proyecto",

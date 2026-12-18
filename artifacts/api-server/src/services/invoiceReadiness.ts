@@ -27,10 +27,13 @@ export async function invoiceQboContext(tx: AppTransaction | typeof db, companyI
     hasBillingEmail: !!(await loadInvoiceRecipients(tx, companyId, [customerId])).get(customerId)?.defaultTo.length };
 }
 export function extendInvoiceReadiness(base: InvoicePushReadiness, categories: readonly InvoiceCategory[],
-  context: Awaited<ReturnType<typeof invoiceQboContext>>, fuelSurchargeCents = 0): InvoicePushReadiness {
+  context: Awaited<ReturnType<typeof invoiceQboContext>>, fuelSurchargeCents = 0,
+  frozen?: Partial<Record<InvoiceCategory, string>> | null): InvoicePushReadiness {
   const problems = [...base.problems], warnings = [...base.warnings];
   const required = fuelSurchargeCents > 0 ? [...categories, "fees_surcharges" as const] : categories;
-  const missing = [...new Set(required.filter(c => !context.items[c]))];
+  // RC2: keys in the invoice's frozen item map keep their original item, so
+  // only keys new to the invoice need a current binding.
+  const missing = [...new Set(required.filter(c => !frozen?.[c] && !context.items[c]))];
   if (missing.length) problems.push({ code: "CATEGORY_NOT_LINKED", categories: missing });
   if (context.connection?.status !== "connected") problems.push({ code: "QBO_NOT_CONNECTED" });
   if (!context.writeEnabled) problems.push({ code: "QBO_WRITE_OFF" });

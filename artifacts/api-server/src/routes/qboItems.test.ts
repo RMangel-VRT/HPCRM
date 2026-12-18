@@ -111,4 +111,17 @@ describe("all seven umbrella/item endpoint boundaries", () => {
     mocks.createItem.mockRejectedValue(new QboItemError(502, "Pull and link", { recoveryRequired: true }));
     expect((await request(appFor()).post("/api/qbo/umbrellas/create-in-qbo").send(body)).body).toMatchObject({ recoveryRequired: true });
   });
+  it("returns the RC2 rebind guard as 409 FREEZE_REQUIRED pointing at the freeze card", async () => {
+    mocks.connection.mockResolvedValue({ status: "connected" });
+    const { FREEZE_REQUIRED_MESSAGE } = await import("../services/qboItems");
+    const refused = new QboItemError(409, FREEZE_REQUIRED_MESSAGE, { error: "FREEZE_REQUIRED", code: "FREEZE_REQUIRED", unfrozen: 3 });
+    mocks.linkItem.mockRejectedValue(refused);
+    mocks.unlinkItem.mockRejectedValue(refused);
+    for (const [path, body] of [["/umbrellas/link", { key: "landscape_labor", qboItemId: "x" }], ["/umbrellas/unlink", { key: "landscape_labor" }]] as const) {
+      const res = await request(appFor()).post(`/api/qbo${path}`).send(body);
+      expect(res.status).toBe(409);
+      expect(res.body).toMatchObject({ error: "FREEZE_REQUIRED", code: "FREEZE_REQUIRED", unfrozen: 3 });
+      expect(res.body.message).toContain("Freeze issued invoices");
+    }
+  });
 });

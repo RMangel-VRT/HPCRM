@@ -5,7 +5,7 @@ import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { invoicePayload, propertyAddress, readInvoice } from "./invoiceReads";
 import { invoiceQboContext } from "./invoiceReadiness";
-import { buildInvoiceQboBody, dollarsCents } from "./invoiceQboBody";
+import { buildInvoiceQboBody, dollarsCents, invoiceQboKeys, mergeQboItems, usedQboItemMap } from "./invoiceQboBody";
 import { coloradoDate } from "./estimatePdf";
 import { qboRequest, isQboWriteEnabled } from "./qboClient";
 import { capQboText, logQboDiagnostic, qboFaultSummary, qboNoReplySummary, qboUnexpectedReply, readQboReply,
@@ -23,7 +23,9 @@ import { assertNoOpenRevision } from "./invoicePushGuard";
 const where = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
 const attemptWhere = (key: string) => eq(invoiceQboPushes.idempotencyKey, key);
 type Raw = Record<string, any>;
-type Snapshot = { body: ReturnType<typeof buildInvoiceQboBody>; billTo: unknown; workLocation: unknown };
+type ItemMap = NonNullable<Invoice["qboItemMap"]>;
+/** itemMap (RC2) is absent on claims made before it existed; those invoices stay unfrozen until the admin freeze. */
+type Snapshot = { body: ReturnType<typeof buildInvoiceQboBody>; billTo: unknown; workLocation: unknown; itemMap?: ItemMap };
 type Attempt = typeof invoiceQboPushes.$inferSelect;
 async function serialized<T>(companyId: string, id: string, work: (tx: AppTransaction, invoice: Invoice) => Promise<T>) {
   return db.transaction(async tx => {
@@ -146,7 +148,8 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
     const context = await invoiceQboContext(tx, companyId, invoice.customerId);
     const conn = await connection(tx, companyId);
     const body = buildInvoiceQboBody(detail, context.customer.qboCustomerId!, context.items, coloradoDate(new Date()));
-    const snapshot: Snapshot = { body, billTo: await invoiceBillTo(tx, companyId, context.customer),
+    // RC2: the claim records the exact items this create posts to; issuance freezes them.
+    const snapshot: Snapshot = { body, itemMap: usedQboItemMap(invoiceQboKeys(detail), context.items), billTo: await invoiceBillTo(tx, companyId, context.customer),
       workLocation: { name: detail.workLocationLabel?.trim() || "",
         address: detail.workLocationDescription?.trim() || (!detail.workLocationLabel?.trim() ? propertyAddress(context.customer) : "") } };
     const values = { companyId, invoiceId: id, revision: invoice.revision, operation: "create", idempotencyKey: key,
@@ -180,7 +183,8 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
       const mirrors = invoiceQboMirrors(raw, snapshot.body.DocNumber);
       const qboState = mirrors.totalCents - mirrors.taxCents === invoice.preTaxTotalCents ? "reconciled" : "mismatch";
       await tx.update(invoices).set({ ...mirrors, qboState, txnDate: snapshot.body.TxnDate, issuedAt: new Date(), issuedById: actorId,
-        qboLastSyncedAt: new Date(), billToSnapshot: snapshot.billTo, workLocationSnapshot: snapshot.workLocation }).where(where(companyId, id));
+        qboLastSyncedAt: new Date(), billToSnapshot: snapshot.billTo, workLocationSnapshot: snapshot.workLocation,
+        qboItemMap: snapshot.itemMap ?? null }).where(where(companyId, id));
       await setInvoiceStatus(tx, companyId, id, "issued");
       await invoiceSourceSync(tx, invoice, "issue", actorId);
       await tx.update(invoiceQboPushes).set({ status: "succeeded", errorCode: null, errorMessage: null, updatedAt: new Date() }).where(attemptWhere(current.idempotencyKey));
@@ -253,7 +257,12 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
     const context = await invoiceQboContext(tx, companyId, invoice.customerId);
     const original = issued.requestSnapshot as Snapshot;
     if (!original?.body?.CustomerRef?.value) throw new InvoiceError(409, "QBO_ISSUANCE_NOT_VERIFIED");
-    const built = buildInvoiceQboBody(detail, original.body.CustomerRef.value, context.items, invoice.txnDate!);
+    // RC2 rule 8: keys the invoice already posted keep their frozen item; only
+    // keys new to it use current bindings. A revision inherits its predecessor's map.
+    const frozen = (revision ? predecessor.qboItemMap ?? invoice.qboItemMap : invoice.qboItemMap) ?? null;
+    const items = mergeQboItems(frozen, context.items);
+    const built = buildInvoiceQboBody(detail, original.body.CustomerRef.value, items, invoice.txnDate!);
+    const itemMap = usedQboItemMap(invoiceQboKeys(detail), items, frozen);
     const result = await remote(companyId, "GET", `/invoice/${encodeURIComponent(invoice.qboInvoiceId)}`, undefined, issued, "read");
     if (result.Invoice?.Id !== invoice.qboInvoiceId || typeof result.Invoice.SyncToken !== "string")
       throw invalidReply(companyId, issued, result, "read");
@@ -268,7 +277,7 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       operation: "update", idempotencyKey: revision ? `inv:${id}:r${invoice.revision}:update` : randomUUID(), status: "pending",
       qboRealmId: issued.qboRealmId, qboEnvironment: issued.qboEnvironment,
       errorCode: null, errorMessage: null, updatedAt: new Date(),
-      requestSnapshot: { body, retry: 0, billTo: invoice.billToSnapshot,
+      requestSnapshot: { body, retry: 0, itemMap, billTo: invoice.billToSnapshot,
         workLocation: revision ? { name: detail.workLocationLabel?.trim() || "", address: detail.workLocationDescription?.trim() || "" }
           : invoice.workLocationSnapshot } };
     const attempt = (await tx.insert(invoiceQboPushes).values(values).onConflictDoUpdate({
@@ -291,7 +300,7 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       if (revision && predecessor.status !== "issued") throw new InvoiceError(409, "INVOICE_NOT_ISSUED");
       await requireIssuance(tx, companyId, predecessor);
       await connection(tx, companyId, attempt);
-      let snapshot = attempt.requestSnapshot as { body: Raw; retry: number; billTo?: unknown; workLocation?: unknown };
+      let snapshot = attempt.requestSnapshot as { body: Raw; retry: number; billTo?: unknown; workLocation?: unknown; itemMap?: ItemMap };
       if (!snapshot?.body?.sparse || snapshot.body.Id !== invoice.qboInvoiceId || "TxnDate" in snapshot.body)
         throw new InvoiceError(409, "PUSH_RECOVERY_REQUIRED");
       let raw: Raw | undefined, updated: Raw | undefined;
@@ -322,6 +331,8 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       const payment = paymentMirrors(raw), now = new Date();
       await tx.update(invoices).set({ ...mirrors, ...payment, qboObservedSyncToken: mirrors.qboSyncToken,
         paidAt: payment.paymentState === "paid" ? invoice.paidAt ?? now : null,
+        // RC2: store the merged map this update posted with; older claims keep the existing map.
+        ...(snapshot.itemMap ? { qboItemMap: snapshot.itemMap } : {}),
         qboState: mirrors.totalCents - mirrors.taxCents === invoice.preTaxTotalCents ? "reconciled" : "mismatch",
         ...(revision ? { issuedAt: now, issuedById: actorId, billToSnapshot: snapshot.billTo, workLocationSnapshot: snapshot.workLocation } : {}),
         qboLastSyncedAt: now, updatedAt: now }).where(where(companyId, id));
