@@ -1,6 +1,4 @@
-import type { JSX } from "react";
-import { useTranslation } from "react-i18next";
-import { SectionRail, type RailSection } from "@/components/nav/SectionRail";
+import type { RailSection } from "@/components/nav/SectionRail";
 
 export const ESTIMATES_BASE = "/dashboard/estimates";
 export const HARDSCAPE_CATALOG_PATH = `${ESTIMATES_BASE}/catalogs/hardscape`;
@@ -27,7 +25,7 @@ export function isEstimatesHubPage(location: string): boolean {
   return location === ESTIMATE_BUILDER_LIST_PATH || location.startsWith(`${ESTIMATE_BUILDER_LIST_PATH}/`) || location.startsWith(`${ESTIMATES_BASE}/catalogs/`) || location.startsWith(`${ESTIMATES_BASE}/settings/`);
 }
 
-/** Pure section builder so every hub page renders one consistent rail. */
+/** Pure section builder; the Project Center menu reuses its Catalog and Settings groups. */
 export function estimatesRailSections(t: (k: string) => string): RailSection[] {
   return [
     { items: [
@@ -48,16 +46,4 @@ export function estimatesRailSections(t: (k: string) => string): RailSection[] {
       { key: "quickbooks", label: t("estimates.quickbooksSetup"), href: QUICKBOOKS_SETUP_PATH },
     ] },
   ];
-}
-
-export function EstimatesRail({ activeKey }: { activeKey: EstimatesRailKey }): JSX.Element {
-  const { t } = useTranslation();
-  return (
-    <SectionRail
-      title={t("estimates.title")}
-      ariaLabel={t("estimates.railLabel")}
-      activeKey={activeKey}
-      sections={estimatesRailSections(t)}
-    />
-  );
 }

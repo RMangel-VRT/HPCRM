@@ -3,7 +3,7 @@ import { Fragment } from "react";
 import { Link } from "wouter";
 import { useTranslation } from "react-i18next";
 import { Check } from "lucide-react";
-import { FLOW_STEP, FLOW_STEP_KEYS, type FlowStepKey } from "@/lib/projectCenter";
+import { FLOW_STEP, FLOW_STEP_KEYS, PROJECTS_PATH, type FlowStepKey } from "@/lib/projectCenter";
 import "./StepBand.css";
 
 const scStyle = (color: string) => ({ "--sc": color }) as CSSProperties;
@@ -45,6 +45,21 @@ export function StepBand({ step, crumb, title, description, trailing, extraEyebr
       {!def && trailing}
       {def && <span className="step-band__watermark" aria-hidden="true" data-testid="step-band-watermark">{def.number}</span>}
     </section>
+  );
+}
+
+/** A flow-step page outside the projects list (Requests, Estimates): crumb back to the Project Center, the step's description and tracker. */
+export function FlowStepBand({ step, title, extraEyebrow }: { step: FlowStepKey; title: string; extraEyebrow?: string }): JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <StepBand
+      step={step}
+      crumb={<><Link href={PROJECTS_PATH} data-testid="link-crumb-project-center">{t("projectCenter.title")}</Link>{" › "}{t(`projectCenter.steps.${step}`)}</>}
+      title={title}
+      description={t(`projectCenter.desc.${step}`)}
+      extraEyebrow={extraEyebrow}
+      trailing={<StepTracker step={step} />}
+    />
   );
 }
 

@@ -73,6 +73,21 @@ export async function sendEstimate(method: string, url: string, companyId: strin
 export const LIST_STATUSES = ["open", "sent", "accepted", "declined", "void"] as const;
 export type ListStatusFilter = typeof LIST_STATUSES[number];
 
+/** The list's `?status=`; anything unknown means all. */
+export function parseListStatus(search: string): ListStatusFilter | null {
+  const v = new URLSearchParams(search).get("status");
+  return (LIST_STATUSES as readonly string[]).includes(v ?? "") ? v as ListStatusFilter : null;
+}
+/** Project Center menu key for a list filter; void and all highlight the Estimates step itself. */
+export const LIST_STATUS_RAIL_KEY: Record<ListStatusFilter, string> = {
+  open: "est_drafts", sent: "est_sent", accepted: "est_accepted", declined: "est_declined", void: "estimates",
+};
+/** Sub-view label keys for the band title ("Estimates · Sent, waiting"). */
+export const LIST_STATUS_SUB_LABEL: Partial<Record<ListStatusFilter, string>> = {
+  open: "projectCenter.subs.estDrafts", sent: "projectCenter.subs.estSent",
+  accepted: "projectCenter.subs.estAccepted", declined: "projectCenter.subs.estDeclined",
+};
+
 /** `status` is optional; an explicit "void" filter includes void estimates regardless of includeVoid (server rule). */
 export function listUrl(search: string, includeVoid: boolean, status?: ListStatusFilter | null): string {
   const q = new URLSearchParams();

@@ -10,7 +10,7 @@ import IrrigationCatalog from "./IrrigationCatalog";
 import { condensedSpec, runFromError } from "@/lib/irrigationCatalog";
 import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 
-const auth = vi.hoisted(() => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: "admin" } as Record<string, string> }));
+const auth = vi.hoisted(() => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin" } as Record<string, string> }));
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: auth.user }) }));
 const toastSpy = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: toastSpy }), toast: toastSpy }));
@@ -53,7 +53,7 @@ function route(handler: (c: Call) => unknown | undefined) {
 }
 
 beforeEach(() => {
-  auth.user = { id: "u1", activeCompanyId: "c1", activeRole: "admin" };
+  auth.user = { id: "u1", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin" };
   runsBody = [];
   route(() => undefined);
   vi.stubGlobal("fetch", fetchMock);
@@ -74,7 +74,7 @@ function renderPage() {
   return { ...r, rerenderPage: () => r.rerender(ui()) };
 }
 function switchCompany(rerenderPage: () => void, companyId = "c2") {
-  auth.user = { id: "u1", activeCompanyId: companyId, activeRole: "admin" };
+  auth.user = { id: "u1", activeCompanyId: companyId, activeRole: "admin", accessRole: "admin" };
   rerenderPage();
 }
 
@@ -98,8 +98,8 @@ describe("IrrigationCatalog", () => {
     expect(screen.getByTestId("text-import-helper").textContent).toBe("Export the Parts Catalog from IrrigoPro as CSV, then upload it here.");
     expect(screen.getByTestId("text-import-headers").textContent).toBe("Required columns: SKU, Product/Service Name, Part Type, Price. Blank Part Type values default to Misc. Optional: Sales Description, Cost, Brand, Size, Material, Fitting Type, Detail, Active. Approval Status and QuickBooks ID are ignored. Max 5 MB.");
     expect(screen.getByTestId("text-replace-warning").textContent).toMatch(/complete catalog/);
-    expect(screen.getByTestId("rail-irrigation").getAttribute("aria-current")).toBe("page");
-    expect(screen.getByTestId("rail-hardscape").getAttribute("href")).toBe("/dashboard/estimates/catalogs/hardscape");
+    expect(screen.getByTestId("flow-irrigation").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("flow-hardscape").getAttribute("href")).toBe("/dashboard/estimates/catalogs/hardscape");
     expect(await screen.findByTestId("text-no-imports")).toBeTruthy();
     // No editing affordances anywhere.
     expect(screen.queryByTestId("button-add-item")).toBeNull();
@@ -218,6 +218,8 @@ describe("IrrigationCatalog", () => {
   it("aborts in-flight list/history on switch and never renders old-company data", async () => {
     const pending: { signal?: AbortSignal; resolve: (v: unknown) => void; url: string }[] = [];
     fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      // The Project Center menu's own count request is not a catalog request.
+      if (String(url).startsWith("/api/projects/counts")) return Promise.resolve(jsonRes({}));
       if ((init?.headers as Record<string, string>)?.["X-Company-Id"] === "c2") {
         return Promise.resolve(String(url).includes("sync-runs") ? jsonRes([])
           : jsonRes({ items: [{ ...item, id: "z9", companyId: "c2", name: "Hunter PGP" }], categories: ["rotors"], brands: ["Hunter"] }));
@@ -239,7 +241,7 @@ describe("IrrigationCatalog", () => {
     const { rerenderPage } = renderPage();
     await screen.findByTestId("text-name-i1");
     fireEvent.change(screen.getByTestId("input-search"), { target: { value: "rain" } });
-    auth.user = { id: "u1", activeCompanyId: "c1", activeRole: "office" };
+    auth.user = { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office" };
     rerenderPage();
     expect((screen.getByTestId("input-search") as HTMLInputElement).value).toBe("");
   });
@@ -270,13 +272,14 @@ describe("IrrigationCatalog", () => {
   }, 8000);
 
   it("disallowed role sees a translated denied state and no import affordance or requests", async () => {
-    auth.user = { id: "u1", activeCompanyId: "c1", activeRole: "field" };
+    auth.user = { id: "u1", activeCompanyId: "c1", activeRole: "field", accessRole: "field" };
     renderPage();
     expect(screen.getByTestId("irrigation-denied").textContent).toContain("Only admin and office");
     expect(screen.queryByTestId("button-import-irrigopro")).toBeNull();
     expect(screen.queryByTestId("input-import-file")).toBeNull();
     await new Promise((r) => setTimeout(r, 10));
-    expect(fetchMock).not.toHaveBeenCalled();
+    // Only the Project Center menu's own count request may run; no catalog requests.
+    expect(calls().filter((c) => !c.url.startsWith("/api/projects/counts"))).toEqual([]);
   });
 
   it("translates server reasons in Spanish", async () => {

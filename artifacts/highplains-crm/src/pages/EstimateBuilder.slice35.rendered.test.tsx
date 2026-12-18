@@ -10,7 +10,7 @@ import i18n from "@/i18n";
 import EstimateBuilder from "./EstimateBuilder";
 import { openEstimatePicker } from "./estimateBuilderTestInteractions";
 import EstimateBuilderList from "./EstimateBuilderList";
-import { EstimatesRail, isEstimatesHubPage } from "@/components/nav/estimatesRail";
+import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 import { distinctContexts } from "@/lib/estimateBuilder";
 
 const auth = vi.hoisted(() => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: "office" } as Record<string, string> }));

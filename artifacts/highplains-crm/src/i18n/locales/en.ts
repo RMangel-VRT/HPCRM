@@ -2756,6 +2756,7 @@ const en = {
     workType: "Work Type",
     allWorkTypes: "All Work Types",
     needsScheduling: "Needs scheduling",
+    projectCenterNote: "Estimate requests and projects live in the", projectCenterNoteLink: "Project Center",
     schedAccept: "Accept",
     schedSendBack: "Send back",
     schedAccepted: "Accepted. It's in Needs scheduling.",
@@ -2873,6 +2874,7 @@ const en = {
   },
   ticketDetail: {
     backToRfps: "← Back to RFPs",
+    backToProjectCenter: "← Project Center",
     uploadingPhotos: "Uploading photos…",
     noPhotosYet: "No photos yet. Photos can be added to this ticket at any time.",
     viewAllPhotos: "View all",

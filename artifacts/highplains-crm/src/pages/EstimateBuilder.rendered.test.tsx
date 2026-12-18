@@ -9,7 +9,7 @@ import i18n from "@/i18n";
 import EstimateBuilder from "./EstimateBuilder";
 import { openEstimateLineMenu, openEstimatePicker } from "./estimateBuilderTestInteractions";
 import EstimateBuilderList from "./EstimateBuilderList";
-import { EstimatesRail, isEstimatesHubPage } from "@/components/nav/estimatesRail";
+import { isEstimatesHubPage } from "@/components/nav/estimatesRail";
 import { distinctContexts } from "@/lib/estimateBuilder";
 
 const auth = vi.hoisted(() => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: "office" } as Record<string, string> }));
@@ -743,18 +743,18 @@ describe("list page", () => {
 });
 
 describe("navigation and Spanish copy", () => {
-  it("builder rail entry is active and board/catalog entries are unchanged", () => {
+  it("the list shows the Project Center menu with Estimates active and catalog entries unchanged", async () => {
     expect(isEstimatesHubPage("/dashboard/estimates/builder")).toBe(true);
     expect(isEstimatesHubPage("/dashboard/estimates/builder/e1")).toBe(true);
     expect(isEstimatesHubPage("/dashboard/estimates")).toBe(false);
-    const loc = memoryLocation({ path: "/dashboard/estimates/builder" });
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    render(<Router hook={loc.hook}><EstimatesRail activeKey="builder" /></Router>);
-    const link = screen.getAllByRole("link", { name: "Estimate builder" })[0];
-    expect(link.getAttribute("href")).toBe("/dashboard/estimates/builder");
-    expect(link.getAttribute("aria-current")).toBe("page");
-    expect(screen.getAllByRole("link", { name: "All estimates" })[0].getAttribute("href")).toBe("/dashboard/estimates");
-    expect(screen.getAllByRole("link", { name: i18n.t("estimates.hardscapeCatalog") })[0].getAttribute("href")).toBe("/dashboard/estimates/catalogs/hardscape");
+    renderAt("/dashboard/estimates/builder");
+    await screen.findByTestId("estimates-empty");
+    expect(screen.getByRole("navigation", { name: "Project Center navigation" })).toBeTruthy();
+    expect(screen.getByTestId("flow-estimates").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("flow-estimates").getAttribute("href")).toBe("/dashboard/estimates?stage=estimates");
+    expect(screen.getByTestId("flow-hardscape").getAttribute("href")).toBe("/dashboard/estimates/catalogs/hardscape");
+    expect(screen.getByTestId("step-band").textContent).toContain("Estimates");
   });
   it("renders the builder in Spanish", async () => {
     await i18n.changeLanguage("es");

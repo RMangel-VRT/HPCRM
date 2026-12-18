@@ -2758,6 +2758,7 @@ const es = {
     workType: "Tipo de Trabajo",
     allWorkTypes: "Todos los Tipos de Trabajo",
     needsScheduling: "Necesita programación",
+    projectCenterNote: "Las solicitudes de estimado y los proyectos están en el", projectCenterNoteLink: "Centro de proyectos",
     scheduleByPreview: "Solo vista previa. El servidor establece la fecha definitiva al crear el ticket.",
     schedAcceptedScheduled: "Aceptado. Está programado.",
     schedAccept: "Aceptar",
@@ -2875,6 +2876,7 @@ const es = {
   },
   ticketDetail: {
     backToRfps: "← Volver a RFP",
+    backToProjectCenter: "← Centro de proyectos",
     uploadingPhotos: "Subiendo fotos…",
     noPhotosYet: "Todavía no hay fotos. Se pueden agregar fotos a este ticket en cualquier momento.",
     viewAllPhotos: "Ver todas",

@@ -500,11 +500,16 @@ export default function TicketDetail() {
   const returnToRfps = isSeededTicketType(details?.ticketType, "rfp_request") &&
     new URLSearchParams(search).get("from") === "rfps";
   useRfpReturn(returnToRfps, setLocation);
+  // Estimate Request tickets (and the projects they become) live in the Project Center, which only admin and office can open.
+  const returnToProjectCenter = isSeededTicketType(details?.ticketType, "estimate_request") &&
+    ["admin", "office"].includes(currentUser?.accessRole ?? "");
+  const crumbLabel = returnToRfps ? t("bids.title") : returnToProjectCenter ? t("projectCenter.title") : t('ticketDetail.breadcrumb');
+  const crumbHref = returnToRfps ? "/dashboard/bids" : returnToProjectCenter ? "/dashboard/projects" : ticketsBreadcrumbHref;
 
   useSetBreadcrumbs([
-    { label: returnToRfps ? t("bids.title") : t('ticketDetail.breadcrumb'), href: returnToRfps ? "/dashboard/bids" : ticketsBreadcrumbHref },
+    { label: crumbLabel, href: crumbHref },
     { label: details?.ticket?.title || t('common.loading') },
-  ], [details?.ticket?.title, returnToRfps, ticketsBreadcrumbHref, t]);
+  ], [details?.ticket?.title, crumbLabel, crumbHref, t]);
 
   useEffect(() => {
     const ticketTitle = details?.ticket?.title || (details?.ticket?.id ? `Ticket #${details.ticket.id}` : null);
@@ -1438,6 +1443,10 @@ export default function TicketDetail() {
             {returnToRfps ? (
               <Button variant="outline" data-testid="button-back-rfps" onClick={() => setLocation("/dashboard/bids")}>
                 {t("ticketDetail.backToRfps")}
+              </Button>
+            ) : returnToProjectCenter ? (
+              <Button variant="outline" data-testid="button-back-project-center" onClick={() => setLocation("/dashboard/projects")}>
+                {t("ticketDetail.backToProjectCenter")}
               </Button>
             ) : <Button variant="ghost" size="icon" data-testid="button-back" onClick={() => window.history.back()}>
               <ArrowLeft className="w-5 h-5" />

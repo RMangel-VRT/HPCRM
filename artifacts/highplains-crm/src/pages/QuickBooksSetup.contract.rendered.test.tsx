@@ -13,7 +13,7 @@ vi.mock("@/lib/queryClient", async (orig) => {
 });
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u1", activeCompanyId: "c1", activeRole: "office", accessRole: "office" } }) }));
 vi.mock("@/hooks/use-breadcrumbs", () => ({ useSetBreadcrumbs: () => {} }));
-vi.mock("@/components/nav/estimatesRail", () => ({ EstimatesRail: () => <nav /> }));
+vi.mock("@/components/nav/projectCenterRail", () => ({ ProjectCenterRail: () => <nav /> }));
 
 import i18n from "@/i18n";
 import { queryClient } from "@/lib/queryClient";

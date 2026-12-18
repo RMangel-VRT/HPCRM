@@ -18,6 +18,25 @@ export function flattenBoard(data: ActionBoardResponse | undefined): EstimateAct
   return flattenActionBoard(data);
 }
 
+/** Project Center split of the board (client-side only; the server's stages are unchanged). */
+export type BoardStageFilter = "requests" | "estimates";
+export const BOARD_STAGE_FILTERS: Record<BoardStageFilter, readonly string[]> = {
+  requests: ["new"],
+  estimates: ["estimating", "proposal", "sent", "decision"],
+};
+export function parseBoardStage(search: string): BoardStageFilter | null {
+  const v = new URLSearchParams(search).get("stage");
+  return v === "requests" || v === "estimates" ? v : null;
+}
+export type StagedRow = EstimateActionTicket & { stage: string };
+/** Flatten while keeping each row's board stage key. */
+export function flattenBoardWithStage(data: ActionBoardResponse | undefined): StagedRow[] {
+  return flattenActionBoard({ stages: (data?.stages ?? []).map((s) => ({ tickets: s.tickets.map((t) => ({ ...t, stage: s.key })) })) });
+}
+export function inBoardStage(row: { stage: string }, filter: BoardStageFilter | null): boolean {
+  return !filter || BOARD_STAGE_FILTERS[filter].includes(row.stage);
+}
+
 /** Accepted within the last 30 Colorado calendar days (inclusive of today). */
 export function isRecentlyWon(t: EstimateActionTicket, today: string = denverToday()): boolean {
   if (t.nextAction.bucket !== "won") return false;

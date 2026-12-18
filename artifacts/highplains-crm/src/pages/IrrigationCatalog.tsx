@@ -14,7 +14,7 @@ import {
   irrigationListUrl, newestRun, runFromError, translateServerReason, type IrrigationListResponse,
 } from "@/lib/irrigationCatalog";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -211,7 +211,7 @@ function IrrigationCatalogContent() {
 
   if (!allowed) {
     return (
-      <SectionRailLayout rail={<EstimatesRail activeKey="irrigation" />}>
+      <SectionRailLayout rail={<ProjectCenterRail activeKey="irrigation" />}>
         <div role="alert" className="mx-auto mt-10 flex max-w-md flex-col items-center gap-3 rounded-md border bg-card p-8 text-center" data-testid="irrigation-denied">
           <ShieldAlert className="h-6 w-6 text-muted-foreground" />
           <p className="text-sm">{t("irrigationCatalog.denied")}</p>
@@ -240,7 +240,7 @@ function IrrigationCatalogContent() {
   );
 
   return (
-    <SectionRailLayout rail={<EstimatesRail activeKey="irrigation" />}>
+    <SectionRailLayout rail={<ProjectCenterRail activeKey="irrigation" />}>
       <div className="mx-auto max-w-6xl" data-testid="page-irrigation-catalog">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="min-w-0">

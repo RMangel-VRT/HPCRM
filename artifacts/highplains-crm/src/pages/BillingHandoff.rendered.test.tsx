@@ -108,18 +108,18 @@ describe("MyTickets billing handoff", () => {
 });
 
 describe("TicketsList billing filtering", () => {
-  it.each(["", "view=kanban-type", "view=kanban-user"])("projects approved estimates in Tickets layout %s, retaining raw grouping", search => {
+  // Approved estimates live in the Project Center now (PC3); All tickets drops them by stored type.
+  it.each(["", "view=kanban-type", "view=kanban-user"])("leaves approved estimates to the Project Center in Tickets layout %s", search => {
     as("admin");
     types.push({ id: "tt-est", name: "Renamed Estimate", typeKey: "estimate_request" });
     statuses.push({ id: "s-approved", ticketTypeId: "tt-est", name: "Renamed stage", statusKey: "scheduled", displayOrder: 1 });
     tickets.push(tk("approved", "tt-est", "s-approved"));
     try {
       const html = render(<TicketsList />, "/dashboard/tickets", search);
-      expect(html).toContain("Title approved");
-      expect(html).toContain("Renamed Estimate");
-      expect(html).toContain(">Project</span>");
-      expect(html).toContain("background-color:var(--tt-project)");
-      expect(html).toContain("background:var(--tt-project)");
+      expect(html).not.toContain("Title approved");
+      expect(html).not.toContain("Renamed Estimate");
+      expect(html).not.toContain("var(--tt-project)");
+      expect(html).toContain('data-testid="link-project-center"');
       expect(html).toContain("Title work1");
       expect(tickets.at(-1)?.ticketTypeId).toBe("tt-est");
     } finally { types.pop(); statuses.pop(); tickets.pop(); }

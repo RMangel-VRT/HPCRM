@@ -74,10 +74,10 @@ function mockApi(extra?: (m: string, u: string, b: unknown) => unknown) {
   });
 }
 
-function renderPage() {
+function renderPage(path = "/dashboard/estimates") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const loc = memoryLocation({ path: "/dashboard/estimates", record: true });
-  const utils = render(<QueryClientProvider client={client}><Router hook={loc.hook}><EstimatesBoardPage /></Router></QueryClientProvider>);
+  const loc = memoryLocation({ path, record: true });
+  const utils = render(<QueryClientProvider client={client}><Router hook={loc.hook} searchHook={loc.searchHook}><EstimatesBoardPage /></Router></QueryClientProvider>);
   return { ...utils, loc, client };
 }
 const ids = () => screen.queryAllByTestId(/^row-/).map((e) => e.getAttribute("data-testid")!.slice(4));
@@ -368,5 +368,69 @@ describe("Estimates action list", () => {
   it("sort comparator: red, amber, none; then bucket order; then oldest", () => {
     const list = [tk("a", "start", "red"), tk("b", "follow_up", null), tk("c", "follow_up", "red", { daysInStage: 1 }), tk("d", "follow_up", "red", { daysInStage: 9 }), tk("e", "decide", "amber")];
     expect([...list].sort(compareRows).map((x) => x.id)).toEqual(["d", "c", "a", "e", "b"]);
+  });
+});
+
+describe("Project Center stage split (?stage=)", () => {
+  const byId = (id: string) => rows.find((r) => r.id === id)!;
+  // Rows in every server stage: new · estimating · proposal · sent · decision · won.
+  const staged = () => ({ stages: [
+    { key: "new", tickets: [byId("st"), byId("st2")] },
+    { key: "estimating", tickets: [byId("fin2")] },
+    { key: "proposal", tickets: [byId("snd"), byId("fin")] },
+    { key: "sent", tickets: [byId("fu"), byId("wt")] },
+    { key: "decision", tickets: [byId("dec")] },
+    { key: "won", tickets: [byId("won"), byId("old")] },
+  ] });
+  const allIds = async () => { fireEvent.click(screen.getByTestId("scope-all")); return [...ids()].sort(); };
+
+  it("without a parameter the board is exactly as today", async () => {
+    boardData = staged(); mockApi(); renderPage();
+    await screen.findByTestId("row-fu");
+    expect(screen.queryByTestId("step-band")).toBeNull();
+    expect(screen.getByText("What needs you")).toBeTruthy();
+    expect(screen.getByTestId("scope-won")).toBeTruthy();
+    expect(screen.getByTestId("count-scope-all").textContent).toBe("10");
+    expect(screen.getByTestId("text-summary").textContent).toBe("7 estimate requests need an action · 4 urgent · $3,000.00 out with customers");
+    expect(screen.getByTestId("flow-estimates").getAttribute("aria-current")).toBe("page");
+    expect(await allIds()).toHaveLength(10);
+  });
+
+  it("?stage=requests shows only new requests with their own summary, cards and counts", async () => {
+    boardData = staged(); mockApi(); renderPage("/dashboard/estimates?stage=requests");
+    await screen.findByTestId("row-st");
+    expect(screen.getByTestId("step-band-title").textContent).toBe("Requests");
+    expect(screen.getByTestId("step-band").getAttribute("data-step")).toBe("requests");
+    expect(screen.queryByText("What needs you")).toBeNull();
+    expect(screen.getByTestId("flow-requests").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("flow-estimates").hasAttribute("aria-current")).toBe(false);
+    expect(screen.queryByTestId("scope-won")).toBeNull();
+    expect(screen.getByTestId("text-summary").textContent).toBe("2 estimate requests need an action · 1 urgent · $0.00 out with customers");
+    expect(screen.getByTestId("count-scope-urgent").textContent).toBe("1");
+    expect(screen.getByTestId("count-scope-all").textContent).toBe("2");
+    expect(await allIds()).toEqual(["st", "st2"]);
+    expect(screen.getByTestId("count-bucket-start").textContent).toBe("2");
+    expect(screen.getByTestId("count-bucket-follow_up").textContent).toBe("0");
+  });
+
+  it("?stage=estimates shows the four middle stages, hides Won and recomputes the totals", async () => {
+    boardData = staged(); mockApi(); renderPage("/dashboard/estimates?stage=estimates");
+    await screen.findByTestId("row-fu");
+    expect(screen.getByTestId("step-band-title").textContent).toBe("Estimates");
+    expect(screen.getByTestId("flow-estimates").getAttribute("aria-current")).toBe("page");
+    expect(screen.queryByTestId("scope-won")).toBeNull();
+    expect(screen.getByTestId("text-summary").textContent).toBe("5 estimate requests need an action · 3 urgent · $3,000.00 out with customers");
+    expect(screen.getByTestId("count-scope-all").textContent).toBe("6");
+    expect(screen.getByTestId("count-scope-waiting").textContent).toBe("1");
+    expect(await allIds()).toEqual(["dec", "fin", "fin2", "fu", "snd", "wt"]);
+    expect(screen.getByTestId("count-bucket-start").textContent).toBe("0");
+    expect(screen.getByTestId("count-bucket-finish").textContent).toBe("2");
+  });
+
+  it("an unknown stage value means the whole board", async () => {
+    boardData = staged(); mockApi(); renderPage("/dashboard/estimates?stage=won");
+    await screen.findByTestId("row-fu");
+    expect(screen.queryByTestId("step-band")).toBeNull();
+    expect(screen.getByTestId("count-scope-all").textContent).toBe("10");
   });
 });

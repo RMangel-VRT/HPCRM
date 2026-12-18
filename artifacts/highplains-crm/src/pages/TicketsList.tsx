@@ -353,12 +353,16 @@ function OperationalTicketsList() {
     }
   }, [ticketTypes, allStatuses, urlParams]);
 
+  // Estimate Request tickets (and the approved ones that display as Project) live in the Project Center.
+  // Dropped by stored type before any filter, count, paging or batch selection sees them.
   const enrichedTickets: TicketWithDetails[] = tickets.map(ticket => ({
     ...ticket,
     ticketType: ticketTypes.find(tt => tt.id === ticket.ticketTypeId),
     currentStatus: allStatuses.find((s: TicketTypeStatus) => s.id === ticket.currentStatusId),
     customer: customers.find(c => c.id === ticket.customerId),
-  }));
+  })).filter(ticket => !isSeededTicketType(ticket.ticketType, "estimate_request"));
+  // Their type pills go too: Estimate Request by stored type, Project by display identity.
+  const pillTypes = ticketTypes.filter(tt => !isSeededTicketType(tt, "estimate_request") && !isSeededTicketType(tt, "project"));
 
   // Calculate active filter count
   const activeFilterCount = useMemo(() => {
@@ -418,7 +422,8 @@ function OperationalTicketsList() {
   const openTickets = (viewMode === "list" ? listSource : boardSource).filter(t => !t.completedAt);
   const completedTickets = (viewMode === "list" ? listSource : boardSource).filter(t => t.completedAt);
   const withBillingTickets = viewMode === "list" && showBillingItems ? billingTickets : [];
-  const boardTypes = showBillingItems ? ticketTypes : ticketTypes.filter(tt => tt.typeKey !== "invoice");
+  const listTypes = ticketTypes.filter(tt => !isSeededTicketType(tt, "estimate_request"));
+  const boardTypes = showBillingItems ? listTypes : listTypes.filter(tt => tt.typeKey !== "invoice");
   
   // Reset completed page when filters change
   const filtersInitialized = useRef(false);
@@ -554,7 +559,8 @@ function OperationalTicketsList() {
     return { text: d.toLocaleDateString(), className: "text-muted-foreground" };
   };
 
-  if (ticketsLoading) {
+  // Wait for types too, so Estimate Request tickets are never briefly listed or counted.
+  if (ticketsLoading || ticketTypesLoading) {
     return (
       <div className="flex items-center justify-center min-h-[50vh]">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
@@ -631,6 +637,13 @@ function OperationalTicketsList() {
           )}
         </div>
       </div>
+
+      <p className="text-sm text-muted-foreground" data-testid="text-project-center-note">
+        {t("tickets.projectCenterNote")}{" "}
+        <Link href="/dashboard/projects" className="font-medium text-foreground underline underline-offset-2" data-testid="link-project-center">
+          {t("tickets.projectCenterNoteLink")}
+        </Link>
+      </p>
 
       {/* View mode toggle */}
       <div className="flex items-center gap-1 border rounded-md p-0.5 bg-muted/30 w-fit" data-testid="view-mode-toggle">
@@ -720,9 +733,9 @@ function OperationalTicketsList() {
       </div>}
 
       {/* Ticket type pill filters */}
-      {ticketTypes.length > 0 && (
+      {pillTypes.length > 0 && (
         <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none" data-testid="pill-filter-row">
-          {ticketTypes.map((tt) => {
+          {pillTypes.map((tt) => {
             const isActive = typeFilters.includes(tt.id);
             return (
               <Button
@@ -771,7 +784,6 @@ function OperationalTicketsList() {
               <SelectItem value="contract">Contract</SelectItem>
               <SelectItem value="extra_work">Billable</SelectItem>
               <SelectItem value="admin">Admin</SelectItem>
-              <SelectItem value="estimate_request">Estimate Request</SelectItem>
               <SelectItem value="shop_todo">Shop To-Do</SelectItem>
             </SelectContent>
           </Select>

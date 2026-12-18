@@ -10,3 +10,6 @@ Capture them instead from the real running CRM dev server with puppeteer-core (i
 **Why:** The Screenshot tool cannot sign in, and the testing subagent would still face missing roles/data; this keeps the real app shell, CSS and components while touching no data.
 
 **How to apply:** Keep the harness script in ignored `generated-artifacts/`, store the images under the report's tracked `assets/` folder.
+
+The app shell's sidebar crashes the whole page (error boundary) if `/api/scheduling/queue` is answered with the generic empty `[]`; answer it with `{ needsScheduling: [], slipped: [] }`. Other unknown endpoints tolerate `[]`.
+**Why:** the badge reads `.needsScheduling.length` without a guard.

@@ -14,7 +14,7 @@ import {
   type EquipmentFeeKind as QuickKind, type QuickItem, type QuickItemEditable, type QuickUnit, type UmbrellaKey,
 } from "@/lib/estimateSettings";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -186,7 +186,7 @@ function EquipmentFeesContent() {
   const lang = i18n.language;
 
   return (
-    <SectionRailLayout rail={<EstimatesRail activeKey="equipment_fees" />}>
+    <SectionRailLayout rail={<ProjectCenterRail activeKey="equipment_fees" />}>
       <div className="mx-auto max-w-6xl" data-testid="page-equipment-fees">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="min-w-0">

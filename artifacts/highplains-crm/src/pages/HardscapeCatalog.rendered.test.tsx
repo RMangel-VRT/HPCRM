@@ -198,8 +198,8 @@ describe("HardscapeCatalog", () => {
     expect(await screen.findByTestId("text-name-h1")).toBeTruthy();
     expect(screen.getByTestId("text-price-h1").textContent).toBe("$8.75");
     expect(screen.getByTestId("chip-category-pavers")).toBeTruthy();
-    expect(screen.getByTestId("rail-hardscape").getAttribute("aria-current")).toBe("page");
-    expect(screen.getByTestId("rail-plant_library").getAttribute("href")).toContain("/dashboard/estimates/catalogs/plants");
+    expect(screen.getByTestId("flow-hardscape").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("flow-plant_library").getAttribute("href")).toContain("/dashboard/estimates/catalogs/plants");
     fireEvent.change(screen.getByTestId("input-search"), { target: { value: "hol" } });
     fireEvent.change(screen.getByTestId("input-search"), { target: { value: "holland" } });
     await waitFor(() => expect(listCalls().some((c) => c.url === "/api/hardscape-catalog?search=holland")).toBe(true));
@@ -316,7 +316,9 @@ describe("HardscapeCatalog", () => {
 
   it("aborts an in-flight list request on company change and never renders its rows", async () => {
     const pending: { signal?: AbortSignal; resolve: (v: unknown) => void }[] = [];
-    fetchMock.mockImplementation((_url: string, init?: RequestInit) => {
+    fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+      // The Project Center menu's own count request is not the list request under test.
+      if (!String(url).startsWith("/api/hardscape")) return Promise.resolve(jsonRes({}));
       if (init?.headers && (init.headers as Record<string, string>)["X-Company-Id"] === "c2") {
         return Promise.resolve(jsonRes({ items: [{ ...item, id: "z9", companyId: "c2", name: "Cedar mulch" }], categories: ["mulch"] }));
       }
@@ -400,19 +402,20 @@ describe("apiRequest options", () => {
 });
 
 describe("estimates rail", () => {
-  it("board renders the current shared rail with catalogs and unchanged board links", async () => {
+  it("board renders the Project Center menu with catalogs and the Estimates step highlighted", async () => {
     render(<QueryClientProvider client={new QueryClient()}>
       <Router hook={memoryLocation({ path: "/dashboard/estimates" }).hook}><EstimatesBoardPage /></Router>
     </QueryClientProvider>);
-    expect(screen.getByTestId("rail-all").getAttribute("href")).toBe("/dashboard/estimates");
-    expect(screen.getByTestId("rail-all").getAttribute("aria-current")).toBe("page");
-    expect(screen.getByTestId("rail-builder").getAttribute("href")).toBe("/dashboard/estimates/builder");
-    expect(screen.queryByTestId("rail-estimate_request")).toBeNull();
-    expect(screen.queryByTestId("rail-rfp_request")).toBeNull();
-    expect(screen.getByTestId("rail-hardscape").getAttribute("href")).toBe("/dashboard/estimates/catalogs/hardscape");
-    expect(screen.getByTestId("rail-quickbooks").getAttribute("href")).toContain("/settings/quickbooks");
-    expect(screen.getByTestId("rail-library").getAttribute("href")).toBe("/dashboard/estimates/catalogs/plants");
-    expect(screen.getByTestId("rail-matches").getAttribute("href")).toBe("/dashboard/estimates/catalogs/plants/matches");
+    expect(screen.getByRole("navigation", { name: "Project Center navigation" })).toBeTruthy();
+    expect(screen.getByTestId("flow-all").getAttribute("href")).toBe("/dashboard/projects");
+    expect(screen.getByTestId("flow-estimates").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("flow-requests").getAttribute("href")).toBe("/dashboard/estimates?stage=requests");
+    expect(screen.getByTestId("flow-est_sent").getAttribute("href")).toBe("/dashboard/estimates/builder?status=sent");
+    expect(screen.queryByTestId("flow-builder")).toBeNull();
+    expect(screen.getByTestId("flow-hardscape").getAttribute("href")).toBe("/dashboard/estimates/catalogs/hardscape");
+    expect(screen.getByTestId("flow-quickbooks").getAttribute("href")).toContain("/settings/quickbooks");
+    expect(screen.getByTestId("flow-library").getAttribute("href")).toBe("/dashboard/estimates/catalogs/plants");
+    expect(screen.getByTestId("flow-matches").getAttribute("href")).toBe("/dashboard/estimates/catalogs/plants/matches");
     await screen.findByTestId("empty-estimates");
   });
   it("marks hub pages as rail pages", () => {

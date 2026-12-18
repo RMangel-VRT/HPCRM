@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/use-auth";
 import { SectionRail, SectionRailLayout } from "./SectionRail";
 import { workPage, workViewsFor } from "./workNav";
-import { EstimatesRail, plantRailKey } from "./estimatesRail";
+import { plantRailKey } from "./estimatesRail";
+import { ProjectCenterRail } from "./projectCenterRail";
 import { SnowRail } from "@/components/snow/SnowRail";
 import { snowRailKey } from "@/lib/snow";
 
@@ -13,7 +14,7 @@ export function WorkPageLayout({ path, children }: { path: string; children: Rea
   const { t } = useTranslation();
   const plantKey = plantRailKey(path);
   if (plantKey && ["admin", "office"].includes(user?.accessRole ?? "")) {
-    return <SectionRailLayout rail={<EstimatesRail activeKey={plantKey} />}>{children}</SectionRailLayout>;
+    return <SectionRailLayout rail={<ProjectCenterRail activeKey={plantKey} />}>{children}</SectionRailLayout>;
   }
   const snowKey = snowRailKey(path);
   if (snowKey) return <SectionRailLayout rail={<SnowRail activeKey={snowKey} />}>{children}</SectionRailLayout>;

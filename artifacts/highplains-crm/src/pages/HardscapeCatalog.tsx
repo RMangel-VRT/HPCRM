@@ -15,7 +15,7 @@ import {
   type HardscapeEditable, type HardscapeImportResult, type HardscapeListResponse,
 } from "@/lib/hardscapeCatalog";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -334,7 +334,7 @@ function HardscapeCatalogContent() {
   const lang = i18n.language;
 
   return (
-    <SectionRailLayout rail={<EstimatesRail activeKey="hardscape" />}>
+    <SectionRailLayout rail={<ProjectCenterRail activeKey="hardscape" />}>
       <div className="mx-auto max-w-6xl" data-testid="page-hardscape-catalog">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="min-w-0">

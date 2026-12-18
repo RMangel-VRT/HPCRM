@@ -494,6 +494,33 @@ describe("TicketDetail RFP workflow", () => {
   });
 });
 
+describe("TicketDetail Project Center return (PC3)", () => {
+  const estimateRequest = () => { const d = detailsFor(false, "Estimate Request"); d.ticketType.typeKey = "estimate_request"; return d; };
+  it.each(["en", "es"])("an Estimate Request ticket links back to the Project Center in %s", async language => {
+    await i18n.changeLanguage(language);
+    details = estimateRequest();
+    const { loc } = mount();
+    const back = await screen.findByTestId("button-back-project-center");
+    expect(back.textContent).toBe(language === "en" ? "← Project Center" : "← Centro de proyectos");
+    expect(screen.queryByTestId("button-back")).toBeNull();
+    expect(screen.queryByTestId("button-back-rfps")).toBeNull();
+    const first = screen.getByTestId("test-breadcrumbs").querySelector("a")!;
+    expect(first.textContent).toBe(language === "en" ? "Project Center" : "Centro de proyectos");
+    expect(first.getAttribute("href")).toBe("/dashboard/projects");
+    fireEvent.click(back);
+    expect(loc.get()).toBe("/dashboard/projects");
+    await i18n.changeLanguage("en");
+  });
+  it("roles without the Project Center keep the ordinary back button and Tickets breadcrumb", async () => {
+    auth.role = "field";
+    details = estimateRequest();
+    mount();
+    await screen.findByTestId("button-back");
+    expect(screen.queryByTestId("button-back-project-center")).toBeNull();
+    expect(screen.getByTestId("test-breadcrumbs").querySelector("a")?.getAttribute("href")).toBe("/dashboard/tickets/my");
+  });
+});
+
 describe("TicketDetail conversation locations", () => {
   it.each(["estimate_request", "task", "project", "invoice"])("shows the empty Photos section and upload control for %s", async typeKey => {
     details = detailsFor(false);

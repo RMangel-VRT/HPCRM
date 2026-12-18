@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, FilePen, Hammer, PhoneCall, Plus, Search, Send } from "lucide-react";
 import type { EstimateActionTicket } from "@shared/schema";
@@ -12,11 +12,12 @@ import { companyHeaders, formatCents } from "@/lib/hardscapeCatalog";
 import { builderPath, denverToday, sendEstimate } from "@/lib/estimateBuilder";
 import { runEstimateLifecycle } from "@/lib/estimateLifecycleActions";
 import {
-  ACTION_BUCKETS, SCOPES, assigneesOf, compareRows, flattenBoard, inScope, isAction, matchesFilters, subtotal,
-  type ActionBoardResponse, type ActionBucket, type Scope,
+  ACTION_BUCKETS, SCOPES, assigneesOf, compareRows, flattenBoardWithStage, inBoardStage, inScope, isAction, matchesFilters, parseBoardStage, subtotal,
+  type ActionBoardResponse, type ActionBucket, type BoardStageFilter, type Scope,
 } from "@/lib/estimateActionList";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
+import { FlowStepBand } from "@/components/nav/StepBand";
 import { EstimateActionRow, type Member, type RowAction } from "@/components/estimates/EstimateActionRow";
 import { FollowUpDialog } from "@/components/estimates/FollowUpDialog";
 import { AcceptDialog, DeclineDialog, SendDialog } from "@/components/estimates/LifecycleDialogs";
@@ -39,11 +40,13 @@ type Dialog = { kind: "send" | "accept" | "decline" | "followUp" | "pdf"; ticket
 
 export default function EstimatesBoardPage() {
   const { user } = useAuth();
+  const stage = parseBoardStage(useSearch());
   if (!user || !["admin", "office"].includes(user.accessRole ?? "") || !user.activeCompanyId) return null;
-  return <ActionList key={`${user.activeCompanyId}|${user.id}|${user.activeRole}`} />;
+  // Keyed by stage too: switching Requests/Estimates starts with fresh scope, card and search filters.
+  return <ActionList key={`${user.activeCompanyId}|${user.id}|${user.activeRole}|${stage ?? "all"}`} stage={stage} />;
 }
 
-function ActionList() {
+function ActionList({ stage }: { stage: BoardStageFilter | null }) {
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
@@ -93,8 +96,13 @@ function ActionList() {
   const [needPrice, setNeedPrice] = useState<{ id: string; name: string | null }[] | null>(null);
 
   const today = denverToday();
-  const all = useMemo(() => flattenBoard(board.data), [board.data]);
-  const rowsRef = useRef(all); rowsRef.current = all;
+  // With ?stage= every figure below (summary, cards, scope counts, out total) follows the filtered rows.
+  const boardRows = useMemo(() => flattenBoardWithStage(board.data), [board.data]);
+  const all = useMemo(() => boardRows.filter((r) => inBoardStage(r, stage)), [boardRows, stage]);
+  // Won estimates are projects now; the split views leave them to Work and Billing.
+  const scopes = stage ? SCOPES.filter((s) => s !== "won") : SCOPES;
+  // Version-conflict checks look at the whole board so a row changing stage is not mistaken for a deletion.
+  const rowsRef = useRef<EstimateActionTicket[]>(boardRows); rowsRef.current = boardRows;
   const people = useMemo(() => assigneesOf(all), [all]);
   const filtered = useMemo(() => all.filter((r) => matchesFilters(r, { search, assignee })).sort(compareRows), [all, search, assignee]);
   const scoped = filtered.filter((r) => inScope(r, scope, today));
@@ -201,10 +209,13 @@ function ActionList() {
 
   const content = (
     <div className="mx-auto max-w-[1180px] space-y-5 p-4 pb-10 md:p-6" data-testid="estimates-action-list">
+      {stage && <FlowStepBand step={stage} title={t(`projectCenter.steps.${stage}`)} />}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{t("estimateActions.eyebrow")}</p>
-          <h1 className="text-2xl font-semibold">{t("estimateActions.title")}</h1>
+          {!stage && <>
+            <p className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{t("estimateActions.eyebrow")}</p>
+            <h1 className="text-2xl font-semibold">{t("estimateActions.title")}</h1>
+          </>}
           <p className="mt-0.5 text-sm text-muted-foreground" data-testid="text-summary">
             {board.isLoading ? t("estimateActions.loading") : [
               t("estimateActions.summary.need", { count: needs.length }),
@@ -242,7 +253,7 @@ function ActionList() {
 
       <div className="flex flex-wrap items-center justify-between gap-2" role="toolbar" aria-label={t("estimateActions.toolbar")}>
         <div className="inline-flex flex-wrap rounded-md border bg-background p-0.5" role="group" aria-label={t("estimateActions.show")}>
-          {SCOPES.map((s) => (
+          {scopes.map((s) => (
             <button key={s} type="button" aria-pressed={scope === s} onClick={() => { setScope(s); setBucket(null); }} data-testid={`scope-${s}`}
               className={cn("inline-flex h-8 items-center gap-1.5 rounded px-3 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 scope === s ? "bg-rail-active text-rail-active-foreground" : "text-muted-foreground hover:bg-rail-hover")}>
@@ -318,7 +329,7 @@ function ActionList() {
   );
   return (
     <TooltipProvider delayDuration={150}>
-      <SectionRailLayout rail={<EstimatesRail activeKey="all" />}>{content}</SectionRailLayout>
+      <SectionRailLayout rail={<ProjectCenterRail activeKey={stage ?? "estimates"} />}>{content}</SectionRailLayout>
     </TooltipProvider>
   );
 }

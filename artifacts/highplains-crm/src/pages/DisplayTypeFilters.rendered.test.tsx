@@ -68,7 +68,8 @@ function mount(mine: boolean, search = "") {
 const has = (id: string) => expect(screen.queryAllByText(`Work ${id}`).length).toBeGreaterThan(0);
 const lacks = (id: string) => expect(screen.queryByText(`Work ${id}`)).toBeNull();
 
-describe.each([false, true])("actual display-type pills, My Tickets=%s", mine => {
+// All tickets no longer lists Estimate Request tickets (PC3), so the display-type pills are exercised on My Tickets.
+describe.each([true])("actual display-type pills, My Tickets=%s", mine => {
   const pill = (id: string) => screen.getByTestId(`pill-type-${mine ? "my-" : ""}${id}`);
   it("selects all five approved stages with real Projects, not estimates or name lookalikes; toggles multi-select and clears", () => {
     mount(mine);
@@ -125,5 +126,27 @@ describe.each([false, true])("actual display-type pills, My Tickets=%s", mine =>
     expect(within(column).queryByText("Work early-0")).toBeNull();
     expect(within(column).getByText("Work approved-0")).toBeTruthy();
     expect(fx.statuses.find(s => s.id === "s-approved-0").ticketTypeId).toBe("est");
+  });
+});
+
+describe("All tickets leaves estimate requests and projects to the Project Center", () => {
+  it("hides every estimate-type ticket by stored type, including approved ones shown as Project, and drops their pills", () => {
+    mount(false);
+    projected.forEach((_, n) => lacks(`approved-${n}`));
+    early.forEach((_, n) => lacks(`early-${n}`));
+    lacks("legacy-est");
+    ["real", "custom", "legacy"].forEach(has);
+    expect(screen.queryByTestId("pill-type-est")).toBeNull();
+    expect(screen.queryByTestId("pill-type-proj")).toBeNull();
+    expect(screen.queryByTestId("pill-type-legacy-est")).toBeNull();
+    expect(screen.getByTestId("pill-type-custom")).toBeTruthy();
+    fireEvent.click(screen.getByTestId("pill-type-custom"));
+    has("custom"); lacks("real"); lacks("legacy");
+  });
+  it("keeps no Estimate column on the type board", () => {
+    mount(false, "?view=kanban-type");
+    expect(screen.queryByTestId("kanban-col-type-est")).toBeNull();
+    expect(within(screen.getByTestId("kanban-col-type-proj")).getByText("Work real")).toBeTruthy();
+    lacks("approved-0"); lacks("early-0");
   });
 });

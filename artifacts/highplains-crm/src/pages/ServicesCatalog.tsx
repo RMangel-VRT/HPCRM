@@ -14,7 +14,7 @@ import {
   type QuickItem, type QuickUnit, type ServiceCategory, type ServiceCategoryEditable, type UmbrellaKey,
 } from "@/lib/estimateSettings";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -411,7 +411,7 @@ function ServicesCatalogContent() {
     on ? "border-transparent bg-rail-active font-semibold text-rail-active-foreground" : "bg-background text-muted-foreground hover:bg-rail-hover");
 
   return (
-    <SectionRailLayout rail={<EstimatesRail activeKey="services" />}>
+    <SectionRailLayout rail={<ProjectCenterRail activeKey="services" />}>
       <div className="mx-auto max-w-6xl" data-testid="page-services-catalog">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="min-w-0">

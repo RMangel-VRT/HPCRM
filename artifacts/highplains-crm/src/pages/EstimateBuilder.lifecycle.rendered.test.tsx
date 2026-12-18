@@ -848,6 +848,35 @@ describe("sending estimate email", () => {
 });
 
 describe("list filters and Spanish", () => {
+  it("starts from ?status=sent, rewrites the URL on change and moves the menu highlight", async () => {
+    const { loc } = renderAt("/dashboard/estimates/builder?status=sent");
+    await screen.findByTestId("estimates-empty");
+    expect(calls().some((c) => c.url === "/api/estimates?status=sent")).toBe(true);
+    expect(screen.getByTestId("filter-status-sent").getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByTestId("step-band-title").textContent).toBe("Estimates · Sent, waiting");
+    expect(screen.getByTestId("flow-est_sent").getAttribute("aria-current")).toBe("page");
+    fireEvent.click(screen.getByTestId("filter-status-accepted"));
+    await waitFor(() => expect(calls().some((c) => c.url === "/api/estimates?status=accepted")).toBe(true));
+    expect(loc.history).toEqual(["/dashboard/estimates/builder?status=accepted"]);
+    expect(screen.getByTestId("step-band-title").textContent).toBe("Estimates · Accepted");
+    expect(screen.getByTestId("flow-est_accepted").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("flow-est_sent").hasAttribute("aria-current")).toBe(false);
+    fireEvent.click(screen.getByTestId("filter-status-void"));
+    await waitFor(() => expect(loc.history).toEqual(["/dashboard/estimates/builder?status=void"]));
+    expect(screen.getByTestId("flow-estimates").getAttribute("aria-current")).toBe("page");
+    expect(screen.getByTestId("step-band-title").textContent).toBe("Estimates");
+    fireEvent.click(screen.getByTestId("filter-status-all"));
+    await waitFor(() => expect(loc.history).toEqual(["/dashboard/estimates/builder"]));
+    expect(screen.getByTestId("flow-estimates").getAttribute("aria-current")).toBe("page");
+  });
+  it.each([["open", "Estimates · Drafts", "est_drafts"], ["declined", "Estimates · Declined", "est_declined"], ["bogus", "Estimates", "estimates"]])(
+    "?status=%s titles the band %s", async (status, title, key) => {
+      renderAt(`/dashboard/estimates/builder?status=${status}`);
+      await screen.findByTestId("estimates-empty");
+      expect(screen.getByTestId("step-band-title").textContent).toBe(title);
+      expect(screen.getByTestId(`flow-${key}`).getAttribute("aria-current")).toBe("page");
+      expect(calls().some((c) => c.url === (status === "bogus" ? "/api/estimates" : `/api/estimates?status=${status}`))).toBe(true);
+    });
   it("status filter intersects Show void; explicit void forces void inclusion", async () => {
     renderAt("/dashboard/estimates/builder");
     await screen.findByTestId("estimates-empty");

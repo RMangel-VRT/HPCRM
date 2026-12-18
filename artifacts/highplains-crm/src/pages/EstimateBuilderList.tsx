@@ -2,16 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { FilePlus2, Search } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchJson, formatCents } from "@/lib/hardscapeCatalog";
 import { scopeOf } from "@/lib/estimateSettings";
 import {
-  ESTIMATES_API, LIST_STATUSES, builderPath, formatDate, listUrl, sendEstimate, type EstimateListItemDto, type ListStatusFilter,
+  ESTIMATES_API, LIST_STATUSES, LIST_STATUS_RAIL_KEY, LIST_STATUS_SUB_LABEL, builderPath, formatDate, listUrl, parseListStatus, sendEstimate,
+  type EstimateListItemDto, type ListStatusFilter,
 } from "@/lib/estimateBuilder";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
+import { FlowStepBand } from "@/components/nav/StepBand";
 import CustomerSearchInput from "@/components/CustomerSearchInput";
 import { StatusPill } from "@/components/estimates/StatusPill";
 import { Button } from "@/components/ui/button";
@@ -107,7 +109,18 @@ function ListContent() {
   const [searchInput, setSearchInput] = useState("");
   const search = useDebounced(searchInput.trim(), 300);
   const [includeVoid, setIncludeVoid] = useState(false);
-  const [status, setStatus] = useState<ListStatusFilter | null>(null);
+  // The URL owns the status filter so the Project Center menu (and its sub links) stay in step with it.
+  const searchString = useSearch();
+  const [path, navigate] = useLocation();
+  const status = parseListStatus(searchString);
+  const setStatus = (next: ListStatusFilter | null) => {
+    const q = new URLSearchParams(searchString);
+    if (next) q.set("status", next); else q.delete("status");
+    const qs = q.toString();
+    navigate(qs ? `${path}?${qs}` : path, { replace: true });
+  };
+  const subLabel = status ? LIST_STATUS_SUB_LABEL[status] : undefined;
+  const bandTitle = subLabel ? `${t("projectCenter.steps.estimates")} · ${t(subLabel)}` : t("projectCenter.steps.estimates");
   const [creating, setCreating] = useState(false);
   const allowed = user?.accessRole === "admin" || user?.accessRole === "office";
   const url = listUrl(search, includeVoid, status);
@@ -120,13 +133,12 @@ function ListContent() {
   const lang = i18n.language;
 
   return (
-    <SectionRailLayout rail={<EstimatesRail activeKey="builder" />}>
+    <SectionRailLayout rail={<ProjectCenterRail activeKey={status ? LIST_STATUS_RAIL_KEY[status] : "estimates"} />}>
       <div className="mx-auto max-w-6xl" data-testid="page-estimate-list">
+        <FlowStepBand step="estimates" title={bandTitle} extraEyebrow={subLabel ? t(subLabel) : undefined} />
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[hsl(var(--rail-active-icon))]">{t("estimateBuilder.eyebrow")}</p>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight" data-testid="text-page-title">{t("estimateBuilder.listTitle")}</h1>
-            <p className="mt-1 max-w-xl text-sm text-muted-foreground">{t("estimateBuilder.listSubtitle")}</p>
+            <p className="max-w-xl text-sm text-muted-foreground" data-testid="text-list-subtitle">{t("estimateBuilder.listSubtitle")}</p>
           </div>
           <Button onClick={() => setCreating(true)} data-testid="button-new-estimate">
             <FilePlus2 className="mr-1.5 h-4 w-4" />{t("estimateBuilder.newEstimate")}

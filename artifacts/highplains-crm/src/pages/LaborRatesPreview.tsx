@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { fetchJson } from "@/lib/hardscapeCatalog";
 import { RATES_PREVIEW_API, RATE_CARD_SETTINGS_PATH, moneyOrText, scopeOf, type RatePreviewResponse, type RateSource } from "@/lib/estimateSettings";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
-import { EstimatesRail } from "@/components/nav/estimatesRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import CustomerSearchInput from "@/components/CustomerSearchInput";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -43,7 +43,7 @@ function LaborRatesContent() {
   const dash = <span className="text-muted-foreground">{t("laborRates.none")}</span>;
 
   return (
-    <SectionRailLayout rail={<EstimatesRail activeKey="labor_rates" />}>
+    <SectionRailLayout rail={<ProjectCenterRail activeKey="labor_rates" />}>
       <div className="mx-auto max-w-6xl" data-testid="page-labor-rates">
         <header className="border-b pb-5">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[hsl(var(--rail-active-icon))]">{t("estimates.settings")}</p>
