@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useAuth } from "@/hooks/use-auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { extractApiErrorMessage } from "@/lib/apiError";
 import { useToast } from "@/hooks/use-toast";
@@ -317,7 +318,7 @@ function CreateCampaignDialog({ open, onOpenChange }: { open: boolean; onOpenCha
   });
 
   const selectableCustomers = useMemo(() => {
-    return customers.filter(c => c.name !== "Internal Tasks" && c.active === "true");
+    return customers.filter(c => c.name !== "Internal Tasks" && isCustomerSelectableForNewWork(c));
   }, [customers]);
 
   const filteredCustomers = useMemo(() => {

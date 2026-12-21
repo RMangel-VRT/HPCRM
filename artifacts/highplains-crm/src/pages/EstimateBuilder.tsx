@@ -26,6 +26,11 @@ import {
    conflictOf, denverToday, errorStatus, formatCalendarDate, formatDate, isVersionLocked, sendEstimate,
   type EstimateDetailDto, type EstimateLineDto, type EstimateLineType, type EstimateSectionDto, type RatesPreviewWithContext,
 } from "@/lib/estimateBuilder";
+import {
+  projectCenterOriginMeta,
+  projectCenterTicketHref,
+  validateProjectCenterReturnUrl,
+} from "@/lib/ticketListReturn";
 import { replayEstimateEdits, startEstimateEditRevision } from "@/lib/estimateRevision";
 import { EstimateEditQueue, editResult, hasEstimateEdits, lineFrom, newTemporaryLineId, waitForEstimateEdits, type BuilderEdit } from "@/lib/estimateEditQueue";
 import { executeEstimateEdit } from "@/lib/estimatePhotoUpload";
@@ -95,8 +100,11 @@ function BuilderContent({ id }: { id: string }) {
   const qc = useQueryClient();
   const [, setLocation] = useLocation();
   const search = useSearch();
-  const vParam = new URLSearchParams(search).get("version");
+  const searchParams = new URLSearchParams(search);
+  const vParam = searchParams.get("version");
   const requestedVersion = vParam && /^[1-9]\d*$/.test(vParam) ? Number(vParam) : undefined;
+  const pcReturnUrl = validateProjectCenterReturnUrl(searchParams.get("return"));
+  const pcOriginMeta = projectCenterOriginMeta(pcReturnUrl);
   const [companyId] = useState(() => user?.activeCompanyId ?? "");
   const allowed = user?.accessRole === "admin" || user?.accessRole === "office";
 
@@ -523,9 +531,13 @@ function BuilderContent({ id }: { id: string }) {
     }
   }
 
+  const backHref = pcReturnUrl ?? ESTIMATE_BUILDER_PATH;
+  const backLabel = pcReturnUrl && pcReturnUrl !== ESTIMATE_BUILDER_PATH
+    ? t(pcOriginMeta.labelKey)
+    : t("estimateBuilder.back");
   const back = (
-    <Link href={ESTIMATE_BUILDER_PATH} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" data-testid="link-back-list">
-      <ArrowLeft className="h-3.5 w-3.5" />{t("estimateBuilder.back")}
+    <Link href={backHref} className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground" data-testid="link-back-list">
+      <ArrowLeft className="h-3.5 w-3.5" />{backLabel}
     </Link>
   );
   const shell = "estimate-builder-container mx-auto w-full min-w-0 px-4 pb-6 pt-4 sm:px-6";
@@ -815,7 +827,11 @@ function BuilderContent({ id }: { id: string }) {
             <MetadataCell label={t("estimateBuilder.header.ticket")} testId="cell-ticket">
               {data.ticketId ? (
                 <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <Link href={`/dashboard/tickets/${data.ticketId}`} className="min-w-0 max-w-full break-words hover:underline" data-testid="link-ticket">
+                  <Link
+                    href={projectCenterTicketHref(data.ticketId, v.status === "accepted" || !!acceptedSummary ? "job" : "request", pcReturnUrl ?? ESTIMATE_BUILDER_PATH)}
+                    className="min-w-0 max-w-full break-words hover:underline"
+                    data-testid="link-ticket"
+                  >
                     <span className="font-mono text-xs font-semibold">#{ticketShort}</span>
                     {ticketTitle && <span className="ml-1.5" data-testid="text-ticket-title">{ticketTitle}</span>}
                   </Link>

@@ -15,12 +15,14 @@ export interface StepBandProps {
   description: string;
   /** StepTracker for a step, StepPipeline for All projects. */
   trailing?: ReactNode;
+  /** Optional header action controls (e.g. Project Center "New" split button). */
+  actions?: ReactNode;
   /** Appended to the eyebrow, e.g. "In progress" → "Step 3 of 5 · Work · In progress". */
   extraEyebrow?: string;
 }
 
 /** The colour-band page header shared by the Project Center views (and later PC3/PC4 pages). */
-export function StepBand({ step, crumb, title, description, trailing, extraEyebrow }: StepBandProps): JSX.Element {
+export function StepBand({ step, crumb, title, description, trailing, actions, extraEyebrow }: StepBandProps): JSX.Element {
   const { t } = useTranslation();
   const def = step ? FLOW_STEP[step] : undefined;
   const eyebrow = def
@@ -33,7 +35,10 @@ export function StepBand({ step, crumb, title, description, trailing, extraEyebr
       data-testid="step-band"
       style={def ? scStyle(def.color) : undefined}
     >
-      <div className="step-band__crumb" data-testid="step-band-crumb">{crumb}</div>
+      <div className="step-band__top">
+        <div className="step-band__crumb" data-testid="step-band-crumb">{crumb}</div>
+        {actions && <div className="step-band__actions">{actions}</div>}
+      </div>
       <div className="step-band__main">
         <div className="step-band__text">
           <span className="step-band__eyebrow" data-testid="step-band-eyebrow">{eyebrow}</span>
@@ -49,7 +54,7 @@ export function StepBand({ step, crumb, title, description, trailing, extraEyebr
 }
 
 /** A flow-step page outside the projects list (Requests, Estimates): crumb back to the Project Center, the step's description and tracker. */
-export function FlowStepBand({ step, title, extraEyebrow }: { step: FlowStepKey; title: string; extraEyebrow?: string }): JSX.Element {
+export function FlowStepBand({ step, title, extraEyebrow, actions }: { step: FlowStepKey; title: string; extraEyebrow?: string; actions?: ReactNode }): JSX.Element {
   const { t } = useTranslation();
   return (
     <StepBand
@@ -58,6 +63,7 @@ export function FlowStepBand({ step, title, extraEyebrow }: { step: FlowStepKey;
       title={title}
       description={t(`projectCenter.desc.${step}`)}
       extraEyebrow={extraEyebrow}
+      actions={actions}
       trailing={<StepTracker step={step} />}
     />
   );

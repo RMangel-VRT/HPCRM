@@ -15,9 +15,11 @@ import { parseInvoiceError } from "@/lib/invoices";
 import { projectBillingPanelHref } from "@/lib/projectBilling";
 import {
   FLOW_STEP, PROJECTS_PATH, SCHEDULING_PATH, WORK_STEPS, applyProjectFilters, flowStepOf, formatCompactCents, formatShortDate,
-  inView, parseProjectView, percentOf, pipelineCounts, sortProjects, tileSums, useProjectList, useProjectRailCounts, viewFlowStep,
+  inView, parseProjectView, percentOf, pipelineCounts, projectViewHref, sortProjects, tileSums, useProjectList, useProjectRailCounts, viewFlowStep,
   type FlowStepKey, type ProjectFilters, type ProjectView, type SizeFilter,
 } from "@/lib/projectCenter";
+import { saveTicketOrigin } from "@/lib/ticketListReturn";
+import { ProjectCenterNewButton } from "@/components/projectCenter/ProjectCenterNewButton";
 import { cn } from "@/lib/utils";
 import "./ProjectCenterPage.css";
 
@@ -79,6 +81,7 @@ export function ProjectCenterContent({ companyId, userId, view }: { companyId: s
   );
 
   const disabled = parseInvoiceError(list.error).code === "INVOICE_CENTER_DISABLED";
+  const currentUrl = projectViewHref(view);
 
   return (
     <div className="project-center" data-testid="page-project-center" data-view={view}>
@@ -88,6 +91,7 @@ export function ProjectCenterContent({ companyId, userId, view }: { companyId: s
         title={title}
         description={t(`projectCenter.desc.${step ?? "all"}`)}
         extraEyebrow={subKey ? t(subKey) : undefined}
+        actions={<ProjectCenterNewButton returnUrl={currentUrl} assigneeName={filters.manager || null} />}
         trailing={step ? <StepTracker step={step} /> : counts.data ? <StepPipeline counts={pipelineCounts(counts.data)} /> : undefined}
       />
 
@@ -104,7 +108,7 @@ export function ProjectCenterContent({ companyId, userId, view }: { companyId: s
         <>
           <Tiles view={view} sums={sums} lang={lang} loading={list.isLoading} />
           <Controls filters={filters} onChange={setFilters} managers={managers} view={view} />
-          <ProjectTable view={view} rows={rows} loading={list.isLoading} lang={lang} />
+          <ProjectTable view={view} rows={rows} loading={list.isLoading} lang={lang} returnUrl={currentUrl} />
         </>
       )}
     </div>
@@ -192,7 +196,7 @@ function Controls({ filters, onChange, managers, view }: {
   );
 }
 
-function ProjectTable({ view, rows, loading, lang }: { view: ProjectView; rows: ProjectListItemDto[]; loading: boolean; lang: string }) {
+function ProjectTable({ view, rows, loading, lang, returnUrl }: { view: ProjectView; rows: ProjectListItemDto[]; loading: boolean; lang: string; returnUrl: string }) {
   const { t } = useTranslation();
   const body = () => {
     if (loading) {
@@ -205,7 +209,7 @@ function ProjectTable({ view, rows, loading, lang }: { view: ProjectView; rows: 
     if (!rows.length) {
       return <tr><td colSpan={7} className="pc-empty" data-testid="text-projects-empty">{t("projectCenter.states.empty")}</td></tr>;
     }
-    if (view !== "all") return rows.map(p => <ProjectRow key={p.estimateId} p={p} showChip lang={lang} />);
+    if (view !== "all") return rows.map(p => <ProjectRow key={p.estimateId} p={p} showChip lang={lang} returnUrl={returnUrl} />);
     return SECTION_ORDER.flatMap(step => {
       const group = rows.filter(p => flowStepOf(p.step) === step);
       if (!group.length) return [];
@@ -224,7 +228,7 @@ function ProjectTable({ view, rows, loading, lang }: { view: ProjectView; rows: 
             </span>
           </td>
         </tr>,
-        ...group.map(p => <ProjectRow key={p.estimateId} p={p} showChip={false} lang={lang} />),
+        ...group.map(p => <ProjectRow key={p.estimateId} p={p} showChip={false} lang={lang} returnUrl={returnUrl} />),
       ];
     });
   };
@@ -259,11 +263,13 @@ function ProjectTable({ view, rows, loading, lang }: { view: ProjectView; rows: 
   );
 }
 
-function ProjectRow({ p, showChip, lang }: { p: ProjectListItemDto; showChip: boolean; lang: string }) {
+function ProjectRow({ p, showChip, lang, returnUrl }: { p: ProjectListItemDto; showChip: boolean; lang: string; returnUrl: string }) {
   const { t } = useTranslation();
   const [, navigate] = useLocation();
   const step = flowStepOf(p.step);
-  const href = projectBillingPanelHref(p.ticketId, p.estimateId);
+  const href = projectBillingPanelHref(p.ticketId, p.estimateId, false, { projectCenter: true, returnUrl });
+  const billHref = projectBillingPanelHref(p.ticketId, p.estimateId, true, { projectCenter: true, returnUrl });
+  const rememberOrigin = () => { if (p.ticketId) saveTicketOrigin(p.ticketId); };
   const title = p.ticketTitle ?? p.estimateTitle;
   const meta = [p.customerName, `${p.estimateNumber} v${p.versionNumber}`, p.managerName].filter(Boolean).join(" · ");
   const workPct = percentOf(p.workCompleteCents, p.valueCents);
@@ -272,9 +278,9 @@ function ProjectRow({ p, showChip, lang }: { p: ProjectListItemDto; showChip: bo
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
   return (
-    <tr className="pc-row" style={scStyle(step)} onClick={() => navigate(href)} data-testid={`row-project-${p.estimateId}`} data-step={p.step}>
+    <tr className="pc-row" style={scStyle(step)} onClick={() => { rememberOrigin(); navigate(href); }} data-testid={`row-project-${p.estimateId}`} data-step={p.step}>
       <td className="pc-row__project">
-        <Link href={href} onClick={stop} className="pc-row__title" data-testid={`link-project-${p.estimateId}`}>{title}</Link>
+        <Link href={href} onClick={(e) => { stop(e); rememberOrigin(); }} className="pc-row__title" data-testid={`link-project-${p.estimateId}`}>{title}</Link>
         <small>{meta}</small>
         <div className="pc-row__pills">
           {showChip && (
@@ -315,8 +321,8 @@ function ProjectRow({ p, showChip, lang }: { p: ProjectListItemDto; showChip: bo
           <>
             <span className="pc-needs" data-testid={`text-needs-${p.estimateId}`}>{formatCents(p.needsBillingCents, lang)}</span>
             <Link
-              href={projectBillingPanelHref(p.ticketId, p.estimateId, true)}
-              onClick={stop}
+              href={billHref}
+              onClick={(e) => { stop(e); rememberOrigin(); }}
               className="pc-bill-btn"
               data-testid={`button-create-invoice-${p.estimateId}`}
             >

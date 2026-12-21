@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -101,11 +102,11 @@ export default function BatchTicketDialog({
 
   const ticketType = ticketTypes.find(tt => tt.name === ticketTypeName);
 
-  // Filter out internal customers for batch creation
+  // Filter out internal and inactive customers for batch creation
   const selectableCustomers = useMemo(() => {
     return customers.filter(c => 
       c.name !== "Internal Tasks" && 
-      c.active === "true"
+      isCustomerSelectableForNewWork(c)
     );
   }, [customers]);
 

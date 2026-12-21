@@ -112,6 +112,7 @@ const PlantLibrary = lazy(() => import("@/pages/PlantLibrary"));
 const PlantMatches = lazy(() => import("@/pages/PlantMatches"));
 const EstimatesBoardPage = lazy(() => import("@/pages/EstimatesBoardPage"));
 const ProjectCenterPage = lazy(() => import("@/pages/ProjectCenterPage"));
+const NewEstimateRequestPage = lazy(() => import("@/pages/NewEstimateRequestPage"));
 const BidsBoardPage = lazy(() => import("@/pages/BidsBoardPage"));
 const EstimateBuilderList = lazy(() => import("@/pages/EstimateBuilderList"));
 const EstimateBuilder = lazy(() => import("@/pages/EstimateBuilder"));
@@ -184,7 +185,7 @@ function Router() {
   const [location] = useLocation();
   // Invoicing only drops the main padding once the Invoice Center rail actually renders (flag on).
   const invoiceFeature = useInvoiceCenterFeature(user?.activeCompanyId, user?.id, !!user && isInvoicingPage(location));
-  const isRailPage = !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
+  const isRailPage = !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location.startsWith("/dashboard/projects/") || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
   const isVisualScopeDraft = /^\/dashboard\/tools\/visual-scope\/[^/]+/.test(location);
   const isCustomerDetail =
     /^\/dashboard\/customers\/[^/]+(\/|$)/.test(location) &&
@@ -295,6 +296,9 @@ function Router() {
         <ProtectedRoute path="/dashboard/estimates/settings/rates" component={LaborRatesPreview} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/estimates/settings/quickbooks" component={QuickBooksSetup} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/estimates" component={EstimatesBoardPage} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/projects/requests/new" component={NewEstimateRequestPage} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/projects/requests/:id" component={TicketDetail} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/projects/jobs/:id" component={TicketDetail} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/projects" component={ProjectCenterPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/bids" component={BidsBoardPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/invoicing/runs/statements/:id" component={StatementDetailPage} access={canViewBilling} />

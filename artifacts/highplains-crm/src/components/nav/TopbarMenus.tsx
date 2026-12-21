@@ -87,7 +87,7 @@ export default function TopbarMenus() {
             </DropdownMenuItem>
           ))}
           <DropdownMenuItem asChild data-testid="menu-new-estimate-request">
-            <Link href="/dashboard/tickets/new?workType=estimate_request" className="cursor-pointer">
+            <Link href="/dashboard/projects/requests/new" className="cursor-pointer">
               <Row label={t("topbar.estimateRequest")} />
             </Link>
           </DropdownMenuItem>

@@ -1,27 +1,29 @@
-import { useEffect, useRef, useState } from "react";
-import type { FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation, useSearch } from "wouter";
-import { FilePlus2, Search } from "lucide-react";
+import { Search } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { fetchJson, formatCents } from "@/lib/hardscapeCatalog";
 import { scopeOf } from "@/lib/estimateSettings";
 import {
-  ESTIMATES_API, LIST_STATUSES, LIST_STATUS_RAIL_KEY, LIST_STATUS_SUB_LABEL, builderPath, formatDate, listUrl, parseListStatus, sendEstimate,
+  ESTIMATES_API, LIST_STATUSES, LIST_STATUS_RAIL_KEY, LIST_STATUS_SUB_LABEL, formatDate, listUrl, parseListStatus,
   type EstimateListItemDto, type ListStatusFilter,
 } from "@/lib/estimateBuilder";
+import {
+  projectCenterEstimateHref,
+  projectCenterTicketHref,
+  saveTicketOrigin,
+} from "@/lib/ticketListReturn";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
 import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { FlowStepBand } from "@/components/nav/StepBand";
-import CustomerSearchInput from "@/components/CustomerSearchInput";
+import { ProjectCenterNewButton } from "@/components/projectCenter/ProjectCenterNewButton";
 import { StatusPill } from "@/components/estimates/StatusPill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
@@ -36,75 +38,9 @@ export default function EstimateBuilderList() {
   return <ListContent key={scopeOf(user)} />;
 }
 
-function NewEstimateDialog({ open, onClose, companyId, scope }: { open: boolean; onClose: () => void; companyId: string; scope: string }) {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [, setLocation] = useLocation();
-  const [customer, setCustomer] = useState<{ id: string; name: string } | null>(null);
-  const [title, setTitle] = useState("");
-  const [errors, setErrors] = useState<{ customer?: string; title?: string; form?: string }>({});
-  const scopeRef = useRef(scope);
-  useEffect(() => { scopeRef.current = scope; return () => { scopeRef.current = ""; }; }, [scope]);
-  useEffect(() => { if (open) { setCustomer(null); setTitle(""); setErrors({}); } }, [open]);
-
-  const create = useMutation({
-    mutationFn: (v: { customerId: string; title: string; scope: string }) => sendEstimate("POST", ESTIMATES_API, companyId, { customerId: v.customerId, title: v.title }),
-    onSuccess: (d, v) => {
-      qc.invalidateQueries({ queryKey: [ESTIMATES_API, "list"] });
-      if (v.scope !== scopeRef.current) return;
-      onClose();
-      setLocation(builderPath(d.id));
-    },
-    onError: (err, v) => { if (v.scope === scopeRef.current) setErrors({ form: t("estimateBuilder.createFailed") }); },
-  });
-
-  function submit(e: FormEvent) {
-    e.preventDefault();
-    const errs: typeof errors = {};
-    if (!customer) errs.customer = t("estimateBuilder.errCustomer");
-    if (!title.trim()) errs.title = t("estimateBuilder.errTitle");
-    setErrors(errs);
-    if (Object.keys(errs).length || !customer) return;
-    create.mutate({ customerId: customer.id, title: title.trim(), scope });
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
-      <DialogContent className="max-w-md" data-testid="dialog-new-estimate">
-        <DialogHeader>
-          <DialogTitle>{t("estimateBuilder.newTitle")}</DialogTitle>
-          <DialogDescription>{t("estimateBuilder.newBody")}</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={submit} noValidate className="grid gap-4">
-          <div className="grid gap-1.5">
-            <Label>{t("estimateBuilder.customer")}</Label>
-            <CustomerSearchInput onSelect={(c) => setCustomer({ id: c.id, name: c.name })} selectedId={customer?.id}
-              selectedCustomerName={customer?.name ?? ""} placeholder={t("estimateBuilder.customerPlaceholder")} testId="input-estimate-customer"
-              expectedCompanyId={companyId} requestScope={scope} />
-            {errors.customer && <p className="text-xs font-medium text-destructive" data-testid="error-customer">{errors.customer}</p>}
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="est-new-title">{t("estimateBuilder.title")}</Label>
-            <Input id="est-new-title" value={title} maxLength={500} onChange={(e) => setTitle(e.target.value)} aria-invalid={!!errors.title} data-testid="input-estimate-title" />
-            {errors.title && <p className="text-xs font-medium text-destructive" data-testid="error-title">{errors.title}</p>}
-          </div>
-          {errors.form && <p role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive" data-testid="error-form">{errors.form}</p>}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} data-testid="button-cancel-new">{t("estimateBuilder.cancel")}</Button>
-            <Button type="submit" disabled={create.isPending} data-testid="button-create-estimate">
-              {create.isPending ? t("estimateBuilder.creating") : t("estimateBuilder.create")}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function ListContent() {
   const { t, i18n } = useTranslation();
   const { user } = useAuth();
-  const scope = scopeOf(user);
   const [companyId] = useState(() => user?.activeCompanyId ?? "");
   const [searchInput, setSearchInput] = useState("");
   const search = useDebounced(searchInput.trim(), 300);
@@ -119,9 +55,9 @@ function ListContent() {
     const qs = q.toString();
     navigate(qs ? `${path}?${qs}` : path, { replace: true });
   };
+  const currentUrl = status ? `${path}?status=${status}` : path;
   const subLabel = status ? LIST_STATUS_SUB_LABEL[status] : undefined;
   const bandTitle = subLabel ? `${t("projectCenter.steps.estimates")} · ${t(subLabel)}` : t("projectCenter.steps.estimates");
-  const [creating, setCreating] = useState(false);
   const allowed = user?.accessRole === "admin" || user?.accessRole === "office";
   const url = listUrl(search, includeVoid, status);
   const { data, isLoading, isError, refetch, isFetching } = useQuery<EstimateListItemDto[]>({
@@ -135,14 +71,16 @@ function ListContent() {
   return (
     <SectionRailLayout rail={<ProjectCenterRail activeKey={status ? LIST_STATUS_RAIL_KEY[status] : "estimates"} />}>
       <div className="mx-auto max-w-6xl" data-testid="page-estimate-list">
-        <FlowStepBand step="estimates" title={bandTitle} extraEyebrow={subLabel ? t(subLabel) : undefined} />
+        <FlowStepBand
+          step="estimates"
+          title={bandTitle}
+          extraEyebrow={subLabel ? t(subLabel) : undefined}
+          actions={<ProjectCenterNewButton returnUrl={currentUrl} primary="estimate" />}
+        />
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="min-w-0">
             <p className="max-w-xl text-sm text-muted-foreground" data-testid="text-list-subtitle">{t("estimateBuilder.listSubtitle")}</p>
           </div>
-          <Button onClick={() => setCreating(true)} data-testid="button-new-estimate">
-            <FilePlus2 className="mr-1.5 h-4 w-4" />{t("estimateBuilder.newEstimate")}
-          </Button>
         </header>
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
@@ -205,7 +143,7 @@ function ListContent() {
                   {rows.map((r) => (
                     <TableRow key={r.id} data-testid={`row-estimate-${r.id}`} className={cn(r.voidedAt && "text-muted-foreground")}>
                       <TableCell className="whitespace-nowrap font-mono text-xs">
-                        <Link href={builderPath(r.id)} className="font-semibold text-foreground underline-offset-2 hover:underline" data-testid={`link-estimate-${r.id}`}>{r.estimateNumber}</Link>
+                        <Link href={projectCenterEstimateHref(r.id, currentUrl)} className="font-semibold text-foreground underline-offset-2 hover:underline" data-testid={`link-estimate-${r.id}`}>{r.estimateNumber}</Link>
                       </TableCell>
                       <TableCell className="max-w-[280px] font-medium" data-testid={`text-title-${r.id}`}>{r.title}</TableCell>
                       <TableCell>
@@ -213,7 +151,16 @@ function ListContent() {
                       </TableCell>
                       <TableCell className="max-w-[220px]">
                         {r.ticketId
-                          ? <Link href={`/dashboard/tickets/${r.ticketId}`} className="block truncate text-xs underline-offset-2 hover:underline" data-testid={`link-ticket-${r.id}`}>{r.ticketTitle || `#${r.ticketId.slice(0, 8)}`}</Link>
+                          ? (
+                            <Link
+                              href={projectCenterTicketHref(r.ticketId, r.currentVersionStatus === "accepted" ? "job" : "request", currentUrl)}
+                              onClick={() => saveTicketOrigin(r.ticketId!)}
+                              className="block truncate text-xs underline-offset-2 hover:underline"
+                              data-testid={`link-ticket-${r.id}`}
+                            >
+                              {r.ticketTitle || `#${r.ticketId.slice(0, 8)}`}
+                            </Link>
+                          )
                           : <span className="text-muted-foreground">{t("estimateBuilder.noTicket")}</span>}
                       </TableCell>
                       <TableCell data-testid={`text-version-${r.id}`}>
@@ -234,7 +181,6 @@ function ListContent() {
           )}
         </div>
       </div>
-      <NewEstimateDialog open={creating} onClose={() => setCreating(false)} companyId={companyId} scope={scope} />
     </SectionRailLayout>
   );
 }

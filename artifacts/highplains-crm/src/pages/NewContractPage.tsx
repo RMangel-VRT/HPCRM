@@ -35,10 +35,11 @@ import { useScopeCalendar } from "@/hooks/useScopeCalendar";
 import { ScopeCalendarState } from "@/components/contracts/ScopeCalendarState";
 import { SnowTriggerDepthInputs } from "@/components/contracts/SnowTriggerDepths";
 import { withSnowDepth } from "@/components/contracts/snowTriggerDepths";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 
 const STEPS = ["Customer and type", "Term and contacts", "Scope", "Rates", "Payments", "Review and create"];
 interface CustomerLite {
-  id: string; companyId?: string; name: string; isParent?: string | boolean | null; street?: string | null; city?: string | null; state?: string | null; zip?: string | null;
+  id: string; companyId?: string; name: string; active?: string | null; status?: string | null; isParent?: string | boolean | null; street?: string | null; city?: string | null; state?: string | null; zip?: string | null;
   managementCompany?: string | null; propertyManagementCompanyId?: string | null;
 }
 interface ContactLite { name: string; phones?: string[] | null; emails?: string[] | null; isPrimary?: string | boolean | null }
@@ -106,7 +107,7 @@ function NewContractBody({ companyId, userId, storageKey, fromRfp }: { companyId
   }, [rfp.data, today]);
   const results = useQuery<{ customers: CustomerLite[] }>({
     queryKey: [...scoped, "contract-new-search", debounced], enabled: debounced.length > 1, retry: false,
-    queryFn: () => fetchJson(`/api/customers?limit=20&search=${encodeURIComponent(debounced)}`),
+    queryFn: () => fetchJson(`/api/customers?limit=20&selectableOnly=true&search=${encodeURIComponent(debounced)}`),
   });
   const pms = useQuery<{ id: string; name: string }[]>({ queryKey: [...scoped, "pm-companies"], retry: false,
     queryFn: () => fetchJson("/api/property-management-companies") });
@@ -343,8 +344,8 @@ function NewContractBody({ companyId, userId, storageKey, fromRfp }: { companyId
                 {results.isError && <p className="text-xs text-destructive" data-testid="error-customers">Search failed. <button className="underline" onClick={() => void results.refetch()}>Retry</button></p>}
                 {results.data && (
                   <ul className="rounded-md border divide-y max-h-60 overflow-y-auto" data-testid="list-customers">
-                    {results.data.customers.filter(c => c.companyId === companyId).length === 0 && <li className="p-3 text-sm text-muted-foreground" data-testid="empty-customers">No customers match.</li>}
-                    {results.data.customers.filter(c => c.companyId === companyId).map(c => (
+                    {results.data.customers.filter(c => c.companyId === companyId && isCustomerSelectableForNewWork(c)).length === 0 && <li className="p-3 text-sm text-muted-foreground" data-testid="empty-customers">No customers match.</li>}
+                    {results.data.customers.filter(c => c.companyId === companyId && isCustomerSelectableForNewWork(c)).map(c => (
                       <li key={c.id}>
                         <button type="button" className="w-full text-left p-2 text-sm hover:bg-muted/50"
                           onClick={() => chooseCustomer(c)} data-testid={`option-customer-${c.id}`}>

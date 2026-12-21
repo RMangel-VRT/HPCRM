@@ -3,13 +3,14 @@ import type { ComponentType } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation, useSearch } from "wouter";
 import { useTranslation } from "react-i18next";
-import { CheckCircle2, FilePen, Hammer, PhoneCall, Plus, Search, Send } from "lucide-react";
+import { CheckCircle2, FilePen, Hammer, PhoneCall, Search, Send } from "lucide-react";
 import type { EstimateActionTicket } from "@shared/schema";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { companyHeaders, formatCents } from "@/lib/hardscapeCatalog";
-import { builderPath, denverToday, sendEstimate } from "@/lib/estimateBuilder";
+import { denverToday, sendEstimate } from "@/lib/estimateBuilder";
+import { projectCenterEstimateHref } from "@/lib/ticketListReturn";
 import { runEstimateLifecycle } from "@/lib/estimateLifecycleActions";
 import {
   ACTION_BUCKETS, SCOPES, assigneesOf, compareRows, flattenBoardWithStage, inBoardStage, inScope, isAction, matchesFilters, parseBoardStage, subtotal,
@@ -18,6 +19,7 @@ import {
 import { SectionRailLayout } from "@/components/nav/SectionRail";
 import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { FlowStepBand } from "@/components/nav/StepBand";
+import { ProjectCenterNewButton } from "@/components/projectCenter/ProjectCenterNewButton";
 import { EstimateActionRow, type Member, type RowAction } from "@/components/estimates/EstimateActionRow";
 import { FollowUpDialog } from "@/components/estimates/FollowUpDialog";
 import { AcceptDialog, DeclineDialog, SendDialog } from "@/components/estimates/LifecycleDialogs";
@@ -147,8 +149,11 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
     });
   }
 
+  const currentUrl = stage ? `/dashboard/estimates?stage=${stage}` : "/dashboard/estimates";
+  const selectedAssigneeId = assignee !== "everyone" && assignee !== "unassigned" ? assignee : null;
+
   function build(r: EstimateActionTicket) {
-    if (r.estimate) { navigate(builderPath(r.estimate.id)); return; }
+    if (r.estimate) { navigate(projectCenterEstimateHref(r.estimate.id, currentUrl)); return; }
     if (!r.customer) { toast({ title: t("estimateActions.toast.noCustomer"), variant: "destructive" }); return; }
     void withLock(async (isActive) => {
       try {
@@ -156,12 +161,12 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
         if (!isActive()) return;
         void qc.invalidateQueries({ queryKey: ["/api/estimates"] });
         void refreshBoard();
-        navigate(builderPath(created.id));
+        navigate(projectCenterEstimateHref(created.id, currentUrl));
       } catch (err) {
         if (!isActive()) return;
         const m = err instanceof Error ? err.message.match(/^409: ([\s\S]*)$/) : null;
         if (m) {
-          try { const id = JSON.parse(m[1]).existingEstimateId; if (typeof id === "string" && id) { navigate(builderPath(id)); return; } } catch { /* not a duplicate */ }
+          try { const id = JSON.parse(m[1]).existingEstimateId; if (typeof id === "string" && id) { navigate(projectCenterEstimateHref(id, currentUrl)); return; } } catch { /* not a duplicate */ }
         }
         toast({ title: t("estimateActions.toast.buildFailed"), variant: "destructive" });
       }
@@ -209,7 +214,13 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
 
   const content = (
     <div className="mx-auto max-w-[1180px] space-y-5 p-4 pb-10 md:p-6" data-testid="estimates-action-list">
-      {stage && <FlowStepBand step={stage} title={t(`projectCenter.steps.${stage}`)} />}
+      {stage && (
+        <FlowStepBand
+          step={stage}
+          title={t(`projectCenter.steps.${stage}`)}
+          actions={<ProjectCenterNewButton returnUrl={currentUrl} assigneeId={selectedAssigneeId} />}
+        />
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           {!stage && <>
@@ -224,9 +235,7 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
             ].join(" · ")}
           </p>
         </div>
-        <Button asChild data-testid="button-new-estimate-request">
-          <Link href="/dashboard/tickets/new?workType=estimate_request"><Plus className="mr-1.5 h-4 w-4" />{t("estimateActions.newRequest")}</Link>
-        </Button>
+        {!stage && <ProjectCenterNewButton returnUrl={currentUrl} assigneeId={selectedAssigneeId} />}
       </div>
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label={t("estimateActions.filterByAction")}>
@@ -301,7 +310,7 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
       ) : (
         <ul className="overflow-hidden rounded-lg border" aria-label={t("estimateActions.listLabel")} data-testid="list-estimates" aria-busy={board.isFetching}>
           {visible.length ? visible.map((r) => (
-            <EstimateActionRow key={r.id} ticket={r} busy={busy} members={members} meId={user!.id} onAction={onAction} onAssign={assign} />
+            <EstimateActionRow key={r.id} ticket={r} busy={busy} members={members} meId={user!.id} returnUrl={currentUrl} onAction={onAction} onAssign={assign} />
           )) : (
             <li className="bg-card px-4 py-10 text-center text-sm text-muted-foreground" data-testid="empty-estimates">
               {scope === "urgent" && !bucket && !search.trim() && assignee === "everyone" ? <>

@@ -3,9 +3,20 @@ import { useTranslation } from "react-i18next";
 import { Input } from "@/components/ui/input";
 import { Search, X, ChevronRight, ChevronDown, Users } from "lucide-react";
 import type { Customer } from "@shared/schema";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 
 interface CustomerSearchInputProps {
-  onSelect: (customer: { id: string; name: string; parentCustomerId?: string | null }) => void;
+  onSelect: (customer: {
+    id: string;
+    name: string;
+    parentCustomerId?: string | null;
+    street?: string | null;
+    city?: string | null;
+    state?: string | null;
+    zip?: string | null;
+    active?: string | null;
+    status?: string | null;
+  }) => void;
   selectedId?: string;
   selectedCustomerName?: string;
   placeholder?: string;
@@ -13,6 +24,8 @@ interface CustomerSearchInputProps {
   excludeIds?: string[];
   mode?: "operational" | "any";
   disabled?: boolean;
+  /** When false (default), excludes inactive customers per the shared selectability rule. */
+  includeInactive?: boolean;
   /** Optional tenant guard: sent as X-Company-Id on every search request. */
   expectedCompanyId?: string;
   /** Optional user|company|role scope: a change clears results and aborts in-flight searches. */
@@ -28,6 +41,7 @@ export default function CustomerSearchInput({
   excludeIds,
   mode = "operational",
   disabled = false,
+  includeInactive = false,
   expectedCompanyId,
   requestScope,
 }: CustomerSearchInputProps) {
@@ -79,7 +93,8 @@ export default function CustomerSearchInput({
     debounceRef.current = setTimeout(async () => {
       setIsSearching(true);
       try {
-        const res = await fetch(`/api/customers/search?q=${encodeURIComponent(search.trim())}`, {
+        const query = `q=${encodeURIComponent(search.trim())}${includeInactive ? "&includeInactive=true" : ""}`;
+        const res = await fetch(`/api/customers/search?${query}`, {
           credentials: "include",
           signal: ctrl.signal,
           ...(expectedCompanyId ? { headers: { "X-Company-Id": expectedCompanyId } } : {}),
@@ -87,9 +102,10 @@ export default function CustomerSearchInput({
         if (ctrl.signal.aborted) return;
         if (res.ok) {
           const data: Customer[] = await res.json();
+          const eligible = includeInactive ? data : data.filter(isCustomerSelectableForNewWork);
           const filtered = excludeIds && excludeIds.length > 0
-            ? data.filter(c => !excludeIds.includes(c.id))
-            : data;
+            ? eligible.filter(c => !excludeIds.includes(c.id))
+            : eligible;
           setResults(filtered);
           setExpandedParents(new Set());
           setOpen(filtered.length > 0);
@@ -101,7 +117,7 @@ export default function CustomerSearchInput({
       }
     }, 200);
     return () => { ctrl.abort(); if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [search, excludeIds, expectedCompanyId, requestScope]);
+  }, [search, excludeIds, expectedCompanyId, requestScope, includeInactive]);
 
   const handleSelect = (c: Customer) => {
     setSelectedName(c.name);
@@ -109,7 +125,17 @@ export default function CustomerSearchInput({
     setOpen(false);
     setResults([]);
     setExpandedParents(new Set());
-    onSelect({ id: c.id, name: c.name, parentCustomerId: c.parentCustomerId });
+    onSelect({
+      id: c.id,
+      name: c.name,
+      parentCustomerId: c.parentCustomerId,
+      street: c.street,
+      city: c.city,
+      state: c.state,
+      zip: c.zip,
+      active: c.active,
+      status: c.status,
+    });
   };
 
   const toggleParent = (parentId: string) => {

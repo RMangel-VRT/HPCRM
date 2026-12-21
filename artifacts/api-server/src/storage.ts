@@ -16,6 +16,7 @@ import { bindCustomer, unlinkCustomerLocked } from "./services/qboCustomerBindin
 import { promoteQboCustomer } from "./services/qboCustomerPromotion";
 import { CampaignGuardError, assertNoCampaignVisitLinks } from "./lib/campaignIdentity";
 import { trimProvidedName } from "./lib/trimProvidedName";
+import { reconcileCustomerFlags } from "../../../lib/db/src/customerSelectability";
 import { billingMonth, loadContractRevenueRows, monthlyTotals } from "./lib/contractRevenue";
 import { computeStormBilledMap } from "./services/snowBilling";
 
@@ -97,9 +98,9 @@ export interface IStorage {
   deleteCompanyUser(id: string): Promise<void>;
   
   getCustomers(companyId: string): Promise<Customer[]>;
-  getCustomersPaginated(companyId: string, opts: { page: number; limit: number; search?: string; ticketPicker?: boolean }): Promise<{ customers: Customer[]; total: number }>;
-  getCustomerSearch(companyId: string, query: string): Promise<Customer[]>;
-  getCustomerSearchWithChildren(companyId: string, query: string): Promise<Customer[]>;
+  getCustomersPaginated(companyId: string, opts: { page: number; limit: number; search?: string; ticketPicker?: boolean; selectableOnly?: boolean; includeInactive?: boolean }): Promise<{ customers: Customer[]; total: number }>;
+  getCustomerSearch(companyId: string, query: string, opts?: { includeInactive?: boolean }): Promise<Customer[]>;
+  getCustomerSearchWithChildren(companyId: string, query: string, opts?: { includeInactive?: boolean }): Promise<Customer[]>;
   getCustomerById(id: string, companyId: string): Promise<Customer | undefined>;
   getCustomersByIds(ids: string[], companyId: string): Promise<Map<string, Customer>>;
   getChildCustomers(parentId: string, companyId: string): Promise<Customer[]>;
@@ -715,19 +716,23 @@ export class PgStorage implements IStorage {
     return await db.select().from(customers).where(eq(customers.companyId, companyId));
   }
 
-  async getCustomersPaginated(companyId: string, opts: { page: number; limit: number; search?: string; ticketPicker?: boolean }): Promise<{ customers: Customer[]; total: number }> {
-    const { page, limit, search, ticketPicker } = opts;
+  async getCustomersPaginated(companyId: string, opts: { page: number; limit: number; search?: string; ticketPicker?: boolean; selectableOnly?: boolean; includeInactive?: boolean }): Promise<{ customers: Customer[]; total: number }> {
+    const { page, limit, search, ticketPicker, selectableOnly, includeInactive } = opts;
     const offset = (page - 1) * limit;
     const baseCondition = eq(customers.companyId, companyId);
+    const selectableCondition = sql`${customers.active} IS DISTINCT FROM 'false' AND ${customers.status} IS DISTINCT FROM 'inactive'`;
+    const filterSelectable = Boolean(selectableOnly || (ticketPicker && !includeInactive));
     const needle = search?.toLowerCase();
     const whereClause = ticketPicker
-      ? and(baseCondition, sql`${customers.isParent} IS DISTINCT FROM 'true'`, needle ? sql`(
+      ? and(baseCondition, sql`${customers.isParent} IS DISTINCT FROM 'true'`, filterSelectable ? selectableCondition : undefined, needle ? sql`(
           strpos(lower(${customers.name}), ${needle}) > 0 OR
           strpos(lower(${customers.street}), ${needle}) > 0 OR
           strpos(lower(${customers.city}), ${needle}) > 0
         )` : undefined)
       : search
-      ? and(baseCondition, sql`lower(${customers.name}) like ${'%' + search.toLowerCase() + '%'}`)
+      ? and(baseCondition, filterSelectable ? selectableCondition : undefined, sql`lower(${customers.name}) like ${'%' + search.toLowerCase() + '%'}`)
+      : filterSelectable
+      ? and(baseCondition, selectableCondition)
       : baseCondition;
     const [rows, countRows] = await Promise.all([
       db.select().from(customers).where(whereClause).orderBy(customers.name).limit(limit).offset(offset),
@@ -736,12 +741,16 @@ export class PgStorage implements IStorage {
     return { customers: rows, total: countRows[0]?.count ?? 0 };
   }
 
-  async getCustomerSearch(companyId: string, query: string): Promise<Customer[]> {
+  async getCustomerSearch(companyId: string, query: string, opts?: { includeInactive?: boolean }): Promise<Customer[]> {
     const q = query.toLowerCase().trim();
     if (q.length < 2) return [];
+    const selectableCondition = opts?.includeInactive
+      ? undefined
+      : sql`${customers.active} IS DISTINCT FROM 'false' AND ${customers.status} IS DISTINCT FROM 'inactive'`;
     return await db.select().from(customers)
       .where(and(
         eq(customers.companyId, companyId),
+        selectableCondition,
         or(
           sql`lower(${customers.name}) like ${'%' + q + '%'}`,
           sql`lower(COALESCE(${customers.street}, '')) like ${'%' + q + '%'}`
@@ -751,14 +760,15 @@ export class PgStorage implements IStorage {
       .limit(20);
   }
 
-  async getCustomerSearchWithChildren(companyId: string, query: string): Promise<Customer[]> {
-    const base = await this.getCustomerSearch(companyId, query);
+  async getCustomerSearchWithChildren(companyId: string, query: string, opts?: { includeInactive?: boolean }): Promise<Customer[]> {
+    const base = await this.getCustomerSearch(companyId, query, opts);
     const seen = new Set<string>(base.map(c => c.id));
     const extra: Customer[] = [];
     for (const c of base) {
       if (c.isParent === "true") {
         const children = await this.getChildCustomers(c.id, companyId);
         for (const child of children) {
+          if (!opts?.includeInactive && (child.active === "false" || child.status === "inactive")) continue;
           if (!seen.has(child.id)) {
             seen.add(child.id);
             extra.push(child);
@@ -794,6 +804,7 @@ export class PgStorage implements IStorage {
   }
 
   async createCustomer(insertCustomer: InsertCustomer): Promise<Customer> {
+    insertCustomer = reconcileCustomerFlags(insertCustomer);
     return withCustomerSyncLock(insertCustomer.companyId, async tx => {
       await validateAccountManagerWrite(tx, insertCustomer.companyId, insertCustomer, insertCustomer);
       const [created] = await tx.insert(customers).values([trimProvidedName(insertCustomer)] as (typeof customers.$inferInsert)[]).returning();
@@ -808,6 +819,7 @@ export class PgStorage implements IStorage {
     // The non-renewal sweep supplies its own transaction for inactive-only DML.
     // It never activates or changes billing facts, so no outbound work is needed.
     if (writer === db) return withCustomerSyncLock(companyId, tx => writeCustomer(tx, id, companyId, updates, expectedUpdatedAt));
+    updates = reconcileCustomerFlags(updates);
     if (Object.hasOwn(updates, "accountManagerId")) {
       throw new Error("Account manager changes require the shared customer transaction.");
     }

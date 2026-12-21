@@ -2,11 +2,13 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { LockKeyhole } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { apiRequest } from "@/lib/queryClient";
 import type { Customer } from "@shared/schema";
+import { isCustomerSelectableForNewWork } from "../../../../../lib/db/src/customerSelectability";
 import { TicketCustomerChoices, TicketCustomerSearch } from "./TicketCustomerChoices";
 
 export function LockedTicketField({ label, value, reason }: { label: string; value: string; reason: string }) {
@@ -47,13 +49,19 @@ export function TicketEditCustomerPicker({ customer, onChange, companyId }: {
     setOpen(next);
     if (!next) { setSearch(""); setTerm(""); }
   }
+  const isCurrentInactive = !!customer && !isCustomerSelectableForNewWork(customer);
   return (
     <div className="space-y-2">
       <Label htmlFor="edit-customer">{t("ticketEdit.customer")}</Label>
       <Dialog open={open} onOpenChange={toggle}>
         <DialogTrigger asChild>
-          <Button id="edit-customer" variant="outline" className="w-full justify-start" data-testid="select-edit-customer">
-            {customer?.name ?? t("newTicket.selectCustomer")}
+          <Button id="edit-customer" variant="outline" className="w-full justify-between gap-2" data-testid="select-edit-customer">
+            <span className="truncate">{customer?.name ?? t("newTicket.selectCustomer")}</span>
+            {isCurrentInactive && (
+              <Badge variant="secondary" className="shrink-0 text-[11px]" data-testid="badge-inactive-customer">
+                {t("cp3.status.inactive")}
+              </Badge>
+            )}
           </Button>
         </DialogTrigger>
         <DialogContent className="sm:max-w-md max-h-[80vh] flex flex-col">
@@ -62,7 +70,8 @@ export function TicketEditCustomerPicker({ customer, onChange, companyId }: {
             <DialogDescription>{t("ticketEdit.customerSearchHint")}</DialogDescription>
           </DialogHeader>
           <TicketCustomerSearch value={search} onChange={setSearch} />
-          <TicketCustomerChoices customers={(result.data?.customers ?? []).filter(c => c.isParent !== "true")}
+          <TicketCustomerChoices
+            customers={(result.data?.customers ?? []).filter(c => c.isParent !== "true" && isCustomerSelectableForNewWork(c))}
             selectedId={customer?.id ?? null} busy={result.isPending || search.trim() !== term} failed={result.isError}
             onSelect={next => { onChange(next); toggle(false); }} />
           {result.data && result.data.total > result.data.customers.length ? (

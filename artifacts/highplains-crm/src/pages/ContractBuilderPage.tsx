@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
@@ -161,10 +162,10 @@ export default function ContractBuilderPage() {
   });
 
   const filteredCustomers = useMemo(() => {
-    if (!customers) return [];
-    if (!customerSearch) return customers;
+    const selectable = (customers ?? []).filter(isCustomerSelectableForNewWork);
+    if (!customerSearch) return selectable;
     const search = customerSearch.toLowerCase();
-    return customers.filter(
+    return selectable.filter(
       (c) =>
         c.name.toLowerCase().includes(search) ||
         c.street.toLowerCase().includes(search) ||

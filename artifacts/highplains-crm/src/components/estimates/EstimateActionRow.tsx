@@ -5,8 +5,13 @@ import {
   AlertTriangle, CheckCircle2, Clock, FilePen, FileText, Hammer, MoreHorizontal, PhoneCall, Send, UserPlus, XCircle,
 } from "lucide-react";
 import type { EstimateActionTicket } from "@shared/schema";
-import { builderPath } from "@/lib/estimateBuilder";
 import { formatCents } from "@/lib/hardscapeCatalog";
+import {
+  projectCenterEstimateHref,
+  projectCenterJobHref,
+  projectCenterRequestHref,
+  saveTicketOrigin,
+} from "@/lib/ticketListReturn";
 import { canQuickSend, messageParams } from "@/lib/estimateActionList";
 import { TicketTypeBadge, ticketHue } from "@/components/TicketIdentity";
 import { Button } from "@/components/ui/button";
@@ -58,18 +63,22 @@ function AssignMenu({ members, onPick, disabled, testId, trigger, meId }: { memb
 }
 
 export function EstimateActionRow(props: {
-  ticket: EstimateActionTicket; busy: boolean; members: Member[]; meId: string;
+  ticket: EstimateActionTicket; busy: boolean; members: Member[]; meId: string; returnUrl?: string | null;
   onAction: (a: RowAction, t: EstimateActionTicket) => void; onAssign: (t: EstimateActionTicket, m: Member) => void;
 }) {
   const { t, i18n } = useTranslation();
-  const { ticket: r, busy } = props;
+  const { ticket: r, busy, returnUrl } = props;
   const na = r.nextAction;
   const lang = i18n.language;
   const customer = r.customer?.name ?? t("estimateActions.noCustomer");
   const est = r.estimate;
   const reasonText = t(na.reason.key, messageParams(na.reason, lang));
   const detailText = na.detail ? t(na.detail.key, messageParams(na.detail, lang)) : null;
-  const ticketHref = `/dashboard/tickets/${encodeURIComponent(r.id)}`;
+  const ticketHref = na.bucket === "won"
+    ? projectCenterJobHref(r.id, returnUrl)
+    : projectCenterRequestHref(r.id, returnUrl);
+  const estHref = (estimateId: string) => projectCenterEstimateHref(estimateId, returnUrl);
+  const rememberOrigin = () => saveTicketOrigin(r.id);
 
   if (na.bucket === "won") {
     const project = { name: t("estimates.projectLabel"), typeKey: "project" };
@@ -77,7 +86,7 @@ export function EstimateActionRow(props: {
       <li className="opportunity-won flex flex-wrap items-center gap-3 border-b bg-muted/20 px-4 py-2.5 text-sm last:border-b-0"
         style={{ boxShadow: `inset 4px 0 0 ${ticketHue(project)}` }} data-testid={`row-${r.id}`} data-bucket="won">
         <span className="min-w-0 flex-1 truncate">
-          <Link href={ticketHref} className="font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-ticket-${r.id}`}>{customer}</Link>
+          <Link href={ticketHref} onClick={rememberOrigin} className="font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-ticket-${r.id}`}>{customer}</Link>
           <span className="text-muted-foreground"> · {r.title}</span>
         </span>
         <TicketTypeBadge type={project} />
@@ -104,7 +113,7 @@ export function EstimateActionRow(props: {
   if (na.bucket === "finish" && est) {
     primary = (
       <Button size="sm" asChild data-testid={`act-${r.id}`}>
-        <Link href={builderPath(est.id)}><FilePen className="mr-1.5 h-3.5 w-3.5" />{t("estimateActions.actions.openDraft")}</Link>
+        <Link href={estHref(est.id)}><FilePen className="mr-1.5 h-3.5 w-3.5" />{t("estimateActions.actions.openDraft")}</Link>
       </Button>
     );
   } else if ((na.bucket === "start" || (na.bucket === "finish" && !est)) && !r.assignee) {
@@ -121,13 +130,13 @@ export function EstimateActionRow(props: {
       style={{ boxShadow: `inset 4px 0 0 ${na.urgency === "red" ? RED : na.urgency === "amber" ? "hsl(var(--est-warn))" : "transparent"}` }}
       data-testid={`row-${r.id}`} data-bucket={na.bucket} data-urgency={na.urgency ?? "none"}>
       <div className="min-w-0">
-        <Link href={ticketHref} className="block truncate text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-ticket-${r.id}`}>{customer}</Link>
+        <Link href={ticketHref} onClick={rememberOrigin} className="block truncate text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-ticket-${r.id}`}>{customer}</Link>
         <div className="truncate text-[13px] text-muted-foreground">{r.title}</div>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground" data-testid={`text-stage-${r.id}`}>{t(STAGE_LABELS[r.statusKey] ?? "estimates.typeLabel")}</span>
         {est ? <>
-          <Link href={builderPath(est.id)} className="tabular-nums underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-estimate-${r.id}`}>{est.number}</Link>
+          <Link href={estHref(est.id)} className="tabular-nums underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-estimate-${r.id}`}>{est.number}</Link>
           <span className="font-semibold tabular-nums" data-testid={`text-amount-${r.id}`}>{money(est.totalCents, lang)}</span>
         </> : r.estimateNumber && <span className="tabular-nums">{r.estimateNumber}</span>}
       </div>
@@ -153,8 +162,8 @@ export function EstimateActionRow(props: {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" data-testid={`menu-content-${r.id}`}>
-            <DropdownMenuItem asChild><Link href={ticketHref} data-testid={`menu-ticket-${r.id}`}>{t("estimateActions.actions.openTicket")}</Link></DropdownMenuItem>
-            {est && <DropdownMenuItem asChild><Link href={builderPath(est.id)} data-testid={`menu-estimate-${r.id}`}>{t("estimateActions.actions.openEstimate")}</Link></DropdownMenuItem>}
+            <DropdownMenuItem asChild><Link href={ticketHref} onClick={rememberOrigin} data-testid={`menu-ticket-${r.id}`}>{t("estimateActions.actions.openTicket")}</Link></DropdownMenuItem>
+            {est && <DropdownMenuItem asChild><Link href={estHref(est.id)} data-testid={`menu-estimate-${r.id}`}>{t("estimateActions.actions.openEstimate")}</Link></DropdownMenuItem>}
             {est && <DropdownMenuItem onSelect={act("pdf")} data-testid={`menu-pdf-${r.id}`}><FileText className="mr-2 h-3.5 w-3.5" />{t("estimateActions.actions.previewPdf")}</DropdownMenuItem>}
             <DropdownMenuItem disabled={busy} onSelect={act("followUp")} data-testid={`menu-follow-up-${r.id}`}>{t("estimateActions.actions.setFollowUp")}</DropdownMenuItem>
             {est && sentOrDecide && <>

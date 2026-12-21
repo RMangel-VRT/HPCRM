@@ -55,6 +55,7 @@ import { prospectQuickAddBody } from "@/components/customerWizard/wizardModel";
 import { DatePickerField } from "@/components/DatePickerField";
 import { CrewSelect, type CrewSelectOption } from "@/components/CrewSelect";
 import { TicketCustomerChoices, TicketCustomerSearch } from "@/components/tickets/TicketCustomerChoices";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 import type { Customer, TicketType, CompanyUser, User, WorkType } from "@shared/schema";
 import { WORK_TYPE_CATALOG } from "@shared/workTypeCatalog";
 import { findSeededTicketType, isSeededTicketType } from "@shared/ticketVisuals";
@@ -217,7 +218,9 @@ export default function NewTicket() {
       }));
   }, [companyUsersData]);
 
-  const filteredCustomers = customers.filter(c =>
+  const selectableCustomers = useMemo(() => customers.filter(isCustomerSelectableForNewWork), [customers]);
+
+  const filteredCustomers = selectableCustomers.filter(c =>
     c.name.toLowerCase().includes(customerSearch.toLowerCase()) ||
     c.street?.toLowerCase().includes(customerSearch.toLowerCase()) ||
     c.city?.toLowerCase().includes(customerSearch.toLowerCase())
@@ -226,8 +229,8 @@ export default function NewTicket() {
   const selectedCustomer = customers.find(c => c.id === selectedCustomerId);
   const selectedWorkTypeConfig = selectedWorkType ? WORK_TYPE_CATALOG[selectedWorkType] : null;
   
-  // Check if preselected customer is valid (exists in loaded customers list)
-  const isPreselectedCustomerValid = preselectedCustomerId && customers.length > 0 && customers.some(c => c.id === preselectedCustomerId);
+  // Check if preselected customer is valid (exists in loaded selectable customers list)
+  const isPreselectedCustomerValid = preselectedCustomerId && selectableCustomers.length > 0 && selectableCustomers.some(c => c.id === preselectedCustomerId);
 
   const getTicketTypeForWorkType = (workType: WorkType): string | null => {
     const activeTypes = ticketTypes.filter(t => t.isActive === "true");

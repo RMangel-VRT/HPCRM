@@ -183,10 +183,10 @@ describe("Project Center page", () => {
   it("links Create invoice, rows and visit lines to the right places", async () => {
     const { history } = renderPage();
     await screen.findByTestId("row-project-e1");
-    expect(screen.getByTestId("button-create-invoice-e3")).toHaveAttribute("href", "/dashboard/tickets/t-e3?bill=work#project-billing");
-    expect(screen.getByTestId("button-create-invoice-e4")).toHaveAttribute("href", "/dashboard/tickets/t-e4?bill=work#project-billing");
+    expect(screen.getByTestId("button-create-invoice-e3")).toHaveAttribute("href", "/dashboard/projects/jobs/t-e3?bill=work&return=%2Fdashboard%2Fprojects#project-billing");
+    expect(screen.getByTestId("button-create-invoice-e4")).toHaveAttribute("href", "/dashboard/projects/jobs/t-e4?bill=work&return=%2Fdashboard%2Fprojects#project-billing");
     expect(screen.queryByTestId("button-create-invoice-e5")).toBeNull();
-    expect(screen.getByTestId("link-project-e7")).toHaveAttribute("href", "/dashboard/estimates/e7#project-billing");
+    expect(screen.getByTestId("link-project-e7")).toHaveAttribute("href", "/dashboard/estimates/builder/e7?return=%2Fdashboard%2Fprojects#project-billing");
     expect(screen.getByTestId("link-project-e7")).toHaveTextContent("Fox Hollow Drainage");
     expect(screen.getByTestId("link-visit-e2")).toHaveAttribute("href", "/dashboard/scheduling?week=2026-12-14");
     expect(screen.getByTestId("link-visit-e2")).toHaveTextContent("Fri, Dec 18 · Crew 2 · Scheduling");
@@ -202,7 +202,7 @@ describe("Project Center page", () => {
     expect(screen.getByTestId("row-project-e1")).toHaveTextContent("no progress yet");
     expect(screen.getByTestId("text-value-e3")).toHaveTextContent("$84.6K");
     fireEvent.click(row);
-    expect(history.at(-1)).toBe("/dashboard/tickets/t-e4#project-billing");
+    expect(history.at(-1)).toBe("/dashboard/projects/jobs/t-e4?return=%2Fdashboard%2Fprojects#project-billing");
   });
 
   it("filters by search, size and manager", async () => {

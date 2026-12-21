@@ -21,3 +21,4 @@ export * from "./flag-tags";
 export * from "./revenueGrid";
 export * from "./snowBillingPricing";
 export * from "./snowBillingContracts";
+export * from "./customerSelectability";

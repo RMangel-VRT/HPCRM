@@ -2147,8 +2147,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const page = Math.max(1, parseInt(req.query.page as string) || 1);
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit as string) || 200));
     const search = (req.query.search as string) || undefined;
-    const result = await storage.getCustomersPaginated(user.activeCompanyId, { page, limit, search,
-      ticketPicker: req.query.ticketPicker === "true" });
+    const result = await storage.getCustomersPaginated(user.activeCompanyId, {
+      page,
+      limit,
+      search,
+      ticketPicker: req.query.ticketPicker === "true",
+      selectableOnly: req.query.selectableOnly === "true",
+      includeInactive: req.query.includeInactive === "true",
+    });
     const counts = await db.select({ parentId: customersTable.parentCustomerId, count: sql<number>`count(*)::int` })
       .from(customersTable).where(eq(customersTable.companyId, user.activeCompanyId)).groupBy(customersTable.parentCustomerId);
     const branches = new Map(counts.map(c => [c.parentId, c.count]));
@@ -2169,8 +2175,41 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(409).json({ message: "Active company changed. Reload and try again." });
     }
     const q = (req.query.q as string) || "";
-    const results = await storage.getCustomerSearchWithChildren(user.activeCompanyId, q);
+    const includeInactive = req.query.includeInactive === "true";
+    const results = await storage.getCustomerSearchWithChildren(user.activeCompanyId, q, { includeInactive });
     return res.json(results);
+  });
+
+  // Admin-only read-only report of customers whose active and status flags disagree.
+  app.get("/api/customers/flag-mismatches", async (req, res) => {
+    if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
+    const user = req.user as UserWithContext;
+    if (user.accessRole !== "admin" && !user.isSuperAdminBool) {
+      return res.status(403).json({ message: "Admin access required." });
+    }
+    const expectedCompany = req.get("X-Company-Id");
+    if (expectedCompany && expectedCompany !== user.activeCompanyId) {
+      return res.status(409).json({ message: "Active company changed. Reload and try again." });
+    }
+    const mismatched = await db
+      .select({
+        id: customersTable.id,
+        name: customersTable.name,
+        active: customersTable.active,
+        status: customersTable.status,
+        street: customersTable.street,
+        city: customersTable.city,
+        qboCustomerId: customersTable.qboCustomerId,
+        createdAt: customersTable.createdAt,
+        updatedAt: customersTable.updatedAt,
+      })
+      .from(customersTable)
+      .where(and(
+        eq(customersTable.companyId, user.activeCompanyId),
+        sql`((${customersTable.active} = 'false' AND ${customersTable.status} <> 'inactive') OR (${customersTable.active} IS DISTINCT FROM 'false' AND ${customersTable.status} = 'inactive'))`,
+      ))
+      .orderBy(customersTable.name);
+    return res.json({ total: mismatched.length, customers: mismatched });
   });
 
   // Dedicated route-map endpoint — returns only customers with includeInRoute=true and active="true"
@@ -5497,6 +5536,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     result.data.scheduleBy = isSeededTicketType(ticketType, "task") || isSeededTicketType(ticketType, "project")
       ? result.data.scheduleBy ?? computeScheduleBy(result.data.priority, new Date())
+      : isSeededTicketType(ticketType, "estimate_request")
+      ? result.data.scheduleBy ?? null
       : null;
     if (result.data.quotedPriceCents !== undefined) {
       if (!await isInvoiceCenterEnabled(user.activeCompanyId) || !canSeeBilling(user) || result.data.billingBehavior !== "invoice_required"

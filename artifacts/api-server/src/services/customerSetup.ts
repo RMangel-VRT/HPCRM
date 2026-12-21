@@ -16,6 +16,7 @@ import { logger } from "../lib/logger";
 import { validateAccountManagerWrite } from "./accountManagers";
 import { hasSnowCoverageWrite, SNOW_COVERAGE_MESSAGE } from "../lib/snowCoverageInput";
 import { trimProvidedName } from "../lib/trimProvidedName";
+import { reconcileCustomerFlags } from "../../../../lib/db/src/customerSelectability";
 
 const site = z.object({
   gateCode: z.string().nullable().optional(), accessNotes: z.string().nullable().optional(),
@@ -106,9 +107,10 @@ export async function saveCustomerSetup(companyId: string, actorId: string, inpu
     await validateAccountManagerWrite(tx, companyId, {
       parentCustomerId: (Object.hasOwn(raw, "parentCustomerId") ? (raw as Record<string, unknown>).parentCustomerId : before?.parentCustomerId) as string | null | undefined,
     }, raw);
-    const parsed = trimProvidedName(before
+    const parsedRaw = trimProvidedName(before
       ? provided(insertCustomerSchema.partial().omit({ companyId: true }).parse(raw), raw)
       : insertCustomerSchema.parse({ ...raw, companyId }));
+    const parsed = reconcileCustomerFlags(parsedRaw, before);
     if (!before && !String(parsed.name ?? "").trim()) throw new CustomerSyncError(400, "NAME_REQUIRED");
     const effective = { ...before, ...parsed, companyId, id: id ?? "" } as Customer;
     if (before && Object.hasOwn(raw, "propertyManagementCompanyId")) {

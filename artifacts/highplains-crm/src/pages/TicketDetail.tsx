@@ -76,7 +76,18 @@ import { useToast } from "@/hooks/use-toast";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { AddTicketPhotos } from "@/components/tickets/AddTicketPhotos";
 import { taskValidationMessage, extractApiErrorMessage, parseApiValidationError } from "@/lib/apiError";
-import { consumeTicketOrigin, RETURN_MARKER, RETURN_SCROLL_KEY } from "@/lib/ticketListReturn";
+import {
+  consumeTicketOrigin,
+  projectCenterJobHref,
+  projectCenterOriginMeta,
+  projectCenterTicketHref,
+  RETURN_MARKER,
+  RETURN_SCROLL_KEY,
+  validateProjectCenterReturnUrl,
+} from "@/lib/ticketListReturn";
+import { FLOW_STEP } from "@/lib/projectCenter";
+import { SectionRailLayout } from "@/components/nav/SectionRail";
+import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { DatePickerField } from "@/components/DatePickerField";
 import { CrewSelect, type CrewSelectOption } from "@/components/CrewSelect";
 import { TicketWorkItemsCard } from "@/components/TicketWorkItemsCard";
@@ -252,9 +263,15 @@ type MetaCell = {
 
 export default function TicketDetail() {
   const { t } = useTranslation();
-  const [, params] = useRoute("/dashboard/tickets/:id");
-  const ticketId = params?.id;
+  const [, ticketParams] = useRoute("/dashboard/tickets/:id");
+  const [matchPcRequest, pcRequestParams] = useRoute("/dashboard/projects/requests/:id");
+  const [matchPcJob, pcJobParams] = useRoute("/dashboard/projects/jobs/:id");
+  const projectCenterRouteKind = matchPcRequest ? "request" : matchPcJob ? "job" : null;
+  const isProjectCenterRoute = projectCenterRouteKind !== null;
+  const ticketId = ticketParams?.id ?? pcRequestParams?.id ?? pcJobParams?.id;
   const search = useSearch();
+  const pcReturnUrl = validateProjectCenterReturnUrl(new URLSearchParams(search).get("return"));
+  const pcOriginMeta = projectCenterOriginMeta(pcReturnUrl);
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const invoiceCenter = useInvoiceCenterFeature(currentUser?.activeCompanyId, currentUser?.id, !!currentUser && canViewBilling(currentUser));
@@ -408,7 +425,9 @@ export default function TicketDetail() {
       }
       toast({ title: t("invoiceCenter.legacyMove.movedToast", { number: result.invoiceNumber }) });
       if (result.parentTicketId) {
-        setLocation(`/dashboard/tickets/${encodeURIComponent(result.parentTicketId)}`);
+        setLocation(isProjectCenterRoute
+          ? projectCenterJobHref(result.parentTicketId, pcReturnUrl)
+          : `/dashboard/tickets/${encodeURIComponent(result.parentTicketId)}`);
       } else {
         setLocation(invoiceEditorPath(result.invoice.id));
       }
@@ -503,15 +522,44 @@ export default function TicketDetail() {
     new URLSearchParams(search).get("from") === "rfps";
   useRfpReturn(returnToRfps, setLocation);
   // Estimate Request tickets (and the projects they become) live in the Project Center, which only admin and office can open.
-  const returnToProjectCenter = isSeededTicketType(details?.ticketType, "estimate_request") &&
+  const returnToProjectCenter = (isProjectCenterRoute || isSeededTicketType(details?.ticketType, "estimate_request")) &&
     ["admin", "office"].includes(currentUser?.accessRole ?? "");
-  const crumbLabel = returnToRfps ? t("bids.title") : returnToProjectCenter ? t("projectCenter.title") : t('ticketDetail.breadcrumb');
-  const crumbHref = returnToRfps ? "/dashboard/bids" : returnToProjectCenter ? "/dashboard/projects" : ticketsBreadcrumbHref;
+  const projectCenterBackHref = pcReturnUrl ?? "/dashboard/projects";
+  const projectCenterBackLabel = pcReturnUrl
+    ? t("ticketDetail.backToStep", { step: t(pcOriginMeta.labelKey) })
+    : t("ticketDetail.backToProjectCenter");
+  const projectCenterRailKey = pcReturnUrl
+    ? pcOriginMeta.railKey
+    : projectCenterRouteKind === "request"
+      ? "requests"
+      : projectCenterRouteKind === "job"
+        ? "work"
+        : "all";
+  const projectCenterOriginForChildren = returnToProjectCenter
+    ? (pcReturnUrl ?? (projectCenterRouteKind === "request" ? FLOW_STEP.requests.href : "/dashboard/projects"))
+    : null;
 
-  useSetBreadcrumbs([
-    { label: crumbLabel, href: crumbHref },
-    { label: details?.ticket?.title || t('common.loading') },
-  ], [details?.ticket?.title, crumbLabel, crumbHref, t]);
+  const breadcrumbs = useMemo(() => {
+    const ticketLabel = details?.ticket?.title || t('common.loading');
+    if (returnToRfps) {
+      return [{ label: t("bids.title"), href: "/dashboard/bids" }, { label: ticketLabel }];
+    }
+    if (returnToProjectCenter) {
+      const items: { label: string; href?: string }[] = [{ label: t("projectCenter.title"), href: "/dashboard/projects" }];
+      if (pcReturnUrl && pcOriginMeta.href !== "/dashboard/projects") {
+        items.push({ label: t(pcOriginMeta.labelKey), href: pcOriginMeta.href });
+      } else if (projectCenterRouteKind === "request") {
+        items.push({ label: t("projectCenter.steps.requests"), href: FLOW_STEP.requests.href });
+      } else if (projectCenterRouteKind === "job") {
+        items.push({ label: t("projectCenter.steps.work"), href: FLOW_STEP.work.href });
+      }
+      items.push({ label: ticketLabel });
+      return items;
+    }
+    return [{ label: t('ticketDetail.breadcrumb'), href: ticketsBreadcrumbHref }, { label: ticketLabel }];
+  }, [details?.ticket?.title, returnToRfps, returnToProjectCenter, pcReturnUrl, pcOriginMeta, projectCenterRouteKind, ticketsBreadcrumbHref, t]);
+
+  useSetBreadcrumbs(breadcrumbs, [breadcrumbs]);
 
   useEffect(() => {
     const ticketTitle = details?.ticket?.title || (details?.ticket?.id ? `Ticket #${details.ticket.id}` : null);
@@ -592,7 +640,7 @@ export default function TicketDetail() {
       queryClient.invalidateQueries({ queryKey: ["/api/tickets/my"] });
       queryClient.invalidateQueries({ queryKey: ["/api/customers"] });
       toast({ title: t('ticketDetail.deleted') });
-      const origin = new URLSearchParams(window.location.search).get(RETURN_MARKER) === "1" && ticketId
+      const origin = (new URLSearchParams(window.location.search).get(RETURN_MARKER) === "1" || returnToProjectCenter) && ticketId
         ? consumeTicketOrigin(ticketId) : null;
       sessionStorage.removeItem("ticketsList_scrollPosition");
       if (origin) {
@@ -600,7 +648,11 @@ export default function TicketDetail() {
       } else {
         sessionStorage.removeItem(RETURN_SCROLL_KEY);
       }
-      setLocation(origin?.url ?? "/dashboard/tickets");
+      if (returnToProjectCenter) {
+        setLocation(pcReturnUrl ?? origin?.url ?? "/dashboard/projects");
+      } else {
+        setLocation(origin?.url ?? "/dashboard/tickets");
+      }
     },
     onError: (error: Error) => {
       toast({ title: t('tickets.deleteFailed'), description: error.message, variant: "destructive" });
@@ -1025,8 +1077,12 @@ export default function TicketDetail() {
     staleTime: 60000,
   });
 
+  const wrapShell = (content: React.ReactNode) => isProjectCenterRoute
+    ? <SectionRailLayout rail={<ProjectCenterRail activeKey={projectCenterRailKey} />}>{content}</SectionRailLayout>
+    : <>{content}</>;
+
   if (isLoading || !details) {
-    return (
+    return wrapShell(
       <div className="flex items-center justify-center min-h-[50vh]">
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
@@ -1430,8 +1486,16 @@ export default function TicketDetail() {
     });
   };
 
-  return (
-    <div className="space-y-4 pb-24">
+  const handleBackToProjectCenter = () => {
+    const origin = ticketId ? consumeTicketOrigin(ticketId) : null;
+    if (origin && origin.url === projectCenterBackHref) {
+      sessionStorage.setItem(RETURN_SCROLL_KEY, String(origin.scrollTop));
+    }
+    setLocation(projectCenterBackHref);
+  };
+
+  return wrapShell(
+    <div className="space-y-4 pb-24" data-project-center={isProjectCenterRoute ? "true" : undefined}>
       {acceptedTicketEstimate && (
         <ProjectStepBand
           estimateId={acceptedTicketEstimate.id}
@@ -1455,8 +1519,8 @@ export default function TicketDetail() {
                 {t("ticketDetail.backToRfps")}
               </Button>
             ) : returnToProjectCenter ? (
-              <Button variant="outline" data-testid="button-back-project-center" onClick={() => setLocation("/dashboard/projects")}>
-                {t("ticketDetail.backToProjectCenter")}
+              <Button variant="outline" data-testid="button-back-project-center" onClick={handleBackToProjectCenter}>
+                {projectCenterBackLabel}
               </Button>
             ) : <Button variant="ghost" size="icon" data-testid="button-back" onClick={() => window.history.back()}>
               <ArrowLeft className="w-5 h-5" />
@@ -2244,7 +2308,12 @@ export default function TicketDetail() {
           )}
 
           {ticketType?.typeKey === "rfp_request" && <RfpContracts ticketId={ticket.id} statuses={statuses} statusId={ticket.currentStatusId} />}
-          <TicketEstimatePanel ticket={ticket} ticketType={ticketType} statuses={statuses} />
+          <TicketEstimatePanel
+            ticket={ticket}
+            ticketType={ticketType}
+            statuses={statuses}
+            projectCenterOrigin={projectCenterOriginForChildren}
+          />
           {!livePrInvoice && (
             <TicketInvoicingCard ticket={ticket} editable={!!isAdminOrOffice}
               waitingForDraft={(isSeededStatus(currentStatus, "ready_for_billing") || currentStatus?.statusKey === "invoicing"

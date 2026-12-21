@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useLocation, useSearch } from "wouter";
 import { useTranslation } from "react-i18next";
@@ -271,7 +272,7 @@ export default function CrewWorksheetMaker() {
                     <CommandList>
                       <CommandEmpty>{t("crewWorksheets.noCustomersFound")}</CommandEmpty>
                       <CommandGroup>
-                        {customers.map(c => (
+                        {customers.filter(isCustomerSelectableForNewWork).map(c => (
                           <CommandItem key={c.id} value={c.name} onSelect={() => { setSelectedCustomer(c); setCustomerPopoverOpen(false); }} data-testid={`option-customer-${c.id}`}>
                             <Check className={`mr-2 w-4 h-4 ${selectedCustomer?.id === c.id ? "opacity-100" : "opacity-0"}`} />
                             {c.name}

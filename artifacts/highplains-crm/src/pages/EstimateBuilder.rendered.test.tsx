@@ -259,7 +259,7 @@ describe("builder rendering", () => {
     await waitFor(() => expect(screen.getByTestId("link-customer").textContent).toBe("Ridge HOA"));
     await waitFor(() => expect(screen.getByTestId("text-ticket-status").textContent).toBe("Estimating"));
     expect(calls().some(c => c.url === "/api/tickets/t1/details" && c.headers["X-Company-Id"] === "c1")).toBe(true);
-    expect(screen.getByTestId("link-ticket").getAttribute("href")).toBe("/dashboard/tickets/t1");
+    expect(screen.getByTestId("link-ticket").getAttribute("href")).toBe("/dashboard/projects/requests/t1?return=%2Fdashboard%2Festimates%2Fbuilder");
     await waitFor(() => expect(screen.getByTestId("chip-rates").textContent).toBe("Contract · 2025 Season"));
     for (const ty of ["plant", "hardscape", "irrigation", "labor", "equipment", "fee", "custom"]) {
       expect(screen.getByTestId(`row-line-l-${ty}`).getAttribute("data-line-type")).toBe(ty);
@@ -715,20 +715,20 @@ describe("list page", () => {
     const r = await screen.findByTestId("row-estimate-e1");
     expect(within(r).getByTestId("text-subtotal-e1").textContent).toBe("$8,734.12");
     expect(within(r).getByTestId("text-version-e1").textContent).toBe("v2 · Draft");
-    expect(within(r).getByTestId("link-ticket-e1").getAttribute("href")).toBe("/dashboard/tickets/t1");
-    expect(within(r).getByTestId("link-estimate-e1").getAttribute("href")).toBe("/dashboard/estimates/builder/e1");
+    expect(within(r).getByTestId("link-ticket-e1").getAttribute("href")).toBe("/dashboard/projects/requests/t1?return=%2Fdashboard%2Festimates%2Fbuilder");
+    expect(within(r).getByTestId("link-estimate-e1").getAttribute("href")).toBe("/dashboard/estimates/builder/e1?return=%2Fdashboard%2Festimates%2Fbuilder");
     fireEvent.change(screen.getByTestId("input-search"), { target: { value: "ridge" } });
     await waitFor(() => expect(calls().some((c) => c.url === "/api/estimates?search=ridge")).toBe(true));
     fireEvent.click(screen.getByTestId("switch-show-void"));
     await waitFor(() => expect(calls().some((c) => c.url === "/api/estimates?search=ridge&includeVoid=true")).toBe(true));
-    fireEvent.click(screen.getByTestId("button-new-estimate"));
+    fireEvent.click(screen.getByTestId("button-project-center-new"));
     fireEvent.click(await screen.findByTestId("button-create-estimate"));
     expect(screen.getByTestId("error-customer")).toBeTruthy();
     expect(screen.getByTestId("pick-customer").getAttribute("data-company")).toBe("c1");
     fireEvent.click(screen.getByTestId("pick-customer"));
     fireEvent.change(screen.getByTestId("input-estimate-title"), { target: { value: "Fall cleanup" } });
     fireEvent.click(screen.getByTestId("button-create-estimate"));
-    await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/e1"));
+    await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/e1?return=%2Fdashboard%2Festimates%2Fbuilder"));
     expect(mutations()[0]).toMatchObject({ body: { customerId: "cu1", title: "Fall cleanup" }, headers: { "X-Company-Id": "c1" } });
   });
   it("shows error with retry and empty state", async () => {

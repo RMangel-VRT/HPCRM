@@ -99,8 +99,8 @@ describe("Estimates action list", () => {
     expect(screen.getByTestId("text-summary").textContent).toBe("7 estimate requests need an action · 4 urgent · $3,000.00 out with customers");
     expect(screen.getByTestId("row-fu").getAttribute("style")).toContain("hsl(var(--est-danger))");
     expect(screen.getByTestId("text-reason-fu").textContent).toMatch(/Expired on Feb 1, 2026/);
-    expect(screen.getByTestId("button-new-estimate-request").getAttribute("href")).toBe("/dashboard/tickets/new?workType=estimate_request");
-    expect(screen.getByTestId("link-estimate-fu").getAttribute("href")).toBe("/dashboard/estimates/builder/fu");
+    expect(screen.getByTestId("button-project-center-new")).toBeTruthy();
+    expect(screen.getByTestId("link-estimate-fu").getAttribute("href")).toBe("/dashboard/estimates/builder/fu?return=%2Fdashboard%2Festimates");
   });
 
   it("scope counts and lists match; recently won is 30-day newest-first; won rows are quiet", async () => {
@@ -167,7 +167,7 @@ describe("Estimates action list", () => {
   it("primary and icon actions open the right dialogs and links; tooltips have names", async () => {
     mockApi(); renderPage();
     await screen.findByTestId("row-fu");
-    expect(screen.getByTestId("act-fin").getAttribute("href")).toBe("/dashboard/estimates/builder/fin");
+    expect(screen.getByTestId("act-fin").getAttribute("href")).toBe("/dashboard/estimates/builder/fin?return=%2Fdashboard%2Festimates");
     expect(screen.getByRole("button", { name: "Send EST-fin" })).toBeTruthy();
     fireEvent.click(screen.getByTestId("scope-action"));
     expect(screen.queryByTestId("icon-send-fin2")).toBeNull();
@@ -221,8 +221,8 @@ describe("Estimates action list", () => {
     await screen.findByTestId("row-fu"); fireEvent.click(screen.getByTestId("scope-waiting"));
     expect(screen.queryByTestId("act-wt")).toBeNull();
     await user.click(screen.getByTestId("menu-wt"));
-    expect((await screen.findByTestId("menu-ticket-wt")).getAttribute("href")).toBe("/dashboard/tickets/wt");
-    expect(screen.getByTestId("menu-estimate-wt").getAttribute("href")).toBe("/dashboard/estimates/builder/wt");
+    expect((await screen.findByTestId("menu-ticket-wt")).getAttribute("href")).toBe("/dashboard/projects/requests/wt?return=%2Fdashboard%2Festimates");
+    expect(screen.getByTestId("menu-estimate-wt").getAttribute("href")).toBe("/dashboard/estimates/builder/wt?return=%2Fdashboard%2Festimates");
     expect(screen.getByTestId("menu-won-wt")).toBeTruthy();
     expect(screen.getByTestId("menu-lost-wt")).toBeTruthy();
     await user.click(screen.getByTestId("menu-follow-up-wt"));
@@ -257,7 +257,7 @@ describe("Estimates action list", () => {
     await screen.findByTestId("row-fu");
     fireEvent.click(screen.getByTestId("scope-action"));
     fireEvent.click(screen.getByTestId("act-st2"));
-    await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/new-est"));
+    await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/new-est?return=%2Fdashboard%2Festimates"));
     expect(vi.mocked(apiRequest).mock.calls.find((c) => c[0] === "POST")).toEqual(
       ["POST", "/api/estimates", { ticketId: "st2", customerId: "c9", title: "Job st2" }, expect.objectContaining({ headers: { "X-Company-Id": "c1" } })]);
   });
@@ -270,7 +270,7 @@ describe("Estimates action list", () => {
     fireEvent.click(screen.getByTestId("act-a"));
     expect(toastSpy).toHaveBeenCalledWith(expect.objectContaining({ variant: "destructive" }));
     fireEvent.click(screen.getByTestId("act-b"));
-    expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/b");
+    expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/b?return=%2Fdashboard%2Festimates");
     expect(vi.mocked(apiRequest).mock.calls.some((c) => c[0] === "POST")).toBe(false);
   });
 
@@ -362,7 +362,7 @@ describe("Estimates action list", () => {
     const { loc } = renderPage();
     expect((await screen.findByTestId("act-missing-draft")).textContent).toBe("Build estimate");
     fireEvent.click(screen.getByTestId("act-missing-draft"));
-    await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/recovered"));
+    await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/recovered?return=%2Fdashboard%2Festimates"));
   });
 
   it("sort comparator: red, amber, none; then bucket order; then oldest", () => {

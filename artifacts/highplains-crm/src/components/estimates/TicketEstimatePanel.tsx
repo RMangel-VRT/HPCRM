@@ -11,6 +11,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { apiRequest } from "@/lib/queryClient";
 import { companyHeaders, fetchJson, formatCents } from "@/lib/hardscapeCatalog";
 import { builderPath, sendEstimate, formatCalendarDate } from "@/lib/estimateBuilder";
+import { projectCenterEstimateHref } from "@/lib/ticketListReturn";
 import type { EstimateListItemDto, EstimateTicketSummaryDto, EstimateWorkLocationConflict } from "@shared/schema";
 import { TicketAdvanceNotice, RECOVERY_KEY } from "./TicketAdvanceNotice";
 import { StatusPill } from "./StatusPill";
@@ -20,6 +21,7 @@ interface Props {
   ticket: { id: string; customerId: string | null; title: string; currentStatusId: string };
   ticketType: { name: string; typeKey?: string | null };
   statuses: { id: string; statusKey?: string | null }[];
+  projectCenterOrigin?: string | null;
 }
 export function TicketEstimatePanel(props: Props) {
   const { user } = useAuth();
@@ -27,7 +29,7 @@ export function TicketEstimatePanel(props: Props) {
     || !canLinkEstimate(props.ticketType)) return null;
   return <Panel key={`${user.activeCompanyId}|${user.id}|${user.activeRole}|${props.ticket.id}`} {...props} />;
 }
-function Panel({ ticket, ticketType, statuses }: Props) {
+function Panel({ ticket, ticketType, statuses, projectCenterOrigin }: Props) {
   const { user } = useAuth();
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
@@ -67,14 +69,20 @@ function Panel({ ticket, ticketType, statuses }: Props) {
       if (!active.current) return;
       await qc.invalidateQueries({ queryKey: ["/api/estimates"] });
       void qc.invalidateQueries({ queryKey: ["/api/estimates/board"] });
-      if (kind === "create") navigate(builderPath(result.id));
+      const estHref = (id: string) => projectCenterOrigin
+        ? projectCenterEstimateHref(id, projectCenterOrigin)
+        : builderPath(id);
+      if (kind === "create") navigate(estHref(result.id));
     } catch (error) {
       if (!active.current) return;
       const match = error instanceof Error ? error.message.match(/^409: ([\s\S]*)$/) : null;
       if (kind === "create" && match) {
         try {
           const id = JSON.parse(match[1]).existingEstimateId;
-          if (typeof id === "string" && id) { navigate(builderPath(id)); return; }
+          if (typeof id === "string" && id) {
+            navigate(projectCenterOrigin ? projectCenterEstimateHref(id, projectCenterOrigin) : builderPath(id));
+            return;
+          }
         } catch { /* Not the documented duplicate conflict. */ }
       }
       toast({ title: t("estimateTicket.actionFailed"), variant: "destructive" });
@@ -138,7 +146,13 @@ function Panel({ ticket, ticketType, statuses }: Props) {
           {accepted.acceptanceMethod && <p>{t(`estimateBuilder.life.acceptMethod.${accepted.acceptanceMethod}`)}</p>}
           {accepted.poNumber && <p>{t("estimateTicket.po", { number: accepted.poNumber })}</p>}
         </div>}
-        <Link className="inline-block text-sm underline" href={builderPath(estimate.id)}>{t("estimateTicket.open")}</Link>
+        <Link
+          className="inline-block text-sm underline"
+          href={projectCenterOrigin ? projectCenterEstimateHref(estimate.id, projectCenterOrigin) : builderPath(estimate.id)}
+          data-testid="link-open-estimate"
+        >
+          {t("estimateTicket.open")}
+        </Link>
         {closedLost && !accepted && !estimate.voidedAt && <div className="rounded bg-muted p-3 text-sm">
           <p>{t("estimateTicket.closedLost")}</p>
           <Button className="mt-2" variant="outline" disabled={busy} onClick={() => void act("void")}>{t("estimateTicket.void")}</Button>

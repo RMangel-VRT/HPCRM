@@ -10,6 +10,7 @@ import {
 } from "@/lib/invoices";
 import { invalidateInvoiceSources } from "@/lib/invoiceSources";
 import { PROJECT_COUNTS_API, PROJECTS_API } from "@/lib/projectCenter";
+import { projectCenterJobHref, validateProjectCenterReturnUrl } from "@/lib/ticketListReturn";
 import type {
   ProgressBillLineInput,
   RecordProjectProgressInput,
@@ -150,7 +151,23 @@ export function groupLinesBySection(lines: ProjectLedgerLineDto[]): Array<{ name
   return [...groups].map(([name, sectionLines]) => ({ name, lines: sectionLines }));
 }
 
-export function projectBillingPanelHref(ticketId: string | null | undefined, estimateId: string, billWork = false): string {
+export function projectBillingPanelHref(
+  ticketId: string | null | undefined,
+  estimateId: string,
+  billWork = false,
+  opts?: { projectCenter?: boolean; returnUrl?: string | null },
+): string {
+  if (opts?.projectCenter) {
+    if (ticketId) {
+      return projectCenterJobHref(ticketId, opts.returnUrl, { billWork, hash: "project-billing" });
+    }
+    const params = new URLSearchParams();
+    if (billWork) params.set("bill", "work");
+    const safeReturn = validateProjectCenterReturnUrl(opts.returnUrl);
+    if (safeReturn) params.set("return", safeReturn);
+    const qs = params.toString();
+    return `/dashboard/estimates/builder/${encodeURIComponent(estimateId)}${qs ? `?${qs}` : ""}#project-billing`;
+  }
   if (ticketId) {
     return `/dashboard/tickets/${encodeURIComponent(ticketId)}${billWork ? "?bill=work" : ""}#project-billing`;
   }

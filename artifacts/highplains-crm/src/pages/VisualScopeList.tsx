@@ -34,6 +34,7 @@ import { useToast } from "@/hooks/use-toast";
 import type { VisualScopeSheet } from "@shared/schema";
 import { format } from "date-fns";
 import { DatePickerField } from "@/components/DatePickerField";
+import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerSelectability";
 
 type VisualScopeWithCustomer = VisualScopeSheet & { customerName: string };
 
@@ -56,7 +57,7 @@ export default function VisualScopeList() {
     queryKey: ["/api/visual-scope-sheets"],
   });
 
-  const { data: customersResp } = useQuery<{ customers: { id: string; name: string }[]; total: number }>({
+  const { data: customersResp } = useQuery<{ customers: { id: string; name: string; active?: string | null; status?: string | null }[]; total: number }>({
     queryKey: ["/api/customers"],
   });
   const customers = customersResp?.customers;
@@ -178,7 +179,7 @@ export default function VisualScopeList() {
                     <CommandList>
                       <CommandEmpty>{t("proposals.noCustomersFound")}</CommandEmpty>
                       <CommandGroup>
-                        {(customers ?? []).map(c => (
+                        {(customers ?? []).filter(isCustomerSelectableForNewWork).map(c => (
                           <CommandItem
                             key={c.id}
                             value={c.name}
