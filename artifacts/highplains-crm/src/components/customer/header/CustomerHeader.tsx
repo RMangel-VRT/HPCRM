@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "wouter";
 import type { TFunction } from "i18next";
 import {
-  ArrowLeft, Check, ChevronDown, Edit, Mail, MapPin, MessageSquare, Plus, Ticket as TicketIcon,
+  ArrowLeft, Calculator, Check, ChevronDown, Edit, Mail, MapPin, MessageSquare, Plus, Ticket as TicketIcon,
 } from "lucide-react";
+import { projectCenterNewRequestHref } from "@/lib/ticketListReturn";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandSeparator } from "@/components/ui/command";
@@ -176,6 +177,7 @@ export default function CustomerHeader(p: CustomerHeaderProps) {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="min-w-[13rem]">
                   {p.actions.note && <DropdownMenuItem onSelect={p.onAddNote} data-testid="menu-add-note"><MessageSquare className="mr-2 h-4 w-4" />{t("cp3.add.note")}</DropdownMenuItem>}
+                  {p.actions.ticket && <DropdownMenuItem onSelect={() => navigate(projectCenterNewRequestHref({ customerId: c.id }))} data-testid="menu-add-estimate-request"><Calculator className="mr-2 h-4 w-4" />{t("cp3.add.estimateRequest")}</DropdownMenuItem>}
                   {p.actions.ticket && <DropdownMenuItem onSelect={() => navigate(`/dashboard/tickets/new?customerId=${c.id}`)} data-testid="menu-add-ticket"><TicketIcon className="mr-2 h-4 w-4" />{t("cp3.add.ticket")}</DropdownMenuItem>}
                   {p.actions.logCommunication && <DropdownMenuItem onSelect={p.onLogCommunication} data-testid="menu-log-communication"><Mail className="mr-2 h-4 w-4" />{t("cp3.add.logCommunication")}</DropdownMenuItem>}
                 </DropdownMenuContent>

@@ -13,6 +13,7 @@ import { maybeAutoCreateInvoiceOnRfb } from "../lib/rfbInvoiceAutoCreate";
 import { canSeeBilling, isBillingInvoiceAction } from "../lib/billing";
 import { dueDateExtendedToFuture as wasDueDateExtendedToFuture } from "../lib/dueDateDismissal";
 import * as capabilities from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { applySchedulingTransition, assertSchedulingGate, assertSchedulingInitialStatus, isSchedulingGateType } from "../lib/schedulingTransition";
 import { VisitError } from "../lib/visitLocks";
 import { applyTicketStatus } from "../lib/ticketStatusChange";
@@ -40,8 +41,9 @@ const mount = new Function("deps", `
   const { app, storage, ensureTaskTicketType, ensureInvoiceTicketType,
     insertTicketSchema, insertTicketFieldValueSchema, pickProvided, computeScheduleBy, maintainScheduleBy,
     notifyTicketAssignment, maybeAutoCreateInvoiceOnRfb,
-    isSeededTicketType, isSeededStatus, findSeededStatus, canSeeBilling, isBillingInvoiceAction, propagateInvoiceCompletion, wasDueDateExtendedToFuture,
+    isSeededTicketType, estimateDrivesStatus, isSeededStatus, findSeededStatus, canSeeBilling, isBillingInvoiceAction, propagateInvoiceCompletion, wasDueDateExtendedToFuture,
     assertNotParentCustomer, sendPushToUser, APPROVED_BILLING_STATUS_KEYS,
+    guardEstimateRequestStatus, EstimateStatusGuardError,
     db, transactionalTicketPatch, applyVisitTicketEdit, applySchedulingTransition, applyTicketStatus, ContractCenterError, guardManualRfpStatus,
     assertSchedulingGate, assertSchedulingInitialStatus, isSchedulingGateType, hasOpenTicketVisit, VisitError } = deps;
   ${transformSync(source.slice(start, end), { loader: "ts", target: "es2022" }).code}
@@ -128,6 +130,8 @@ describe("PATCH /api/tickets/:id atomic fieldValues", () => {
     mount({
       app,
       storage,
+      guardEstimateRequestStatus,
+      EstimateStatusGuardError,
       ensureTaskTicketType: vi.fn(),
       ensureInvoiceTicketType: vi.fn(),
       insertTicketSchema,

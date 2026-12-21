@@ -52,7 +52,7 @@ describe("estimate ticket orchestration", () => {
     const request = transport(e, s);
     await advanceLinkedTicket(e, request, new Date("2026-11-13T02:00:00Z"));
     expect(request.mock.calls.find(([m]) => m === "PATCH")?.[2]).toEqual({
-      currentStatusId: "proposal_sent", ...(!followUpDate || followUpDate < "2026-11-12" ? { followUpDate: "2026-11-19" } : {}),
+      currentStatusId: "proposal_sent", source: "estimate_lifecycle", ...(!followUpDate || followUpDate < "2026-11-12" ? { followUpDate: "2026-11-19" } : {}),
     });
   });
   it.each(["accept", "decline"])("%s clears both follow-up fields with the status PATCH", async kind => {
@@ -61,14 +61,14 @@ describe("estimate ticket orchestration", () => {
     const request = transport(e, s);
     await advanceLinkedTicket(e, request);
     expect(request.mock.calls.find(([m]) => m === "PATCH")?.[2]).toEqual({
-      currentStatusId: kind === "accept" ? "ready_to_schedule" : "closed_lost", followUpDate: null, followUpNote: null,
+      currentStatusId: kind === "accept" ? "ready_to_schedule" : "closed_lost", source: "estimate_lifecycle", followUpDate: null, followUpNote: null,
     });
   });
-  it("uses real key identity, PATCH before all field PUTs and only { currentStatusId }", async () => {
+  it("uses real key identity, PATCH before all field PUTs and only { currentStatusId, source }", async () => {
     const e = estimate(), s = state(), request = transport(e, s);
     expect(await advanceLinkedTicket(e, request)).toEqual({ moved: true, reason: null, ticketNumber: "ticket", statusName: "Renamed ready_to_schedule" });
     const writes = request.mock.calls.filter(([method]) => method !== "GET");
-    expect(writes[0]).toEqual(["PATCH", "/api/tickets/ticket", { currentStatusId: "ready_to_schedule" }]);
+    expect(writes[0]).toEqual(["PATCH", "/api/tickets/ticket", { currentStatusId: "ready_to_schedule", source: "estimate_lifecycle" }]);
     expect(writes.slice(1).map(([m]) => m)).toEqual(["PUT", "PUT", "PUT"]);
     expect(s.values).toContainEqual({ fieldId: "decision_date", value: "2026-10-28" });
     expect(s.values).toContainEqual({ fieldId: "po_number", value: "PO-42" });

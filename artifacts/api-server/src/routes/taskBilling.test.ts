@@ -13,6 +13,7 @@ import { maybeAutoCreateInvoiceOnRfb } from "../lib/rfbInvoiceAutoCreate";
 import { canSeeBilling, isBillingInvoiceAction } from "../lib/billing";
 import { dueDateExtendedToFuture as wasDueDateExtendedToFuture } from "../lib/dueDateDismissal";
 import * as capabilities from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { applySchedulingTransition, assertSchedulingGate, assertSchedulingInitialStatus, isSchedulingGateType } from "../lib/schedulingTransition";
 import { VisitError } from "../lib/visitLocks";
 import { db } from "../db";
@@ -42,8 +43,9 @@ const mount = new Function("deps", `
   const isInvoiceEligibleType = (type) => ["project", "estimate_request"].includes(type?.typeKey) || type?.requiresInvoicing === "true";
   const { app, storage, ensureTaskTicketType, ensureInvoiceTicketType,
      insertTicketSchema, pickProvided, computeScheduleBy, maintainScheduleBy, notifyTicketAssignment, maybeAutoCreateInvoiceOnRfb,
-    isSeededTicketType, isSeededStatus, findSeededStatus, canSeeBilling, isBillingInvoiceAction, propagateInvoiceCompletion, wasDueDateExtendedToFuture,
+    isSeededTicketType, estimateDrivesStatus, isSeededStatus, findSeededStatus, canSeeBilling, isBillingInvoiceAction, propagateInvoiceCompletion, wasDueDateExtendedToFuture,
     assertNotParentCustomer, sendPushToUser, APPROVED_BILLING_STATUS_KEYS,
+    guardEstimateRequestStatus, EstimateStatusGuardError,
     db, transactionalTicketPatch, applyVisitTicketEdit, applySchedulingTransition, applyTicketStatus, ContractCenterError, guardManualRfpStatus,
     assertSchedulingGate, assertSchedulingInitialStatus, isSchedulingGateType, hasOpenTicketVisit, VisitError } = deps;
   ${transformSync(source.slice(start, end), { loader: "ts", target: "es2022" }).code}
@@ -143,6 +145,8 @@ beforeEach(() => {
     createDraftFromJob: draftFeeder,
     acceptedJobEstimate: acceptedEstimate,
     guardTicketCustomerChange: customerChangeGuard,
+    guardEstimateRequestStatus,
+    EstimateStatusGuardError,
      app, storage, ensureTaskTicketType, insertTicketSchema, pickProvided, computeScheduleBy, maintainScheduleBy, notifyTicketAssignment, maybeAutoCreateInvoiceOnRfb,
     // Keep this existing mocked-storage suite focused on billing/status logic.
     // The actual shared transition is used; visits.integration.test.ts covers
@@ -709,7 +713,7 @@ describe("crew/date scheduling PATCH", () => {
     expect((await request(app).patch("/api/tickets/job").send({ crewId: "crew", dueDate: "not-a-date" })).status).toBe(400);
     assertNoWrites();
   });
-  it("Estimate approval still enters Needs scheduling even when crew and date already exist", async () => {
+  it("decision_outcome field PUT no longer bypasses PATCH to auto-transition estimate requests", async () => {
     Object.assign(ticket, {
       ticketTypeId: "other", currentStatusId: "decision_received",
       crewId: "crew", dueDate: new Date("2026-10-08"),
@@ -726,11 +730,8 @@ describe("crew/date scheduling PATCH", () => {
       lockVisitTickets: async () => [ticket], VisitError, assertSchedulingGate });
     const res = await request(app).put("/api/tickets/job/field-values/decision-field").send({ value: "Approved" });
     expect(res.status).toBe(200);
-    expect(ticket.currentStatusId).toBe("ready_to_schedule");
-    expect(ticket.scheduleBy).toBe(computeScheduleBy("normal", new Date()));
-    expect(storage.createTicketStatusHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      ticketId: "job", fromStatusId: "decision_received", toStatusId: "ready_to_schedule", changedById: "actor",
-    }));
+    expect(ticket.currentStatusId).toBe("decision_received");
+    expect(storage.createTicketStatusHistory).not.toHaveBeenCalled();
   });
 });
 

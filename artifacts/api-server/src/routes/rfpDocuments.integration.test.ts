@@ -17,7 +17,8 @@ import { hasOpenTicketVisit, VisitError } from "../lib/visitLocks";
 import { maintainScheduleBy } from "../lib/scheduleByMaintenance";
 import { pickProvided } from "../lib/patchBody";
 import { canSeeBilling, isBillingInvoiceAction } from "../lib/billing";
-import { findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
+import { estimateDrivesStatus, findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { getBillingBehaviorForWorkType } from "../shared/workTypeCatalog";
 import { assertNotParentCustomer } from "../utils/parentGuard";
 import { signTicketDocumentUpload, ticketDocumentAdditions, appendTicketDocuments, supportsTicketDocuments } from "../lib/ticketDocumentUploads";
@@ -58,7 +59,7 @@ function http(options: { session?: string; user?: string; company?: string; role
   const deps = {
     app, db, storage, transactionalTicketPatch, guardTicketCustomerChange, applyTicketStatus, applyVisitTicketEdit,
     applySchedulingTransition, assertSchedulingGate, assertSchedulingInitialStatus, hasOpenTicketVisit, maintainScheduleBy,
-    pickProvided, canSeeBilling, isBillingInvoiceAction, findSeededStatus, isSeededStatus, isSeededTicketType,
+    pickProvided, canSeeBilling, isBillingInvoiceAction, findSeededStatus, isSeededStatus, isSeededTicketType, estimateDrivesStatus, guardEstimateRequestStatus, EstimateStatusGuardError,
     getBillingBehaviorForWorkType, assertNotParentCustomer, insertTicketSchema, TICKET_EDIT_REASONS, VisitError,
     signTicketDocumentUpload, ticketDocumentAdditions, appendTicketDocuments, supportsTicketDocuments,
     signTicketPhotoUpload, ticketPhotoAdditions, matchesCapturedCompany,

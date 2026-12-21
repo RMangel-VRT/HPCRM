@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react";
 import { deriveStatusState, STATUS_STATE_VAR, type TicketStatusIdentity } from "@shared/ticketVisuals";
 
 export interface StepperStatus extends TicketStatusIdentity {
@@ -41,6 +42,7 @@ interface TicketWorkflowStepperProps<T extends StepperStatus> {
   statusHistory: readonly StepperHistoryEntry[];
   hue: string;
   isRfp?: boolean;
+  lockedStatusIds?: ReadonlySet<string>;
   expanded: boolean;
   onExpand: () => void;
   onSelectStatus: (statusId: string) => void;
@@ -54,6 +56,7 @@ export function TicketWorkflowStepper<T extends StepperStatus>({
   statusHistory,
   hue,
   isRfp = false,
+  lockedStatusIds,
   expanded,
   onExpand,
   onSelectStatus,
@@ -114,6 +117,7 @@ export function TicketWorkflowStepper<T extends StepperStatus>({
 
   const renderStepLabel = (status: T, index: number, compact = false) => {
     const { isCurrent, isCompleted } = getStepState(status);
+    const isLocked = !!lockedStatusIds?.has(status.id) && !isCurrent && !isCompleted;
     const stepColor = getStepColor(status);
     const waitingOverlay =
       status.actionType === "waiting"
@@ -124,9 +128,10 @@ export function TicketWorkflowStepper<T extends StepperStatus>({
       <button
         type="button"
         key={status.id}
-        className={`group min-w-0 text-left ${compact ? "flex flex-col items-center gap-1" : "flex-1"}`}
+        className={`group min-w-0 text-left ${compact ? "flex flex-col items-center gap-1" : "flex-1"} ${isLocked ? "opacity-65" : ""}`}
         onClick={() => onSelectStatus(status.id)}
         data-testid={`${testIdPrefix}-${status.id}`}
+        data-estimate-locked={isLocked ? "true" : undefined}
         aria-current={isCurrent ? "step" : undefined}
       >
         {compact ? (
@@ -143,6 +148,7 @@ export function TicketWorkflowStepper<T extends StepperStatus>({
             <span
               className={`max-w-[5.75rem] text-center text-[10px] leading-3 line-clamp-2 ${isCurrent ? "font-semibold text-foreground" : "text-muted-foreground"}`}
             >
+              {isLocked && <Lock className="mr-0.5 inline h-2.5 w-2.5 align-[-1px]" aria-hidden="true" />}
               {index + 1}. {status.name}
             </span>
           </>
@@ -160,6 +166,7 @@ export function TicketWorkflowStepper<T extends StepperStatus>({
             <span
               className={`mt-2 block line-clamp-2 text-center text-xs leading-4 ${isCurrent ? "font-semibold text-foreground" : isCompleted ? "text-foreground/80" : "text-muted-foreground"}`}
             >
+              {isLocked && <Lock className="mr-1 inline h-3 w-3 align-[-2px]" aria-hidden="true" />}
               {index + 1}. {status.name}
             </span>
           </>

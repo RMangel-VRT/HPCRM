@@ -162,6 +162,25 @@ export function estimateDrivesStatus(ticketType: TicketTypeIdentity | null | und
   return isSeededTicketType(ticketType, "estimate_request");
 }
 
+/**
+ * Status keys owned by the estimate lifecycle on estimate-request tickets.
+ * Manual moves into these statuses are blocked unless verified against the
+ * linked estimate (source: "estimate_lifecycle") or closing as lost with a reason.
+ */
+export const ESTIMATE_OWNED_STATUS_KEYS = [
+  "proposal_sent",
+  "decision_received",
+  "ready_to_schedule",
+  "closed_lost",
+] as const;
+
+export type EstimateOwnedStatusKey = (typeof ESTIMATE_OWNED_STATUS_KEYS)[number];
+
+/** True when a status is owned by the estimate lifecycle. */
+export function isEstimateOwnedStatus(status: TicketStatusIdentity | null | undefined): boolean {
+  return ESTIMATE_OWNED_STATUS_KEYS.some(key => isSeededStatus(status, key));
+}
+
 // Stable machine keys for every seeded status: [type name][status name] -> statusKey.
 // User-created custom statuses are intentionally absent and stay NULL.
 export const STATUS_KEY_BACKFILL: Record<string, Record<string, string>> = {

@@ -59,6 +59,7 @@ import { isCustomerSelectableForNewWork } from "../../../../lib/db/src/customerS
 import type { Customer, TicketType, CompanyUser, User, WorkType } from "@shared/schema";
 import { WORK_TYPE_CATALOG } from "@shared/workTypeCatalog";
 import { findSeededTicketType, isSeededTicketType } from "@shared/ticketVisuals";
+import { projectCenterNewRequestHref } from "@/lib/ticketListReturn";
 import { format } from "date-fns";
 import { parseCalendarDate, previewScheduleBy } from "@/lib/schedulingStatus";
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from "react-leaflet";
@@ -397,12 +398,10 @@ export default function NewTicket() {
   };
 
   const handleSelectWorkType = async (workType: WorkType) => {
-    // Initialize Estimate Request ticket type if needed
+    // Route all new estimate requests to Project Center's native New Request form.
     if (workType === "estimate_request") {
-      const estimateRequestType = ticketTypes.find(t => isSeededTicketType(t, "estimate_request"));
-      if (!estimateRequestType) {
-        await initProjectMutation.mutateAsync();
-      }
+      navigate(projectCenterNewRequestHref({ customerId: selectedCustomerId ?? preselectedCustomerId }));
+      return;
     }
     setSelectedWorkType(workType);
     setIsRFPRequest(false);
@@ -418,7 +417,13 @@ export default function NewTicket() {
   };
 
   useEffect(() => {
-    const supported = ["contract", "extra_work", "admin", "estimate_request", "shop_todo", "rfp_request"];
+    // Immediately redirect legacy deep links for estimate requests to Project Center's native form.
+    if (preselectedWorkType === "estimate_request") {
+      appliedWorkType.current = true;
+      navigate(projectCenterNewRequestHref({ customerId: preselectedCustomerId }), { replace: true });
+      return;
+    }
+    const supported = ["contract", "extra_work", "admin", "shop_todo", "rfp_request"];
     if (appliedWorkType.current || !ticketTypesLoaded ||
         (preselectedCustomerId && !customersLoaded) ||
         !preselectedWorkType || !supported.includes(preselectedWorkType)) return;
@@ -430,7 +435,7 @@ export default function NewTicket() {
     void select.catch((error: Error) => {
       toast({ title: t("newTicket.createFailed"), description: error.message, variant: "destructive" });
     });
-  }, [ticketTypesLoaded, customersLoaded, preselectedWorkType, preselectedCustomerId]);
+  }, [ticketTypesLoaded, customersLoaded, preselectedWorkType, preselectedCustomerId, navigate]);
   
   const handleSelectRFPRequest = async () => {
     // Initialize RFP Request ticket type if not exists

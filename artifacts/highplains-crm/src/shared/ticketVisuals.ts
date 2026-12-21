@@ -100,6 +100,40 @@ export function estimateDrivesStatus(type: TicketTypeIdentity | null | undefined
   return isSeededTicketType(type, "estimate_request");
 }
 
+/** Mirrors the server's ESTIMATE_OWNED_STATUS_KEYS — keep in sync. */
+export const ESTIMATE_OWNED_STATUS_KEYS = [
+  "proposal_sent",
+  "decision_received",
+  "ready_to_schedule",
+  "closed_lost",
+] as const;
+
+export type EstimateOwnedStatusKey = (typeof ESTIMATE_OWNED_STATUS_KEYS)[number];
+
+/** True when a status is owned by the estimate lifecycle. */
+export function isEstimateOwnedStatus(status: TicketStatusIdentity | null | undefined): boolean {
+  return ESTIMATE_OWNED_STATUS_KEYS.some(key => isSeededStatus(status, key));
+}
+
+/**
+ * UTC cutoff for legacy estimate-request tickets created before Legacy Flow Guardrails.
+ * Estimate-request tickets without a linked CRM estimate created before this timestamp
+ * show the "Legacy request: no CRM estimate" badge.
+ */
+export const LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO = "2026-12-21T23:05:00.000Z";
+
+export function isLegacyEstimateRequest(
+  ticket: { createdAt?: string | Date | null } | null | undefined,
+  ticketType: TicketTypeIdentity | null | undefined,
+  hasLinkedEstimate: boolean,
+): boolean {
+  if (!ticket || hasLinkedEstimate || !estimateDrivesStatus(ticketType)) return false;
+  if (!ticket.createdAt) return false;
+  const createdMs = new Date(ticket.createdAt).getTime();
+  if (Number.isNaN(createdMs)) return false;
+  return createdMs < Date.parse(LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO);
+}
+
 /** Task-only workflow projection; unrelated branching workflows remain unchanged. */
 export function taskWorkflowStatuses<T extends { statusKey?: string | null }>(
   statuses: readonly T[],
@@ -167,13 +201,14 @@ export interface TicketStatusIdentity {
 export function isSeededStatus(
   status: TicketStatusIdentity | null | undefined,
   key: "new" | "ready_to_schedule" | "scheduled" | "ready_for_billing" | "decision_received"
-    | "awarded" | "closed_lost" | "proposal_draft" | "estimating",
+    | "awarded" | "closed_lost" | "proposal_draft" | "proposal_sent" | "estimating",
 ): boolean {
   if (!status) return false;
   if (status.statusKey != null) return status.statusKey === key;
   if (key === "awarded") return status.name === "Awarded";
   if (key === "closed_lost") return status.name === "Closed - Lost";
   if (key === "proposal_draft") return status.name === "Create Proposal";
+  if (key === "proposal_sent") return status.name === "Proposal Sent";
   if (key === "estimating") return status.name === "Estimating";
   if (key === "decision_received") return status.name === "Decision Received";
   if (key === "ready_for_billing") return status.name === "Ready for Billing" || status.name === "Ready to invoice";

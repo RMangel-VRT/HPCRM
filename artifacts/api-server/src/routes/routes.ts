@@ -68,11 +68,13 @@ import {
   TICKET_TYPE_CAPABILITIES,
   TICKET_TYPE_KEYS,
   STATUS_KEY_BACKFILL,
+  estimateDrivesStatus,
   findSeededTicketType,
   findSeededStatus,
   isSeededStatus,
   isSeededTicketType,
 } from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { registerWeatherRoute } from "./weather";
 import { seedChemicalNotificationTemplates } from "../templates/seed";
 import { assertNotParentCustomer } from "../utils/parentGuard";
@@ -5480,6 +5482,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).send("Invalid assignee - user must belong to this company");
     }
 
+    if (Object.hasOwn(req.body ?? {}, "estimateNumber")) {
+      return res.status(409).json({
+        error: "ESTIMATE_NUMBER_IS_MIRROR",
+        message: "Estimate number is managed automatically by the linked estimate.",
+      });
+    }
+
     if (req.body.documents && req.body.documentNames && req.body.documents.length !== req.body.documentNames.length) {
       return res.status(400).send("Documents and document names arrays must have the same length");
     }
@@ -5541,6 +5550,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       : null;
     if (result.data.quotedPriceCents !== undefined) {
       if (!await isInvoiceCenterEnabled(user.activeCompanyId) || !canSeeBilling(user) || result.data.billingBehavior !== "invoice_required"
+        || estimateDrivesStatus(ticketType)
         || !(isSeededTicketType(ticketType, "task") || isInvoiceEligibleType(ticketType)))
         return res.status(403).json({ error: "QUOTED_PRICE_NOT_ALLOWED" });
       Object.assign(result.data, { quotedById: user.id, quotedAt: new Date() });
@@ -5905,6 +5915,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         error: "USE_CHANGE_TYPE", message: "Use POST /api/tickets/:id/change-type to change the ticket type.",
       });
     }
+    if (Object.hasOwn(req.body ?? {}, "estimateNumber")) {
+      return res.status(409).json({
+        error: "ESTIMATE_NUMBER_IS_MIRROR",
+        message: "Estimate number is managed automatically by the linked estimate.",
+      });
+    }
+    const patchSource = req.body?.source;
+    const patchLossReason = req.body?.lossReason;
+    if (req.body && typeof req.body === "object") {
+      delete req.body.source;
+      delete req.body.lossReason;
+      if (typeof patchLossReason === "string" && patchLossReason.trim() && !req.body.statusChangeNotes) {
+        req.body.statusChangeNotes = patchLossReason.trim();
+      }
+    }
 
     const user = req.user as UserWithContext;
     let existingTicket = await storage.getTicketById(req.params.id, user.activeCompanyId);
@@ -6041,6 +6066,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
     // Atomic step field saves: validate and upsert fieldValues inside the same
     // ticket transaction before applying any status transition.
+    const submittedFieldEntries: { fieldKey?: string; value?: unknown }[] = [];
     if (Object.hasOwn(req.body, "fieldValues") && req.body.fieldValues !== undefined) {
       if (!Array.isArray(req.body.fieldValues)) {
         return res.status(400).json({ message: "fieldValues must be an array" });
@@ -6051,6 +6077,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (rawFieldValues.length > 0) {
         const typeFields = await storage.getTicketTypeFields(existingTicket.ticketTypeId);
         const typeFieldIds = new Set(typeFields.map(f => f.id));
+        const typeFieldKeyById = new Map(typeFields.map(f => [f.id, f.fieldKey]));
         const validatedFieldValues: InsertTicketFieldValue[] = [];
 
         for (const entry of rawFieldValues) {
@@ -6071,6 +6098,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
             return res.status(400).send(parsedField.error.message);
           }
           validatedFieldValues.push(parsedField.data);
+          submittedFieldEntries.push({ fieldKey: typeFieldKeyById.get(fieldId), value });
         }
 
         for (const fieldValue of validatedFieldValues) {
@@ -6087,6 +6115,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
       applySchedulingTransition(req.body, existingTicket, schedulingStatuses,
         await hasOpenTicketVisit(schedulingTx, user.activeCompanyId, existingTicket.id),
         isSeededTicketType(ptType, "task") || isSeededTicketType(ptType, "project"));
+    }
+    if (typeof req.body.currentStatusId === "string" && req.body.currentStatusId !== existingTicket.currentStatusId) {
+      try {
+        await guardEstimateRequestStatus({
+          tx: schedulingTx,
+          companyId: user.activeCompanyId,
+          ticketId: existingTicket.id,
+          ticketType: ptType,
+          targetStatus: schedulingStatuses.find(s => s.id === req.body.currentStatusId),
+          source: patchSource,
+          lossReason: patchLossReason,
+          statusChangeNotes: req.body.statusChangeNotes,
+          fieldValues: submittedFieldEntries,
+        });
+      } catch (error) {
+        if (error instanceof EstimateStatusGuardError) {
+          return res.status(error.status).json({
+            error: error.code,
+            message: error.message,
+            ...(error.details ?? {}),
+          });
+        }
+        throw error;
+      }
     }
     if (typeof req.body.currentStatusId === "string") {
       await assertSchedulingGate(schedulingTx, existingTicket, ptType, schedulingStatuses, req.body.currentStatusId);
@@ -6404,6 +6456,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     if (Object.hasOwn(updates, "quotedPriceCents")) {
       if (!await isInvoiceCenterEnabled(user.activeCompanyId) || !canSeeBilling(user)
         || (updates.billingBehavior ?? existingTicket.billingBehavior) !== "invoice_required"
+        || estimateDrivesStatus(ptType)
         || !(isSeededTicketType(ptType, "task") || isInvoiceEligibleType(ptType))) {
         return res.status(403).json({ error: "QUOTED_PRICE_NOT_ALLOWED" });
       }
@@ -6818,42 +6871,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).send(result.error.message);
     }
 
-    const decisionField = await storage.getTicketTypeFieldById(req.params.fieldId);
-    const decisionType = decisionField?.fieldKey === "decision_outcome"
-      ? await storage.getTicketTypeById(ticket.ticketTypeId, user.activeCompanyId) : null;
-    if (decisionField?.ticketTypeId === ticket.ticketTypeId && isSeededTicketType(decisionType, "estimate_request")) {
-      try {
-        const value = await db.transaction(async tx => {
-          await lockVisitCompany(tx, user.activeCompanyId);
-          const [current] = await lockVisitTickets(tx, user.activeCompanyId, [ticket.id]);
-          if (!current || current.ticketTypeId !== ticket.ticketTypeId) throw new VisitError(409, "WORKFLOW_CHANGED", "Ticket workflow changed. Reload and try again.");
-          if (["field_manager", "chemical_manager", "irrigation_manager"].includes(user.activeRole) && current.assignedToId !== user.id)
-            throw new VisitError(403, "ACCESS_DENIED", "Access denied");
-          return inTransaction(tx, async () => {
-            const statuses = await storage.getTicketTypeStatuses(current.ticketTypeId);
-            const approved = req.body.value === "Approved";
-            const target = approved ? findSeededStatus(statuses, "ready_to_schedule")
-              : req.body.value === "Denied" ? findSeededStatus(statuses, "closed_lost") : undefined;
-            if (target && isSeededStatus(statuses.find(s => s.id === current.currentStatusId), "decision_received")) {
-              await assertSchedulingGate(tx, current, decisionType, statuses, target.id);
-              const updates: Record<string, unknown> = { currentStatusId: target.id, ...(approved ? {} : { completedAt: new Date() }) };
-              maintainScheduleBy(updates, current, statuses);
-              await storage.createTicketStatusHistory({ ticketId: current.id, fromStatusId: current.currentStatusId,
-                toStatusId: target.id, changedById: user.id, notes: approved
-                  ? "Auto-transitioned: Estimate approved, ready to schedule with crew"
-                  : "Auto-transitioned: Estimate denied, ticket closed as lost" });
-              await storage.updateTicket(current.id, user.activeCompanyId, updates);
-              if (!approved) await storage.dismissDueDateNotificationsForTicket(current.id);
-            }
-            return storage.upsertTicketFieldValue(result.data);
-          });
-        });
-        return res.json(value);
-      } catch (error) {
-        if (error instanceof VisitError) return res.status(error.status).json({ error: error.code, message: error.message });
-        throw error;
-      }
-    }
+    // Legacy decision_outcome auto-transition removed: estimate-owned status transitions
+    // must go through PATCH /api/tickets/:id (with verified estimate_lifecycle or Closed - Lost reason).
     res.json(await storage.upsertTicketFieldValue(result.data));
   });
 

@@ -49,6 +49,7 @@ export async function assertSchedulingGate(
     return;
   }
   if (target.id === ticket.currentStatusId) return;
+  if (type?.typeKey === "estimate_request" && isSeededStatus(target, "closed_lost")) return;
   if ((target.id === scheduled.id && !await hasOpenTicketVisit(tx, ticket.companyId, ticket.id))
     || (isAtSchedulingGate(current) && compareSteps(target, scheduled) > 0)) {
     throw new VisitError(422, "SCHEDULE_REQUIRED", scheduleRequiredMessage);

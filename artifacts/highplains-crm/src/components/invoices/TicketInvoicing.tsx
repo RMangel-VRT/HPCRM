@@ -48,14 +48,24 @@ function InvoiceChips({ panel }: { panel: InvoiceSourcePanelDto }) {
   );
 }
 
-/** Ticket detail: invoice chips linking to Invoice Center, plus the optional Quoted price. Flag-off renders nothing. */
-export function TicketInvoicingCard({ ticket, editable, quoteEligible = true, waitingForDraft = false }: { ticket: TicketLike; editable: boolean; quoteEligible?: boolean; waitingForDraft?: boolean }) {
-  const ctx = useTicketInvoicingContext();
-  if (!ctx.on) return null;
-  return <TicketInvoicingBody key={`${ctx.companyId}:${ctx.userId}:${ticket.id}`} ticket={ticket} editable={editable && ctx.canEdit} quoteEligible={quoteEligible} waitingForDraft={waitingForDraft} companyId={ctx.companyId} userId={ctx.userId} />;
+export interface EstimateQuotedReadOnly {
+  estimateId?: string | null;
+  estimateNumber?: string | null;
+  totalCents?: number | null;
 }
 
-function TicketInvoicingBody({ ticket, editable, quoteEligible, waitingForDraft, companyId, userId }: { ticket: TicketLike; editable: boolean; quoteEligible: boolean; waitingForDraft: boolean; companyId: string; userId: string }) {
+/** Ticket detail: invoice chips linking to Invoice Center, plus the optional Quoted price. Flag-off renders nothing. */
+export function TicketInvoicingCard({ ticket, editable, quoteEligible = true, waitingForDraft = false, estimateReadOnly }: {
+  ticket: TicketLike; editable: boolean; quoteEligible?: boolean; waitingForDraft?: boolean; estimateReadOnly?: EstimateQuotedReadOnly | null;
+}) {
+  const ctx = useTicketInvoicingContext();
+  if (!ctx.on) return null;
+  return <TicketInvoicingBody key={`${ctx.companyId}:${ctx.userId}:${ticket.id}`} ticket={ticket} editable={editable && ctx.canEdit} quoteEligible={quoteEligible} waitingForDraft={waitingForDraft} estimateReadOnly={estimateReadOnly} companyId={ctx.companyId} userId={ctx.userId} />;
+}
+
+function TicketInvoicingBody({ ticket, editable, quoteEligible, waitingForDraft, estimateReadOnly, companyId, userId }: {
+  ticket: TicketLike; editable: boolean; quoteEligible: boolean; waitingForDraft: boolean; estimateReadOnly?: EstimateQuotedReadOnly | null; companyId: string; userId: string;
+}) {
   const { t, i18n } = useTranslation();
   const { toast } = useToast();
   const sameCompany = useCompanyGuard(companyId);
@@ -67,7 +77,10 @@ function TicketInvoicingBody({ ticket, editable, quoteEligible, waitingForDraft,
       void queryClient.invalidateQueries({ queryKey: invoiceKeys.all(companyId, userId) });
     invoiceCount.current = count;
   }, [count, waitingForDraft, companyId, userId]);
-  const mode = !quoteEligible || !panel.data ? "hidden" : quotedPriceMode(ticket.billingBehavior, panel.data.acceptedEstimate);
+  const isEstimateReadOnly = estimateReadOnly !== undefined && estimateReadOnly !== null;
+  const mode = isEstimateReadOnly
+    ? "estimate_readonly"
+    : !quoteEligible || !panel.data ? "hidden" : quotedPriceMode(ticket.billingBehavior, panel.data.acceptedEstimate);
   const saved = ticket.quotedPriceCents ?? null;
   const [value, setValue] = useState(centsToInput(saved));
   const [invalid, setInvalid] = useState(false);
@@ -75,6 +88,7 @@ function TicketInvoicingBody({ ticket, editable, quoteEligible, waitingForDraft,
   const focused = useRef(false);
   useEffect(() => { if (!focused.current) setValue(centsToInput(saved)); }, [saved]);
   if (mode === "hidden" && (panel.data?.invoices.length ?? 0) === 0) return null;
+  if (mode === "estimate_readonly" && !estimateReadOnly?.estimateId && saved == null && (panel.data?.invoices.length ?? 0) === 0) return null;
 
   async function save() {
     const cents = dollarsToCents(value);
@@ -104,6 +118,30 @@ function TicketInvoicingBody({ ticket, editable, quoteEligible, waitingForDraft,
           <p role="alert" className="text-xs text-destructive">{t("invoiceCenter.ic8.panelError")}{" "}
             <button type="button" className="underline" onClick={() => void panel.refetch()} data-testid="button-ticket-invoicing-retry">{t("invoiceCenter.retry")}</button></p>
         ) : panel.data && <InvoiceChips panel={panel.data} />}
+        {mode === "estimate_readonly" && (
+          <div className="space-y-1 text-xs" data-testid="text-estimate-quoted-readonly">
+            <span className="text-muted-foreground">{t("invoiceCenter.ic8.quotedPrice")}: </span>
+            {estimateReadOnly?.estimateId ? (
+              <>
+                <span className="font-semibold tabular-nums" data-testid="text-estimate-quoted-total">
+                  {estimateReadOnly.totalCents != null ? formatCents(estimateReadOnly.totalCents, i18n.language) : "—"}
+                </span>
+                {estimateReadOnly.estimateNumber && (
+                  <>
+                    {" · "}
+                    <Link href={builderPath(estimateReadOnly.estimateId)} className="font-medium hover:underline" data-testid="link-priced-by-estimate">
+                      {estimateReadOnly.estimateNumber}
+                    </Link>
+                  </>
+                )}
+              </>
+            ) : saved != null ? (
+              <span className="font-semibold tabular-nums" data-testid="text-legacy-quoted-total">{formatCents(saved, i18n.language)}</span>
+            ) : (
+              <span className="text-muted-foreground">{t("ticketDetail.estimateGuard.noEstimateTotal")}</span>
+            )}
+          </div>
+        )}
         {mode === "estimate" && panel.data?.acceptedEstimate && (
           <p className="text-xs" data-testid="text-priced-by-estimate">
             {t("invoiceCenter.ic8.pricedBy")}{" "}
@@ -135,12 +173,24 @@ function TicketInvoicingBody({ ticket, editable, quoteEligible, waitingForDraft,
 }
 
 /** Full ticket edit dialog field. Returns null when the quote doesn't apply; the dialog sends the value with its PATCH. */
-export function EditQuotedPriceField({ ticketId, billingBehavior, value, onChange, invalid, eligible = true }: {
-  ticketId: string; billingBehavior: string | null | undefined; value: string; onChange: (v: string) => void; invalid?: boolean; eligible?: boolean;
+export function EditQuotedPriceField({ ticketId, billingBehavior, value, onChange, invalid, eligible = true, estimateReadOnly }: {
+  ticketId: string; billingBehavior: string | null | undefined; value: string; onChange: (v: string) => void; invalid?: boolean; eligible?: boolean; estimateReadOnly?: EstimateQuotedReadOnly | null;
 }) {
   const ctx = useTicketInvoicingContext();
   const panel = useInvoiceSourcePanel(ctx.companyId, ctx.userId, "ticket", ticketId, ctx.on);
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  if (estimateReadOnly !== undefined && estimateReadOnly !== null) {
+    return (
+      <div className="space-y-1" data-testid="edit-estimate-quoted-readonly">
+        <Label>{t("invoiceCenter.ic8.quotedPrice")}</Label>
+        <p className="text-sm text-muted-foreground tabular-nums">
+          {estimateReadOnly.estimateId
+            ? `${estimateReadOnly.totalCents != null ? formatCents(estimateReadOnly.totalCents, i18n.language) : "—"}${estimateReadOnly.estimateNumber ? ` (${estimateReadOnly.estimateNumber})` : ""}`
+            : t("ticketDetail.estimateGuard.noEstimateTotal")}
+        </p>
+      </div>
+    );
+  }
   if (!ctx.on || panel.isLoading) return null;
   const mode = !eligible || !panel.data ? "hidden" : quotedPriceMode(billingBehavior, panel.data.acceptedEstimate);
   if (mode === "hidden") return null;

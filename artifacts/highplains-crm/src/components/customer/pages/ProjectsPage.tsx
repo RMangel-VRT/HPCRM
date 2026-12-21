@@ -11,6 +11,7 @@ import { projectBillingPanelHref } from "@/lib/projectBilling";
 import {
   FLOW_STEP, PROJECTS_PATH, flowStepOf, formatCompactCents, percentOf, sortProjects, tileSums, useCustomerProjects, type FlowStepKey,
 } from "@/lib/projectCenter";
+import { projectCenterNewRequestHref } from "@/lib/ticketListReturn";
 import { cn } from "@/lib/utils";
 import "@/pages/ProjectCenterPage.css";
 import "./ProjectsPage.css";
@@ -202,7 +203,13 @@ function ProjectsList({ customerId }: { customerId: string }) {
   const money = (c: number) => formatCompactCents(c, lang);
 
   const link = (
-    <div className="flex justify-end">
+    <div className="flex flex-wrap items-center justify-end gap-3">
+      <Button size="sm" variant="outline" asChild data-testid="button-customer-new-request">
+        <Link href={projectCenterNewRequestHref({ customerId })}>
+          <Plus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+          {t("cp3.add.estimateRequest")}
+        </Link>
+      </Button>
       <Link href={PROJECTS_PATH} className="inline-flex items-center gap-1 text-sm text-primary underline underline-offset-2" data-testid="link-open-project-center">
         {t("customerPages.projects.openInProjectCenter")}<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
       </Link>

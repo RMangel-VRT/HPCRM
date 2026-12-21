@@ -21,7 +21,8 @@ import { hasOpenTicketVisit, lockVisitCompany, lockVisitTickets, VisitError } fr
 import { applyVisitTicketEdit } from "../lib/visitTicketCompatibility";
 import { maintainScheduleBy } from "../lib/scheduleByMaintenance";
 import { pickProvided } from "../lib/patchBody";
-import { isSeededTicketType, isSeededStatus, findSeededStatus } from "../shared/ticketCapabilities";
+import { estimateDrivesStatus, isSeededTicketType, isSeededStatus, findSeededStatus } from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { maybeAutoCreateInvoiceOnRfb } from "../lib/rfbInvoiceAutoCreate";
 import { canSeeBilling, isBillingInvoiceAction } from "../lib/billing";
 import { assertNotParentCustomer } from "../utils/parentGuard";
@@ -45,7 +46,7 @@ function mountTicketWrites(app: ReturnType<typeof express>) {
     applyTicketStatus, applySchedulingTransition, assertSchedulingGate, isSchedulingGateType, hasOpenTicketVisit,
     lockVisitCompany, lockVisitTickets, VisitError, inTransaction,
     applyVisitTicketEdit, maintainScheduleBy, pickProvided,
-    isSeededTicketType, isSeededStatus, findSeededStatus, maybeAutoCreateInvoiceOnRfb, canSeeBilling, isBillingInvoiceAction,
+    isSeededTicketType, estimateDrivesStatus, guardEstimateRequestStatus, EstimateStatusGuardError, isSeededStatus, findSeededStatus, maybeAutoCreateInvoiceOnRfb, canSeeBilling, isBillingInvoiceAction,
     assertNotParentCustomer, guardTicketCustomerChange, getBillingBehaviorForWorkType,
     ensureInvoiceTicketType: async () => { throw new Error("Approved status must not create invoice tickets"); } };
   const mount = new Function(...Object.keys(deps), "app", transformSync(
@@ -188,7 +189,7 @@ describe("real PostgreSQL ticket estimate integration", () => {
     const app = appFor();
     await db.update(tickets).set({ followUpDate: "2026-11-20", followUpNote: "Estimate follow-up" }).where(eq(tickets.id, t.id));
     const patched = await request(app).patch(`/api/tickets/${t.id}`).set("X-Company-Id", company)
-      .send({ currentStatusId: `${type}-ready_to_schedule`, followUpDate: null, followUpNote: null });
+      .send({ currentStatusId: `${type}-ready_to_schedule`, source: "estimate_lifecycle", followUpDate: null, followUpNote: null });
     expect(patched.status, JSON.stringify(patched.body)).toBe(200);
     expect(patched.body).toMatchObject({ currentStatusId: `${type}-ready_to_schedule`, billingBehavior: "invoice_required", followUpDate: null, followUpNote: null });
     const queue = await request(app).get("/api/scheduling/queue");

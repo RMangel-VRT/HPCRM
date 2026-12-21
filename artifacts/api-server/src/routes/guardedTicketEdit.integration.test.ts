@@ -23,7 +23,8 @@ import { hasOpenTicketVisit, lockVisitCompany, lockVisitTickets } from "../lib/v
 import { maintainScheduleBy } from "../lib/scheduleByMaintenance";
 import { pickProvided } from "../lib/patchBody";
 import { canSeeBilling, isBillingInvoiceAction } from "../lib/billing";
-import { findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
+import { estimateDrivesStatus, findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { getBillingBehaviorForWorkType } from "../shared/workTypeCatalog";
 import { assertNotParentCustomer } from "../utils/parentGuard";
 import { TICKET_EDIT_REASONS } from "../../../../lib/db/src/ticketEditContracts";
@@ -51,7 +52,7 @@ function http(role = "admin", activeCompanyId = companyId, authenticated = true)
   const deps = {
     app, db, storage, transactionalTicketPatch, applyTicketStatus, applyVisitTicketEdit, applySchedulingTransition,
     assertSchedulingGate, hasOpenTicketVisit, maintainScheduleBy, pickProvided, canSeeBilling, isBillingInvoiceAction,
-    findSeededStatus, isSeededStatus, isSeededTicketType, getBillingBehaviorForWorkType, assertNotParentCustomer,
+    findSeededStatus, isSeededStatus, isSeededTicketType, estimateDrivesStatus, guardEstimateRequestStatus, EstimateStatusGuardError, getBillingBehaviorForWorkType, assertNotParentCustomer,
     guardTicketCustomerChange, insertTicketSchema, notifyTicketAssignment, TICKET_EDIT_REASONS, sendPushToUser: async () => {},
   };
   new Function(...Object.keys(deps), patchCode)(...Object.values(deps));

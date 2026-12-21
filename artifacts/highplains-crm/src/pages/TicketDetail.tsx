@@ -78,6 +78,7 @@ import { AddTicketPhotos } from "@/components/tickets/AddTicketPhotos";
 import { taskValidationMessage, extractApiErrorMessage, parseApiValidationError } from "@/lib/apiError";
 import {
   consumeTicketOrigin,
+  projectCenterEstimateHref,
   projectCenterJobHref,
   projectCenterOriginMeta,
   projectCenterTicketHref,
@@ -85,6 +86,10 @@ import {
   RETURN_SCROLL_KEY,
   validateProjectCenterReturnUrl,
 } from "@/lib/ticketListReturn";
+import { builderPath, sendEstimate } from "@/lib/estimateBuilder";
+import { fetchJson } from "@/lib/hardscapeCatalog";
+import type { EstimateTicketSummaryDto } from "@shared/schema";
+import { EstimateLostDialog } from "@/components/tickets/EstimateLostDialog";
 import { FLOW_STEP } from "@/lib/projectCenter";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
 import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
@@ -119,7 +124,7 @@ import { MapContainer, TileLayer, Marker } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import LayerMapViewer from "@/components/LayerMapViewer";
-import { typeHueVarFor, deriveStatusState, STATUS_STATE_VAR, STATUS_STATE_LABEL, findSeededTicketType, isSeededTicketType, isSeededStatus, findSeededStatus, taskWorkflowStatuses } from "@shared/ticketVisuals";
+import { typeHueVarFor, deriveStatusState, STATUS_STATE_VAR, STATUS_STATE_LABEL, findSeededTicketType, isSeededTicketType, isSeededStatus, findSeededStatus, taskWorkflowStatuses, isEstimateOwnedStatus, isLegacyEstimateRequest } from "@shared/ticketVisuals";
 import { ticketHue, TaskBillingBadge } from "@/components/TicketIdentity";
 import { resolveDisplayTicketType } from "@shared/ticketVisuals";
 import { TicketVisitsCard } from "@/components/scheduling/TicketVisitsCard";
@@ -308,6 +313,9 @@ export default function TicketDetail() {
   const [statusNotes, setStatusNotes] = useState("");
   const [fixedStatusNote, setFixedStatusNote] = useState("");
   const [rfpLossScope, setRfpLossScope] = useState<string | null>(null);
+  const [showEstimateLostDialog, setShowEstimateLostDialog] = useState(false);
+  const [estimateLostError, setEstimateLostError] = useState<string | null>(null);
+  const [creatingEstimateFromGuard, setCreatingEstimateFromGuard] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "workflow" | "comments" | "history" | "emails">("overview");
   const [showPropertyMaps, setShowPropertyMaps] = useState(false);
   const [showPhotos, setShowPhotos] = useState(false);
@@ -484,6 +492,16 @@ export default function TicketDetail() {
     refetchOnWindowFocus: true,
     refetchInterval: query => query.state.data?.ticketType?.typeKey === "rfp_request" ? 60_000 : false,
   });
+
+  const canReadEstimate = ["admin", "office"].includes(currentUser?.accessRole ?? "") && !!currentUser?.activeCompanyId;
+  const linkedEstimateQuery = useQuery<EstimateTicketSummaryDto | null>({
+    queryKey: ["/api/estimates", "by-ticket", currentUser?.activeCompanyId ?? "", currentUser?.id, currentUser?.activeRole, ticketId],
+    queryFn: ({ signal }) => fetchJson(`/api/estimates/by-ticket/${encodeURIComponent(ticketId!)}`, currentUser!.activeCompanyId!, signal),
+    enabled: !!ticketId && canReadEstimate && isSeededTicketType(details?.ticketType, "estimate_request"),
+    staleTime: 0,
+    retry: false,
+  });
+  const linkedEstimate = linkedEstimateQuery.data ?? null;
 
   const { data: ticketWork } = useQuery<TicketWorkDto>({
     queryKey: ["/api/tickets", ticketId, "work", currentUser?.activeCompanyId, currentUser?.id],
@@ -820,16 +838,21 @@ export default function TicketDetail() {
       notes,
       confirmDeleteInvoice,
       fieldValues: stepFieldValues,
+      lossReason,
     }: {
       statusId: string;
       notes?: string;
       confirmDeleteInvoice?: boolean;
       fieldValues?: { fieldId: string; value: string }[];
+      lossReason?: string;
     }) => {
       const body: Record<string, unknown> = {
         currentStatusId: statusId,
         statusChangeNotes: notes,
       };
+      if (lossReason) {
+        body.lossReason = lossReason;
+      }
       if (confirmDeleteInvoice) {
         body.confirmDeleteInvoice = true;
       }
@@ -883,6 +906,8 @@ export default function TicketDetail() {
       }
       setShowStatusDialog(false);
       setPendingStatusId(null);
+      setShowEstimateLostDialog(false);
+      setEstimateLostError(null);
       setFieldInputs({});
       setStatusNotes("");
       setFixedStatusNote("");
@@ -1146,7 +1171,7 @@ export default function TicketDetail() {
     // ticket through its existing lifecycle mapping.
     const nextInOrder = sortedStatuses[sortedCurrentIndex + 1];
     const defaultNext = isSeededTicketType(ticketType, "estimate_request") && isSeededStatus(nextInOrder, "proposal_draft")
-      ? findSeededStatus(statuses, "decision_received")
+      ? (findSeededStatus(statuses, "proposal_sent") ?? nextInOrder)
       : nextInOrder;
     
     if (isSeededStatus(currentStatus, "decision_received") && isSeededTicketType(ticketType, "estimate_request")) {
@@ -1178,6 +1203,86 @@ export default function TicketDetail() {
   const isDelegated = !!ticket.delegatedById;
   const isTaskOrProject = isTask || isSeededTicketType(ticketType, "project");
   const isEstimateRequest = isSeededTicketType(ticketType, "estimate_request");
+  const estimateClosedLostStatus = isEstimateRequest ? findSeededStatus(statuses, "closed_lost") : undefined;
+  const estimateLossReasons = estimateClosedLostStatus?.fields?.find(f => f.fieldKey === "loss_reason")?.options ?? null;
+  const canCloseEstimateLost = isEstimateRequest && !isComplete && !!estimateClosedLostStatus && !!currentUser &&
+    ["admin", "office"].includes(currentUser.accessRole ?? "");
+  const nextIsEstimateOwned = isEstimateRequest && isEstimateOwnedStatus(nextStatus);
+  const lockedEstimateStatusIds = isEstimateRequest
+    ? new Set(
+      statuses
+        .filter(s => isEstimateOwnedStatus(s) && !isSeededStatus(s, "closed_lost"))
+        .map(s => s.id),
+    )
+    : undefined;
+  const showLegacyEstimateBadge = linkedEstimateQuery.isSuccess && isLegacyEstimateRequest(ticket, ticketType, !!linkedEstimate);
+  const estimateQuotedReadOnly = isEstimateRequest ? {
+    estimateId: linkedEstimate?.id ?? null,
+    estimateNumber: linkedEstimate?.estimateNumber ?? null,
+    totalCents: linkedEstimate?.totalCents ?? null,
+  } : null;
+  const handleEstimateGuardAction = async () => {
+    if (linkedEstimate) {
+      setLocation(projectCenterOriginForChildren ? projectCenterEstimateHref(linkedEstimate.id, projectCenterOriginForChildren) : builderPath(linkedEstimate.id));
+      return;
+    }
+    if (!ticket.customerId || !currentUser?.activeCompanyId || creatingEstimateFromGuard) return;
+    setCreatingEstimateFromGuard(true);
+    try {
+      const created = await sendEstimate("POST", "/api/estimates", currentUser.activeCompanyId, {
+        ticketId: ticket.id,
+        customerId: ticket.customerId,
+        title: ticket.title,
+      });
+      await editQueryClient.invalidateQueries({ queryKey: ["/api/estimates"] });
+      void editQueryClient.invalidateQueries({ queryKey: ["/api/estimates/board"] });
+      setLocation(projectCenterOriginForChildren ? projectCenterEstimateHref(created.id, projectCenterOriginForChildren) : builderPath(created.id));
+    } catch (error) {
+      const match = error instanceof Error ? error.message.match(/^409: ([\s\S]*)$/) : null;
+      if (match) {
+        try {
+          const existingId = JSON.parse(match[1]).existingEstimateId;
+          if (typeof existingId === "string" && existingId) {
+            setLocation(projectCenterOriginForChildren ? projectCenterEstimateHref(existingId, projectCenterOriginForChildren) : builderPath(existingId));
+            return;
+          }
+        } catch { /* ignore */ }
+      }
+      toast({ title: t("estimateTicket.actionFailed"), variant: "destructive" });
+    } finally {
+      setCreatingEstimateFromGuard(false);
+    }
+  };
+  const estimateGuardMessageFor = (status: typeof currentStatus) => {
+    if (isSeededStatus(status, "ready_to_schedule")) return t("ticketDetail.estimateGuard.acceptToMove");
+    if (isSeededStatus(status, "decision_received")) return t("ticketDetail.estimateGuard.recordDecisionInEstimate");
+    return t("ticketDetail.estimateGuard.sendToMove");
+  };
+  const handleConfirmEstimateLost = ({ lossReason, lossNotes }: { lossReason: string; lossNotes: string }) => {
+    if (!estimateClosedLostStatus) return;
+    setEstimateLostError(null);
+    const combinedNote = lossNotes ? `${lossReason} — ${lossNotes}` : lossReason;
+    const lostFields = estimateClosedLostStatus.fields ?? [];
+    const lossFieldValues: { fieldId: string; value: string }[] = [];
+    const reasonField = lostFields.find(f => f.fieldKey === "loss_reason");
+    if (reasonField && (!reasonField.options?.length || reasonField.options.includes(lossReason))) {
+      lossFieldValues.push({ fieldId: reasonField.id, value: lossReason });
+    }
+    const notesField = lostFields.find(f => f.fieldKey === "loss_notes");
+    if (notesField && (lossNotes || !reasonField)) {
+      lossFieldValues.push({ fieldId: notesField.id, value: lossNotes || lossReason });
+    }
+    updateStatusMutation.mutate({
+      statusId: estimateClosedLostStatus.id,
+      lossReason: combinedNote,
+      notes: combinedNote,
+      fieldValues: lossFieldValues.length > 0 ? lossFieldValues : undefined,
+    }, {
+      onError: (err: Error) => {
+        setEstimateLostError(extractApiErrorMessage(err) ?? err.message);
+      },
+    });
+  };
   const isAssignee = !!currentUser?.id && ticket.assignedToId === currentUser.id;
   const canRespondNew = isSeededStatus(currentStatus, "new") && isTaskOrProject && (isAssignee || isAdminOrOffice);
   const scope = `${currentUser?.activeCompanyId}:${ticket.id}:${currentUser?.id}`;
@@ -1197,6 +1302,7 @@ export default function TicketDetail() {
     || (isTaskOrProject && currentStatus?.statusKey === "new"));
   const gateFor = (target: typeof currentStatus) => {
     if (!gated || !scheduled || !target || target.id === currentStatus?.id) return null;
+    if (isEstimateRequest && isSeededStatus(target, "closed_lost")) return null;
     if (target.id === scheduled.id && hasOpenStop !== true) return "place";
     if (atGate && ladder.findIndex(s => s.id === target.id) > scheduledIndex) return "skip";
     return null;
@@ -1350,9 +1456,7 @@ export default function TicketDetail() {
       }
     }
 
-    // Save field values: RFP keeps its individual PUT behavior, and Estimate Request
-    // decision_outcome keeps its existing PUT auto-transition. All other step fields
-    // are sent atomically with the status change in a single PATCH request.
+    // All non-RFP step fields are sent atomically with the status change in a single PATCH request.
     if (isRfp) {
       try {
         for (const [fieldId, value] of Object.entries(fieldInputs)) {
@@ -1372,22 +1476,9 @@ export default function TicketDetail() {
       return;
     }
 
-    const decisionOutcomeField = isSeededTicketType(ticketType, "estimate_request")
-      ? statuses.flatMap(s => s.fields || []).find(f => f.fieldKey === "decision_outcome")
-      : undefined;
-
     const batchFieldValues: { fieldId: string; value: string }[] = [];
     for (const [fieldId, value] of Object.entries(fieldInputs)) {
       if (!value) continue;
-      if (decisionOutcomeField && fieldId === decisionOutcomeField.id) {
-        try {
-          await saveFieldValueMutation.mutateAsync({ fieldId, value });
-        } catch (error) {
-          toast({ title: t("tickets.unexpectedError"), description: extractApiErrorMessage(error), variant: "destructive" });
-          return;
-        }
-        continue;
-      }
       if (value !== getFieldValue(fieldId)) {
         batchFieldValues.push({ fieldId, value });
       }
@@ -1468,7 +1559,7 @@ export default function TicketDetail() {
     for (const key of ["locationLat", "locationLng"] as const) {
       if (editForm[key] !== original[key]) updates[key] = editForm[key];
     }
-    if (editForm.quotedPrice.trim() !== original.quotedPrice) {
+    if (!isEstimateRequest && editForm.quotedPrice.trim() !== original.quotedPrice) {
       const cents = dollarsToCents(editForm.quotedPrice);
       if (cents === undefined) { setEditError(t("invoiceCenter.ic8.quoteInvalid")); return; }
       updates.quotedPriceCents = cents;
@@ -1603,6 +1694,15 @@ export default function TicketDetail() {
                   <Badge variant="default" className="text-xs bg-green-600">
                     <Check className="w-3 h-3 mr-1" />
                     {t('statuses.completed')}
+                  </Badge>
+                )}
+                {showLegacyEstimateBadge && (
+                  <Badge
+                    variant="outline"
+                    className="border-amber-300 bg-amber-50 text-[11.5px] font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-300"
+                    data-testid="badge-legacy-estimate-request"
+                  >
+                    {t("ticketDetail.legacyRequestBadge")}
                   </Badge>
                 )}
               </div>
@@ -1740,6 +1840,9 @@ export default function TicketDetail() {
                 }
               : null,
             { label: t('ticketDetail.dueDate'), value: ticket.dueDate ? format(new Date(ticket.dueDate), "MMM d, yyyy") : t('common.none') },
+            ticket.estimateNumber && !linkedEstimate
+              ? { label: t("ticketDetail.legacyEstimateNumber"), value: ticket.estimateNumber }
+              : null,
             ticket.workCompletedDate
               ? { label: t('ticketDetail.workCompletedDate'), value: format(new Date(ticket.workCompletedDate), "MMM d, yyyy") }
               : null,
@@ -2012,6 +2115,7 @@ export default function TicketDetail() {
                   statusHistory={statusHistory}
                   hue={hue}
                   isRfp={isRfp}
+                  lockedStatusIds={lockedEstimateStatusIds}
                   expanded={stepperExpanded}
                   onExpand={() => setStepperExpanded(true)}
                   onSelectStatus={(statusId) => {
@@ -2316,11 +2420,12 @@ export default function TicketDetail() {
           />
           {!livePrInvoice && (
             <TicketInvoicingCard ticket={ticket} editable={!!isAdminOrOffice}
+              estimateReadOnly={estimateQuotedReadOnly}
               waitingForDraft={(isSeededStatus(currentStatus, "ready_for_billing") || currentStatus?.statusKey === "invoicing"
                 || (!currentStatus?.statusKey && currentStatus?.name === "Invoicing"))
                 && !linkedTickets.some(l => l.link.linkType === "invoice_for" && l.relationship === "source")}
-              quoteEligible={isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
-                (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")))} />
+              quoteEligible={!isEstimateRequest && (isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
+                (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project"))))} />
           )}
 
           {showProposals && (() => {
@@ -2900,6 +3005,7 @@ export default function TicketDetail() {
                   statusHistory={statusHistory}
                   hue={hue}
                   isRfp={isRfp}
+                  lockedStatusIds={lockedEstimateStatusIds}
                   expanded={stepperExpanded}
                   onExpand={() => setStepperExpanded(true)}
                   onSelectStatus={(statusId) => setSelectedStatusId(statusId)}
@@ -2916,6 +3022,40 @@ export default function TicketDetail() {
                         <p className="font-semibold">{selectedStatus.name}</p>
                         {selectedStatus.description && (
                           <p className="mt-1 text-sm text-muted-foreground">{selectedStatus.description}</p>
+                        )}
+                        {isEstimateRequest && isEstimateOwnedStatus(selectedStatus) && !selectedState?.isCurrent && !selectedState?.isCompleted && (
+                          isSeededStatus(selectedStatus, "closed_lost") ? (
+                            canCloseEstimateLost && (
+                              <div className="mt-3" data-testid="estimate-status-closed-lost-action">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => { setEstimateLostError(null); setShowEstimateLostDialog(true); }}
+                                  data-testid="button-workflow-close-lost"
+                                >
+                                  {t("ticketDetail.estimateGuard.closeLost")}
+                                </Button>
+                              </div>
+                            )
+                          ) : (
+                            <div className="mt-3 flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="estimate-status-guard-hint">
+                              <span className="text-muted-foreground">{estimateGuardMessageFor(selectedStatus)}</span>
+                              {canReadEstimate && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={creatingEstimateFromGuard || (!linkedEstimate && !ticket.customerId)}
+                                  onClick={() => void handleEstimateGuardAction()}
+                                  data-testid="button-workflow-estimate-action"
+                                >
+                                  {creatingEstimateFromGuard && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                                  {linkedEstimate ? t("ticketDetail.estimateGuard.openEstimate") : t("ticketDetail.estimateGuard.createEstimate")}
+                                </Button>
+                              )}
+                            </div>
+                          )
                         )}
                         {gateFor(selectedStatus) && gateHint(gateFor(selectedStatus)!)}
                       </div>
@@ -3247,7 +3387,19 @@ export default function TicketDetail() {
               onClick={() => setShowDelegateDialog(true)} data-testid="button-delegate-ticket">
               <UserRoundCheck className="mr-2 h-4 w-4" />{t('ticketDetail.delegateTicket')}
             </Button>}
-            {isAdminOrOffice && previousStatus && <Button variant="outline" size="sm" onClick={handleStepBack}
+            {canCloseEstimateLost && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => { setEstimateLostError(null); setShowEstimateLostDialog(true); }}
+                disabled={updateStatusMutation.isPending}
+                data-testid="button-estimate-mark-lost"
+              >
+                {t("ticketDetail.estimateGuard.closeLost")}
+              </Button>
+            )}
+            {isAdminOrOffice && previousStatus && !isEstimateOwnedStatus(previousStatus) && <Button variant="outline" size="sm" onClick={handleStepBack}
               disabled={updateStatusMutation.isPending} data-testid="button-step-back">
               <Undo2 className="mr-2 h-4 w-4" />{t("scheduling.ticket.stepBack", "Step back")}
             </Button>}
@@ -3338,7 +3490,40 @@ export default function TicketDetail() {
                 disabled={updateStatusMutation.isPending || savingRfpFields} data-testid="button-rfp-mark-lost">
                 {t("rfpTicket.markLost")}
               </Button>}
-              {nextGate ? gateHint(nextGate) : canRecordWork && isSeededStatus(currentStatus, "scheduled") && nextStatus.statusKey === "work_completed" ? (
+              {canCloseEstimateLost && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-12 shrink-0"
+                  onClick={() => { setEstimateLostError(null); setShowEstimateLostDialog(true); }}
+                  disabled={updateStatusMutation.isPending}
+                  data-testid="button-estimate-mark-lost"
+                >
+                  {t("ticketDetail.estimateGuard.closeLost")}
+                </Button>
+              )}
+              {nextIsEstimateOwned ? (
+                <div
+                  className="flex flex-1 flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/40 px-3 py-2 text-sm"
+                  data-testid="footer-estimate-status-guard"
+                >
+                  <span className="text-muted-foreground">
+                    {estimateGuardMessageFor(nextStatus)}
+                  </span>
+                  {canReadEstimate && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={creatingEstimateFromGuard || (!linkedEstimate && !ticket.customerId)}
+                      onClick={() => void handleEstimateGuardAction()}
+                      data-testid="button-footer-estimate-action"
+                    >
+                      {creatingEstimateFromGuard && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
+                      {linkedEstimate ? t("ticketDetail.estimateGuard.openEstimate") : t("ticketDetail.estimateGuard.createEstimate")}
+                    </Button>
+                  )}
+                </div>
+              ) : nextGate ? gateHint(nextGate) : canRecordWork && isSeededStatus(currentStatus, "scheduled") && nextStatus.statusKey === "work_completed" ? (
                 <Button
                   className="flex-1 h-12 text-base gap-2"
                   onClick={() => setRecordWorkMode("record_from_scheduled")}
@@ -3388,6 +3573,17 @@ export default function TicketDetail() {
       {canMarkRfpLost && rfpLossScope === scope && currentUser?.activeCompanyId && rfpLossReasons && (
         <RfpLostDialog key={scope} ticketId={ticket.id} companyId={currentUser.activeCompanyId} customerId={ticket.customerId}
           reasons={rfpLossReasons} onClose={() => setRfpLossScope(null)} />
+      )}
+
+      {canCloseEstimateLost && (
+        <EstimateLostDialog
+          open={showEstimateLostDialog}
+          onOpenChange={setShowEstimateLostDialog}
+          reasons={estimateLossReasons}
+          busy={updateStatusMutation.isPending}
+          error={estimateLostError}
+          onConfirm={handleConfirmEstimateLost}
+        />
       )}
 
       {isComplete && (
@@ -3983,8 +4179,9 @@ export default function TicketDetail() {
                 )}
               </div>
             {ticketId && <EditQuotedPriceField ticketId={ticketId} billingBehavior={details?.ticket.billingBehavior}
-              eligible={isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
-                (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")))}
+              estimateReadOnly={estimateQuotedReadOnly}
+              eligible={!isEstimateRequest && (isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
+                (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project"))))}
               value={editForm.quotedPrice} onChange={(quotedPrice) => setEditForm(prev => ({ ...prev, quotedPrice }))} />}
             <div className="space-y-2">
               <Label>{t('ticketDetail.workCompletedDate')}</Label>

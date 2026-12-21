@@ -67,7 +67,7 @@ describe("New menu work-type deep links", () => {
     expect(prospectQuickAddBody("No address", { street: "", city: "", state: "", zip: "" },
       { name: "", email: "", phone: "" }).contacts).toEqual([]);
   });
-  it.each(["contract", "extra_work", "admin", "estimate_request", "shop_todo"])("preselects %s once after types load, retaining customerId", async workType => {
+  it.each(["contract", "extra_work", "admin", "shop_todo"])("preselects %s once after types load, retaining customerId", async workType => {
     const rerender = mount(`?workType=${workType}&customerId=customer`);
     expect(screen.queryByTestId("input-title")).toBeNull();
     fx.typesLoaded = true;
@@ -115,6 +115,27 @@ describe("New menu work-type deep links", () => {
     rerender();
     await waitFor(() => expect((screen.getByTestId("input-response-due") as HTMLInputElement).value).toBe("2027-01-15"));
     expect(fx.api).not.toHaveBeenCalled();
+  });
+  it("redirects ?workType=estimate_request to Project Center's native New request form, carrying customerId", async () => {
+    mount("?workType=estimate_request&customerId=customer");
+    await waitFor(() => {
+      expect(window.location.pathname + window.location.search).toBe("/dashboard/projects/requests/new?customerId=customer");
+    });
+    expect(fx.api).not.toHaveBeenCalled();
+  });
+  it("redirects ?workType=estimate_request without customerId to /dashboard/projects/requests/new", async () => {
+    mount("?workType=estimate_request");
+    await waitFor(() => {
+      expect(window.location.pathname + window.location.search).toBe("/dashboard/projects/requests/new");
+    });
+  });
+  it("redirects clicking Estimate Request in the old type picker to /dashboard/projects/requests/new with preselected customer", async () => {
+    fx.typesLoaded = true;
+    mount("?customerId=customer");
+    fireEvent.click(screen.getByTestId("card-worktype-estimate_request"));
+    await waitFor(() => {
+      expect(window.location.pathname + window.location.search).toBe("/dashboard/projects/requests/new?customerId=customer");
+    });
   });
   it("uses customer selection when no customerId was supplied", async () => {
     fx.typesLoaded = true;

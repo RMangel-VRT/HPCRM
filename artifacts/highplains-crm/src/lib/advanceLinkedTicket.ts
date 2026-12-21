@@ -123,7 +123,11 @@ export async function advanceLinkedTicket(estimate: EstimateState, request: Tick
       const followUp = kind === "send"
         ? (!state.ticket.followUpDate || state.ticket.followUpDate < today ? { followUpDate: addDaysYmd(today, 7) } : {})
         : state.ticket.followUpDate ? { followUpDate: null, followUpNote: null } : {};
-      await request("PATCH", `/api/tickets/${enc(estimate.ticketId)}`, { currentStatusId: plan.target.id, ...followUp });
+      await request("PATCH", `/api/tickets/${enc(estimate.ticketId)}`, {
+        currentStatusId: plan.target.id,
+        source: "estimate_lifecycle",
+        ...followUp,
+      });
       moved = true;
     }
     for (const write of plan.writes) {

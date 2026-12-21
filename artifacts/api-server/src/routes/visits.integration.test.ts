@@ -25,7 +25,8 @@ import { backfillVisitsFromTickets } from "../lib/backfillVisits";
 import { backfillVisitServices } from "../lib/backfillVisitServices";
 import { syncTicketFromVisits, lockVisitCompany } from "../lib/visitSync";
 import { companyDateString, companyNoon, companyToday } from "../lib/companyDay";
-import { findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
+import { estimateDrivesStatus, findSeededStatus, isSeededStatus, isSeededTicketType } from "../shared/ticketCapabilities";
+import { guardEstimateRequestStatus, EstimateStatusGuardError } from "../lib/estimateStatusGuard";
 import { assertNotParentCustomer } from "../utils/parentGuard";
 import { guardTicketCustomerChange } from "../lib/guardedTicketEdit";
 import { getBillingBehaviorForWorkType } from "../shared/workTypeCatalog";
@@ -68,7 +69,7 @@ function app(role = "admin", authenticated = true, activeCompanyId = companyId, 
     app, db, storage, transactionalTicketPatch, applyVisitTicketEdit, applySchedulingTransition,
     assertSchedulingGate, isSchedulingGateType, hasOpenTicketVisit, lockVisitCompany, lockVisitTickets, VisitError, inTransaction, insertTicketFieldValueSchema,
     insertTicketSchema, pickProvided, maintainScheduleBy, wasDueDateExtendedToFuture,
-    findSeededStatus, isSeededStatus, isSeededTicketType, assertNotParentCustomer, guardTicketCustomerChange, getBillingBehaviorForWorkType,
+    findSeededStatus, isSeededStatus, isSeededTicketType, estimateDrivesStatus, guardEstimateRequestStatus, EstimateStatusGuardError, assertNotParentCustomer, guardTicketCustomerChange, getBillingBehaviorForWorkType,
     canSeeBilling, isBillingInvoiceAction, notifyTicketAssignment, maybeAutoCreateInvoiceOnRfb,
     propagateInvoiceCompletion, applyTicketStatus, eq, and, sql, guardManualRfpStatus, ContractCenterError,
     APPROVED_BILLING_STATUS_KEYS: ["ready_to_schedule", "scheduled", "work_completed", "ready_for_billing", "invoicing"],
@@ -708,19 +709,19 @@ describe("S1 scheduling gate", () => {
     expect((await request(app("field")).post(`${path}/skip-scheduling`).send(reason)).status).toBe(200);
   });
 
-  it("preserves Estimate send, approval and denial while rejecting a linked recovery jump from New", async () => {
+  it("blocks manual estimate-owned moves and decision_outcome bypass while allowing Closed - Lost with a reason", async () => {
     const w = await workflow("estimate_request");
     const [field] = await db.insert(ticketTypeFields).values({ ticketTypeId: w.typeId, statusId: w.id("decision_received"),
       fieldKey: "decision_outcome", fieldLabel: "Decision", fieldType: "select", displayOrder: 0 }).returning();
-    for (const decision of ["Approved", "Denied"]) {
-      const job = await newTicket({ ticketTypeId: w.typeId, currentStatusId: w.id("new"), workType: "estimate_request" });
-      const path = `/api/tickets/${job.id}`;
-      const a = request(app());
-      expect((await a.patch(path).send({ currentStatusId: w.id("closed_lost"), followUpDate: null })).body.error).toBe("SCHEDULE_REQUIRED");
-      expect((await a.patch(path).send({ currentStatusId: w.id("decision_received") })).status).toBe(200);
-      expect((await a.put(`${path}/field-values/${field.id}`).send({ value: decision })).status).toBe(200);
-      expect((await ticketRow(job.id)).currentStatusId).toBe(w.id(decision === "Approved" ? "ready_to_schedule" : "closed_lost"));
-    }
+    const job = await newTicket({ ticketTypeId: w.typeId, currentStatusId: w.id("new"), workType: "estimate_request" });
+    const path = `/api/tickets/${job.id}`;
+    const a = request(app());
+    expect((await a.patch(path).send({ currentStatusId: w.id("closed_lost"), followUpDate: null })).body.error).toBe("ESTIMATE_DRIVES_STATUS");
+    expect((await a.patch(path).send({ currentStatusId: w.id("decision_received") })).body.error).toBe("ESTIMATE_DRIVES_STATUS");
+    expect((await a.put(`${path}/field-values/${field.id}`).send({ value: "Approved" })).status).toBe(200);
+    expect((await ticketRow(job.id)).currentStatusId).toBe(w.id("new"));
+    expect((await a.patch(path).send({ currentStatusId: w.id("closed_lost"), lossReason: "Duplicate request" })).status).toBe(200);
+    expect((await ticketRow(job.id)).currentStatusId).toBe(w.id("closed_lost"));
   });
 
   it("works a seeded RFP through the real ticket PATCH, Contract Center, checklist PUT and Won", async () => {
