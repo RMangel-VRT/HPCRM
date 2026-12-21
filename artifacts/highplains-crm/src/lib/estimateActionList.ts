@@ -7,6 +7,8 @@ export { addDaysYmd } from "@/lib/schedulingStatus";
 export interface ActionBoardResponse { stages: { key: string; tickets: EstimateActionTicket[] }[] }
 export const SCOPES = ["urgent", "action", "waiting", "won", "all"] as const;
 export type Scope = typeof SCOPES[number];
+export const LIST_GROUPS = ["urgent", "action", "waiting", "other"] as const;
+export type ListGroup = typeof LIST_GROUPS[number];
 export const WON_WINDOW_DAYS = 30;
 
 const ymdToUtc = (ymd: string) => { const [y, m, d] = ymd.split("-").map(Number); return Date.UTC(y, m - 1, d); };
@@ -28,6 +30,16 @@ export function parseBoardStage(search: string): BoardStageFilter | null {
   const v = new URLSearchParams(search).get("stage");
   return v === "requests" || v === "estimates" ? v : null;
 }
+/** Parse `?tab=` with default `"all"` when omitted or not in the allowed tabs. */
+export function parseBoardTab(search: string, allowed: readonly Scope[] = SCOPES): Scope {
+  const v = new URLSearchParams(search).get("tab");
+  return v && (allowed as readonly string[]).includes(v) ? (v as Scope) : "all";
+}
+export function buildBoardTabUrl(search: string, tab: Scope, basePath = "/dashboard/estimates"): string {
+  const params = new URLSearchParams(search);
+  params.set("tab", tab);
+  return `${basePath}?${params.toString()}`;
+}
 export type StagedRow = EstimateActionTicket & { stage: string };
 /** Flatten while keeping each row's board stage key. */
 export function flattenBoardWithStage(data: ActionBoardResponse | undefined): StagedRow[] {
@@ -35,6 +47,110 @@ export function flattenBoardWithStage(data: ActionBoardResponse | undefined): St
 }
 export function inBoardStage(row: { stage: string }, filter: BoardStageFilter | null): boolean {
   return !filter || BOARD_STAGE_FILTERS[filter].includes(row.stage);
+}
+
+export function rowGroup(t: EstimateActionTicket): ListGroup {
+  if (isAction(t.nextAction.bucket)) return t.nextAction.urgency === "red" ? "urgent" : "action";
+  if (t.nextAction.bucket === "waiting") return "waiting";
+  return "other";
+}
+
+export function groupRows(rows: readonly EstimateActionTicket[]): { key: ListGroup; rows: EstimateActionTicket[] }[] {
+  const buckets: Record<ListGroup, EstimateActionTicket[]> = { urgent: [], action: [], waiting: [], other: [] };
+  for (const r of rows) buckets[rowGroup(r)].push(r);
+  return LIST_GROUPS.map((key) => ({ key, rows: buckets[key] })).filter((g) => g.rows.length > 0);
+}
+
+function parseMs(iso: string | null | undefined): number | null {
+  if (!iso) return null;
+  const v = Date.parse(iso);
+  return Number.isNaN(v) ? null : v;
+}
+
+function earliestDueYmd(t: EstimateActionTicket): string | null {
+  const candidates: string[] = [];
+  if (t.followUpDate && isCalendarDate(t.followUpDate)) candidates.push(t.followUpDate);
+  if (t.estimate?.status === "sent" && t.estimate.validUntil && isCalendarDate(t.estimate.validUntil)) {
+    candidates.push(t.estimate.validUntil);
+  }
+  if (!candidates.length) return null;
+  candidates.sort();
+  return candidates[0];
+}
+
+function idleOrStageDays(t: EstimateActionTicket, today: string): number {
+  if (t.nextAction.bucket === "finish" && t.estimate?.draftEditedAt) {
+    const editedMs = parseMs(t.estimate.draftEditedAt);
+    if (editedMs !== null) return Math.max(0, daysBetweenYmd(denverToday(new Date(editedMs)), today));
+  }
+  return t.daysInStage;
+}
+
+function urgentOverdueDays(t: EstimateActionTicket, today: string): number {
+  const due = earliestDueYmd(t);
+  if (due !== null) return daysBetweenYmd(due, today);
+  const { key, params } = t.nextAction.reason;
+  if (key === "estimateActions.reason.overdue" && typeof params?.count === "number") return params.count;
+  if (key === "estimateActions.reason.due") return 0;
+  if (key === "estimateActions.reason.expires" && typeof params?.count === "number") return -params.count;
+  return idleOrStageDays(t, today);
+}
+
+function compareOldestCreated(a: EstimateActionTicket, b: EstimateActionTicket): number {
+  const ca = parseMs(a.createdAt), cb = parseMs(b.createdAt);
+  if (ca !== null && cb !== null) return ca - cb;
+  if (ca !== null) return -1;
+  if (cb !== null) return 1;
+  return b.daysInStage - a.daysInStage;
+}
+
+function activityMs(t: EstimateActionTicket): number {
+  const vals = [t.updatedAt, t.estimate?.acceptedAt, t.estimate?.draftEditedAt, t.estimate?.sentAt, t.createdAt]
+    .map(parseMs)
+    .filter((v): v is number => v !== null);
+  return vals.length ? Math.max(...vals) : 0;
+}
+
+function compareRowNumber(a: EstimateActionTicket, b: EstimateActionTicket): number {
+  const na = a.estimate?.number ?? a.estimateNumber ?? a.id;
+  const nb = b.estimate?.number ?? b.estimateNumber ?? b.id;
+  return na.localeCompare(nb, undefined, { numeric: true, sensitivity: "base" }) || a.id.localeCompare(b.id);
+}
+
+/**
+ * Project Center action-list ordering (used in All and every sub-tab):
+ * 1. Urgent: most overdue first.
+ * 2. Needs action: soonest due or most overdue first, then oldest created.
+ * 3. Waiting on customer: oldest sent first (longest wait on top).
+ * 4. Everything else: newest activity first.
+ * Ties are broken stably by estimate or ticket number.
+ */
+export function compareActionListRows(a: EstimateActionTicket, b: EstimateActionTicket, today: string = denverToday()): number {
+  const ga = rowGroup(a), gb = rowGroup(b);
+  if (ga !== gb) return LIST_GROUPS.indexOf(ga) - LIST_GROUPS.indexOf(gb);
+  if (ga === "urgent") {
+    return urgentOverdueDays(b, today) - urgentOverdueDays(a, today)
+      || compareOldestCreated(a, b)
+      || compareRowNumber(a, b);
+  }
+  if (ga === "action") {
+    const da = earliestDueYmd(a), db = earliestDueYmd(b);
+    if (da !== null && db !== null) {
+      const cmp = da.localeCompare(db);
+      if (cmp !== 0) return cmp;
+    } else if (da !== null || db !== null) {
+      return da !== null ? -1 : 1;
+    }
+    return compareOldestCreated(a, b) || compareRowNumber(a, b);
+  }
+  if (ga === "waiting") {
+    const sa = parseMs(a.estimate?.sentAt), sb = parseMs(b.estimate?.sentAt);
+    if (sa !== null && sb !== null && sa !== sb) return sa - sb;
+    if (sa !== null && sb === null) return -1;
+    if (sa === null && sb !== null) return 1;
+    return b.daysInStage - a.daysInStage || compareOldestCreated(a, b) || compareRowNumber(a, b);
+  }
+  return activityMs(b) - activityMs(a) || compareRowNumber(a, b);
 }
 
 /** Accepted within the last 30 Colorado calendar days (inclusive of today). */

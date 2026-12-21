@@ -419,6 +419,7 @@ export interface EstimateActionTicket {
   customer: { id: string; name: string } | null; assignee: { id: string; name: string } | null;
   owner: { sectionKey: "scheduling" | "invoicing"; label: string; href: string } | null;
   priority: string; estimateNumber: string | null; daysInStage: number;
+  createdAt?: string | null; updatedAt?: string | null;
   followUpDate: string | null; followUpNote: string | null;
   estimate: EstimateBoardSummaryDto | null; nextAction: EstimateNextAction;
 }

@@ -12,7 +12,7 @@ import en from "@/i18n/locales/en";
 import EstimatesBoardPage from "./EstimatesBoardPage";
 import { apiRequest } from "@/lib/queryClient";
 import { runEstimateLifecycle } from "@/lib/estimateLifecycleActions";
-import { addDaysYmd, compareRows } from "@/lib/estimateActionList";
+import { addDaysYmd, compareActionListRows, compareRows } from "@/lib/estimateActionList";
 import { denverToday } from "@/lib/estimateBuilder";
 
 const auth = vi.hoisted(() => ({ user: { id: "u1", name: "Randy", activeCompanyId: "c1", activeRole: "admin", accessRole: "admin" } as Record<string, unknown> }));
@@ -90,17 +90,48 @@ afterEach(async () => {
 });
 
 describe("Estimates action list", () => {
-  it("defaults to Urgent with only red action rows, sorted, and uses the scoped board query", async () => {
+  it("defaults to All with urgent rows pinned and highlighted at top, group dividers shown, and scoped board query", async () => {
     mockApi(); renderPage();
     await screen.findByTestId("row-fu");
-    expect(ids()).toEqual(["fu", "snd", "fin", "st"]);
-    expect(screen.getByTestId("scope-urgent").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("scope-all").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByTestId("scope-urgent").getAttribute("aria-pressed")).toBe("false");
+    expect(ids()).toHaveLength(10);
+    // Urgent rows come first, followed by Needs action, Waiting, Everything else
+    expect(ids().slice(0, 4)).toEqual(["fu", "st", "fin", "snd"]);
+    expect(screen.getByTestId("group-divider-urgent").textContent).toBe("Urgent · 4");
+    expect(screen.getByTestId("group-divider-action").textContent).toBe("Needs action · 3");
+    expect(screen.getByTestId("group-divider-waiting").textContent).toBe("Waiting on customer · 1");
+    expect(screen.getByTestId("group-divider-other").textContent).toBe("Everything else · 2");
+    expect(screen.getByTestId("badge-urgent-fu").textContent).toBe("Urgent");
+    expect(screen.queryByTestId("badge-urgent-dec")).toBeNull();
     expect(vi.mocked(apiRequest).mock.calls.find((c) => c[1] === "/api/estimates/board")?.[3]).toMatchObject({ headers: { "X-Company-Id": "c1" } });
     expect(screen.getByTestId("text-summary").textContent).toBe("7 estimate requests need an action · 4 urgent · $3,000.00 out with customers");
     expect(screen.getByTestId("row-fu").getAttribute("style")).toContain("hsl(var(--est-danger))");
     expect(screen.getByTestId("text-reason-fu").textContent).toMatch(/Expired on Feb 1, 2026/);
     expect(screen.getByTestId("button-project-center-new")).toBeTruthy();
     expect(screen.getByTestId("link-estimate-fu").getAttribute("href")).toBe("/dashboard/estimates/builder/fu?return=%2Fdashboard%2Festimates");
+  });
+
+  it("honors ?tab= on load (survives refresh) and writes ?tab= to the URL when switching tabs", async () => {
+    boardData = { stages: [{ key: "sent", tickets: rows }] };
+    mockApi();
+    const { loc, unmount } = renderPage("/dashboard/estimates?stage=estimates&tab=waiting");
+    await screen.findByTestId("row-wt");
+    expect(screen.getByTestId("scope-waiting").getAttribute("aria-pressed")).toBe("true");
+    expect(screen.queryByTestId("group-divider-waiting")).toBeNull();
+    fireEvent.click(screen.getByTestId("scope-urgent"));
+    expect(loc.history?.at(-1)).toBe("/dashboard/estimates?stage=estimates&tab=urgent");
+    expect(screen.getByTestId("scope-urgent").getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByTestId("scope-action"));
+    expect(loc.history?.at(-1)).toBe("/dashboard/estimates?stage=estimates&tab=action");
+    fireEvent.click(screen.getByTestId("scope-all"));
+    expect(loc.history?.at(-1)).toBe("/dashboard/estimates?stage=estimates&tab=all");
+    unmount();
+    // Simulate refresh at ?tab=urgent
+    renderPage("/dashboard/estimates?tab=urgent");
+    await screen.findByTestId("row-fu");
+    expect(screen.getByTestId("scope-urgent").getAttribute("aria-pressed")).toBe("true");
+    expect(ids()).toEqual(["fu", "st", "fin", "snd"]);
   });
 
   it("scope counts and lists match; recently won is 30-day newest-first; won rows are quiet", async () => {
@@ -119,29 +150,37 @@ describe("Estimates action list", () => {
     expect(won.textContent).toContain("Project");
     expect(within(won).queryByRole("button")).toBeNull();
     fireEvent.click(screen.getByTestId("scope-action"));
-    expect(ids()).toEqual(["fu", "snd", "fin", "st", "dec", "st2", "fin2"]);
+    expect(ids()).toEqual(["fu", "st", "fin", "snd", "dec", "fin2", "st2"]);
   });
 
-  it("bucket cards filter, toggle off, reflect scope, and scope change clears them", async () => {
+  it("summary cards always agree with Needs action tab counts across tabs, filter, toggle off, and clear on tab change", async () => {
     mockApi(); renderPage();
     await screen.findByTestId("row-fu");
-    expect(screen.getByTestId("count-bucket-decide").textContent).toBe("0");
-    expect(screen.getByTestId("dot-bucket-finish")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("scope-action"));
+    // Sum of the 5 bucket cards equals Needs action tab count (7)
+    const cardSum = ["follow_up", "decide", "send", "finish", "start"]
+      .reduce((sum, b) => sum + Number(screen.getByTestId(`count-bucket-${b}`).textContent), 0);
+    expect(cardSum).toBe(Number(screen.getByTestId("count-scope-action").textContent));
+    expect(screen.getByTestId("count-bucket-decide").textContent).toBe("1");
     expect(screen.getByTestId("count-bucket-finish").textContent).toBe("2");
+    expect(screen.getByTestId("dot-bucket-finish")).toBeTruthy();
+    // Switching to Urgent or Waiting keeps card counts agreeing with Needs action
+    fireEvent.click(screen.getByTestId("scope-urgent"));
+    expect(screen.getByTestId("count-bucket-decide").textContent).toBe("1");
+    expect(screen.getByTestId("count-bucket-finish").textContent).toBe("2");
+    // Clicking a card from Urgent switches to All so all matching rows show
     fireEvent.click(screen.getByTestId("card-bucket-finish"));
+    expect(screen.getByTestId("scope-all").getAttribute("aria-pressed")).toBe("true");
     expect(ids()).toEqual(["fin", "fin2"]);
     fireEvent.click(screen.getByTestId("card-bucket-finish"));
-    expect(ids()).toHaveLength(7);
+    expect(ids()).toHaveLength(10);
     fireEvent.click(screen.getByTestId("card-bucket-start"));
-    fireEvent.click(screen.getByTestId("scope-all"));
+    fireEvent.click(screen.getByTestId("scope-action"));
     expect(screen.getByTestId("card-bucket-start").getAttribute("aria-pressed")).toBe("false");
   });
 
   it("search and assignee filter; empty states", async () => {
     mockApi(); renderPage();
     await screen.findByTestId("row-fu");
-    fireEvent.click(screen.getByTestId("scope-all"));
     fireEvent.change(screen.getByTestId("input-search-estimates"), { target: { value: "aspen" } });
     expect(ids()).toEqual(["st2"]);
     fireEvent.change(screen.getByTestId("input-search-estimates"), { target: { value: "EST-dec" } });
@@ -155,13 +194,26 @@ describe("Estimates action list", () => {
     expect(screen.getByTestId("empty-estimates").textContent).toBe("Nothing matches these filters.");
   });
 
-  it("empty Urgent links to Needs action", async () => {
-    boardData = { stages: [{ key: "x", tickets: [rows[1]] }] };
-    mockApi(); renderPage();
+  it("shows rows on All when nothing is urgent, collapses empty group dividers, and shows Nothing urgent only on Urgent tab", async () => {
+    boardData = { stages: [{ key: "new", tickets: [rows[1], rows[6]] }] };
+    mockApi(); renderPage("/dashboard/estimates?stage=requests");
+    await screen.findByTestId("row-dec");
+    // Default All tab shows the non-urgent rows; no empty state and no Urgent/Waiting/Other dividers
+    expect(screen.queryByTestId("empty-estimates")).toBeNull();
+    expect(screen.queryByTestId("group-divider-urgent")).toBeNull();
+    expect(screen.getByTestId("group-divider-action").textContent).toBe("Needs action · 2");
+    expect(screen.queryByTestId("group-divider-waiting")).toBeNull();
+    expect(screen.queryByTestId("group-divider-other")).toBeNull();
+    // Cards agree with Needs action (2 total) even with 0 urgent
+    expect(screen.getByTestId("count-scope-action").textContent).toBe("2");
+    expect(screen.getByTestId("count-bucket-decide").textContent).toBe("1");
+    expect(screen.getByTestId("count-bucket-start").textContent).toBe("1");
+    // Switching to Urgent tab shows "Nothing urgent right now." with link to Needs action
+    fireEvent.click(screen.getByTestId("scope-urgent"));
     const link = await screen.findByTestId("button-see-needs-action");
     expect(screen.getByTestId("empty-estimates").textContent).toContain("Nothing urgent right now.");
     fireEvent.click(link);
-    expect(ids()).toEqual(["dec"]);
+    expect(ids()).toEqual(["dec", "st2"]);
   });
 
   it("primary and icon actions open the right dialogs and links; tooltips have names", async () => {
@@ -221,8 +273,8 @@ describe("Estimates action list", () => {
     await screen.findByTestId("row-fu"); fireEvent.click(screen.getByTestId("scope-waiting"));
     expect(screen.queryByTestId("act-wt")).toBeNull();
     await user.click(screen.getByTestId("menu-wt"));
-    expect((await screen.findByTestId("menu-ticket-wt")).getAttribute("href")).toBe("/dashboard/projects/requests/wt?return=%2Fdashboard%2Festimates");
-    expect(screen.getByTestId("menu-estimate-wt").getAttribute("href")).toBe("/dashboard/estimates/builder/wt?return=%2Fdashboard%2Festimates");
+    expect((await screen.findByTestId("menu-ticket-wt")).getAttribute("href")).toBe("/dashboard/projects/requests/wt?return=%2Fdashboard%2Festimates%3Ftab%3Dwaiting");
+    expect(screen.getByTestId("menu-estimate-wt").getAttribute("href")).toBe("/dashboard/estimates/builder/wt?return=%2Fdashboard%2Festimates%3Ftab%3Dwaiting");
     expect(screen.getByTestId("menu-won-wt")).toBeTruthy();
     expect(screen.getByTestId("menu-lost-wt")).toBeTruthy();
     await user.click(screen.getByTestId("menu-follow-up-wt"));
@@ -255,7 +307,6 @@ describe("Estimates action list", () => {
     mockApi((m, u) => m === "POST" && u === "/api/estimates" ? ok({ id: "new-est" }) : undefined);
     const { loc } = renderPage();
     await screen.findByTestId("row-fu");
-    fireEvent.click(screen.getByTestId("scope-action"));
     fireEvent.click(screen.getByTestId("act-st2"));
     await waitFor(() => expect(loc.history?.at(-1)).toBe("/dashboard/estimates/builder/new-est?return=%2Fdashboard%2Festimates"));
     expect(vi.mocked(apiRequest).mock.calls.find((c) => c[0] === "POST")).toEqual(
@@ -306,7 +357,7 @@ describe("Estimates action list", () => {
     fireEvent.click(screen.getByTestId("button-save-follow-up"));
     await waitFor(() => expect(vi.mocked(apiRequest)).toHaveBeenCalledWith("PATCH", "/api/tickets/fu",
       { followUpDate: addDaysYmd(today, 3), followUpNote: "" }, { headers: { "X-Company-Id": "c1" } }));
-    await waitFor(() => expect(screen.queryByTestId("row-fu")).toBeNull());
+    await waitFor(() => expect(screen.getByTestId("row-fu").getAttribute("data-bucket")).toBe("waiting"));
     fireEvent.click(screen.getByTestId("scope-waiting"));
     expect(screen.getByTestId("row-fu").getAttribute("data-bucket")).toBe("waiting");
   });
@@ -344,9 +395,15 @@ describe("Estimates action list", () => {
     await screen.findByTestId("row-fu");
     expect(screen.getByText("Lo que necesita su atención")).toBeTruthy();
     expect(screen.getByTestId("scope-urgent").textContent).toContain("Urgentes");
+    expect(screen.getByTestId("badge-urgent-fu").textContent).toBe("Urgente");
+    expect(screen.getByTestId("group-divider-urgent").textContent).toBe("Urgentes · 4");
+    expect(screen.getByTestId("group-divider-action").textContent).toBe("Requieren acción · 3");
+    expect(screen.getByTestId("group-divider-waiting").textContent).toBe("Esperando al cliente · 1");
+    expect(screen.getByTestId("group-divider-other").textContent).toBe("Todo lo demás · 2");
     expect(screen.getByTestId("act-fu").textContent).toBe("Registrar seguimiento");
     const text = document.body.textContent ?? "";
-    for (const word of ["What needs you", "Follow up", "Needs action", "Log follow-up", "Everyone", "Expired"]) expect(text).not.toContain(word);
+    for (const word of ["What needs you", "Follow up", "Needs action", "Waiting on customer", "Everything else", "Log follow-up", "Everyone", "Expired"]) expect(text).not.toContain(word);
+    expect(text).not.toMatch(/\bUrgent\b/);
     const flat = (o: object, p = ""): string[] => Object.entries(o).flatMap(([k, v]) => typeof v === "object" ? flat(v, `${p}${k}.`) : [`${p}${k}`]);
     for (const key of flat((en as { estimateActions: object }).estimateActions, "estimateActions.")) expect(i18n.exists(key, { lng: "es", fallbackLng: [] })).toBe(true);
   });
@@ -369,6 +426,36 @@ describe("Estimates action list", () => {
     const list = [tk("a", "start", "red"), tk("b", "follow_up", null), tk("c", "follow_up", "red", { daysInStage: 1 }), tk("d", "follow_up", "red", { daysInStage: 9 }), tk("e", "decide", "amber")];
     expect([...list].sort(compareRows).map((x) => x.id)).toEqual(["d", "c", "a", "e", "b"]);
   });
+
+  it("action-list comparator orders urgent → needs action → waiting → other with in-group sorts and stable number tiebreak", () => {
+    const refToday = "2026-12-21";
+    const list = [
+      // Everything else: newest activity first, then number
+      tk("oth-old", "won", null, { updatedAt: "2026-12-01T10:00:00Z", estimate: est("oth-old", { number: "EST-10", status: "accepted", acceptedAt: "2026-12-01T10:00:00Z" }) }),
+      tk("oth-new-b", "won", null, { updatedAt: "2026-12-20T10:00:00Z", estimate: est("oth-new-b", { number: "EST-20", status: "accepted" }) }),
+      tk("oth-new-a", "won", null, { updatedAt: "2026-12-20T10:00:00Z", estimate: est("oth-new-a", { number: "EST-2", status: "accepted" }) }),
+      // Waiting on customer: oldest sent first, then number
+      tk("wt-new", "waiting", null, { estimate: est("wt-new", { number: "EST-5", sentAt: "2026-12-18T10:00:00Z" }) }),
+      tk("wt-old-b", "waiting", null, { estimate: est("wt-old-b", { number: "EST-12", sentAt: "2026-12-01T10:00:00Z" }) }),
+      tk("wt-old-a", "waiting", null, { estimate: est("wt-old-a", { number: "EST-3", sentAt: "2026-12-01T10:00:00Z" }) }),
+      // Needs action: soonest due / most overdue first, then oldest created, then number
+      tk("act-nodue-new", "start", null, { createdAt: "2026-12-15T10:00:00Z", estimate: null, estimateNumber: "EST-50" }),
+      tk("act-nodue-old-b", "start", null, { createdAt: "2026-12-01T10:00:00Z", estimate: null, estimateNumber: "EST-40" }),
+      tk("act-nodue-old-a", "start", null, { createdAt: "2026-12-01T10:00:00Z", estimate: null, estimateNumber: "EST-4" }),
+      tk("act-due-later", "follow_up", "amber", { followUpDate: "2026-12-25", createdAt: "2026-11-01T10:00:00Z", estimate: est("act-due-later", { number: "EST-8" }) }),
+      tk("act-due-sooner", "follow_up", "amber", { followUpDate: "2026-12-20", createdAt: "2026-12-19T10:00:00Z", estimate: est("act-due-sooner", { number: "EST-9" }) }),
+      // Urgent: most overdue first, then oldest created, then number
+      tk("urg-less", "follow_up", "red", { followUpDate: "2026-12-19", estimate: est("urg-less", { number: "EST-1" }) }),
+      tk("urg-more-b", "follow_up", "red", { followUpDate: "2026-12-10", createdAt: "2026-11-01T10:00:00Z", estimate: est("urg-more-b", { number: "EST-15" }) }),
+      tk("urg-more-a", "follow_up", "red", { followUpDate: "2026-12-10", createdAt: "2026-11-01T10:00:00Z", estimate: est("urg-more-a", { number: "EST-2" }) }),
+    ];
+    expect([...list].sort((a, b) => compareActionListRows(a, b, refToday)).map((x) => x.id)).toEqual([
+      "urg-more-a", "urg-more-b", "urg-less",
+      "act-due-sooner", "act-due-later", "act-nodue-old-a", "act-nodue-old-b", "act-nodue-new",
+      "wt-old-a", "wt-old-b", "wt-new",
+      "oth-new-a", "oth-new-b", "oth-old",
+    ]);
+  });
 });
 
 describe("Project Center stage split (?stage=)", () => {
@@ -382,7 +469,7 @@ describe("Project Center stage split (?stage=)", () => {
     { key: "decision", tickets: [byId("dec")] },
     { key: "won", tickets: [byId("won"), byId("old")] },
   ] });
-  const allIds = async () => { fireEvent.click(screen.getByTestId("scope-all")); return [...ids()].sort(); };
+  const allIds = async () => [...ids()].sort();
 
   it("without a parameter the board is exactly as today", async () => {
     boardData = staged(); mockApi(); renderPage();

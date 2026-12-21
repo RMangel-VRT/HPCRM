@@ -33,6 +33,7 @@ const LIST_KEYS = [
 
 const ESTIMATE_STAGES = ["requests", "estimates"] as const;
 const ESTIMATE_STATUSES = ["open", "sent", "accepted", "declined", "void"] as const;
+const ESTIMATE_TABS = ["urgent", "action", "waiting", "won", "all"] as const;
 
 function hasValidProjectCenterPathAndQuery(url: URL): boolean {
   const keys = [...url.searchParams.keys()];
@@ -45,13 +46,16 @@ function hasValidProjectCenterPathAndQuery(url: URL): boolean {
       && (PROJECT_VIEWS as readonly string[]).includes(view);
   }
   if (url.pathname === "/dashboard/estimates" || url.pathname === "/dashboard/estimates/builder") {
-    const allowedKeys = new Set(["stage", "status"]);
+    const allowTab = url.pathname === "/dashboard/estimates";
+    const allowedKeys = new Set(allowTab ? ["stage", "status", "tab"] : ["stage", "status"]);
     if (keys.some(k => !allowedKeys.has(k))) return false;
     const stages = url.searchParams.getAll("stage");
     const statuses = url.searchParams.getAll("status");
-    if (stages.length > 1 || statuses.length > 1) return false;
+    const tabs = url.searchParams.getAll("tab");
+    if (stages.length > 1 || statuses.length > 1 || tabs.length > 1) return false;
     if (stages.length === 1 && !(ESTIMATE_STAGES as readonly string[]).includes(stages[0])) return false;
     if (statuses.length === 1 && !(ESTIMATE_STATUSES as readonly string[]).includes(statuses[0])) return false;
+    if (tabs.length === 1 && !(ESTIMATE_TABS as readonly string[]).includes(tabs[0])) return false;
     return true;
   }
   return false;

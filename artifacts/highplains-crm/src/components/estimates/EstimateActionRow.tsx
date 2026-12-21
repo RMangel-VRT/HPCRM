@@ -12,7 +12,7 @@ import {
   projectCenterRequestHref,
   saveTicketOrigin,
 } from "@/lib/ticketListReturn";
-import { canQuickSend, messageParams } from "@/lib/estimateActionList";
+import { canQuickSend, isAction, messageParams } from "@/lib/estimateActionList";
 import { TicketTypeBadge, ticketHue } from "@/components/TicketIdentity";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -124,6 +124,7 @@ export function EstimateActionRow(props: {
     primary = <Button size="sm" onClick={act(p.action!)} disabled={busy} data-testid={`act-${r.id}`}>{p.icon}{p.label}</Button>;
   }
 
+  const isUrgent = isAction(na.bucket) && na.urgency === "red";
   return (
     <li className={cn("grid items-center gap-x-4 gap-y-2 border-b bg-card px-4 py-3 last:border-b-0 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_232px]",
       na.bucket === "waiting" && "bg-muted/20")}
@@ -134,6 +135,14 @@ export function EstimateActionRow(props: {
         <div className="truncate text-[13px] text-muted-foreground">{r.title}</div>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+        {isUrgent && (
+          <span
+            className="inline-flex items-center rounded-full bg-[hsl(var(--est-danger))]/12 px-2 py-0.5 text-[11px] font-semibold text-[hsl(var(--est-danger))]"
+            data-testid={`badge-urgent-${r.id}`}
+          >
+            {t("estimateActions.urgentBadge")}
+          </span>
+        )}
         <span className="rounded-full bg-muted px-2 py-0.5 font-medium text-muted-foreground" data-testid={`text-stage-${r.id}`}>{t(STAGE_LABELS[r.statusKey] ?? "estimates.typeLabel")}</span>
         {est ? <>
           <Link href={estHref(est.id)} className="tabular-nums underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" data-testid={`link-estimate-${r.id}`}>{est.number}</Link>

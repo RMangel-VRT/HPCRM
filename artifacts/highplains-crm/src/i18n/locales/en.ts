@@ -403,6 +403,8 @@ const en = {
       start: { label: "Start estimate", hint: "New requests" },
     },
     scope: { urgent: "Urgent", action: "Needs action", waiting: "Waiting on customer", won: "Recently won", all: "All" },
+    urgentBadge: "Urgent",
+    group: { urgent: "Urgent", action: "Needs action", waiting: "Waiting on customer", other: "Everything else" },
     search: "Search estimates", searchPlaceholder: "Search customer, title or EST #", assignee: "Assigned to", everyone: "Everyone", unassigned: "Unassigned",
     showingOnly: "Showing {{bucket}} only", clear: "clear", listLabel: "Estimate requests", noCustomer: "No customer",
     emptyUrgent: "Nothing urgent right now.", emptyUrgentLink: "See everything that needs action", empty: "Nothing matches these filters.",

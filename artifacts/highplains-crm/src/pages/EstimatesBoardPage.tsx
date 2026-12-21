@@ -13,7 +13,7 @@ import { denverToday, sendEstimate } from "@/lib/estimateBuilder";
 import { projectCenterEstimateHref } from "@/lib/ticketListReturn";
 import { runEstimateLifecycle } from "@/lib/estimateLifecycleActions";
 import {
-  ACTION_BUCKETS, SCOPES, assigneesOf, compareRows, flattenBoardWithStage, inBoardStage, inScope, isAction, matchesFilters, parseBoardStage, subtotal,
+  ACTION_BUCKETS, SCOPES, assigneesOf, buildBoardTabUrl, compareActionListRows, flattenBoardWithStage, groupRows, inBoardStage, inScope, isAction, matchesFilters, parseBoardStage, parseBoardTab, subtotal,
   type ActionBoardResponse, type ActionBucket, type BoardStageFilter, type Scope,
 } from "@/lib/estimateActionList";
 import { SectionRailLayout } from "@/components/nav/SectionRail";
@@ -54,6 +54,7 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
   const { toast } = useToast();
   const qc = useQueryClient();
   const [, navigate] = useLocation();
+  const searchStr = useSearch();
   const activation = useCustomerActivation();
   const companyId = user!.activeCompanyId!;
   const scopeId = `${companyId}|${user!.id}|${user!.activeRole}`;
@@ -89,7 +90,6 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
     }).sort((a, b) => a.name.localeCompare(b.name));
   }, [team.data]);
 
-  const [scope, setScope] = useState<Scope>("urgent");
   const [bucket, setBucket] = useState<ActionBucket | null>(null);
   const [search, setSearch] = useState("");
   const [assignee, setAssignee] = useState("everyone");
@@ -102,13 +102,28 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
   const boardRows = useMemo(() => flattenBoardWithStage(board.data), [board.data]);
   const all = useMemo(() => boardRows.filter((r) => inBoardStage(r, stage)), [boardRows, stage]);
   // Won estimates are projects now; the split views leave them to Work and Billing.
-  const scopes = stage ? SCOPES.filter((s) => s !== "won") : SCOPES;
+  const scopes = useMemo(() => stage ? SCOPES.filter((s) => s !== "won") : SCOPES, [stage]);
+  const scope = parseBoardTab(searchStr, scopes);
+  function selectScope(next: Scope) {
+    setBucket(null);
+    const nextUrl = buildBoardTabUrl(searchStr, next);
+    navigate(nextUrl);
+  }
+  function toggleBucket(b: ActionBucket) {
+    if (bucket === b) { setBucket(null); return; }
+    setBucket(b);
+    if (scope !== "all" && scope !== "action") navigate(buildBoardTabUrl(searchStr, "all"));
+  }
   // Version-conflict checks look at the whole board so a row changing stage is not mistaken for a deletion.
   const rowsRef = useRef<EstimateActionTicket[]>(boardRows); rowsRef.current = boardRows;
   const people = useMemo(() => assigneesOf(all), [all]);
-  const filtered = useMemo(() => all.filter((r) => matchesFilters(r, { search, assignee })).sort(compareRows), [all, search, assignee]);
+  const filtered = useMemo(
+    () => all.filter((r) => matchesFilters(r, { search, assignee })).sort((a, b) => compareActionListRows(a, b, today)),
+    [all, search, assignee, today],
+  );
   const scoped = filtered.filter((r) => inScope(r, scope, today));
   const visible = bucket ? scoped.filter((r) => r.nextAction.bucket === bucket) : scoped;
+  const grouped = useMemo(() => scope === "all" ? groupRows(visible) : [], [scope, visible]);
   const needs = filtered.filter((r) => isAction(r.nextAction.bucket));
   const urgentCount = needs.filter((r) => r.nextAction.urgency === "red").length;
   const outCents = filtered.filter((r) => r.estimate?.status === "sent").reduce((s, r) => s + subtotal(r), 0);
@@ -149,7 +164,12 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
     });
   }
 
-  const currentUrl = stage ? `/dashboard/estimates?stage=${stage}` : "/dashboard/estimates";
+  const currentParams = new URLSearchParams();
+  if (stage) currentParams.set("stage", stage);
+  const explicitTab = new URLSearchParams(searchStr).get("tab");
+  if (explicitTab && (scopes as readonly string[]).includes(explicitTab)) currentParams.set("tab", explicitTab);
+  const currentQuery = currentParams.toString();
+  const currentUrl = currentQuery ? `/dashboard/estimates?${currentQuery}` : "/dashboard/estimates";
   const selectedAssigneeId = assignee !== "everyone" && assignee !== "unassigned" ? assignee : null;
 
   function build(r: EstimateActionTicket) {
@@ -240,13 +260,13 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" role="group" aria-label={t("estimateActions.filterByAction")}>
         {ACTION_BUCKETS.map((b) => {
-          const rows = scoped.filter((r) => r.nextAction.bucket === b);
+          const rows = filtered.filter((r) => r.nextAction.bucket === b);
           const red = rows.some((r) => r.nextAction.urgency === "red");
           const cents = rows.reduce((s, r) => s + subtotal(r), 0);
           const on = bucket === b;
           const Icon = BUCKET_ICON[b];
           return (
-            <button key={b} type="button" aria-pressed={on} onClick={() => setBucket(on ? null : b)} data-testid={`card-bucket-${b}`}
+            <button key={b} type="button" aria-pressed={on} onClick={() => toggleBucket(b)} data-testid={`card-bucket-${b}`}
               className={cn("rounded-lg border bg-card p-3 text-left transition-colors hover:bg-rail-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 on && "border-[hsl(var(--rail-active-icon))] ring-2 ring-[hsl(var(--rail-active-icon))]/30", !rows.length && "opacity-60")}>
               <div className="flex items-center justify-between gap-2">
@@ -263,7 +283,7 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
       <div className="flex flex-wrap items-center justify-between gap-2" role="toolbar" aria-label={t("estimateActions.toolbar")}>
         <div className="inline-flex flex-wrap rounded-md border bg-background p-0.5" role="group" aria-label={t("estimateActions.show")}>
           {scopes.map((s) => (
-            <button key={s} type="button" aria-pressed={scope === s} onClick={() => { setScope(s); setBucket(null); }} data-testid={`scope-${s}`}
+            <button key={s} type="button" aria-pressed={scope === s} onClick={() => selectScope(s)} data-testid={`scope-${s}`}
               className={cn("inline-flex h-8 items-center gap-1.5 rounded px-3 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 scope === s ? "bg-rail-active text-rail-active-foreground" : "text-muted-foreground hover:bg-rail-hover")}>
               {s === "urgent" && <span className={RED_DOT} aria-hidden />}
@@ -309,13 +329,30 @@ function ActionList({ stage }: { stage: BoardStageFilter | null }) {
         </div>
       ) : (
         <ul className="overflow-hidden rounded-lg border" aria-label={t("estimateActions.listLabel")} data-testid="list-estimates" aria-busy={board.isFetching}>
-          {visible.length ? visible.map((r) => (
-            <EstimateActionRow key={r.id} ticket={r} busy={busy} members={members} meId={user!.id} returnUrl={currentUrl} onAction={onAction} onAssign={assign} />
-          )) : (
+          {visible.length ? (
+            scope === "all" ? grouped.flatMap((group) => [
+              <li
+                key={`divider-${group.key}`}
+                className={cn(
+                  "flex items-center gap-2 border-b bg-muted/40 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground",
+                  group.key === "urgent" && "text-[hsl(var(--est-danger))]",
+                )}
+                data-testid={`group-divider-${group.key}`}
+              >
+                {group.key === "urgent" && <span className={RED_DOT} aria-hidden />}
+                <span>{t(`estimateActions.group.${group.key}`)} · {group.rows.length}</span>
+              </li>,
+              ...group.rows.map((r) => (
+                <EstimateActionRow key={r.id} ticket={r} busy={busy} members={members} meId={user!.id} returnUrl={currentUrl} onAction={onAction} onAssign={assign} />
+              )),
+            ]) : visible.map((r) => (
+              <EstimateActionRow key={r.id} ticket={r} busy={busy} members={members} meId={user!.id} returnUrl={currentUrl} onAction={onAction} onAssign={assign} />
+            ))
+          ) : (
             <li className="bg-card px-4 py-10 text-center text-sm text-muted-foreground" data-testid="empty-estimates">
               {scope === "urgent" && !bucket && !search.trim() && assignee === "everyone" ? <>
                 {t("estimateActions.emptyUrgent")}{" "}
-                <button type="button" className="font-medium text-foreground underline" onClick={() => setScope("action")} data-testid="button-see-needs-action">{t("estimateActions.emptyUrgentLink")}</button>
+                <button type="button" className="font-medium text-foreground underline" onClick={() => selectScope("action")} data-testid="button-see-needs-action">{t("estimateActions.emptyUrgentLink")}</button>
               </> : t("estimateActions.empty")}
             </li>
           )}

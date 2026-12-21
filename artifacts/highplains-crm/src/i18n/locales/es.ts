@@ -404,6 +404,8 @@ const es = {
       start: { label: "Iniciar estimación", hint: "Solicitudes nuevas" },
     },
     scope: { urgent: "Urgentes", action: "Requieren acción", waiting: "Esperando al cliente", won: "Ganadas recientemente", all: "Todas" },
+    urgentBadge: "Urgente",
+    group: { urgent: "Urgentes", action: "Requieren acción", waiting: "Esperando al cliente", other: "Todo lo demás" },
     search: "Buscar estimaciones", searchPlaceholder: "Buscar cliente, título o núm. EST", assignee: "Asignada a", everyone: "Todos", unassigned: "Sin asignar",
     showingOnly: "Mostrando solo {{bucket}}", clear: "quitar", listLabel: "Solicitudes de estimación", noCustomer: "Sin cliente",
     emptyUrgent: "Nada urgente por ahora.", emptyUrgentLink: "Ver todo lo que requiere acción", empty: "Nada coincide con estos filtros.",

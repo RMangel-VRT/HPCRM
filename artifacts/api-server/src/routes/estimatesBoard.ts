@@ -29,6 +29,7 @@ interface BoardTicket {
   assignee: { id: string; name: string } | null;
   owner?: { sectionKey: "scheduling" | "invoicing"; label: string; href: string } | null;
   priority: string; estimateNumber?: string | null; daysInStage: number;
+  createdAt?: string | null; updatedAt?: string | null;
   estimate?: EstimateBoardSummaryDto | null;
   answers?: Record<string, string | null>;
   followUpDate?: string | null; followUpNote?: string | null; nextAction?: EstimateNextAction | RfpNextAction;
@@ -75,6 +76,7 @@ export async function loadOpportunityBoard<T extends Parameters<typeof findSeede
     currentStatusId: tickets.currentStatusId, customerId: tickets.customerId,
     assignedToId: tickets.assignedToId, priority: tickets.priority,
     estimateNumber: tickets.estimateNumber, createdAt: tickets.createdAt,
+    updatedAt: tickets.updatedAt,
     followUpDate: tickets.followUpDate, followUpNote: tickets.followUpNote,
   }).from(tickets).where(and(
     eq(tickets.companyId, companyId), inArray(tickets.ticketTypeId, [type.id]),
@@ -124,6 +126,8 @@ export async function loadOpportunityBoard<T extends Parameters<typeof findSeede
       assignee: row.assignedToId ? assigneesById.get(row.assignedToId) ?? null : null,
       priority: row.priority,
       ...(typeKey === "estimate_request" ? { estimateNumber: row.estimateNumber,
+      createdAt: row.createdAt ? new Date(row.createdAt).toISOString() : null,
+      updatedAt: row.updatedAt ? new Date(row.updatedAt).toISOString() : null,
       owner: status.stageKey === "won"
         ? (status.statusKey === "ready_to_schedule" || status.statusKey === "scheduled"
           ? { sectionKey: "scheduling", label: "in Scheduling", href: "/dashboard/scheduling" }
