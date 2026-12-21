@@ -466,7 +466,7 @@ export default function CrewWorksheetDraft() {
             </div>
           )}
           {ws.sourceProposalId ? (
-            <div className="rounded-md border border-green-700/30 bg-green-50 dark:bg-green-950/30 p-3 text-sm flex items-start justify-between gap-3" data-testid="banner-source-proposal">
+            <div className="rounded-md border border-green-700/30 bg-green-50 dark:bg-green-950/30 p-3 text-sm" data-testid="banner-source-proposal">
               <div className="min-w-0">
                 <p className="text-xs uppercase tracking-wide text-green-800 dark:text-green-300 font-medium">
                   {t("crewWorksheets.sourceProposalBanner", { defaultValue: "Generated from Proposal" })}
@@ -475,10 +475,6 @@ export default function CrewWorksheetDraft() {
                   {ws.sourceProposalNumber}{ws.sourceProposalTitle ? ` — ${ws.sourceProposalTitle}` : ""}
                 </p>
               </div>
-              <Button variant="outline" size="sm" onClick={() => navigate(`/dashboard/tools/proposals/${ws.sourceProposalId}`)}
-                data-testid="link-source-proposal">
-                {t("common.view")}
-              </Button>
             </div>
           ) : ws.sourceProposalDeleted ? (
             <div className="rounded-md border border-amber-700/30 bg-amber-50 dark:bg-amber-950/30 p-3 text-sm" data-testid="banner-source-proposal-deleted">

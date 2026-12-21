@@ -30,7 +30,8 @@ Scope prints immediately after the project title and optional ticket line, befor
 pricing. The printed By category box is removed, not the tested `categorySummary`
 data. Warranty requires `hasPlants`; configured terms remain independent.
 Legal text can continue across pages; only Acceptance plus mountain reserve is
-indivisible. Linked proposals reuse these fragments, but retain proposal-owned scope.
+indivisible. The estimate is the only customer-facing priced document (proposals
+were retired in Dec 2026 and exist only as a read-only customer legacy archive).
 See `docs/documents/document-kit.md`.
 
 Estimates use only the shared kit; Chromium unavailability returns the safe

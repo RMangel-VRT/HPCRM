@@ -17,7 +17,7 @@ export function useProposalHistory<T = ProposalWithDetails>(id?: string) {
   return useQuery<T>({
     queryKey: [PROPOSALS_API, id ?? "list", identity],
     queryFn: ({ signal }) => fetchJson<T>(path, companyId, signal),
-    enabled: !!companyId && (user?.accessRole === "admin" || user?.accessRole === "office"),
+    enabled: !!id && !!companyId && (user?.accessRole === "admin" || user?.accessRole === "office"),
     retry: false,
   });
 }

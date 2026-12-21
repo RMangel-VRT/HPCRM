@@ -141,13 +141,15 @@ describe("PC5 Past proposals", () => {
     expect(html).toContain('data-testid="table-customer-projects"');
   });
 
-  it("is shown read-only with the retirement note when the customer has proposals", () => {
+  it("is shown read-only with the retirement note and table columns when the customer has proposals", () => {
     fx.data["/api/customers|c1|proposals"] = proposals;
     const html = page("tab=projects&view=past-proposals");
     expect(html).toContain('data-testid="view-projects-past-proposals"');
     expect(html).toContain("customerPages.projects.retiredNote");
+    expect(html).toContain('data-testid="table-legacy-proposals"');
     expect(html).toContain('data-testid="row-proposal-pr1"');
     expect(html).toContain("Old fall proposal");
+    expect(html).not.toContain("/dashboard/tools/proposals");
     expect(html).not.toContain('data-testid="button-new-proposal-customer"');
   });
 });

@@ -363,12 +363,12 @@ export async function ensureEstimateRequestTicketType(companyId: string): Promis
     console.log(`Created Estimate Request ticket type for company ${companyId}`);
   }
   
-  // Define the 11-step Estimate Request workflow (Create Proposal + Proposal Sent replace Estimate Sent)
+  // Define the 11-step Estimate Request workflow (status_keys proposal_draft / proposal_sent stay unchanged)
   const estimateRequestStatuses: StatusDefinition[] = [
     { name: "New", description: "Request captured - pending estimate", color: "#6366f1", order: 0, isFinal: "false" as const, actionType: "needs_action" as const },
     { name: "Estimating", description: "Estimate being prepared in QuickBooks", color: "#8b5cf6", order: 1, isFinal: "false" as const, actionType: "needs_action" as const },
-    { name: "Create Proposal", description: "Build the proposal document in this system", color: "#8b5cf6", order: 2, isFinal: "false" as const, actionType: "needs_action" as const },
-    { name: "Proposal Sent", description: "Proposal delivered to customer, awaiting decision", color: "#f59e0b", order: 3, isFinal: "false" as const, actionType: "waiting" as const, waitingCategory: "customer" as const },
+    { name: "Estimate draft", description: "Prepare the estimate in this system", color: "#8b5cf6", order: 2, isFinal: "false" as const, actionType: "needs_action" as const },
+    { name: "Estimate sent", description: "Estimate delivered to customer, awaiting decision", color: "#f59e0b", order: 3, isFinal: "false" as const, actionType: "waiting" as const, waitingCategory: "customer" as const },
     { name: "Decision Received", description: "Customer decision received", color: "#eab308", order: 4, isFinal: "false" as const, actionType: "needs_action" as const },
     { name: "Needs scheduling", description: "Accepted. Waiting for a crew and date.", color: "#f472b6", order: 5, isFinal: "false" as const, actionType: "needs_action" as const },
     { name: "Scheduled", description: "On the calendar with a crew and date", color: "#3b82f6", order: 6, isFinal: "false" as const, actionType: "needs_action" as const },
@@ -420,9 +420,9 @@ export async function ensureEstimateRequestTicketType(companyId: string): Promis
       ]
     },
     {
-      statusName: "Proposal Sent",
+      statusName: "Estimate sent",
       fields: [
-        { fieldKey: "proposal_sent_date", fieldLabel: "Date Proposal Sent", fieldType: "date", isRequired: "true" },
+        { fieldKey: "proposal_sent_date", fieldLabel: "Date Estimate Sent", fieldType: "date", isRequired: "true" },
         { fieldKey: "proposal_delivery_method", fieldLabel: "Delivery Method", fieldType: "select", isRequired: "true", options: ["Email", "QBO Portal", "Hard Copy", "Other"] },
       ]
     },
@@ -911,7 +911,9 @@ export async function fixProjectDisplayOrders(): Promise<void> {
       "New": 0,
       "Estimating": 1,
       "Create Proposal": 2,
+      "Estimate draft": 2,
       "Proposal Sent": 3,
+      "Estimate sent": 3,
       "Decision Received": 4,
       "Ready to Schedule": 5,
       "Work Completed": 6,
@@ -1022,9 +1024,9 @@ export async function fixEstimateRequestBillingBehavior(): Promise<void> {
   }
 }
 
-// Startup migration: Replace "Estimate Sent" with "Create Proposal" + "Proposal Sent" in Estimate Request workflow
+// Startup migration: Ensure "Estimate draft" + "Estimate sent" exist in Estimate Request workflow (preserving proposal_draft / proposal_sent status keys)
 export async function migrateEstimateSentToProposalWorkflow(): Promise<void> {
-  console.log("Running startup migration: Replacing Estimate Sent with Create Proposal + Proposal Sent...");
+  console.log("Running startup migration: Reconciling Estimate draft + Estimate sent statuses...");
   try {
     const companies = await storage.getCompanies();
     for (const company of companies) {
@@ -1034,38 +1036,50 @@ export async function migrateEstimateSentToProposalWorkflow(): Promise<void> {
 
       const statuses = await storage.getTicketTypeStatuses(projectType.id);
 
-      // 1. Ensure "Create Proposal" status exists (order 2)
+      // 1. Ensure "Estimate draft" status exists (order 2, status_key: proposal_draft)
       let createProposalStatus = findSeededStatus(statuses, "proposal_draft");
       if (!createProposalStatus) {
         createProposalStatus = await storage.createTicketTypeStatus({
           ticketTypeId: projectType.id,
-          name: "Create Proposal",
-          description: "Build the proposal document in this system",
+          name: "Estimate draft",
+          statusKey: "proposal_draft",
+          description: "Prepare the estimate in this system",
           color: "#8b5cf6",
           displayOrder: 2,
           isFinal: "false",
           actionType: "needs_action",
         });
-        console.log(`Created "Create Proposal" status for company ${company.id}`);
+        console.log(`Created "Estimate draft" status for company ${company.id}`);
+      } else if (createProposalStatus.name === "Create Proposal") {
+        await storage.updateTicketTypeStatus(createProposalStatus.id, {
+          name: "Estimate draft",
+          description: "Prepare the estimate in this system",
+        });
       }
 
-      // 2. Ensure "Proposal Sent" status exists (order 3)
+      // 2. Ensure "Estimate sent" status exists (order 3, status_key: proposal_sent)
       let proposalSentStatus = findSeededStatus(statuses, "proposal_sent");
       if (!proposalSentStatus) {
         proposalSentStatus = await storage.createTicketTypeStatus({
           ticketTypeId: projectType.id,
-          name: "Proposal Sent",
-          description: "Proposal delivered to customer, awaiting decision",
+          name: "Estimate sent",
+          statusKey: "proposal_sent",
+          description: "Estimate delivered to customer, awaiting decision",
           color: "#f59e0b",
           displayOrder: 3,
           isFinal: "false",
           actionType: "waiting",
           waitingCategory: "customer",
         });
-        console.log(`Created "Proposal Sent" status for company ${company.id}`);
+        console.log(`Created "Estimate sent" status for company ${company.id}`);
+      } else if (proposalSentStatus.name === "Proposal Sent") {
+        await storage.updateTicketTypeStatus(proposalSentStatus.id, {
+          name: "Estimate sent",
+          description: "Estimate delivered to customer, awaiting decision",
+        });
       }
 
-      // 3. Add fields for "Proposal Sent" step if not already present
+      // 3. Add fields for "Estimate sent" step if not already present
       const existingFields = await storage.getTicketTypeFields(projectType.id);
       const proposalSentFields = existingFields.filter(f => f.statusId === proposalSentStatus!.id);
       if (proposalSentFields.length === 0) {
@@ -1073,7 +1087,7 @@ export async function migrateEstimateSentToProposalWorkflow(): Promise<void> {
           ticketTypeId: projectType.id,
           statusId: proposalSentStatus.id,
           fieldKey: "proposal_sent_date",
-          fieldLabel: "Date Proposal Sent",
+          fieldLabel: "Date Estimate Sent",
           fieldType: "date",
           isRequired: "true",
           options: [],
@@ -1089,7 +1103,7 @@ export async function migrateEstimateSentToProposalWorkflow(): Promise<void> {
           options: ["Email", "QBO Portal", "Hard Copy", "Other"],
           displayOrder: 1,
         });
-        console.log(`Added fields for "Proposal Sent" status for company ${company.id}`);
+        console.log(`Added fields for "Estimate sent" status for company ${company.id}`);
       }
 
       // 4. Migrate existing "Estimate Sent" tickets to "Proposal Sent"
@@ -1414,8 +1428,9 @@ export async function backfillStatusActionTypes(): Promise<void> {
       { name: "Proposal Submitted", waitingCategory: "customer" },
       { name: "Awaiting Response", waitingCategory: "customer" },
       { name: "Maps Requested", waitingCategory: "customer" },
-      // Project workflow
+      // Project / Estimate Request workflow
       { name: "Proposal Sent", waitingCategory: "customer" },
+      { name: "Estimate sent", waitingCategory: "customer" },
     ];
 
     for (const { name, waitingCategory } of waitingStatuses) {
@@ -2051,6 +2066,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // rename above (unkeyed rows match post-rename names). No DDL — columns come from SQL
   // migration 0040 via post-merge `pnpm migrate`; skips cleanly if columns are absent.
   await backfillTicketTypeCapabilities();
+  await renameEstimateRequestProposalStatusLabels();
 
   await retireTaskInProgress();
   await retireWorkCompletedFields();
@@ -9583,31 +9599,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.delete("/api/proposals/:id", async (req, res) => {
-    if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
-    const user = req.user as UserWithContext;
-    if (!canAccessProposals(user.activeRole)) return res.status(403).send("Insufficient permissions");
-
-    const proposal = await storage.getProposalById(req.params.id, user.activeCompanyId);
-    if (!proposal) return res.status(404).send("Not found");
-
-    const bucketId = process.env.DEFAULT_OBJECT_STORAGE_BUCKET_ID;
-    if (bucketId && proposal.files.length > 0) {
-      const bucket = objectStorageClient.bucket(bucketId);
-      for (const f of proposal.files) {
-        try {
-          const objectName = f.storageObjectPath.startsWith("/") ? f.storageObjectPath.slice(1) : f.storageObjectPath;
-          await bucket.file(objectName).delete({ ignoreNotFound: true });
-        } catch (e) {
-          console.error("Error deleting proposal file from GCS:", e);
-        }
-      }
-    }
-
-    await storage.deleteProposal(req.params.id, user.activeCompanyId);
-    res.json({ success: true });
-  });
-
   app.get("/api/customers/:id/proposals", estimateAccess, async (req, res) => {
     if (!req.isAuthenticated()) return res.status(401).send("Not authenticated");
     const user = req.user as UserWithContext;
@@ -10461,7 +10452,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     getProposal: (id, companyId) => storage.getProposalById(id, companyId),
     getVersion: (id, companyId) => storage.getProposalVersionById(id, companyId),
     loadStoredPdf: path => new ObjectStorageService().downloadByPath(path),
-    renderDraft: generateProposalPdf,
   });
 
   // ---- List finalized versions for a proposal ----
@@ -16417,6 +16407,52 @@ export async function renameReadyForBillingStatusLabel(executor: Pick<typeof db,
   `);
   const changedCount = result.rowCount ?? 0;
   logger.info({ changedCount }, "Ready to invoice status label update complete");
+  return changedCount;
+}
+
+/** DML only. Rename seeded estimate-request display names without changing status_key. */
+export async function renameEstimateRequestProposalStatusLabels(executor: Pick<typeof db, "execute"> = db): Promise<number> {
+  const guard = await executor.execute(sql`
+    SELECT column_name FROM information_schema.columns
+    WHERE table_schema = current_schema()
+      AND ((table_name = 'ticket_type_statuses' AND column_name = 'status_key')
+        OR (table_name = 'ticket_types' AND column_name = 'type_key'))
+  `);
+  if (guard.rows.length < 2) {
+    logger.info({ changedCount: 0 }, "Estimate-request proposal status rename skipped: key columns absent");
+    return 0;
+  }
+  const draftResult = await executor.execute(sql`
+    UPDATE ticket_type_statuses s
+    SET name = 'Estimate draft',
+        description = 'Prepare the estimate in this system'
+    FROM ticket_types tt
+    WHERE s.ticket_type_id = tt.id
+      AND tt.type_key = 'estimate_request'
+      AND s.status_key = 'proposal_draft'
+      AND s.name = 'Create Proposal'
+  `);
+  const sentResult = await executor.execute(sql`
+    UPDATE ticket_type_statuses s
+    SET name = 'Estimate sent',
+        description = 'Estimate delivered to customer, awaiting decision'
+    FROM ticket_types tt
+    WHERE s.ticket_type_id = tt.id
+      AND tt.type_key = 'estimate_request'
+      AND s.status_key = 'proposal_sent'
+      AND s.name = 'Proposal Sent'
+  `);
+  await executor.execute(sql`
+    UPDATE ticket_type_fields f
+    SET field_label = 'Date Estimate Sent'
+    FROM ticket_types tt
+    WHERE f.ticket_type_id = tt.id
+      AND tt.type_key = 'estimate_request'
+      AND f.field_key = 'proposal_sent_date'
+      AND f.field_label = 'Date Proposal Sent'
+  `);
+  const changedCount = (draftResult.rowCount ?? 0) + (sentResult.rowCount ?? 0);
+  logger.info({ changedCount }, "Estimate-request proposal status rename complete");
   return changedCount;
 }
 

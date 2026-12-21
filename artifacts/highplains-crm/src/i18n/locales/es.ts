@@ -481,11 +481,11 @@ const es = {
       size: "Tamaño", acres: "Acres", complexity: "Complejidad", editLocationDesc: "Arrastra el pin o busca una dirección y guarda.",
     },
     projects: {
-      views: { projects: "Proyectos", worksheets: "Hojas de cuadrilla", scopes: "Alcances visuales", "past-proposals": "Propuestas anteriores" },
+      views: { projects: "Proyectos", worksheets: "Hojas de cuadrilla", scopes: "Alcances visuales", "past-proposals": "Propuestas heredadas" },
       tiles: { active: "Proyectos activos" }, step: "Paso",
       openInProjectCenter: "Abrir en el Centro de proyectos",
       empty: "Este cliente aún no tiene proyectos. Un proyecto comienza cuando se acepta un estimado.",
-      retiredNote: "Las propuestas se retiraron. Estas se conservan como referencia.",
+      retiredNote: "Las propuestas se retiraron en dic. 2026. Los estimados ahora incluyen fotos, tablas de plantas y aceptación.",
       newWorksheet: "Nueva hoja", newScope: "Nuevo alcance visual", scopeTitle: "Alcance visual",
       noVersion: "Sin versiones", fromTicket: "Del ticket", updated: "Actualizado", createFailed: "No se pudo crear. Inténtalo de nuevo.",
     },
@@ -2108,7 +2108,7 @@ const es = {
   estimates: {
     projectLabel: "Proyecto",
     typeLabel: "Solicitud de estimado",
-    stage: { new: "Nuevo", estimating: "Estimando", proposal: "Propuesta", sent: "Enviado", decision: "Decisión", won: "Ganado — en curso" },
+    stage: { new: "Nuevo", estimating: "Estimando", proposal: "Borrador de estimado", sent: "Estimado enviado", decision: "Decisión", won: "Ganado — en curso" },
     owner: { scheduling: "en Programación", invoicing: "en Facturación" },
     emptyWon: "No hay trabajos ganados en curso.",
     title: "Estimados", all: "Todos los estimados",
@@ -2415,7 +2415,7 @@ const es = {
     crewWorksheets: "Hojas de trabajo de cuadrilla",
     plantLibrary: "Biblioteca de plantas",
     proposalMakerHint: "Normalmente se abre desde una solicitud de estimado",
-    crewWorksheetsHint: "Normalmente se crea desde una propuesta",
+    crewWorksheetsHint: "Normalmente se crea desde un estimado",
     contractWorkHint: "Incluido en el contrato, sin factura",
     billableWorkHint: "Trabajo adicional que requiere factura",
     todoHint: "Tarea personal, nunca en el calendario de cuadrillas",
@@ -2982,7 +2982,7 @@ const es = {
     legacyEstimateNumber: "N.° de estimado heredado",
     legacyRequestBadge: "Solicitud heredada: sin estimado CRM",
     estimateGuard: {
-      sendToMove: "Envía el estimado para mover esto a Propuesta enviada",
+      sendToMove: "Envía el estimado para mover esto a Estimado enviado",
       recordDecisionInEstimate: "Registra la decisión del cliente en el estimado para avanzar esta solicitud",
       acceptToMove: "Acepta el estimado para mover esto a Necesita programación",
       openEstimate: "Abrir estimado",
@@ -4175,7 +4175,15 @@ const es = {
     },
   },
   proposals: {
-    title: "Propuestas anteriores",
+    title: "Propuestas heredadas",
+    legacyModal: {
+      eyebrow: "Propuesta heredada",
+      linkedTicket: "Ticket vinculado",
+      noStoredPdf: "No hay un PDF guardado para esta propuesta heredada.",
+      noScope: "No hay alcance de trabajo registrado en esta propuesta.",
+      plantItems: "Plantas",
+      downloadFile: "Descargar {{name}}",
+    },
     history: {
       title: "Propuestas anteriores",
       listDescription: "Encuentre propuestas anteriores y sus documentos guardados.",

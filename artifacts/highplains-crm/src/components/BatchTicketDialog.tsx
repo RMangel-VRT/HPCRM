@@ -323,7 +323,7 @@ export default function BatchTicketDialog({
                 id="batch-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder={ticketTypeName === "To-Do" ? "e.g., Create Irrigation Proposals" : "e.g., Snow Removal - Jan 5 Storm"}
+                placeholder={ticketTypeName === "To-Do" ? "e.g., Create Irrigation Estimates" : "e.g., Snow Removal - Jan 5 Storm"}
                 data-testid="input-batch-title"
               />
               <p className="text-xs text-muted-foreground">

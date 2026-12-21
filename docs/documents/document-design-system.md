@@ -1,14 +1,16 @@
 # High Plains document system: proposals, estimates, invoices
 
-> **Proposal Maker is retired.** Use the [estimate builder](../estimates/estimate-builder-screen.md)
-> to write, price, illustrate, preview and send new work. A new estimate has no
-> cover or Visual Scope. Its optional plant table prints before the photo
-> attachment, which prints two photos per page. Existing proposals and their
-> PDFs remain available in **Old proposals**, the customer's **Proposals** tab,
-> and linked tickets. The proposal design rules below and the
-> [November 16 reference](proposal-build-references-2026-11-16.md) document
-> historical PDFs and draft previews; they are not new-document instructions.
-> The invoice template is unchanged.
+> **Proposals are retired (Dec 2026).** The estimate is the **only** customer-facing
+> priced document. Use the [estimate builder](../estimates/estimate-builder-screen.md)
+> to write, price, illustrate, preview and send new work (including photos, plant
+> tables and acceptance). Existing historical proposals are preserved as a
+> **read-only Legacy proposals archive** visible only on the owning customer's
+> **Legacy proposals** view (view/download stored PDFs and attachments only; all
+> proposal writes and deletes return `409 PROPOSALS_RETIRED`, and no proposal PDF
+> generator is called). Proposals no longer appear on Tools, tickets, estimates,
+> Project Center, search, dashboards or mobile. The proposal design rules below and
+> the [November 16 reference](proposal-build-references-2026-11-16.md) are retired
+> historical reference only. The invoice template is unchanged.
 
 **Created Nov 2, 2026, from the Invoice Center design.** This is the shared look and page rules for every customer-facing PDF the CRM produces. Any chat working on proposals, estimates, invoices, statements or contract documents should start here.
 
@@ -18,7 +20,7 @@
 
 ## The idea
 
-The estimate is the customer-facing document for new priced work. An invoice bills it. Old proposals remain available as historical records.
+The estimate is the **only** customer-facing priced document. An invoice bills it. Existing proposals remain available only as a read-only Legacy proposals archive on the owning customer page.
 
 | Document | Pages |
 |---|---|

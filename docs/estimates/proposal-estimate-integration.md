@@ -1,9 +1,12 @@
 # Proposals using CRM estimates
 
-> **Historical reference.** E6 retired proposal creation, linking, editing,
-> finalization, and worksheet generation. The relationships below still
-> explain existing reads. Use the [estimate builder](estimate-builder-screen.md)
-> for new work. Proposal data, stored files, and schema were not migrated.
+> **Retired (Dec 2026).** Proposals are completely retired from active workflows:
+> every proposal write (including delete and crew-worksheet generation) returns
+> `409 PROPOSALS_RETIRED`, and no proposal PDF generator runs. Existing records
+> stay in a read-only **Legacy proposals** archive visible only on the owning
+> customer page. The **estimate** is the only customer-facing priced document —
+> use the [estimate builder](estimate-builder-screen.md) for all new work.
+> Proposal tables, stored files and schema were not dropped or migrated.
 
 ## Ownership and compatibility
 

@@ -74,13 +74,17 @@ describe("shell routes and permission boundaries", () => {
   });
 
   it("plant frontend links use canonical paths; API URLs remain separate", () => {
-    for (const file of ["ToolsPage", "ProposalDraft"]) {
-      const source = readFileSync(new URL(`../../pages/${file}.tsx`, import.meta.url), "utf8");
-      expect(source).not.toMatch(/\/dashboard\/tools\/plant-(?:library|matches|palette)/);
-      expect(source).not.toContain("/palettes");
-      expect(source).not.toContain("/api/plant-palettes");
-    }
+    const toolsSource = readFileSync(new URL("../../pages/ToolsPage.tsx", import.meta.url), "utf8");
+    expect(toolsSource).not.toMatch(/\/dashboard\/tools\/plant-(?:library|matches|palette)/);
+    expect(toolsSource).not.toContain("/palettes");
+    expect(toolsSource).not.toContain("/api/plant-palettes");
+    expect(toolsSource).not.toContain("/dashboard/tools/proposals");
     expect(app).not.toContain('import("@/pages/PlantPalette');
+    expect(app).not.toContain('import("@/pages/ProposalMaker');
+    expect(app).not.toContain('import("@/pages/ProposalDraft');
+    expect(app).not.toContain('import("@/pages/ProposalVersion');
+    expect(getRoute("/dashboard/tools/proposals")).toContain("component={LegacyProposalRedirect}");
+    expect(getRoute("/dashboard/tools/proposals/:id")).toContain("component={LegacyProposalRedirect}");
     const menus = readFileSync(new URL("./TopbarMenus.tsx", import.meta.url), "utf8");
     expect(menus).toContain('href: "/dashboard/estimates/catalogs/plants"');
     expect(menus).not.toContain("/dashboard/tools/plant-library");

@@ -240,13 +240,13 @@ describe("Legacy Flow Guardrails — UI & client contract", () => {
     expect(dashQuick.getAttribute("href")).toBe("/dashboard/projects/requests/new");
   });
 
-  it("on estimate-request ticket without estimate: blocks Move to Proposal Sent, shows Create estimate, legacy badge, Legacy estimate #, and allows Close as lost with reason", async () => {
+  it("on estimate-request ticket without estimate: blocks Move to Estimate sent, shows Create estimate, legacy badge, Legacy estimate #, and allows Close as lost with reason", async () => {
     mountDetail();
 
     expect(await screen.findByTestId("footer-estimate-status-guard")).toBeTruthy();
     expect(screen.queryByTestId("button-advance-status")).toBeNull();
     expect(screen.getByTestId("footer-estimate-status-guard").textContent).toContain(
-      "Send the estimate to move this to Proposal Sent",
+      "Send the estimate to move this to Estimate sent",
     );
     expect(screen.getByTestId("button-footer-estimate-action").textContent).toContain("Create estimate");
 
@@ -340,7 +340,7 @@ describe("Legacy Flow Guardrails — UI & client contract", () => {
   it("includes matching English and Spanish translations for all guardrail strings", () => {
     expect(en.ticketDetail.legacyRequestBadge).toBe("Legacy request: no CRM estimate");
     expect(en.ticketDetail.legacyEstimateNumber).toBe("Legacy estimate #");
-    expect(en.ticketDetail.estimateGuard.sendToMove).toBe("Send the estimate to move this to Proposal Sent");
+    expect(en.ticketDetail.estimateGuard.sendToMove).toBe("Send the estimate to move this to Estimate sent");
     expect(es.ticketDetail.legacyRequestBadge).toBeTruthy();
     expect(es.ticketDetail.legacyEstimateNumber).toBeTruthy();
     expect(es.ticketDetail.estimateGuard.sendToMove).toBeTruthy();

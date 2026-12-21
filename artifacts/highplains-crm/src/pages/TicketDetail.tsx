@@ -96,7 +96,7 @@ import { ProjectCenterRail } from "@/components/nav/projectCenterRail";
 import { DatePickerField } from "@/components/DatePickerField";
 import { CrewSelect, type CrewSelectOption } from "@/components/CrewSelect";
 import { TicketWorkItemsCard } from "@/components/TicketWorkItemsCard";
-import type { Ticket, TicketFieldValue, TicketStatusHistory, Customer, Contact, Contract, ContractService, WorkType, TicketLink, User as UserType, CompanyUser, CustomerRateSheet, EmailLogWithDetails, ProposalWithDetails } from "@shared/schema";
+import type { Ticket, TicketFieldValue, TicketStatusHistory, Customer, Contact, Contract, ContractService, WorkType, TicketLink, User as UserType, CompanyUser, CustomerRateSheet, EmailLogWithDetails } from "@shared/schema";
 import { RfpContracts } from "@/components/contracts/RfpContracts";
 import { RfpLostDialog } from "@/components/tickets/RfpLostDialog";
 import { RfpOnboardingChecklist } from "@/components/tickets/RfpOnboardingChecklist";
@@ -901,9 +901,6 @@ export default function TicketDetail() {
       if (touchedBilling && currentUser?.activeCompanyId && currentUser.id) {
         invalidateInvoiceSources(currentUser.activeCompanyId, currentUser.id);
       }
-      if (isSeededTicketType(details?.ticketType, "estimate_request")) {
-        queryClient.invalidateQueries({ queryKey: ["/api/tickets", ticketId, "proposals"] });
-      }
       setShowStatusDialog(false);
       setPendingStatusId(null);
       setShowEstimateLostDialog(false);
@@ -977,17 +974,6 @@ export default function TicketDetail() {
     onError: () => {
       toast({ title: t('tickets.unexpectedError'), variant: "destructive" });
     },
-  });
-
-  const showProposals = isAdminOrOffice && !!details?.ticket;
-
-  const { data: linkedProposals = [], isLoading: proposalsLoading, isError: proposalsError } = useQuery<ProposalWithDetails[]>({
-    queryKey: ["/api/tickets", ticketId, "proposals", editCompanyId, currentUser?.id, currentUser?.activeRole],
-    queryFn: ({ signal }) => apiRequest("GET", `/api/tickets/${ticketId}/proposals`, undefined, {
-      signal, headers: { "X-Company-Id": editCompanyId! },
-    }).then(r => r.json()),
-    enabled: showProposals && !!ticketId && !!editCompanyId,
-    staleTime: 0,
   });
 
   const { data: linkedCrewWorksheets = [] } = useQuery<import("@shared/schema").CrewWorksheetWithDetails[]>({
@@ -2427,68 +2413,6 @@ export default function TicketDetail() {
               quoteEligible={!isEstimateRequest && (isSeededTicketType(ticketType, "task") || (ticketType?.requiresInvoicing !== "false" &&
                 (ticketType?.requiresInvoicing === "true" || isSeededTicketType(ticketType, "project"))))} />
           )}
-
-          {showProposals && (() => {
-            if (proposalsLoading) return <div className="h-9 animate-pulse rounded-md bg-muted" />;
-            if (proposalsError) return <p role="alert" className="text-sm text-muted-foreground">{t("proposals.history.loadError")}</p>;
-            if (linkedProposals.length === 0) return null;
-
-            return (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  {t("proposals.history.title")}
-                </p>
-                {linkedProposals.map((proposal) => {
-                  const statusBadge = (() => {
-                    if (proposal.status === "finalized") {
-                      return <Badge variant="outline" className="text-green-600 dark:text-green-400 border-green-500/50" data-testid={`badge-proposal-status-${proposal.id}`}>{t("statuses.finalized")}</Badge>;
-                    }
-                    if (proposal.status === "published") {
-                      return <Badge data-testid={`badge-proposal-status-${proposal.id}`}>{t("statuses.published")}</Badge>;
-                    }
-                    return <Badge variant="secondary" data-testid={`badge-proposal-status-${proposal.id}`}>{t("statuses.draft")}</Badge>;
-                  })();
-
-                  return (
-                    <Card key={proposal.id} data-testid={`card-linked-proposal-${proposal.id}`}>
-                      <CardContent className="p-3">
-                        <div className="flex items-start justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <FileText className="w-4 h-4 shrink-0 text-muted-foreground" />
-                            <div className="min-w-0">
-                              {proposal.proposalNumber && (
-                                <p className="text-xs font-mono text-muted-foreground" data-testid={`text-proposal-number-${proposal.id}`}>{proposal.proposalNumber}</p>
-                              )}
-                              <span className="block text-sm font-medium truncate">{proposal.title}</span>
-                            </div>
-                          </div>
-                          {statusBadge}
-                        </div>
-                        <div className="mt-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="gap-2 w-full justify-start"
-                            onClick={() => {
-                              const p = new URLSearchParams({
-                                ticketId: ticketId ?? "",
-                                ticketTitle: details?.ticket?.title ?? "",
-                              });
-                              setLocation(`/dashboard/tools/proposals/${proposal.id}?${p.toString()}`);
-                            }}
-                            data-testid={`button-view-proposal-${proposal.id}`}
-                          >
-                            {t('common.view')}
-                            <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            );
-          })()}
 
           {(() => {
             const ticket = details?.ticket;

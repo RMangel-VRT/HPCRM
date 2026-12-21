@@ -2716,6 +2716,7 @@ export type ProposalPlantItem = {
 export type ProposalWithDetails = Proposal & {
   estimate?: import("../../../../lib/db/src/proposalContracts").ProposalEstimateSummary | null;
   customerName: string;
+  ticketTitle?: string | null;
   files: ProposalFile[];
   versions: ProposalVersionWithUser[];
   visualScopeSheet?: VisualScopeSheetWithCustomer | null;

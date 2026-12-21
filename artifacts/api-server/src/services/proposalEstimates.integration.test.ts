@@ -71,7 +71,6 @@ beforeAll(async () => {
       if (!bytes) throw new Error("Missing synthetic PDF");
       return bytes;
     },
-    renderDraft: (p, company) => render(company, p),
   });
 });
 
@@ -190,6 +189,7 @@ describe("retired proposal routes", () => {
       const path = `/api/proposals/${p.id}`;
       const before = (await request(app).get(path).expect(200)).body;
       await verify(request(app).patch(path).send({ estimateId: null, coverSource: "none", title: "forbidden" }));
+      await verify(request(app).delete(path));
       for (const suffix of ["files/upload-url", "files", "files/reorder", "files/bulk-delete", "plant-items", "plant-items/reorder", "finalize", "crew-worksheets"]) {
         await verify(request(app).post(`${path}/${suffix}`).send({}));
       }
@@ -204,64 +204,74 @@ describe("retired proposal routes", () => {
     expect(await db.select().from(crewWorksheets).where(eq(crewWorksheets.companyId, companyId))).toEqual([]);
     await request(app).patch(`/api/proposals/${linked.id}`).set("X-Test-Auth", "no").expect(401);
     await request(app).patch(`/api/proposals/${linked.id}`).set("X-Test-Role", "field").expect(403);
+    await request(app).delete(`/api/proposals/${linked.id}`).set("X-Test-Auth", "no").expect(401);
+    await request(app).delete(`/api/proposals/${linked.id}`).set("X-Test-Role", "field_manager").expect(403);
     const stale = await request(app).patch(`/api/proposals/${linked.id}`).set("X-Company-Id", otherCompany).expect(409);
     expect(stale.body.error).not.toBe("PROPOSALS_RETIRED");
   });
 
-  it("lists historical drafts by company, customer, ticket and estimate, and renders a linked draft inline", async () => {
+  it("lists historical drafts by company and customer, never generates draft PDFs, and streams stored attachments", async () => {
     const [ticket] = await db.select().from(tickets).where(eq(tickets.id, ticketId));
     const [fixtureTicket] = await db.insert(tickets).values({ companyId, customerId, title: "Preview ticket",
       ticketTypeId: ticket.ticketTypeId, currentStatusId: ticket.currentStatusId, createdById: actor }).returning();
     const d = await draft(fixtureTicket.id), p = await proposal(d.id, fixtureTicket.id), legacy = await proposal();
     const ids = (rows: { id: string }[]) => rows.map(row => row.id);
     for (const route of ["/api/proposals", `/api/customers/${customerId}/proposals`]) {
-      expect(ids((await request(app).get(route).expect(200)).body)).toEqual(expect.arrayContaining([p.id, legacy.id]));
+      const body = (await request(app).get(route).expect(200)).body;
+      expect(ids(body)).toEqual(expect.arrayContaining([p.id, legacy.id]));
+      expect(body.find((row: any) => row.id === p.id)?.ticketTitle).toBe("Preview ticket");
       await request(app).get(route).set("X-Test-Company", otherCompany).expect(200, []);
     }
     expect(ids((await request(app).get(`/api/tickets/${fixtureTicket.id}/proposals`).expect(200)).body)).toEqual([p.id]);
     expect(ids((await request(app).get(`/api/proposals?estimateId=${d.id}`).expect(200)).body)).toEqual([p.id]);
-    const preview = await request(app).get(`/api/proposals/${p.id}/pdf?inline=1`).expect(200).expect("Content-Type", /application\/pdf/).expect("Content-Disposition", /^inline/);
-    expect((await PDFDocument.load(preview.body)).getPageCount()).toBeGreaterThan(0);
-    expect((await readEstimate(companyId, d.id)).version.status).toBe("draft");
+    // No stored version PDF or uploaded PDF exists -> 404 (never renders a new PDF).
+    await request(app).get(`/api/proposals/${p.id}/pdf?inline=1`).expect(404);
     await request(app).get(`/api/proposals/${p.id}/pdf`).set("X-Test-Company", otherCompany).expect(404);
     await request(app).get(`/api/proposals/${p.id}/pdf`).set("X-Test-Role", "field_manager").expect(403);
     await request(app).get(`/api/proposals/${legacy.id}/pdf`).expect(404);
-    // A legacy draft with a surviving estimate attachment still uses the draft renderer, not storage for finalized bytes.
-    await db.insert(proposalFiles).values({ companyId, proposalId: legacy.id, fileType: "estimate_pdf", filename: "original.pdf", mimeType: "application/pdf", fileSize: 42, storageObjectPath: "/fixture/original" });
-    const legacyBytes = Buffer.from("%PDF-1.4 synthetic legacy draft");
-    render.mockResolvedValueOnce(legacyBytes);
-    // Linked and legacy production renderers are distinct (the latter is covered by pdfBrand tests).
-    const response = await request(app).get(`/api/proposals/${legacy.id}/pdf`).expect(200).expect("Content-Disposition", /^attachment/);
+    // A legacy draft with an uploaded PDF file streams those stored bytes directly.
+    const [uploaded] = await db.insert(proposalFiles).values({
+      companyId, proposalId: legacy.id, fileType: "estimate_pdf", filename: "original.pdf",
+      mimeType: "application/pdf", fileSize: 42, storageObjectPath: "/fixture/original",
+    }).returning();
+    const legacyBytes = Buffer.from("%PDF-1.4 stored uploaded bytes");
+    stored.set("/fixture/original", legacyBytes);
+    const response = await request(app).get(`/api/proposals/${legacy.id}/pdf`).expect(200)
+      .expect("Content-Disposition", /^attachment/)
+      .expect("Content-Security-Policy", "sandbox")
+      .expect("Cache-Control", "private, no-store");
     expect(response.body).toEqual(legacyBytes);
+    const fileRes = await request(app).get(`/api/proposals/${legacy.id}/files/${uploaded.id}/download`).expect(200)
+      .expect("Content-Security-Policy", "sandbox")
+      .expect("X-Content-Type-Options", "nosniff");
+    expect(fileRes.body).toEqual(legacyBytes);
+    await request(app).get(`/api/proposals/${p.id}/files/${uploaded.id}/download`).expect(404);
+    await request(app).get(`/api/proposals/${legacy.id}/files/${uploaded.id}/download`).set("X-Test-Company", otherCompany).expect(404);
+    await request(app).get(`/api/proposals/${legacy.id}/files/${uploaded.id}/download`).set("X-Test-Role", "field_manager").expect(403);
+    expect((await readEstimate(companyId, d.id)).version.status).toBe("draft");
   });
 
-  it("serves existing stored bytes without regenerating and keeps worksheet snapshots after authorized deletion", async () => {
+  it("serves existing stored version bytes without regenerating, rejects DELETE with 409, and keeps worksheet snapshots readable", async () => {
     const p = await proposal(), other = await proposal();
-    // Legacy finalize used to leave the container as draft.
     const v = await storage.createProposalVersion({ companyId, proposalId: p.id, versionNumber: 3,
       title: p.title, proposalDate: p.proposalDate, pdfStoragePath: randomUUID() });
     const bytes = Buffer.from("%PDF-1.4 retained legacy bytes");
     stored.set(v.pdfStoragePath, bytes);
     const path = `/api/proposals/${p.id}`;
-    render.mockClear();
-    expect((await request(app).get(`${path}/pdf`).expect(200)).body).toEqual(bytes);
+    expect((await request(app).get(`${path}/pdf`).expect(200).expect("Content-Security-Policy", "sandbox")).body).toEqual(bytes);
     await db.update(proposals).set({ status: "finalized" }).where(eq(proposals.id, p.id));
     expect((await request(app).get(`${path}/pdf?inline=1`).expect(200).expect("Content-Disposition", /^inline/)).body).toEqual(bytes);
-    expect((await request(app).get(`${path}/versions/${v.id}/download`).expect(200)).body).toEqual(bytes);
-    expect(render).not.toHaveBeenCalled();
+    expect((await request(app).get(`${path}/versions/${v.id}/download`).expect(200).expect("Content-Security-Policy", "sandbox")).body).toEqual(bytes);
     await request(app).get(`/api/proposals/${other.id}/versions/${v.id}/download`).expect(404);
     await request(app).get(`${path}/versions/${v.id}/download`).set("X-Test-Company", otherCompany).expect(404);
     await request(app).get(`${path}/versions/${v.id}/download`).set("X-Test-Role", "field_manager").expect(403);
     const [worksheet] = await db.insert(crewWorksheets).values({ companyId, customerId, createdById: actor,
       sourceProposalId: p.id, sourceProposalNumberSnapshot: p.proposalNumber, sourceProposalTitleSnapshot: p.title,
       worksheetNumber: randomUUID(), worksheetDate: p.proposalDate, scopeOfWork: "Crew snapshot" }).returning();
-    await request(app).delete(path).set("X-Test-Company", otherCompany).expect(404);
-    await request(app).delete(path).set("X-Test-Role", "field_manager").expect(403);
-    await request(app).delete(path).set("X-Test-Auth", "no").expect(401);
-    await request(app).delete(path).expect(200, { success: true });
-    await request(app).get(path).expect(404);
+    await request(app).delete(path).expect(409).then(r => expect(r.body.error).toBe("PROPOSALS_RETIRED"));
+    await request(app).get(path).expect(200);
     const read = await request(app).get(`/api/crew-worksheets/${worksheet.id}`).expect(200);
-    expect(read.body).toMatchObject({ sourceProposalId: null, sourceProposalTitle: p.title, scopeOfWork: "Crew snapshot" });
+    expect(read.body).toMatchObject({ sourceProposalId: p.id, sourceProposalTitle: p.title, scopeOfWork: "Crew snapshot" });
     expect(stored.get(v.pdfStoragePath)).toEqual(bytes);
   });
 });

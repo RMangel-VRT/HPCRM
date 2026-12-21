@@ -1,8 +1,10 @@
 # Linked proposals on the shared document kit
 
-> **Historical reference.** The linked proposal template remains for draft
-> previews only. Finalized versions open the stored PDF. Use the
-> [estimate builder](estimate-builder-screen.md) for new documents.
+> **Retired (Dec 2026).** Proposals are retired and preserved only in the
+> customer's read-only **Legacy proposals** archive (stored PDFs/attachments and
+> read-only field fallback only; no proposal PDF generator is invoked). The
+> **estimate** is the only customer-facing priced document — use the
+> [estimate builder](estimate-builder-screen.md) for all new work.
 
 ## Ownership and migration
 

@@ -1,91 +1,158 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Route, Router, Switch } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import i18n from "@/i18n";
-import ProposalDraft from "./ProposalDraft";
-import ProposalMaker from "./ProposalMaker";
-import ProposalVersion from "./ProposalVersion";
+import LegacyProposalRedirect from "./LegacyProposalRedirect";
+import { LegacyProposalModal } from "@/components/proposals/LegacyProposalModal";
+import type { ProposalWithDetails } from "@shared/schema";
 
 vi.mock("@/hooks/use-auth", () => ({ useAuth: () => ({ user: { id: "u", accessRole: "office", activeRole: "office", activeCompanyId: "c" } }) }));
-const path = "/dashboard/tools/proposals", api = "/api/proposals";
-const base = { id: "historical", title: "Old garden project", proposalNumber: "P-0001", customerName: "Synthetic customer",
-  customerId: "cust", proposalDate: "2026-11-03", status: "draft", estimateId: null, ticketId: null,
-  files: [], versions: [], scopeOfWork: "Scope preserved" };
-const version = { id: "saved", title: base.title, versionNumber: 2, proposalDate: base.proposalDate, finalizedAt: "2026-11-04T12:00:00Z" };
-let fetchSpy: ReturnType<typeof vi.fn>;
-function mount(route: string, data: object) {
-  fetchSpy = vi.fn(async () => new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } }));
+vi.mock("@/components/companyDocuments/DocumentPreview", () => ({
+  PdfPixelPreview: (p: { url: string; testId?: string }) => <div data-testid={p.testId} data-url={p.url} />,
+}));
+
+const path = "/dashboard/tools/proposals";
+const base = {
+  id: "historical",
+  companyId: "c",
+  title: "Old garden project",
+  proposalNumber: "P-0001",
+  customerName: "Synthetic customer",
+  customerId: "cust-42",
+  proposalDate: "2026-11-03",
+  status: "draft",
+  estimateId: null,
+  ticketId: "t-1",
+  ticketTitle: "Front bed remodel",
+  files: [],
+  versions: [],
+  plantItems: [],
+  scopeOfWork: "Scope preserved",
+} as unknown as ProposalWithDetails;
+
+const version = {
+  id: "saved",
+  companyId: "c",
+  proposalId: "historical",
+  title: base.title,
+  versionNumber: 2,
+  proposalDate: base.proposalDate,
+  pdfStoragePath: "/objects/final-v2.pdf",
+  finalizedAt: "2026-11-04T12:00:00Z",
+  finalizedByName: "Randy",
+};
+
+function mountRedirect(route: string, response: Response) {
+  const fetchSpy = vi.fn(async () => response);
   vi.stubGlobal("fetch", fetchSpy);
   const loc = memoryLocation({ path: route, record: true });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}><Router hook={loc.hook}><Switch>
-    <Route path={`${path}/:id/versions/:versionId`} component={ProposalVersion} />
-    <Route path={`${path}/:id`} component={ProposalDraft} />
-    <Route path={path} component={ProposalMaker} />
-  </Switch></Router></QueryClientProvider>);
-  return loc;
+  render(
+    <QueryClientProvider client={client}>
+      <Router hook={loc.hook}>
+        <Switch>
+          <Route path={`${path}/:id/versions/:versionId`} component={LegacyProposalRedirect} />
+          <Route path={`${path}/:id`} component={LegacyProposalRedirect} />
+          <Route path={path} component={LegacyProposalRedirect} />
+        </Switch>
+      </Router>
+    </QueryClientProvider>,
+  );
+  return { loc, fetchSpy };
 }
-afterEach(async () => { cleanup(); vi.unstubAllGlobals(); await i18n.changeLanguage("en"); });
 
-describe("read-only proposal history", () => {
-  it("lists both kinds of records under the old URL without any authoring links", async () => {
-    mount(`${path}?ticketId=t1&ticketTitle=Historic`, [base, { ...base, id: "linked", estimateId: "e1", title: "Linked draft" }]);
-    expect((await screen.findByTestId("text-proposal-title-historical")).getAttribute("href")).toBe(`${path}/historical`);
-    expect(screen.getByTestId("text-proposal-title-linked").getAttribute("href")).toBe(`${path}/linked`);
-    expect(screen.getByRole("heading", { name: "Old proposals" })).toBeTruthy();
-    expect(screen.getByTestId("button-back-to-ticket").getAttribute("href")).toBe("/dashboard/tickets/t1");
-    expect(screen.getByTestId("button-go-to-estimates").getAttribute("href")).toBe("/dashboard/estimates/builder");
-    expect(screen.queryByText(/make proposal|create proposal|link existing/i)).toBeNull();
-    expect(fetchSpy.mock.calls.map(call => call[0])).toEqual([api]);
+afterEach(async () => {
+  cleanup();
+  vi.unstubAllGlobals();
+  await i18n.changeLanguage("en");
+});
+
+describe("retired proposal URL redirects", () => {
+  it("redirects bare /dashboard/tools/proposals to /dashboard/customers without fetching", async () => {
+    const { loc, fetchSpy } = mountRedirect(path, new Response("[]", { status: 200 }));
+    await waitFor(() => expect(loc.history.at(-1)).toBe("/dashboard/customers"));
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("keeps linked drafts previewable without any edit, link or finalize controls", async () => {
-    mount(`${path}/${base.id}`, { ...base, estimateId: "e1", ticketId: "t1", versions: [version] });
-    const preview = await screen.findByTestId("button-preview-pdf");
-    expect(preview.getAttribute("href")).toBe(`${api}/${base.id}/pdf?inline=1`);
-    expect(screen.getByTestId("link-back-to-ticket").getAttribute("href")).toBe("/dashboard/tickets/t1");
-    expect(screen.getByTestId("button-download-version-saved").getAttribute("href")).toBe(`${api}/${base.id}/versions/saved/download`);
+  it("redirects /dashboard/tools/proposals/:id to the owning customer's Legacy proposals view with modal param", async () => {
+    const { loc } = mountRedirect(
+      `${path}/${base.id}`,
+      new Response(JSON.stringify(base), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    await waitFor(() =>
+      expect(loc.history.at(-1)).toBe("/dashboard/customers/cust-42?tab=projects&view=past-proposals&proposal=historical"),
+    );
+  });
+
+  it("redirects /dashboard/tools/proposals/:id/versions/:versionId to the owning customer's Legacy proposals view", async () => {
+    const { loc } = mountRedirect(
+      `${path}/${base.id}/versions/saved`,
+      new Response(JSON.stringify(base), { status: 200, headers: { "Content-Type": "application/json" } }),
+    );
+    await waitFor(() =>
+      expect(loc.history.at(-1)).toBe("/dashboard/customers/cust-42?tab=projects&view=past-proposals&proposal=historical"),
+    );
+  });
+
+  it("redirects unknown or foreign proposal IDs (404) to /dashboard/customers", async () => {
+    const { loc } = mountRedirect(`${path}/foreign-id`, new Response("Not found", { status: 404 }));
+    await waitFor(() => expect(loc.history.at(-1)).toBe("/dashboard/customers"));
+  });
+});
+
+describe("LegacyProposalModal (read-only archive)", () => {
+  it("renders stored final PDF preview and Download PDF / Download files actions only", async () => {
+    const finalized = {
+      ...base,
+      status: "finalized",
+      versions: [version, { ...version, id: "older", versionNumber: 1, pdfStoragePath: "/objects/v1.pdf" }],
+      files: [
+        { id: "f1", companyId: "c", proposalId: base.id, filename: "retained.pdf", fileType: "estimate_pdf", mimeType: "application/pdf", storageObjectPath: "/objects/original-a" },
+        { id: "f2", companyId: "c", proposalId: base.id, filename: "yard.jpg", fileType: "photo", mimeType: "image/jpeg", storageObjectPath: "/objects/yard.jpg" },
+      ],
+    } as unknown as ProposalWithDetails;
+
+    render(<LegacyProposalModal proposal={finalized} companyId="c" onClose={() => {}} />);
+
+    expect(screen.getByTestId("text-legacy-proposal-eyebrow").textContent).toBe("Legacy proposal");
+    expect(screen.getByTestId("text-legacy-proposal-title").textContent).toBe("Old garden project");
+    expect(screen.getByTestId("text-legacy-proposal-number").textContent).toBe("P-0001");
+    expect(screen.getByTestId("text-legacy-proposal-customer").textContent).toBe("Synthetic customer");
+    expect(screen.getByTestId("text-legacy-proposal-ticket").textContent).toBe("Front bed remodel");
+
+    const preview = screen.getByTestId("legacy-proposal-pdf-preview");
+    expect(preview.getAttribute("data-url")).toBe("/api/proposals/historical/versions/saved/download?inline=1");
+    expect(screen.getByTestId("button-legacy-download-pdf").getAttribute("href")).toBe("/api/proposals/historical/versions/saved/download");
+    expect(screen.getByTestId("button-legacy-download-file-f1").getAttribute("href")).toBe("/api/proposals/historical/files/f1/download");
+    expect(screen.getByTestId("button-legacy-download-file-f2").getAttribute("href")).toBe("/api/proposals/historical/files/f2/download");
+
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: /finalize|generate|link estimate|upload/i })).toBeNull();
-    expect(screen.getByTestId("banner-proposals-retired").textContent).toContain("Photos and plant pictures now go on the estimate.");
+    expect(screen.queryByRole("button", { name: /edit|finalize|delete|link|worksheet/i })).toBeNull();
   });
 
-  it("uses the newest stored PDF for finalized rows, and preserves the version deep link and original attachments", async () => {
-    const finalized = { ...base, status: "finalized", versions: [version, { ...version, id: "older", versionNumber: 1 }],
-      files: [{ id: "f", filename: "retained.pdf", fileType: "estimate_pdf", storageObjectPath: "/objects/original-a" }] };
-    mount(`${path}/${base.id}`, finalized);
-    const download = await screen.findByTestId("button-download-pdf");
-    expect(download.getAttribute("href")).toBe(`${api}/${base.id}/versions/saved/download`);
-    expect(screen.getByTestId("link-retained-estimate-f").getAttribute("href")).toBe("/objects/original-a");
-    await userEvent.click(screen.getByTestId("button-view-version-older"));
-    expect(await screen.findByTestId("text-version-title")).toBeTruthy();
-    expect(screen.queryByTestId("button-create-new-version")).toBeNull();
+  it("falls back to uploaded PDF file when no finalized version exists", () => {
+    const withUploadedPdf = {
+      ...base,
+      files: [
+        { id: "f1", companyId: "c", proposalId: base.id, filename: "qb-estimate.pdf", fileType: "estimate_pdf", mimeType: "application/pdf", storageObjectPath: "/objects/qb.pdf" },
+      ],
+    } as unknown as ProposalWithDetails;
+
+    render(<LegacyProposalModal proposal={withUploadedPdf} companyId="c" onClose={() => {}} />);
+    expect(screen.getByTestId("legacy-proposal-pdf-preview").getAttribute("data-url")).toBe("/api/proposals/historical/files/f1/download?inline=1");
+    expect(screen.getByTestId("button-legacy-download-pdf").getAttribute("href")).toBe("/api/proposals/historical/files/f1/download");
   });
 
-  it("localizes the retirement banner and explains when no original PDF survives", async () => {
+  it("shows read-only text fields fallback when no stored PDF exists and localizes in Spanish", async () => {
     await i18n.changeLanguage("es");
-    mount(`${path}/${base.id}`, base);
-    expect((await screen.findByTestId("banner-proposals-retired")).textContent).toContain("Las propuestas ya no se crean.");
-    expect(screen.getByTestId("text-proposal-preview-kind").textContent).toBe("No hay un PDF disponible para esta propuesta.");
-    expect(screen.queryByTestId("button-download-pdf")).toBeNull();
-  });
-
-  it("sends no deletion on cancel and binds the confirmed delete to the active company", async () => {
-    const loc = mount(`${path}/${base.id}`, base);
-    const user = userEvent.setup();
-    await user.click(await screen.findByTestId("button-delete-proposal"));
-    await user.click(screen.getByTestId("button-cancel-delete-proposal"));
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByTestId("button-delete-proposal"));
-    fetchSpy.mockResolvedValueOnce(new Response('{"success":true}')).mockResolvedValueOnce(new Response("[]"));
-    await user.click(screen.getByTestId("button-confirm-delete-proposal"));
-    await waitFor(() => expect(loc.history.at(-1)).toBe(path));
-    const call = fetchSpy.mock.calls.find(call => call[1]?.method === "DELETE");
-    expect(call?.[0]).toBe(`${api}/${base.id}`);
-    expect(new Headers(call?.[1].headers).get("X-Company-Id")).toBe("c");
+    render(<LegacyProposalModal proposal={base} companyId="c" onClose={() => {}} />);
+    expect(screen.getByTestId("text-legacy-proposal-eyebrow").textContent).toBe("Propuesta heredada");
+    expect(screen.getByTestId("legacy-proposal-text-fallback")).toBeTruthy();
+    expect(screen.getByTestId("text-legacy-proposal-scope").textContent).toBe("Scope preserved");
+    expect(screen.queryByTestId("legacy-proposal-pdf-preview")).toBeNull();
+    expect(screen.queryByTestId("button-legacy-download-pdf")).toBeNull();
   });
 });

@@ -1,10 +1,11 @@
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { Link, useLocation } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { ArrowRight, Briefcase, FileText, Loader2, Map as MapIcon, Plus } from "lucide-react";
 import type { CrewWorksheetWithDetails, ProjectListItemDto, ProposalWithDetails, VisualScopeSheet } from "@shared/schema";
+import { formatCalendarDate } from "@/lib/estimateBuilder";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { parseInvoiceError } from "@/lib/invoices";
 import { projectBillingPanelHref } from "@/lib/projectBilling";
@@ -21,6 +22,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import { Badge } from "@/components/ui/badge";
 import { DisplayStatusBadge, PageEmptyState, TableSkeleton, displayStatus, useCustomerDates } from "@/components/customer/page";
+import { LegacyProposalModal } from "@/components/proposals/LegacyProposalModal";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
@@ -48,47 +50,108 @@ function Rows({ loading, empty, emptyIcon, children }: { loading: boolean; empty
 }
 
 function PastProposalsList({ customerId }: { customerId: string }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dates = useCustomerDates();
-  const [, navigate] = useLocation();
+  const scope = useCustomerScope();
+  const [location, navigate] = useLocation();
+  const search = useSearch();
   const { data: proposals = [], isLoading } = useCustomerProposals(customerId);
+  const [selectedId, setSelectedId] = useState<string | null>(() => {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    return params.get("proposal");
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    const paramId = params.get("proposal");
+    if (paramId) setSelectedId(paramId);
+  }, [search]);
+
+  const selectedProposal = selectedId ? (proposals.find(p => p.id === selectedId) ?? null) : null;
+
+  const openModal = (proposalId: string) => {
+    setSelectedId(proposalId);
+  };
+
+  const closeModal = () => {
+    setSelectedId(null);
+    const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    if (params.has("proposal")) {
+      params.delete("proposal");
+      const qs = params.toString();
+      navigate(qs ? `${location}?${qs}` : location, { replace: true });
+    }
+  };
+
   return (
     <div className="space-y-3" data-testid="past-proposals">
-      <p className="text-sm text-muted-foreground" data-testid="text-proposals-retired">{t("customerPages.projects.retiredNote")}</p>
-      <Link href="/dashboard/tools/proposals" className="text-sm text-primary underline underline-offset-2" data-testid="link-old-proposals">
-        {t("proposals.history.browseAll")}
-      </Link>
-      <Rows loading={isLoading} empty={proposals.length ? null : t("customerDetail.noProposals")} emptyIcon={FileText}>
-        {proposals.map(p => {
-          const version = p.versions?.length ? p.versions[p.versions.length - 1].versionNumber : null;
-          return (
-            <div key={p.id} role="link" tabIndex={0} onClick={() => navigate(`/dashboard/tools/proposals/${p.id}`)}
-              onKeyDown={e => { if (e.key === "Enter") navigate(`/dashboard/tools/proposals/${p.id}`); }}
-              className="flex items-center gap-3 px-3 py-2.5 hover-elevate cursor-pointer" data-testid={`row-proposal-${p.id}`}>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-medium text-sm" data-testid={`text-proposal-title-${p.id}`}>{p.title}</span>
-                  <DisplayStatusBadge status={displayStatus("proposal", p.status)} testId={`badge-proposal-status-${p.id}`} />
-                  <Badge variant="outline" className="text-xs" data-testid={`badge-version-${p.id}`}>
-                    {version != null ? `v${version}` : t("customerPages.projects.noVersion")}
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5 flex gap-3 flex-wrap">
-                  <span className="font-mono" data-testid={`text-proposal-number-${p.id}`}>{p.proposalNumber}</span>
-                  {p.ticketId && (
-                    <Link href={`/dashboard/tickets/${p.ticketId}`} onClick={e => e.stopPropagation()} className="text-primary underline" data-testid={`link-proposal-ticket-${p.id}`}>
-                      {t("customerPages.projects.fromTicket")}{p.estimateNumber ? ` #${p.estimateNumber}` : ""}
-                    </Link>
-                  )}
-                </p>
-              </div>
-              <span className="text-xs text-muted-foreground whitespace-nowrap" data-testid={`text-proposal-updated-${p.id}`}>
-                {t("customerPages.projects.updated")} {dates.day((p as { updatedAt?: string | Date | null }).updatedAt ?? p.createdAt)}
-              </span>
-            </div>
-          );
-        })}
-      </Rows>
+      <p className="text-sm text-muted-foreground" data-testid="text-proposals-retired">
+        {t("customerPages.projects.retiredNote")}
+      </p>
+      {isLoading ? (
+        <TableSkeleton rows={3} cols={5} testId="proposals-skeleton" />
+      ) : proposals.length === 0 ? (
+        <PageEmptyState icon={FileText} message={t("customerDetail.noProposals")} />
+      ) : (
+        <div className="rounded-[10px] border bg-card overflow-x-auto">
+          <table className="w-full text-sm" data-testid="table-legacy-proposals">
+            <thead>
+              <tr className="border-b bg-muted/40 text-left text-xs font-medium text-muted-foreground">
+                <th scope="col" className="px-3 py-2.5">{t("common.title")}</th>
+                <th scope="col" className="px-3 py-2.5 whitespace-nowrap">{t("common.date")}</th>
+                <th scope="col" className="px-3 py-2.5 whitespace-nowrap">{t("proposals.proposalNum")}</th>
+                <th scope="col" className="px-3 py-2.5 whitespace-nowrap">{t("common.status")}</th>
+                <th scope="col" className="px-3 py-2.5">{t("proposals.legacyModal.linkedTicket")}</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y">
+              {proposals.map(p => {
+                const dateLabel = p.proposalDate
+                  ? formatCalendarDate(p.proposalDate, i18n.language)
+                  : dates.day(p.createdAt);
+                const linkedTicketLabel = p.ticketTitle
+                  || (p.estimateNumber ? `#${p.estimateNumber}` : p.ticketId ? t("proposals.linkedToTicket") : "—");
+                return (
+                  <tr
+                    key={p.id}
+                    tabIndex={0}
+                    onClick={() => openModal(p.id)}
+                    onKeyDown={e => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openModal(p.id);
+                      }
+                    }}
+                    className="hover-elevate cursor-pointer transition-colors"
+                    data-testid={`row-proposal-${p.id}`}
+                  >
+                    <td className="px-3 py-2.5 font-medium" data-testid={`text-proposal-title-${p.id}`}>
+                      {p.title}
+                    </td>
+                    <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap" data-testid={`text-proposal-date-${p.id}`}>
+                      {dateLabel}
+                    </td>
+                    <td className="px-3 py-2.5 font-mono text-xs text-muted-foreground whitespace-nowrap" data-testid={`text-proposal-number-${p.id}`}>
+                      {p.proposalNumber || "—"}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <DisplayStatusBadge status={displayStatus("proposal", p.status)} testId={`badge-proposal-status-${p.id}`} />
+                    </td>
+                    <td className="px-3 py-2.5 text-muted-foreground" data-testid={`text-proposal-ticket-${p.id}`}>
+                      {linkedTicketLabel}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <LegacyProposalModal
+        proposal={selectedProposal}
+        companyId={scope.companyId ?? ""}
+        onClose={closeModal}
+      />
     </div>
   );
 }

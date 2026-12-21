@@ -207,8 +207,8 @@ export function isSeededStatus(
   if (status.statusKey != null) return status.statusKey === key;
   if (key === "awarded") return status.name === "Awarded";
   if (key === "closed_lost") return status.name === "Closed - Lost";
-  if (key === "proposal_draft") return status.name === "Create Proposal";
-  if (key === "proposal_sent") return status.name === "Proposal Sent";
+  if (key === "proposal_draft") return status.name === "Create Proposal" || status.name === "Estimate draft";
+  if (key === "proposal_sent") return status.name === "Proposal Sent" || status.name === "Estimate sent";
   if (key === "estimating") return status.name === "Estimating";
   if (key === "decision_received") return status.name === "Decision Received";
   if (key === "ready_for_billing") return status.name === "Ready for Billing" || status.name === "Ready to invoice";

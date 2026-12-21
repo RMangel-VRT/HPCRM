@@ -480,11 +480,11 @@ const en = {
       size: "Size", acres: "Acres", complexity: "Complexity", editLocationDesc: "Drag the pin or search an address, then save.",
     },
     projects: {
-      views: { projects: "Projects", worksheets: "Crew worksheets", scopes: "Visual scopes", "past-proposals": "Past proposals" },
+      views: { projects: "Projects", worksheets: "Crew worksheets", scopes: "Visual scopes", "past-proposals": "Legacy proposals" },
       tiles: { active: "Active projects" }, step: "Step",
       openInProjectCenter: "Open in Project Center",
       empty: "No projects for this customer yet. A project starts when an estimate is accepted.",
-      retiredNote: "Proposals are retired. These are kept for reference.",
+      retiredNote: "Proposals were retired in Dec 2026. Estimates now include photos, plant tables and acceptance.",
       newWorksheet: "New worksheet", newScope: "New visual scope", scopeTitle: "Visual scope",
       noVersion: "No versions", fromTicket: "From ticket", updated: "Updated", createFailed: "Couldn't create it. Try again.",
     },
@@ -2107,7 +2107,7 @@ const en = {
   estimates: {
     projectLabel: "Project",
     typeLabel: "Estimate Request",
-    stage: { new: "New", estimating: "Estimating", proposal: "Proposal", sent: "Sent", decision: "Decision", won: "Won — in flight" },
+    stage: { new: "New", estimating: "Estimating", proposal: "Estimate draft", sent: "Estimate sent", decision: "Decision", won: "Won — in flight" },
     owner: { scheduling: "in Scheduling", invoicing: "in Invoicing" },
     emptyWon: "No won work in flight.",
     title: "Estimates", all: "All estimates",
@@ -2411,7 +2411,7 @@ const en = {
     crewWorksheets: "Crew Worksheets",
     plantLibrary: "Plant Library",
     proposalMakerHint: "Usually opened from an estimate request",
-    crewWorksheetsHint: "Usually made from a proposal",
+    crewWorksheetsHint: "Usually made from an estimate",
     contractWorkHint: "Covered by the contract, no invoice",
     billableWorkHint: "Extra work that needs an invoice",
     todoHint: "A person's job, never on the crew calendar",
@@ -2980,7 +2980,7 @@ const en = {
     legacyEstimateNumber: "Legacy estimate #",
     legacyRequestBadge: "Legacy request: no CRM estimate",
     estimateGuard: {
-      sendToMove: "Send the estimate to move this to Proposal Sent",
+      sendToMove: "Send the estimate to move this to Estimate sent",
       recordDecisionInEstimate: "Record the customer decision on the estimate to advance this request",
       acceptToMove: "Accept the estimate to move this to Needs scheduling",
       openEstimate: "Open estimate",
@@ -4173,7 +4173,15 @@ const en = {
     },
   },
   proposals: {
-    title: "Old proposals",
+    title: "Legacy proposals",
+    legacyModal: {
+      eyebrow: "Legacy proposal",
+      linkedTicket: "Linked ticket",
+      noStoredPdf: "No stored PDF is available for this legacy proposal.",
+      noScope: "No scope of work recorded on this proposal.",
+      plantItems: "Plant items",
+      downloadFile: "Download {{name}}",
+    },
     history: {
       title: "Old proposals",
       listDescription: "Find past proposals and their saved documents.",

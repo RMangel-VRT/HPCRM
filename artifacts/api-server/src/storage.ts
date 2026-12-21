@@ -2502,9 +2502,11 @@ export class PgStorage implements IStorage {
       .select({
         proposal: proposals,
         customerName: customers.name,
+        ticketTitle: tickets.title,
       })
       .from(proposals)
       .leftJoin(customers, eq(proposals.customerId, customers.id))
+      .leftJoin(tickets, and(eq(proposals.ticketId, tickets.id), eq(tickets.companyId, companyId)))
       .where(eq(proposals.companyId, companyId))
       .orderBy(desc(proposals.createdAt))
       .limit(500); // PERF: hard cap to prevent unbounded payload
@@ -2523,6 +2525,7 @@ export class PgStorage implements IStorage {
     return rows.map(r => ({
       ...r.proposal,
       customerName: r.customerName ?? "",
+      ticketTitle: r.ticketTitle ?? null,
       files: files.filter(f => f.proposalId === r.proposal.id),
       plantItems: plantItemsAll.filter(p => p.proposalId === r.proposal.id),
       versions: versionsMap[r.proposal.id] ?? [],
@@ -2535,9 +2538,11 @@ export class PgStorage implements IStorage {
       .select({
         proposal: proposals,
         customerName: customers.name,
+        ticketTitle: tickets.title,
       })
       .from(proposals)
       .leftJoin(customers, eq(proposals.customerId, customers.id))
+      .leftJoin(tickets, and(eq(proposals.ticketId, tickets.id), eq(tickets.companyId, companyId)))
       .where(and(eq(proposals.customerId, customerId), eq(proposals.companyId, companyId)))
       .orderBy(desc(proposals.createdAt));
 
@@ -2555,6 +2560,7 @@ export class PgStorage implements IStorage {
     return rows.map(r => ({
       ...r.proposal,
       customerName: r.customerName ?? "",
+      ticketTitle: r.ticketTitle ?? null,
       files: files.filter(f => f.proposalId === r.proposal.id),
       plantItems: plantItemsAll.filter(p => p.proposalId === r.proposal.id),
       versions: versionsMap[r.proposal.id] ?? [],
@@ -2567,9 +2573,11 @@ export class PgStorage implements IStorage {
       .select({
         proposal: proposals,
         customerName: customers.name,
+        ticketTitle: tickets.title,
       })
       .from(proposals)
       .leftJoin(customers, eq(proposals.customerId, customers.id))
+      .leftJoin(tickets, and(eq(proposals.ticketId, tickets.id), eq(tickets.companyId, companyId)))
       .where(and(eq(proposals.ticketId, ticketId), eq(proposals.companyId, companyId)))
       .orderBy(desc(proposals.createdAt));
 
@@ -2587,6 +2595,7 @@ export class PgStorage implements IStorage {
     return rows.map(r => ({
       ...r.proposal,
       customerName: r.customerName ?? "",
+      ticketTitle: r.ticketTitle ?? null,
       files: files.filter(f => f.proposalId === r.proposal.id),
       plantItems: plantItemsAll.filter(p => p.proposalId === r.proposal.id),
       versions: versionsMap[r.proposal.id] ?? [],
@@ -2599,9 +2608,11 @@ export class PgStorage implements IStorage {
       .select({
         proposal: proposals,
         customerName: customers.name,
+        ticketTitle: tickets.title,
       })
       .from(proposals)
       .leftJoin(customers, eq(proposals.customerId, customers.id))
+      .leftJoin(tickets, and(eq(proposals.ticketId, tickets.id), eq(tickets.companyId, companyId)))
       .where(and(eq(proposals.id, id), eq(proposals.companyId, companyId)));
 
     if (!rows[0]) return undefined;
@@ -2635,6 +2646,7 @@ export class PgStorage implements IStorage {
       ...rows[0].proposal,
       estimate: rows[0].proposal.estimateId ? (await loadProposalEstimateSummaries(companyId, [rows[0].proposal.estimateId])).get(rows[0].proposal.estimateId) ?? null : null,
       customerName: rows[0].customerName ?? "",
+      ticketTitle: rows[0].ticketTitle ?? null,
       files,
       plantItems,
       versions: versionsMap[id] ?? [],

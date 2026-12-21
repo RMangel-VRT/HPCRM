@@ -87,9 +87,7 @@ const SnowPlanPage = lazy(() => import("@/pages/SnowPlan"));
 const SnowTeamsPage = lazy(() => import("@/pages/SnowTeams"));
 const SnowPeoplePage = lazy(() => import("@/pages/SnowPeople"));
 const ReportsPage = lazy(() => import("@/pages/ReportsPage"));
-const ProposalMaker = lazy(() => import("@/pages/ProposalMaker"));
-const ProposalDraft = lazy(() => import("@/pages/ProposalDraft"));
-const ProposalVersion = lazy(() => import("@/pages/ProposalVersion"));
+const LegacyProposalRedirect = lazy(() => import("@/pages/LegacyProposalRedirect"));
 const CrewWorksheetMaker = lazy(() => import("@/pages/CrewWorksheetMaker"));
 const CrewWorksheetDraft = lazy(() => import("@/pages/CrewWorksheetDraft"));
 const CrewWorksheetPrint = lazy(() => import("@/pages/CrewWorksheetPrint"));
@@ -360,9 +358,9 @@ function Router() {
         />
         <ProtectedRoute path="/dashboard/equipment-tickets/:id" component={EquipmentTicketDetail} allowedRoles={["admin", "office", "shop_manager"]} />
         <ProtectedRoute path="/dashboard/tools/contract-builder" component={ContractBuilderPage} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/tools/proposals/:id/versions/:versionId" component={ProposalVersion} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/tools/proposals/:id" component={ProposalDraft} allowedRoles={["admin", "office"]} />
-        <ProtectedRoute path="/dashboard/tools/proposals" component={ProposalMaker} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/tools/proposals/:id/versions/:versionId" component={LegacyProposalRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/tools/proposals/:id" component={LegacyProposalRedirect} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/tools/proposals" component={LegacyProposalRedirect} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/tools/crew-worksheets/:id/print" component={CrewWorksheetPrint} allowedRoles={["admin", "office", ...allFieldRoles, "crew_supervisor", "mapping"]} />
         <ProtectedRoute path="/dashboard/tools/crew-worksheets/:id" component={CrewWorksheetDraft} allowedRoles={["admin", "office", ...allFieldRoles, "crew_supervisor", "mapping"]} />
         <ProtectedRoute path="/dashboard/tools/crew-worksheets" component={CrewWorksheetMaker} allowedRoles={["admin", "office", ...allFieldRoles, "crew_supervisor", "mapping"]} />

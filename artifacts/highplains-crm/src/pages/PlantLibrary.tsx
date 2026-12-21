@@ -578,14 +578,14 @@ export default function PlantLibrary({ insertMode, onAddSelections, addPending }
               onAddSelections?.(items);
             }}
             disabled={addPending}
-            data-testid="button-add-plants-to-proposal"
+            data-testid="button-add-plants-to-estimate"
           >
             {addPending ? (
               <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
             ) : (
               <Plus className="w-4 h-4 mr-2" />
             )}
-            Add {selectedCount} to Proposal
+            Add {selectedCount} to Estimate
           </Button>
         </div>
       )}

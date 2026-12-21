@@ -248,7 +248,7 @@ export default function QuickAddToDo({ variant = "ghost" }: QuickAddToDoProps) {
                 id="todo-title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g., Call John about proposal"
+                placeholder="e.g., Call John about estimate"
                 data-testid="input-todo-title"
                 autoFocus
               />

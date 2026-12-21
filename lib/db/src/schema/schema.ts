@@ -2939,6 +2939,7 @@ export type ProposalVersionWithUser = ProposalVersion & {
 export type ProposalWithDetails = Proposal & {
   estimate?: import("../proposalContracts").ProposalEstimateSummary | null;
   customerName: string;
+  ticketTitle?: string | null;
   files: ProposalFile[];
   versions: ProposalVersionWithUser[];
   visualScopeSheet?: VisualScopeSheetWithCustomer | null;

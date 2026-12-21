@@ -26,8 +26,7 @@ export function registerRetiredProposalWrites(app: Express) {
     `${base}/crew-worksheets`,
   ], estimateAccess, retired);
   app.patch([base, `${base}/files/:fileId`, `${base}/plant-items/:itemId`], estimateAccess, retired);
-  // The authorized whole-proposal DELETE is deliberately not retired.
-  app.delete([`${base}/files/:fileId`, `${base}/plant-items/:itemId`], estimateAccess, retired);
+  app.delete([base, `${base}/files/:fileId`, `${base}/plant-items/:itemId`], estimateAccess, retired);
 
   // The historic worksheet alias formerly accepted additional crew roles.
   app.post("/api/crew-worksheets/from-proposal/:proposalId", (req, res, next) => {
