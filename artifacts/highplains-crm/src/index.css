@@ -414,6 +414,14 @@
  */
 @layer utilities {
 
+  /* Padded overflow-y:auto scroll containers inset the sticky constraint rect by their
+     padding, so top:0 leaves a 24px/32px gap. Offsetting by -var(--shell-pad) pins the
+     bar flush (delta=0px) with the scrollport's top edge without clipping. */
+  .sticky-flush {
+    position: sticky;
+    top: calc(var(--shell-pad, 0px) * -1);
+  }
+
   /* Hide ugly search cancel button in Chrome until we can style it properly */
   input[type="search"]::-webkit-search-cancel-button {
     @apply hidden;

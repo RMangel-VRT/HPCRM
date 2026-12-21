@@ -513,7 +513,7 @@ function Router() {
                 </div>
               </header>
               <AppBreadcrumb />
-              <main className={`flex-1 min-h-0 relative ${location === "/dashboard/scheduling" || location === "/dashboard/routes" ? "sb-main" : "overflow-y-auto"} ${isVisualScopeDraft || isCustomerDetail || isRailPage ? "" : "p-6 md:p-8"}`}>
+              <main className={`flex-1 min-h-0 relative ${location === "/dashboard/scheduling" || location === "/dashboard/routes" ? "sb-main" : "overflow-y-auto"} ${isVisualScopeDraft || isCustomerDetail || isRailPage ? "" : "p-6 md:p-8 [--shell-pad:1.5rem] md:[--shell-pad:2rem]"}`}>
                 {phantomRailVisible && (
                   <div
                     aria-hidden="true"

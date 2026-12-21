@@ -1839,7 +1839,7 @@ export default function TicketDetail() {
         );
       })()}
 
-      <div className="flex border-b sticky top-0 bg-background z-10">
+      <div className="flex border-b sticky-flush bg-background z-10">
         <button
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
             activeTab === "overview"

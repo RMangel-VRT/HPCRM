@@ -142,7 +142,7 @@ export function SectionRailLayout(props: { rail: ReactNode; children: ReactNode;
   return (
     <div className={cn("flex flex-col md:flex-row", props.fullHeight ? "h-full min-h-0 overflow-hidden" : "min-h-full")}>
       {props.rail}
-      <div className={cn("min-w-0 flex-1 p-6 md:p-8", props.fullHeight && "relative min-h-0 overflow-y-auto")} data-testid={props.fullHeight ? "rail-full-height-content" : undefined}>{props.children}</div>
+      <div className={cn("min-w-0 flex-1 p-6 md:p-8", props.fullHeight && "relative min-h-0 overflow-y-auto [--shell-pad:1.5rem] md:[--shell-pad:2rem]")} data-testid={props.fullHeight ? "rail-full-height-content" : undefined}>{props.children}</div>
     </div>
   );
 }

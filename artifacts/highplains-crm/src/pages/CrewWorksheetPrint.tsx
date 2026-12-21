@@ -87,7 +87,7 @@ export default function CrewWorksheetPrint() {
         .print-page .photo-caption { font-size: 10px; color: #666; margin-top: 6px; }
       `}</style>
 
-      <div className="no-print sticky top-0 z-10 bg-background border-b p-3 flex items-center gap-2 justify-between">
+      <div className="no-print sticky-flush z-10 bg-background border-b p-3 flex items-center gap-2 justify-between">
         <Button variant="ghost" size="sm" onClick={() => navigate(`/dashboard/tools/crew-worksheets/${id}`)} data-testid="button-back-to-draft">
           <ArrowLeft className="w-4 h-4 mr-2" />
           {t("crewWorksheets.backToDraft", { defaultValue: "Back to draft" })}

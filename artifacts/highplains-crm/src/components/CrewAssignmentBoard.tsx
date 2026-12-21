@@ -719,7 +719,7 @@ function MultiSelectActionBar({
   const { t } = useTranslation();
   return (
     <div
-      className="sticky top-0 md:top-2 bottom-0 md:bottom-auto z-10 flex items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 shadow-sm flex-wrap"
+      className="sticky-flush bottom-0 md:bottom-auto z-10 flex items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 shadow-sm flex-wrap"
       data-testid="bulk-assign-action-bar"
     >
       <div className="flex items-center gap-2">

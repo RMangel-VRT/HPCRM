@@ -323,7 +323,7 @@ function EditBody({ id, companyId }: { id: string; companyId: string }) {
         </div>
       </header>
 
-      <nav aria-label={te("sections")} className="sticky top-0 z-10 -mx-1 mt-3 flex gap-2 overflow-x-auto bg-background/95 px-1 py-2 backdrop-blur md:hidden" data-testid="edit-nav-chips">
+      <nav aria-label={te("sections")} className="sticky-flush z-10 -mx-1 mt-3 flex gap-2 overflow-x-auto bg-background/95 px-1 py-2 backdrop-blur md:hidden" data-testid="edit-nav-chips">
         {EDIT_SECTIONS.map(s => (
           <a key={s} href={`#${s}`} onClick={e => jump(s, e)} aria-current={current === s ? "true" : undefined} data-testid={`chip-section-${s}`}
             className={`whitespace-nowrap rounded-full border px-3 py-1 text-sm ${current === s ? "border-primary bg-primary/10 font-medium" : "text-muted-foreground"}`}>{tw(`steps.${s}`)}</a>
