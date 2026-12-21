@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle, ArrowLeft, Search } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
+import { groupPostingKeysByTrade } from "@/components/revenue/RevenueTradeUI";
 import { parseDollarsToCents } from "@/lib/hardscapeCatalog";
 import {
   DEFAULT_UMBRELLA, FREE_UNITS, UMBRELLAS, validQuantity,
@@ -313,7 +314,11 @@ function FreeForm({ type, title, companyId, pending, quantity, setQuantity, qtyE
         <div className="grid gap-1">
           <Label htmlFor="free-umbrella">{t("estimateBuilder.picker.umbrella")}</Label>
           <select id="free-umbrella" className={sel} value={umbrella} onChange={(e) => setUmbrella(e.target.value as EstimateUmbrella)} data-testid="select-free-umbrella">
-            {umbrellas.map((u) => <option key={u} value={u}>{t(`qboSetup.umbrella.${u}`)}</option>)}
+            {groupPostingKeysByTrade(umbrellas).map(({ trade, keys }) => (
+              <optgroup key={trade} label={t(`qboSetup.trade.${trade}`)}>
+                {keys.map((u) => <option key={u} value={u}>{t(`qboSetup.umbrella.${u}`)}</option>)}
+              </optgroup>
+            ))}
           </select>
         </div>
         <DialogFooter className="gap-2">

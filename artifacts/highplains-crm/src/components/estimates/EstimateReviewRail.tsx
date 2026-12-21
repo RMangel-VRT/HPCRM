@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Circle, FileText, History } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { POSTING_KEY_META, type PostingKey } from "@shared/estimateSetup";
+import { TradeChip, TypeIcon, compareGridOrder } from "@/components/revenue/RevenueTradeUI";
 import { UMBRELLAS, formatDate, type EstimateDetailDto } from "@/lib/estimateBuilder";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { cn } from "@/lib/utils";
@@ -139,7 +141,7 @@ export function EstimateReviewRail({ data, lang, onViewVersion, onVersionPdf, ca
   const v = data.version;
   const tot = v.totals;
   // Net figures carry the discount allocation; gross only selects which categories exist.
-  const buckets = UMBRELLAS.filter((u) => (tot.byUmbrella[u] ?? 0) !== 0);
+  const buckets = [...UMBRELLAS.filter((u) => (tot.byUmbrella[u] ?? 0) !== 0)].sort(compareGridOrder);
   const discounted = tot.laborDiscountCents + tot.totalDiscountCents > 0;
   const hasDiscountSetting = !!v.laborDiscountKind || !!v.totalDiscountKind;
   const editDiscounts = canEditDiscounts && !!onDiscountChange;
@@ -188,11 +190,22 @@ export function EstimateReviewRail({ data, lang, onViewVersion, onVersionPdf, ca
             {t("estimateBuilder.rail.qbo")}<ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 group-open:rotate-180" />
           </summary>
           {buckets.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">{t("estimateBuilder.rail.qboEmpty")}</p> : (
-            <ul className="mt-2 space-y-1 text-sm">
-              {buckets.map(u => (
-                <li key={u} className="flex justify-between gap-3" data-testid={`row-umbrella-${u}`}><span>{t(`qboSetup.umbrella.${u}`)}</span>
-                  <span className="tabular-nums" data-testid={`text-umbrella-net-${u}`}>{formatCents(tot.byUmbrellaNet[u], lang)}</span></li>
-              ))}
+            <ul className="mt-2 space-y-1.5 text-sm">
+              {buckets.map(u => {
+                const meta = POSTING_KEY_META[u as PostingKey];
+                return (
+                  <li key={u} className="flex items-center justify-between gap-2" data-testid={`row-umbrella-${u}`}>
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <TradeChip trade={meta.trade} size="xs" />
+                      <TypeIcon type={meta.type} className="h-3 w-3 shrink-0 text-muted-foreground" />
+                      <span className="truncate text-xs">
+                        {u === "plants" ? t("qboSetup.umbrella.plants") : t(`qboSetup.typeCol.${meta.type}`)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 tabular-nums" data-testid={`text-umbrella-net-${u}`}>{formatCents(tot.byUmbrellaNet[u], lang)}</span>
+                  </li>
+                );
+              })}
             </ul>
           )}
           {discounted && <ul className="mt-2 space-y-0.5 text-xs text-muted-foreground" data-testid="list-qbo-discounts">

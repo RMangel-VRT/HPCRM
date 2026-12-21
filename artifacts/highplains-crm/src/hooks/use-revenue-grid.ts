@@ -17,6 +17,7 @@ export interface RevenueGridItem {
   type: RevenueType;
   label: string;
   isActive: boolean;
+  qboItemName?: string | null;
 }
 
 export interface RevenueGridResponse {
@@ -49,9 +50,17 @@ export function useRevenueGrid(companyIdOverride?: string | null) {
     return new Set(items.filter((i) => i.isActive).map((i) => i.key));
   }, [query.data]);
 
+  const itemByKey = useMemo<ReadonlyMap<string, RevenueGridItem>>(() => {
+    const items = query.data?.items;
+    if (!items || !Array.isArray(items)) return new Map();
+    return new Map(items.map((i) => [i.key, i]));
+  }, [query.data]);
+
   return {
     items: query.data?.items ?? [],
     activeSet,
+    itemByKey,
+    hasData: (query.data?.items?.length ?? 0) > 0,
     isLoading: query.isLoading,
     isError: query.isError,
   };

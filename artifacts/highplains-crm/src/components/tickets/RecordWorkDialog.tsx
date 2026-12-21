@@ -12,6 +12,8 @@ import {
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 import { useAuth } from "@/hooks/use-auth";
 import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
+import { TradeGroupedSelectItems } from "@/components/revenue/RevenueTradeUI";
+import { postingType, type PostingKey } from "@shared/estimateSetup";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
@@ -110,7 +112,24 @@ function centsToInput(cents: number): string {
   return (cents / 100).toFixed(2);
 }
 
-function mapUmbrellaToCategory(umbrella: string | undefined, lineType: EstimateLineType): TicketWorkLineCategory {
+function mapUmbrellaToCategory(
+  umbrella: string | undefined,
+  lineType: EstimateLineType,
+  activeSet?: ReadonlySet<string>,
+): TicketWorkLineCategory {
+  if (lineType === "equipment") {
+    if (
+      umbrella &&
+      (TICKET_WORK_LINE_CATEGORIES as readonly string[]).includes(umbrella) &&
+      postingType(umbrella as PostingKey) === "equipment" &&
+      (!activeSet || activeSet.has(umbrella))
+    ) {
+      return umbrella as TicketWorkLineCategory;
+    }
+    if (activeSet?.has("maintenance_equipment")) {
+      return "maintenance_equipment";
+    }
+  }
   if (umbrella && (TICKET_WORK_LINE_CATEGORIES as readonly string[]).includes(umbrella)) {
     return umbrella as TicketWorkLineCategory;
   }
@@ -349,7 +368,7 @@ export function RecordWorkDialog({
 
   function addCatalogPreview(type: EstimateLineType, preview: PickerLinePreview, catalogRef: string | null, quantity = "1") {
     const lineType: TicketWorkLineType = type === "labor" ? "custom" : type;
-    const category = mapUmbrellaToCategory(preview.umbrellaKey, type);
+    const category = mapUmbrellaToCategory(preview.umbrellaKey, type, activeSet);
     setLines((prev) => [
       ...prev,
       {
@@ -413,7 +432,7 @@ export function RecordWorkDialog({
         unit,
         unitPriceCents,
         priceInput: centsToInput(unitPriceCents),
-        category: mapUmbrellaToCategory(body.umbrellaKey as string | undefined, body.lineType),
+        category: mapUmbrellaToCategory(body.umbrellaKey as string | undefined, body.lineType, activeSet),
         priceSource: body.lineType === "custom" ? "custom" : "catalog",
       },
     ]);
@@ -935,10 +954,10 @@ export function RecordWorkDialog({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="landscape_materials">{t("recordWork.category.landscape_materials")}</SelectItem>
-                  <SelectItem value="plants">{t("recordWork.category.plants")}</SelectItem>
-                  <SelectItem value="irrigation_materials">{t("recordWork.category.irrigation_materials")}</SelectItem>
-                  <SelectItem value="fees_surcharges">{t("recordWork.category.fees_surcharges")}</SelectItem>
+                  <TradeGroupedSelectItems
+                    keys={activeTicketWorkCategories}
+                    labelFor={(k) => t(`recordWork.category.${k}`)}
+                  />
                 </SelectContent>
               </Select>
             </div>

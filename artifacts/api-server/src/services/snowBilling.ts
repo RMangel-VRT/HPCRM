@@ -33,7 +33,7 @@ import {
   type SnowBillingLine,
   type SnowEvent,
 } from "@workspace/db";
-import { formatInvoiceNumber, type StormSendListRow } from "@workspace/db/invoice-contracts";
+import { formatInvoiceNumber, type InvoiceCategory, type StormSendListRow } from "@workspace/db/invoice-contracts";
 import type { z } from "zod/v4";
 import type {
   snowBillingLineCreateInput,
@@ -50,6 +50,7 @@ import { customerContractProjector, loadCustomerContractInputs } from "../lib/cu
 import { invoiceLineAmount } from "./invoiceMath";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
 import { mutateDraft } from "./invoices";
+import { activePostingKeySet } from "./qboItems";
 import { appendStormLog, eventScope, requireStorm, stormSeason } from "./snowRuns";
 import { regenerateCustomerStormSummaryTx } from "./snowStormWeather";
 import { lockSnowCompany, SnowError } from "./snowTeams";
@@ -1560,7 +1561,7 @@ export async function createStormInvoices(
 
     const stormDate = companyToday(event.eventStartDateTime);
     const dateLabel = formatStormDateLabel(stormDate);
-    const [settings, weather, stormPhotos, doneStops] = await Promise.all([
+    const [settings, weather, stormPhotos, doneStops, activeKeys] = await Promise.all([
       readSnowBillingSettings(companyId, tx),
       tx.select().from(snowStormWeather).where(and(
         eq(snowStormWeather.companyId, companyId), eq(snowStormWeather.snowEventId, event.id))),
@@ -1571,7 +1572,9 @@ export async function createStormInvoices(
         eq(snowRunStops.snowEventId, event.id),
         eq(snowRunStops.status, "done"),
       )),
+      activePostingKeySet(companyId, tx),
     ]);
+    const iceMeltCategory: InvoiceCategory = activeKeys.has("snow_materials") ? "snow_materials" : "snow_services";
     const doneStopCustomerIds = new Set(doneStops.map(s => s.customerId));
     const photoByCustomer = new Map(stormPhotos.map(p => [p.customerId, p]));
     const sourceSummary = event.eventName ? `Snow \u00b7 ${event.eventName}` : `Snow \u00b7 ${dateLabel}`;
@@ -1665,7 +1668,7 @@ export async function createStormInvoices(
             companyId,
             invoiceId: invoice.id,
             displayOrder: last.order + i + 1,
-            category: "snow_services" as const,
+            category: line.kind === "ice_melt" ? iceMeltCategory : ("snow_services" as const),
             description,
             quantity: line.quantity,
             unit: line.unit,

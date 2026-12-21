@@ -1,9 +1,12 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Droplets, Hammer, Leaf, MoreHorizontal, Mountain, PenLine, Receipt, Sprout, Tractor, Trash2 } from "lucide-react";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { derivePaletteTypeLabel } from "../../../../../lib/db/src/plantExhibitContracts";
 import { estimateCatalogReference, estimateCatalogReferenceSchema, type EstimateCatalogReference } from "../../../../../lib/db/src/estimateContracts";
+import { POSTING_KEY_META, type PostingKey } from "@shared/estimateSetup";
+import { useRevenueGrid } from "@/hooks/use-revenue-grid";
+import { TradeChip, TypeIcon, compareGridOrder } from "@/components/revenue/RevenueTradeUI";
 import { normalizeEstimateUnit, unitLabel } from "@/lib/estimateUnits";
 import { centsToInput, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
 import { FREE_UNITS, FREE_UNIT_TYPES, LINE_TINT, validQuantity, type EstimateLineDto, type EstimateSectionDto, type EstimateUmbrella } from "@/lib/estimateBuilder";
@@ -52,6 +55,25 @@ export function EstimateSectionCard(props: CardProps) {
   const { section: s, editable, lang, run, vBase } = props;
   const { t } = useTranslation();
   const sort = useEstimateSortable("section", s.id, s.name, !editable);
+  const { hasData, itemByKey } = useRevenueGrid(props.companyId);
+  const qboDestinations = useMemo(() => {
+    if (!hasData || s.lines.length === 0) return [];
+    const uniqueKeys = [...new Set(s.lines.map((l) => l.umbrellaKey as PostingKey))]
+      .filter((k) => k in POSTING_KEY_META)
+      .sort(compareGridOrder);
+    const seen = new Set<string>();
+    const out: Array<{ label: string; linked: boolean }> = [];
+    for (const key of uniqueKeys) {
+      const name = itemByKey.get(key)?.qboItemName ?? null;
+      const label = name ?? t("qboSetup.notLinkedShort");
+      const dedupeKey = `${name ? "1" : "0"}:${label}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      out.push({ label, linked: !!name });
+    }
+    return out;
+  }, [hasData, itemByKey, s.lines, t]);
+
   return (
     <section ref={sort.setNodeRef} style={sortableStyle(sort)} className="relative rounded-lg border bg-card"
       data-testid={`card-section-${s.id}`} aria-label={s.name}>
@@ -64,6 +86,21 @@ export function EstimateSectionCard(props: CardProps) {
             onCommit={name => run("PATCH", `${vBase}/sections/${encodeURIComponent(s.id)}`, { name })} onInvalid={props.invalid} />
             : <h2 className={cn("px-1 font-semibold", props.titleClassName)} data-testid={`text-section-name-${s.id}`}>{s.name}</h2>}
         </div>
+        {qboDestinations.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1" data-testid={`section-qbo-tags-${s.id}`}>
+            {qboDestinations.map((dest) => (
+              <span
+                key={`${dest.linked ? "1" : "0"}:${dest.label}`}
+                className={cn(
+                  "inline-flex items-center rounded border border-dashed px-1.5 py-0.5 text-[11px] leading-tight",
+                  dest.linked ? "border-border text-muted-foreground" : "border-[hsl(var(--est-warn))]/50 text-[hsl(var(--est-warn))]",
+                )}
+              >
+                {t("estimateBuilder.section.qboTag", { item: dest.label })}
+              </span>
+            ))}
+          </div>
+        )}
         <span className="text-xs text-muted-foreground" data-testid={`text-section-count-${s.id}`}>{t("estimateBuilder.section.lines", { count: s.lines.length })}</span>
         <span className="font-semibold tabular-nums" data-testid={`text-section-subtotal-${s.id}`}>{formatCents(props.subtotal, lang)}</span>
         {editable && props.sections.length > 1 && props.onRemove &&
@@ -106,6 +143,7 @@ function EstimateLineRow({ line: l, editable, lang, run, vBase, invalid, section
   const type = t(`estimateBuilder.line.type.${l.lineType}`);
   const source = t(`estimateBuilder.line.source.${l.priceSource}`);
   const paletteLabel = l.paletteTypeLabel ?? paletteDefaults?.[l.id] ?? derivePaletteTypeLabel("other");
+  const postingMeta = POSTING_KEY_META[l.umbrellaKey as PostingKey];
 
   return (
     <li ref={sort.setNodeRef} style={sortableStyle(sort)} className="estimate-line-row relative grid items-start gap-x-2 gap-y-1.5 bg-card px-3 py-2.5"
@@ -141,6 +179,18 @@ function EstimateLineRow({ line: l, editable, lang, run, vBase, invalid, section
             <Leaf className="h-3 w-3" aria-hidden />{t(l.includeInPalette ? "estimateBuilder.lineEdit.plantTable" : "estimateBuilder.exhibits.hidden")}
           </button>}
         </div>
+        {postingMeta && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5" data-testid={`line-trade-${l.id}`}>
+            <TradeChip trade={postingMeta.trade} size="xs" />
+            <span
+              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
+              title={t(`qboSetup.typeCol.${postingMeta.type}`)}
+            >
+              <TypeIcon type={postingMeta.type} className="h-3 w-3 shrink-0" />
+              <span>{l.umbrellaKey === "plants" ? t("qboSetup.umbrella.plants") : t(`qboSetup.typeCol.${postingMeta.type}`)}</span>
+            </span>
+          </div>
+        )}
         {canEdit ? <InlineInput value={l.detail ?? ""} disabled={false} label={t("estimateBuilder.lineEdit.description", { name: l.name })}
           placeholder={t("estimateBuilder.lineEdit.descriptionHint")} maxLength={10000} testId={`input-description-${l.id}`}
           className="-ml-1 h-7 border-transparent bg-transparent px-1 text-xs text-muted-foreground shadow-none hover:border-input focus-visible:border-input"

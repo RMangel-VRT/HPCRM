@@ -5,7 +5,7 @@ import { logger } from "../lib/logger";
 
 const router = Router();
 
-/** Any signed-in company user can read which posting cells are active (no QuickBooks item details). */
+/** Any signed-in company user can read active posting cells and linked QuickBooks item display names (no QBO IDs/tokens). */
 router.get("/", async (req, res) => {
   if (!req.isAuthenticated?.()) { res.status(401).json({ message: "Not authenticated" }); return; }
   const user = req.user as UserWithContext | undefined;

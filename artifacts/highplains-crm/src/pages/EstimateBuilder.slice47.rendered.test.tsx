@@ -335,7 +335,7 @@ describe("custom line dialog", () => {
     expect([...(screen.getByTestId("select-free-unit") as HTMLSelectElement).options].map((o) => o.value))
       .toEqual(["SF", "LF", "1,000 SF", "HR", "DAY", "WEEK", "EA", "FLAT", "GAL", "CU. YD", "LB", "BAG", "TON", "IN. DBH"]);
     expect((screen.getByTestId("button-free-add") as HTMLButtonElement).disabled).toBe(true);
-    for (const [chip, label] of [["plants", "Plants"], ["hardscape", "Landscape Materials"], ["irrigation_parts", "Irrigation Materials"], ["fees", "Fees & Surcharges"], ["service-sc2", "Irrigation Labor"]]) {
+    for (const [chip, label] of [["plants", "Landscape · Plants"], ["hardscape", "Landscape · Materials"], ["irrigation_parts", "Irrigation · Materials"], ["fees", "Fees · Fee"], ["service-sc2", "Irrigation · Labor"]]) {
       fireEvent.click(screen.getByTestId(`chip-custom-category-${chip}`));
       expect(screen.getByTestId("text-custom-posts-to").textContent).toContain(label);
     }

@@ -1,7 +1,7 @@
 import { and, eq, asc, isNull, sql, or, inArray } from "drizzle-orm";
 import { tickets, ticketTypes, ticketTypeStatuses, ticketTypeFields, ticketFieldValues, ticketLinks, ticketStatusHistory, ticketNotifications, ticketWorkLines, campaignItems, users,
   estimates, estimateVersions, estimateLines, estimateSections, invoices, invoiceLines, invoiceNumberSequences, invoiceEvents,
-  type EstimateVersion, type Ticket, type TicketWorkLine } from "@workspace/db";
+  postingType, type PostingKey, type EstimateVersion, type Ticket, type TicketWorkLine } from "@workspace/db";
 import { formatInvoiceNumber, type WaitingInvoiceJobDto, type InvoiceCategory } from "@workspace/db/invoice-contracts";
 import { basisPointsToPercentString } from "@workspace/db/estimate-math";
 import { db, type AppTransaction } from "../db";
@@ -19,6 +19,7 @@ import { readInvoice } from "./invoiceReads";
 import { calculateExtendedCents } from "./estimateMath";
 import { invoiceLineAmount } from "./invoiceMath";
 import { loadEstimateRateContext, resolveFromRows } from "./estimateRates";
+import { activePostingKeySet } from "./qboItems";
 import { companyToday } from "../lib/companyDay";
 
 const DEFAULT_WORK_LABOR_RATE_KEY = "rate_general_labor";
@@ -56,6 +57,7 @@ export async function buildRecordedWorkInvoiceLines(
 ) {
   const result: Array<typeof invoiceLines.$inferInsert> = [];
   let displayOrder = 0;
+  const activeKeys = await activePostingKeySet(companyId, tx);
 
   if (job.workLaborHours != null && Number(job.workLaborHours) > 0) {
     const rateKey = job.workLaborRateKey?.trim() || DEFAULT_WORK_LABOR_RATE_KEY;
@@ -66,7 +68,9 @@ export async function buildRecordedWorkInvoiceLines(
     const resolved = resolveFromRows(cardMatch, rateCtx.terms, rateCtx.rates, rateKey);
     const isUnset = resolved.source === "unset" || resolved.rateCents == null;
     const rateCents = isUnset ? null : resolved.rateCents;
-    const category: InvoiceCategory = cardMatch?.line === "irrigation" ? "irrigation_labor" : "landscape_labor";
+    const category: InvoiceCategory = cardMatch?.line === "irrigation"
+      ? "irrigation_labor"
+      : activeKeys.has("maintenance_labor") ? "maintenance_labor" : "landscape_labor";
     const laborQty = normalizeDecimal2(String(job.workLaborHours));
     result.push({
       companyId,
@@ -92,11 +96,20 @@ export async function buildRecordedWorkInvoiceLines(
 
   for (const wl of workLines) {
     const qty = normalizeDecimal2(String(wl.quantity));
+    let category = wl.category as InvoiceCategory;
+    if (wl.lineType === "equipment") {
+      const isEquipKey = postingType(wl.category as PostingKey) === "equipment";
+      if (isEquipKey && activeKeys.has(wl.category as PostingKey)) {
+        category = wl.category as InvoiceCategory;
+      } else if (!isEquipKey && activeKeys.has("maintenance_equipment")) {
+        category = "maintenance_equipment";
+      }
+    }
     result.push({
       companyId,
       invoiceId: "",
       displayOrder: displayOrder++,
-      category: wl.category as InvoiceCategory,
+      category,
       description: wl.name + (wl.detail ? ` — ${wl.detail}` : ""),
       detail: wl.detail ?? null,
       quantity: qty,

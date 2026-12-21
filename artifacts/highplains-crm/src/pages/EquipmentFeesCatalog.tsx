@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { Pencil, Plus, Power, RotateCcw, Truck, Receipt } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
+import { TradeGroupedSelectItems } from "@/components/revenue/RevenueTradeUI";
+import { postingType } from "@shared/estimateSetup";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, centsToInput, fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
@@ -32,20 +34,41 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 type FormState = { label: string; kind: QuickKind; unit: QuickUnit; rate: string; umbrellaKey: UmbrellaKey; umbrellaTouched: boolean; isActive: boolean };
 type FormErrors = Partial<Record<"label" | "rate" | "form", string>>;
 
-function toForm(item: QuickItem | null, kind: QuickKind): FormState {
+function toForm(item: QuickItem | null, kind: QuickKind, activeSet?: ReadonlySet<string>): FormState {
   return item
     ? { label: item.label, kind: item.kind as QuickKind, unit: normalizeEstimateUnit(item.defaultUnit) ?? item.defaultUnit, rate: centsToInput(item.defaultRateCents), umbrellaKey: item.umbrellaKey, umbrellaTouched: true, isActive: item.isActive }
-    : { label: "", kind, unit: kind === "fee" ? "FLAT" : "HR", rate: "", umbrellaKey: defaultUmbrellaForKind(kind), umbrellaTouched: false, isActive: true };
+    : { label: "", kind, unit: kind === "fee" ? "FLAT" : "HR", rate: "", umbrellaKey: defaultUmbrellaForKind(kind, activeSet), umbrellaTouched: false, isActive: true };
 }
 
 function QuickItemDialog(props: { item: QuickItem | null; initialKind: QuickKind; companyId: string; onClose: () => void; onSaved: () => void }) {
   const { item, initialKind, companyId, onClose, onSaved } = props;
   const { t } = useTranslation();
   const qc = useQueryClient();
-  const [form, setForm] = useState<FormState>(() => toForm(item, initialKind));
-  const [errors, setErrors] = useState<FormErrors>({});
   const { activeSet } = useRevenueGrid(companyId);
-  const umbrellaOptions = useMemo(() => activePostingOptions(UMBRELLA_KEYS, activeSet, form.umbrellaKey), [activeSet, form.umbrellaKey]);
+  const [form, setForm] = useState<FormState>(() => toForm(item, initialKind, activeSet));
+  const [errors, setErrors] = useState<FormErrors>({});
+  useEffect(() => {
+    if (!item && !form.umbrellaTouched) {
+      const next = defaultUmbrellaForKind(form.kind, activeSet);
+      if (next !== form.umbrellaKey) setForm((f) => ({ ...f, umbrellaKey: next }));
+    }
+  }, [item, form.kind, form.umbrellaTouched, form.umbrellaKey, activeSet]);
+  const umbrellaOptions = useMemo(() => {
+    const preserved = item?.umbrellaKey;
+    if (form.kind === "fee") {
+      const base: UmbrellaKey[] = ["fees_surcharges"];
+      if (preserved && !base.includes(preserved)) base.push(preserved);
+      return base;
+    }
+    const activeEquip = activePostingOptions(
+      UMBRELLA_KEYS.filter((k) => postingType(k) === "equipment"),
+      activeSet,
+    );
+    const allowed: UmbrellaKey[] = activeEquip.length > 0 ? [...activeEquip] : ["landscape_labor"];
+    if (preserved && !allowed.includes(preserved)) allowed.push(preserved);
+    if (!allowed.includes(form.umbrellaKey)) allowed.push(form.umbrellaKey);
+    return allowed;
+  }, [activeSet, form.kind, form.umbrellaKey, item?.umbrellaKey]);
   const save = useMutation({
     mutationFn: (body: Partial<QuickItemEditable>) =>
       item ? sendJson<QuickItem>("PATCH", `${QUICK_ITEMS_API}/${item.id}`, companyId, body) : sendJson<QuickItem>("POST", QUICK_ITEMS_API, companyId, body),
@@ -74,7 +97,7 @@ function QuickItemDialog(props: { item: QuickItem | null; initialKind: QuickKind
     save.mutate(body);
   }
 
-  const setKind = (k: QuickKind) => setForm((f) => ({ ...f, kind: k, umbrellaKey: f.umbrellaTouched ? f.umbrellaKey : defaultUmbrellaForKind(k) }));
+  const setKind = (k: QuickKind) => setForm((f) => ({ ...f, kind: k, umbrellaKey: f.umbrellaTouched ? f.umbrellaKey : defaultUmbrellaForKind(k, activeSet) }));
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
@@ -122,7 +145,7 @@ function QuickItemDialog(props: { item: QuickItem | null; initialKind: QuickKind
             <Label htmlFor="qi-umbrella">{t("equipmentFees.field.umbrella")}</Label>
             <Select value={form.umbrellaKey} onValueChange={(v) => setForm((f) => ({ ...f, umbrellaKey: v as UmbrellaKey, umbrellaTouched: true }))}>
               <SelectTrigger id="qi-umbrella" data-testid="select-umbrella"><SelectValue /></SelectTrigger>
-              <SelectContent>{umbrellaOptions.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
+              <SelectContent><TradeGroupedSelectItems keys={umbrellaOptions} /></SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{t("equipmentFees.field.umbrellaHint")}</p>
           </div>

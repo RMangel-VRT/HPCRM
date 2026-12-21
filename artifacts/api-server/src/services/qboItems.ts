@@ -106,20 +106,41 @@ export async function setUmbrellaActive(companyId: string, key: PostingKey, isAc
       .where(and(eq(qboUmbrellaItems.companyId, companyId), eq(qboUmbrellaItems.key, key)));
   });
 }
+export async function activePostingKeySet(companyId: string, tx: AppTransaction | typeof db = db): Promise<Set<PostingKey>> {
+  const rows = await tx.select({ key: qboUmbrellaItems.key, isActive: qboUmbrellaItems.isActive })
+    .from(qboUmbrellaItems).where(eq(qboUmbrellaItems.companyId, companyId));
+  const byKey = new Map(rows.map(r => [r.key, r.isActive]));
+  const active = new Set<PostingKey>();
+  for (const key of POSTING_KEYS) {
+    const isActive = byKey.has(key) ? byKey.get(key)! : POSTING_KEY_META[key].defaultActive;
+    if (isActive) active.add(key);
+  }
+  return active;
+}
 export async function listRevenueGrid(companyId: string) {
   await provisionUmbrellas(companyId);
-  const rows = await db.select({ key: qboUmbrellaItems.key, label: qboUmbrellaItems.label, isActive: qboUmbrellaItems.isActive })
-    .from(qboUmbrellaItems).where(eq(qboUmbrellaItems.companyId, companyId));
+  const rows = await db.select({
+    key: qboUmbrellaItems.key,
+    label: qboUmbrellaItems.label,
+    isActive: qboUmbrellaItems.isActive,
+    qboItemId: qboUmbrellaItems.qboItemId,
+    qboItemName: qboUmbrellaItems.qboItemName,
+  }).from(qboUmbrellaItems).where(eq(qboUmbrellaItems.companyId, companyId));
   const byKey = new Map(rows.map(r => [r.key, r]));
+  const landscapeMat = byKey.get("landscape_materials");
+  const landscapeMatName = landscapeMat?.qboItemId ? (landscapeMat.qboItemName ?? null) : null;
   return POSTING_KEYS.map(key => {
     const meta = POSTING_KEY_META[key];
     const row = byKey.get(key);
+    const ownName = row?.qboItemId ? (row.qboItemName ?? null) : null;
+    const qboItemName = ownName ?? (key === "plants" ? landscapeMatName : null);
     return {
       key,
       trade: meta.trade,
       type: meta.type,
       label: row?.label ?? meta.label,
       isActive: row?.isActive ?? meta.defaultActive,
+      qboItemName,
     };
   });
 }

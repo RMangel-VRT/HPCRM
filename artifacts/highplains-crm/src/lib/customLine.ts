@@ -1,4 +1,4 @@
-import { QUICK_ITEM_UNITS } from "@shared/estimateSetup";
+import { QUICK_ITEM_UNITS, type RevenueTrade } from "@shared/estimateSetup";
 import type { EstimateUmbrella } from "@/lib/estimateBuilder";
 import { ESTIMATE_UMBRELLAS, type CatalogMatchDto } from "../../../../lib/db/src/estimateContracts";
 
@@ -11,15 +11,38 @@ export type SaveCatalog = "hardscape" | "equipment" | "fee" | "service";
 export type SaveToCatalog = { catalog: "hardscape" } | { catalog: "equipment" } | { catalog: "fee" } | { catalog: "service"; serviceCategoryId: string };
 export type CatalogMatch = CatalogMatchDto;
 
-/** Fixed category chips; active service categories are inserted between irrigation labor and equipment. */
-export type FixedCategory = "plants" | "hardscape" | "irrigation_parts" | "landscape_labor" | "irrigation_labor" | "equipment" | "fees";
+/** Fixed custom-line chips across estimate-eligible trades. */
+export type FixedCategory =
+  | "plants"
+  | "hardscape"
+  | "irrigation_parts"
+  | "landscape_labor"
+  | "irrigation_labor"
+  | "equipment"
+  | "fees"
+  | "irrigation_equipment"
+  | "maintenance_labor"
+  | "maintenance_materials"
+  | "maintenance_equipment"
+  | "chemical_labor"
+  | "chemical_materials";
+
 export const FIXED_BEFORE: FixedCategory[] = ["plants", "hardscape", "irrigation_parts", "landscape_labor", "irrigation_labor"];
 export const FIXED_AFTER: FixedCategory[] = ["equipment", "fees"];
+
+/** Fixed custom-line chips per trade in display order within each trade group. */
+export const FIXED_BY_TRADE: Partial<Record<RevenueTrade, readonly FixedCategory[]>> = {
+  maintenance: ["maintenance_labor", "maintenance_materials", "maintenance_equipment"],
+  chemical: ["chemical_labor", "chemical_materials"],
+  landscape: ["plants", "hardscape", "landscape_labor", "equipment"],
+  irrigation: ["irrigation_parts", "irrigation_labor", "irrigation_equipment"],
+  fees: ["fees"],
+};
 
 export interface CategoryTarget {
   umbrella: EstimateUmbrella;
   /** Save target, or the i18n reason key when this category cannot be saved. */
-  save: { catalog: SaveCatalog; serviceCategoryId?: string } | { reason: "plants" | "irrigation" | "labor" };
+  save: { catalog: SaveCatalog; serviceCategoryId?: string } | { reason: "plants" | "irrigation" | "labor" | "noCatalog" };
 }
 
 export const FIXED_TARGETS: Record<FixedCategory, CategoryTarget> = {
@@ -30,7 +53,24 @@ export const FIXED_TARGETS: Record<FixedCategory, CategoryTarget> = {
   irrigation_labor: { umbrella: "irrigation_labor", save: { reason: "labor" } },
   equipment: { umbrella: "landscape_labor", save: { catalog: "equipment" } },
   fees: { umbrella: "fees_surcharges", save: { catalog: "fee" } },
+  irrigation_equipment: { umbrella: "irrigation_equipment", save: { reason: "noCatalog" } },
+  maintenance_labor: { umbrella: "maintenance_labor", save: { reason: "labor" } },
+  maintenance_materials: { umbrella: "maintenance_materials", save: { reason: "noCatalog" } },
+  maintenance_equipment: { umbrella: "maintenance_equipment", save: { reason: "noCatalog" } },
+  chemical_labor: { umbrella: "chemical_labor", save: { reason: "labor" } },
+  chemical_materials: { umbrella: "chemical_materials", save: { reason: "noCatalog" } },
 };
+
+/** Resolves a fixed custom chip's posting target, gating Equipment on whether landscape_equipment is active. */
+export function resolveFixedTarget(category: FixedCategory, activeSet: ReadonlySet<string>): CategoryTarget {
+  if (category === "equipment") {
+    return {
+      umbrella: activeSet.has("landscape_equipment") ? "landscape_equipment" : "landscape_labor",
+      save: { catalog: "equipment" },
+    };
+  }
+  return FIXED_TARGETS[category];
+}
 
 /** No catalog save target accepts a unit outside the canonical list. */
 export function unitAllowed(catalog: SaveCatalog, unit: string): boolean {

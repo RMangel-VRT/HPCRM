@@ -3,6 +3,7 @@ import { hardscapeCatalogItems, estimateQuickItems, estimateServiceCategories, Q
   type CatalogMatchesQuery, type CatalogMatchDto, type CreateEstimateLineInput } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { EstimateError } from "./estimateErrors";
+import { activePostingKeySet } from "./qboItems";
 
 /** Bounded SQL matching; strpos treats %, _ and backslashes as literal input. */
 export async function catalogMatches(companyId: string, query: CatalogMatchesQuery): Promise<CatalogMatchDto[]> {
@@ -31,8 +32,11 @@ export async function catalogMatches(companyId: string, query: CatalogMatchesQue
 export async function saveCustomCatalogItem(tx: AppTransaction, companyId: string,
   input: Extract<CreateEstimateLineInput, { lineType: "custom" }>): Promise<CreateEstimateLineInput> {
   const target = input.saveToCatalog!;
+  const equipmentDefault = target.catalog === "equipment"
+    ? ((await activePostingKeySet(companyId, tx)).has("landscape_equipment") ? "landscape_equipment" : "landscape_labor")
+    : "landscape_labor";
   let umbrella = target.catalog === "hardscape" ? "landscape_materials"
-    : target.catalog === "equipment" ? "landscape_labor" : "fees_surcharges";
+    : target.catalog === "equipment" ? equipmentDefault : "fees_surcharges";
   if (target.catalog === "service") {
     // Share lock keeps the validated default/activity stable through snapshot insertion.
     const [category] = await tx.select().from(estimateServiceCategories).where(and(

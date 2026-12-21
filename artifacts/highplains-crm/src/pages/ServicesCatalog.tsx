@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { FolderCog, Pencil, Plus, Power, RotateCcw, Sprout } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { activePostingOptions, useRevenueGrid } from "@/hooks/use-revenue-grid";
+import { TradeGroupedSelectItems } from "@/components/revenue/RevenueTradeUI";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { apiErrorMessage, centsToInput, fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
@@ -163,7 +164,7 @@ function ServiceDialog(props: { item: QuickItem | null; categories: ServiceCateg
             <Label htmlFor="svc-umbrella">{t("servicesCatalog.field.umbrella")}</Label>
             <Select value={form.umbrellaKey} onValueChange={(v) => setForm((f) => ({ ...f, umbrellaKey: v as UmbrellaKey, umbrellaTouched: true }))}>
               <SelectTrigger id="svc-umbrella" data-testid="select-umbrella"><SelectValue /></SelectTrigger>
-              <SelectContent>{umbrellaOptions.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
+              <SelectContent><TradeGroupedSelectItems keys={umbrellaOptions} /></SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{t("servicesCatalog.field.umbrellaHint")}</p>
           </div>
@@ -241,7 +242,7 @@ function CategoryDialog(props: { category: ServiceCategory | null; companyId: st
             <Label htmlFor="cat-umbrella">{t("servicesCatalog.category.umbrella")}</Label>
             <Select value={umbrella} onValueChange={(v) => setUmbrella(v as UmbrellaKey)}>
               <SelectTrigger id="cat-umbrella" data-testid="select-category-umbrella"><SelectValue /></SelectTrigger>
-              <SelectContent>{umbrellaOptions.map((k) => <SelectItem key={k} value={k}>{t(`qboSetup.umbrella.${k}`)}</SelectItem>)}</SelectContent>
+              <SelectContent><TradeGroupedSelectItems keys={umbrellaOptions} /></SelectContent>
             </Select>
             <p className="text-[11px] text-muted-foreground">{t("servicesCatalog.category.umbrellaHint")}</p>
           </div>

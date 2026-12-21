@@ -42,14 +42,14 @@ it("hides and rejects contract item setup while Invoice Center is off", async ()
     expect(mocks.setUmbrellaActive).toHaveBeenLastCalledWith("a", key, false);
   }
 });
-it("exposes GET /api/revenue-grid to any signed-in company user without QBO item details", async () => {
-  mocks.listRevenueGrid.mockResolvedValue([{ key: "maintenance_labor", trade: "maintenance", type: "labor", label: "Maintenance Labor", isActive: false }]);
+it("exposes GET /api/revenue-grid to any signed-in company user with qboItemName", async () => {
+  mocks.listRevenueGrid.mockResolvedValue([{ key: "maintenance_labor", trade: "maintenance", type: "labor", label: "Maintenance Labor", isActive: false, qboItemName: "Maintenance Labor QBO" }]);
   expect((await request(appFor(null)).get("/api/revenue-grid")).status).toBe(401);
   expect((await request(appFor("field", null)).get("/api/revenue-grid")).status).toBe(403);
   expect((await request(appFor("field")).get("/api/revenue-grid").set("X-Company-Id", "b")).status).toBe(409);
   const res = await request(appFor("field")).get("/api/revenue-grid");
   expect(res.status).toBe(200);
-  expect(res.body).toEqual({ items: [{ key: "maintenance_labor", trade: "maintenance", type: "labor", label: "Maintenance Labor", isActive: false }] });
+  expect(res.body).toEqual({ items: [{ key: "maintenance_labor", trade: "maintenance", type: "labor", label: "Maintenance Labor", isActive: false, qboItemName: "Maintenance Labor QBO" }] });
 });
 beforeEach(() => {
   vi.resetAllMocks();

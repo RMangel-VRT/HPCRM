@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/queryClient";
 import { companyHeaders, formatCents } from "@/lib/hardscapeCatalog";
 import {
+  UMBRELLA_KEYS,
   postingType,
   type EstimateQuickItem, type EstimateServiceCategory, type QboItemCacheRow, type QboItemKey, type QboItemType, type QboUmbrellaItem, type UmbrellaKey, type QuickItemKind as QuickKind,
 } from "@shared/estimateSetup";
@@ -48,8 +49,14 @@ export interface RatePreviewRow {
 }
 export interface RatePreviewResponse { items: RatePreviewRow[] }
 
-export function defaultUmbrellaForKind(kind: QuickKind): UmbrellaKey {
-  return kind === "fee" ? "fees_surcharges" : "landscape_labor";
+export function defaultUmbrellaForKind(kind: QuickKind, activeSet?: ReadonlySet<string>): UmbrellaKey {
+  if (kind === "fee") return "fees_surcharges";
+  if (kind === "equipment" && activeSet) {
+    if (activeSet.has("landscape_equipment")) return "landscape_equipment";
+    const activeEquip = UMBRELLA_KEYS.find((k) => postingType(k) === "equipment" && activeSet.has(k));
+    if (activeEquip) return activeEquip;
+  }
+  return "landscape_labor";
 }
 export function defaultQboType(key: QboItemKey): QboItemType {
   return postingType(key) === "materials" ? "NonInventory" : "Service";

@@ -3,16 +3,24 @@ import { normalizeEstimateUnit, unitLabel } from "@/lib/estimateUnits";
 import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { AlertTriangle, BookPlus } from "lucide-react";
+import { AlertTriangle, BookPlus, FileText } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { fetchJson, formatCents, parseDollarsToCents } from "@/lib/hardscapeCatalog";
 import { SERVICE_CATEGORIES_API, type ServiceCategory } from "@/lib/estimateSettings";
 import { validQuantity, type EstimateLineType, type EstimateUmbrella } from "@/lib/estimateBuilder";
 import {
-  CUSTOM_UNITS, FIXED_AFTER, FIXED_BEFORE, FIXED_TARGETS, canReuse, catalogMatchesUrl, customSaveError, referenceBody, saveToCatalogBody, unitAllowed,
-  type CatalogMatch, type CategoryTarget, type CustomSaveError, type SaveCatalog,
+  POSTING_KEY_META,
+  REVENUE_TRADES,
+  type PostingKey,
+  type RevenueTrade,
+  type RevenueType,
+} from "@shared/estimateSetup";
+import {
+  CUSTOM_UNITS, FIXED_BY_TRADE, FIXED_TARGETS, canReuse, catalogMatchesUrl, customSaveError, referenceBody, resolveFixedTarget, saveToCatalogBody, unitAllowed,
+  type CatalogMatch, type CategoryTarget, type CustomSaveError, type FixedCategory, type SaveCatalog,
 } from "@/lib/customLine";
+import { TradeChip, TypeIcon } from "@/components/revenue/RevenueTradeUI";
 import { RequiredMark } from "@/components/estimates/RequiredMark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,7 +80,7 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
     staleTime: 30_000,
     queryFn: ({ signal }) => fetchJson<ServiceCategory[]>(api.serviceCategoriesUrl, companyId, signal),
   });
-  const { activeSet } = useRevenueGrid(companyId);
+  const { activeSet, itemByKey } = useRevenueGrid(companyId);
   const visibleExtraCategories = useMemo(
     () => extraCategories?.filter((k) => activeSet.has(k)),
     [extraCategories, activeSet],
@@ -92,8 +100,12 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
       const c = activeCats.find((x) => x.id === categoryId.slice(SVC.length));
       return c ? { umbrella: c.defaultUmbrellaKey, save: { catalog: "service", serviceCategoryId: c.id } } : null;
     }
-    return FIXED_TARGETS[categoryId as keyof typeof FIXED_TARGETS] ?? null;
-  }, [categoryId, activeCats, visibleExtraCategories]);
+    if (categoryId in FIXED_TARGETS) {
+      const resolved = resolveFixedTarget(categoryId as FixedCategory, activeSet);
+      return offered(resolved.umbrella) ? resolved : null;
+    }
+    return null;
+  }, [categoryId, activeCats, visibleExtraCategories, activeSet, allowedUmbrellas]);
 
   const saveTarget = target && "catalog" in target.save ? target.save : null;
   const catalogName = (c: SaveCatalog) => t(`estimateBuilder.customLine.catalogName.${c}`);
@@ -169,15 +181,75 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
     void send({ ...referenceBody(kind, item.id), sectionId, quantity: qty }, preview);
   }
 
-  const chip = (on: boolean) => cn("h-7 rounded-full border px-3 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--rail-active-icon))]",
+  const chip = (on: boolean) => cn("inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[12.5px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[hsl(var(--rail-active-icon))]",
     on ? "border-transparent bg-rail-active font-semibold text-rail-active-foreground" : "bg-background text-muted-foreground hover:bg-rail-hover");
   const sel = "h-9 w-full rounded-md border border-input bg-background px-2 text-sm";
-  const chipBtn = (id: string, label: string) => (
+  const chipBtn = (id: string, label: string, type: RevenueType) => (
     <button key={id} type="button" role="radio" aria-checked={categoryId === id} className={chip(categoryId === id)}
       onClick={() => { setCategoryId(id); setErrs((x) => ({ ...x, category: undefined })); }} data-testid={`chip-custom-category-${id.replace(SVC, "service-").replace(INV, "invoice-")}`}>
-      {label}
+      <TypeIcon type={type} className="h-3 w-3 shrink-0" />
+      <span>{label}</span>
     </button>
   );
+
+  const tradeGroups = useMemo(() => {
+    const groups: Array<{
+      id: string;
+      trade?: RevenueTrade;
+      isContracts?: boolean;
+      chips: Array<{ id: string; label: string; type: RevenueType }>;
+    }> = [];
+
+    for (const trade of REVENUE_TRADES) {
+      const chips: Array<{ id: string; label: string; type: RevenueType }> = [];
+      const fixedForTrade = FIXED_BY_TRADE[trade] ?? [];
+      for (const k of fixedForTrade) {
+        const resolved = resolveFixedTarget(k, activeSet);
+        if (!offered(resolved.umbrella)) continue;
+        const meta = POSTING_KEY_META[resolved.umbrella];
+        chips.push({ id: k, label: t(`estimateBuilder.customLine.cat.${k}`), type: meta.type });
+      }
+      for (const c of activeCats) {
+        const meta = POSTING_KEY_META[c.defaultUmbrellaKey];
+        if (meta.trade === trade) {
+          chips.push({ id: `${SVC}${c.id}`, label: c.name, type: meta.type });
+        }
+      }
+      if (trade === "snow" && visibleExtraCategories?.length) {
+        for (const k of visibleExtraCategories) {
+          const meta = POSTING_KEY_META[k as PostingKey];
+          if (meta && meta.trade === "snow" && meta.type !== "contract") {
+            chips.push({ id: `${INV}${k}`, label: t(`estimateBuilder.customLine.cat.${k}`), type: meta.type });
+          }
+        }
+      }
+      if (chips.length > 0) {
+        groups.push({ id: trade, trade, chips });
+      }
+    }
+
+    const contractKeys = (visibleExtraCategories ?? []).filter((k) => {
+      const meta = POSTING_KEY_META[k as PostingKey];
+      return meta?.type === "contract";
+    });
+    if (contractKeys.length > 0) {
+      groups.push({
+        id: "contracts",
+        isContracts: true,
+        chips: contractKeys.map((k) => ({
+          id: `${INV}${k}`,
+          label: t(`invoiceCenter.category.${k}`),
+          type: "contract",
+        })),
+      });
+    }
+
+    return groups;
+  }, [activeSet, activeCats, visibleExtraCategories, allowedUmbrellas, t]);
+
+  const targetMeta = target ? POSTING_KEY_META[target.umbrella as PostingKey] : null;
+  const targetQboName = target ? (itemByKey.get(target.umbrella)?.qboItemName ?? null) : null;
+
   const existing = serverError?.code === "CATALOG_ITEM_EXISTS" ? serverError.existing : undefined;
   const errorMsg = !serverError ? null
     : serverError.code === "CATALOG_ITEM_EXISTS" ? null
@@ -194,13 +266,22 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
         <DialogDescription data-testid="text-custom-header">{t("estimateBuilder.customLine.header")}</DialogDescription>
       </DialogHeader>
       <form onSubmit={submit} noValidate className="grid gap-3" data-testid="form-free-entry">
-        <div className="grid gap-1.5">
+        <div className="grid gap-2">
           <span id="custom-category-label" className="text-sm font-medium leading-none">{t("estimateBuilder.customLine.category")}<RequiredMark /></span>
-          <div role="radiogroup" aria-labelledby="custom-category-label" aria-required="true" className="flex flex-wrap gap-1.5" data-testid="group-custom-category">
-            {FIXED_BEFORE.filter((k) => offered(FIXED_TARGETS[k].umbrella)).map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
-            {activeCats.map((c) => chipBtn(`${SVC}${c.id}`, c.name))}
-            {FIXED_AFTER.filter((k) => offered(FIXED_TARGETS[k].umbrella)).map((k) => chipBtn(k, t(`estimateBuilder.customLine.cat.${k}`)))}
-            {visibleExtraCategories?.map((k) => chipBtn(`${INV}${k}`, t(`invoiceCenter.category.${k}`)))}
+          <div role="radiogroup" aria-labelledby="custom-category-label" aria-required="true" className="grid gap-2" data-testid="group-custom-category">
+            {tradeGroups.map((group) => (
+              <div key={group.id} className="flex flex-wrap items-center gap-1.5" data-testid={`group-custom-trade-${group.id}`}>
+                {group.trade ? (
+                  <TradeChip trade={group.trade} size="xs" />
+                ) : (
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full border bg-muted/60 px-1.5 py-0.5 text-[10.5px] font-semibold leading-none text-muted-foreground">
+                    <FileText aria-hidden className="h-2.5 w-2.5 shrink-0" />
+                    <span>{t("estimateBuilder.customLine.contractsGroup")}</span>
+                  </span>
+                )}
+                {group.chips.map((c) => chipBtn(c.id, c.label, c.type))}
+              </div>
+            ))}
           </div>
           {cats.isError && (
             <p className="text-xs text-muted-foreground" data-testid="error-custom-service-categories">
@@ -209,8 +290,18 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
             </p>
           )}
           <p className="text-xs text-muted-foreground" data-testid="text-custom-posts-to">
-            {target ? <>{t("estimateBuilder.customLine.postsTo")} <strong className="font-semibold text-foreground">{categoryId?.startsWith(INV) ? t(`invoiceCenter.category.${target.umbrella}`) : t(`qboSetup.umbrella.${target.umbrella}`)}</strong></>
-              : t("estimateBuilder.customLine.pickCategory")}
+            {target && targetMeta ? (
+              <>
+                {t("estimateBuilder.customLine.postsTo")}{" "}
+                <strong className="font-semibold text-foreground">
+                  {t(`qboSetup.trade.${targetMeta.trade}`)} · {target.umbrella === "plants" ? t("qboSetup.umbrella.plants") : t(`qboSetup.typeCol.${targetMeta.type}`)}
+                </strong>
+                {" → "}
+                <strong className={cn("font-semibold", targetQboName ? "text-foreground" : "text-[hsl(var(--est-warn))]")} data-testid="text-custom-qbo-item">
+                  {targetQboName ?? t("qboSetup.notLinkedShort")}
+                </strong>
+              </>
+            ) : t("estimateBuilder.customLine.pickCategory")}
           </p>
           {errs.category && <p className="text-xs text-destructive" data-testid="error-custom-category">{errs.category}</p>}
         </div>
