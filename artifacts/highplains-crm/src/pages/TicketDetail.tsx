@@ -276,7 +276,9 @@ export default function TicketDetail() {
   const ticketId = ticketParams?.id ?? pcRequestParams?.id ?? pcJobParams?.id;
   const search = useSearch();
   const pcReturnUrl = validateProjectCenterReturnUrl(new URLSearchParams(search).get("return"));
-  const pcOriginMeta = projectCenterOriginMeta(pcReturnUrl);
+  // projectCenterOriginMeta builds a new object per call; keep it stable per return URL
+  // so hooks that depend on it don't re-run every render.
+  const pcOriginMeta = useMemo(() => projectCenterOriginMeta(pcReturnUrl), [pcReturnUrl]);
   const { toast } = useToast();
   const { user: currentUser } = useAuth();
   const invoiceCenter = useInvoiceCenterFeature(currentUser?.activeCompanyId, currentUser?.id, !!currentUser && canViewBilling(currentUser));
@@ -575,7 +577,7 @@ export default function TicketDetail() {
       return items;
     }
     return [{ label: t('ticketDetail.breadcrumb'), href: ticketsBreadcrumbHref }, { label: ticketLabel }];
-  }, [details?.ticket?.title, returnToRfps, returnToProjectCenter, pcReturnUrl, pcOriginMeta, projectCenterRouteKind, ticketsBreadcrumbHref, t]);
+  }, [details?.ticket?.title, returnToRfps, returnToProjectCenter, pcReturnUrl, pcOriginMeta.href, pcOriginMeta.labelKey, projectCenterRouteKind, ticketsBreadcrumbHref, t]);
 
   useSetBreadcrumbs(breadcrumbs, [breadcrumbs]);
 
