@@ -2422,6 +2422,17 @@ const es = {
     contractHint: "Nuevo acuerdo con el cliente",
     moreHint: "RFP, factura, pendiente de taller, proyecto",
   },
+  headerBar: {
+    new: { forCustomer: "Para el cliente", removeCustomer: "Quitar {{name}} de los nuevos elementos" },
+    bell: {
+      title: "Notificaciones", trigger: "Notificaciones, {{count}} sin leer", trigger_one: "Notificaciones, 1 sin leer",
+      needsYou: "Te necesita", updates: "Novedades", clear: "Descartar", clearAllUpdates: "Descartar todas las novedades",
+      emptyNeedsYou: "Nada te necesita en este momento.", emptyUpdates: "No hay novedades.",
+      loading: "Cargando…", loadFailed: "No se pudieron cargar las notificaciones.", viewAll: "Ver todas las notificaciones",
+      type: { assigned: "Asignado", completed: "Completado", due_tomorrow: "Vence mañana", due_today: "Vence hoy", overdue: "Vencido", mentioned: "Mención", other: "Notificación" },
+      toast: { assigned: "Nuevo ticket asignado", completed: "Ticket completado", due_tomorrow: "Vence mañana", due_today: "Vence hoy", overdue: "Ticket vencido", mentioned: "Te mencionaron", other: "Notificación" },
+    },
+  },
   profile: {
     myMailbox: "Mi buzón",
     notifications: "Notificaciones",

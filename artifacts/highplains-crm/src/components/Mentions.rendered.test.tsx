@@ -30,7 +30,6 @@ vi.mock("@/lib/queryClient", async original => ({
 }));
 vi.mock("@assets/LOGO_-_SPREAD-06_1773353516653.png", () => ({ default: "logo.png" }));
 vi.mock("@/hooks/use-scheduling", () => ({ useSchedulingQueue: () => ({ data: undefined }) }));
-import MentionsDropdown from "./MentionsDropdown";
 import NotificationsDropdown from "./NotificationsDropdown";
 import MentionsPage from "@/pages/MentionsPage";
 import NotificationsPage from "@/pages/NotificationsPage";
@@ -104,12 +103,12 @@ describe("dedicated Mentions surfaces", () => {
     seed(cache);
     const loc = memoryLocation({ path: "/dashboard/mentions" });
     const tree = () => <QueryClientProvider client={cache}><Router hook={loc.hook}>
-      <TooltipProvider><MentionsPage /><NotificationsPage /><MentionsDropdown /><NotificationsDropdown /></TooltipProvider>
+      <TooltipProvider><MentionsPage /><NotificationsPage /><NotificationsDropdown /></TooltipProvider>
     </Router></QueryClientProvider>;
     const view = render(tree());
     await screen.findByText("Mention m1");
-    expect(screen.getByTestId("badge-mentions-header").textContent).toBe("1");
-    expect(screen.getByTestId("badge-unread-count").textContent).toBe("1");
+    // The combined bell totals one unread mention and one unread general notification.
+    expect(screen.getByTestId("badge-unread-count").textContent).toBe("2");
     const oldScope = scope();
     pauseGets = true;
     if (change === "company") fx.user = { ...fx.user, activeCompanyId: "company-2" };
@@ -121,7 +120,6 @@ describe("dedicated Mentions surfaces", () => {
       expect(screen.queryByText("Mention m1")).toBeNull();
       expect(screen.queryByText(general.message)).toBeNull();
       expect(screen.queryByTestId("badge-mentions-page")).toBeNull();
-      expect(screen.queryByTestId("badge-mentions-header")).toBeNull();
       expect(screen.queryByTestId("badge-unread-count")).toBeNull();
     };
     assertNoOldData();
@@ -167,38 +165,40 @@ describe("dedicated Mentions surfaces", () => {
   });
   it("updates the actual sidebar, header, page and cached rows on success without waiting for refetch", async () => {
     const cache = client(); seed(cache);
-    const { loc } = mount(<><SidebarProvider><AppSidebar userRole="mapping" /></SidebarProvider><MentionsDropdown /><MentionsPage /></>, cache);
+    const { loc } = mount(<><SidebarProvider><AppSidebar userRole="mapping" /></SidebarProvider><NotificationsDropdown /><MentionsPage /></>, cache);
     await screen.findByTestId("badge-mentions-sidebar");
-    expect(screen.getByTestId("badge-mentions-header").textContent).toBe("1");
+    expect(screen.getByTestId("badge-unread-count").textContent).toBe("2");
     expect(screen.getByTestId("badge-mentions-page").textContent).toBe("1");
     pauseGets = true;
     await userEvent.click(screen.getByTestId("mention-row-m1"));
     await waitFor(() => expect(loc.history.at(-1)).toBe("/dashboard/tickets/ticket-m1"));
-    for (const surface of ["sidebar", "header", "page"]) expect(screen.queryByTestId(`badge-mentions-${surface}`)).toBeNull();
+    for (const surface of ["sidebar", "page"]) expect(screen.queryByTestId(`badge-mentions-${surface}`)).toBeNull();
+    expect(screen.getByTestId("badge-unread-count").textContent).toBe("1");
     expect(cache.getQueryData<Notification[]>(notificationListKey(mentionsFilter))?.[0].isRead).toBe(true);
     expect(cache.getQueryData(notificationCountKey(generalFilter))).toEqual({ count: 1 });
     await userEvent.click(screen.getByTestId("mention-row-m1"));
     expect(fx.api.mock.calls.filter(args => args[0] === "PATCH")).toHaveLength(1);
     expect(cache.getQueryData(mentionsCountKey())).toEqual({ count: 0 });
   });
-  it("dropdown opens only unread mentions and reads/navigates to a ticket without comment links", async () => {
-    const { loc } = mount(<MentionsDropdown />);
-    await screen.findByTestId("badge-mentions-header");
-    await userEvent.click(screen.getByRole("button", { name: "Mentions, 1 unread" }));
+  it("bell's Needs you tab shows only unread mentions with urgent notifications and reads/navigates to a ticket", async () => {
+    const { loc } = mount(<NotificationsDropdown />);
+    await screen.findByTestId("badge-unread-count");
+    await userEvent.click(await screen.findByRole("button", { name: "Notifications, 2 unread" }));
+    expect(screen.getByTestId("tab-bell-needs").getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("mention-row-m1").tagName).toBe("BUTTON");
     expect(screen.queryByText("Mention old")).toBeNull();
-    expect(screen.queryByText("Assigned general")).toBeNull();
+    expect(screen.getByText("Assigned general")).toBeTruthy();
+    expect(screen.getByTestId("count-bell-needs").textContent).toBe("2");
     expect(screen.getByTestId("link-view-all-mentions").getAttribute("href")).toBe("/dashboard/mentions");
     expect(screen.queryByTestId("button-mark-all-read")).toBeNull();
-    expect(screen.getByRole("dialog").className).toContain("w-80");
-    expect(screen.getByRole("dialog").className).toContain("p-0");
-    expect(screen.getByTestId("button-mentions").className).toContain("h-9");
+    expect(screen.getByTestId("button-notifications").className).toContain("h-9");
+    expect(screen.getByTestId("button-notifications").className).not.toContain("animate-pulse");
     await userEvent.click(screen.getByTestId("mention-row-m1"));
     await waitFor(() => expect(loc.history.at(-1)).toBe("/dashboard/tickets/ticket-m1"));
   });
   it("failed reads leave counts and rows unchanged, show an error and do not navigate", async () => {
     const cache = client(); seed(cache);
-    const { loc } = mount(<><MentionsDropdown /><MentionsPage /></>, cache);
+    const { loc } = mount(<MentionsPage />, cache);
     fx.api.mockRejectedValue(new Error("write failed"));
     await userEvent.click(screen.getByTestId("mention-row-m1"));
     expect((await screen.findAllByRole("alert")).some(node => node.textContent?.includes("Could not mark"))).toBe(true);
@@ -238,20 +238,18 @@ describe("dedicated Mentions surfaces", () => {
     expect(cache.getQueryData(mentionsCountKey())).toEqual({ count: 0 });
     expect(cache.getQueryData<Notification[]>(notificationListKey(mentionsFilter))?.[0].isRead).toBe(true);
   });
-  it.each(["bell", "page"])("scoped read-all from the general %s preserves mention badges and rows with refetch pending", async surface => {
+  it.each(["page"])("scoped read-all from the general %s preserves mention badges and rows with refetch pending", async surface => {
     rows = [mention(), mention("m2"), mention("m3"), general];
     const cache = client(); seed(cache, 3);
     const mentionRows = cache.getQueryData(notificationListKey(mentionsFilter));
     const mentionCount = cache.getQueryData(mentionsCountKey());
-    mount(<><SidebarProvider><AppSidebar userRole="mapping" /></SidebarProvider><MentionsDropdown /><MentionsPage />
-      {surface === "bell" ? <NotificationsDropdown /> : <NotificationsPage />}</>, cache);
-    if (surface === "bell") await userEvent.click(screen.getByTestId("button-notifications"));
+    mount(<><SidebarProvider><AppSidebar userRole="mapping" /></SidebarProvider><MentionsPage /><NotificationsPage /></>, cache);
     await screen.findByText("Assigned general");
-    expect(screen.getByTestId("badge-mentions-header").textContent).toBe("3");
+    expect(screen.getByTestId("badge-mentions-page").textContent).toBe("3");
     pauseGets = true;
     await userEvent.click(screen.getByTestId("button-mark-all-read"));
     await waitFor(() => expect(cache.getQueryData(notificationCountKey(generalFilter))).toEqual({ count: 0 }));
-    for (const surface of ["sidebar", "header", "page"]) expect(screen.getByTestId(`badge-mentions-${surface}`).textContent).toBe("3");
+    for (const surface of ["sidebar", "page"]) expect(screen.getByTestId(`badge-mentions-${surface}`).textContent).toBe("3");
     expect(screen.getByTestId("mention-row-m1").textContent).toContain("Mention m1");
     expect(within(screen.getByTestId("mention-row-m1")).getByLabelText("Unread")).toBeTruthy();
     expect(cache.getQueryData(notificationListKey(mentionsFilter))).toBe(mentionRows);
@@ -357,31 +355,33 @@ describe("dedicated Mentions surfaces", () => {
   });
   it.each([0, 100])("all badges hide at zero and cap 100 as 99+ (count=%s)", async count => {
     const cache = client(); seed(cache, count);
-    mount(<><SidebarProvider><AppSidebar userRole="mapping" /></SidebarProvider><MentionsDropdown /><MentionsPage /></>, cache);
-    for (const surface of ["sidebar", "header", "page"]) {
+    cache.setQueryData(notificationCountKey(generalFilter), { count: 0 });
+    mount(<><SidebarProvider><AppSidebar userRole="mapping" /></SidebarProvider><NotificationsDropdown /><MentionsPage /></>, cache);
+    for (const surface of ["sidebar", "page"]) {
       const badge = screen.queryByTestId(`badge-mentions-${surface}`);
       expect(badge?.textContent ?? null).toBe(count === 0 ? null : "99+");
     }
-    expect(screen.getByTestId("button-mentions").getAttribute("aria-label")).toBe(`Mentions, ${count} unread`);
+    expect(screen.queryByTestId("badge-unread-count")?.textContent ?? null).toBe(count === 0 ? null : "99+");
+    expect(screen.getByTestId("button-notifications").getAttribute("aria-label")).toBe(`Notifications, ${count} unread`);
     expect(cache.getQueryCache().findAll({ queryKey: mentionsCountKey(), exact: true })).toHaveLength(1);
   });
-  it("bell count comes from its non-mention count endpoint, not the visible list's priority counts", async () => {
+  it("bell total comes from the unread-count endpoints, not the visible list's priority counts", async () => {
     const cache = client(); seed(cache);
     cache.setQueryData(notificationCountKey(generalFilter), { count: 120 });
     mount(<NotificationsDropdown />, cache);
     expect(screen.getByTestId("badge-unread-count").textContent).toBe("99+");
     await userEvent.click(screen.getByTestId("button-notifications"));
-    expect(screen.queryByText("Mention m1")).toBeNull();
+    expect(screen.getByText("Mention m1")).toBeTruthy();
   });
   it.each(["en", "es"])("renders translated empty, loading, error, accessible count and footer in %s", async language => {
     await i18n.changeLanguage(language);
     rows = [];
-    mount(<><MentionsDropdown /><MentionsPage /></>);
+    mount(<><NotificationsDropdown /><MentionsPage /></>);
     await screen.findByText(language === "es" ? "Aún no hay menciones." : "No mentions yet.");
-    const trigger = screen.getByTestId("button-mentions");
-    expect(trigger.getAttribute("aria-label")).toBe(language === "es" ? "Menciones, 0 sin leer" : "Mentions, 0 unread");
+    const trigger = screen.getByTestId("button-notifications");
+    expect(trigger.getAttribute("aria-label")).toBe(language === "es" ? "Notificaciones, 0 sin leer" : "Notifications, 0 unread");
     await userEvent.click(trigger);
-    expect(screen.getByText(language === "es" ? "No hay menciones sin leer." : "No unread mentions.")).toBeTruthy();
+    expect(await screen.findByText(language === "es" ? "Nada te necesita en este momento." : "Nothing needs you right now.")).toBeTruthy();
     expect(screen.getByTestId("link-view-all-mentions").textContent).toContain(language === "es" ? "Ver todas las menciones" : "View all mentions");
     expect(screen.queryByTestId("button-mark-all-read")).toBeNull();
     expect(screen.queryByText(/^mentions\.[a-zA-Z]/)).toBeNull();
@@ -429,7 +429,7 @@ const ticketAccess = (viewer: { activeRole: NavRole; activeTags?: string[]; isSu
 function TicketDestination() { return <p>Ticket destination</p>; }
 function MentionRoutes({ dropdown }: { dropdown: boolean }) {
   return <>
-    {dropdown && <MentionsDropdown />}
+    {dropdown && <NotificationsDropdown />}
     <Switch>
       <ProtectedRoute path="/dashboard/mentions" component={MentionsPage} />
       <ProtectedRoute path="/dashboard/tickets/:id" component={TicketDestination} access={ticketAccess} />
@@ -443,7 +443,7 @@ describe("mention clicks across unchanged route and API permissions", () => {
     expect(ticketAccess(fx.user)).toBe(false);
     const cache = client(); seed(cache);
     const { loc } = mount(<MentionRoutes dropdown={surface === "dropdown"} />, cache);
-    if (surface === "dropdown") await userEvent.click(screen.getByTestId("button-mentions"));
+    if (surface === "dropdown") await userEvent.click(screen.getByTestId("button-notifications"));
     const target = surface === "dropdown" ? within(screen.getByRole("dialog")) : screen;
     await userEvent.click(target.getByTestId("mention-row-m1"));
     await waitFor(() => expect(target.getByRole("alert").textContent).toBe("You don’t have access to this ticket. The mention has been marked as read."));
@@ -477,9 +477,9 @@ describe("mention clicks across unchanged route and API permissions", () => {
   it("keeps the dropdown's denial message visible after the read crew-supervisor row disappears", async () => {
     fx.user.activeRole = "crew_supervisor"; fx.detailsError = "403: Access denied";
     await i18n.changeLanguage("es");
-    const { loc, cache } = mount(<MentionsDropdown />);
-    await screen.findByTestId("badge-mentions-header");
-    await userEvent.click(screen.getByTestId("button-mentions"));
+    const { loc, cache } = mount(<NotificationsDropdown />);
+    await screen.findByTestId("badge-unread-count");
+    await userEvent.click(screen.getByTestId("button-notifications"));
     await userEvent.click(screen.getByTestId("mention-row-m1"));
     expect((await screen.findByRole("alert")).textContent).toBe("No tienes acceso a este ticket. La mención se ha marcado como leída.");
     expect(screen.queryByTestId("mention-row-m1")).toBeNull();

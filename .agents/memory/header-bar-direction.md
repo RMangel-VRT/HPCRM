@@ -5,7 +5,7 @@ description: Approved CRM header redesign (Dec 23, 2026) — slice boundaries, w
 
 The design is in the attached "Header bar: design" note, and Randy approved its mockup. The mockup is on claude.ai, which the agent cannot open.
 
-- **Slice 1, the bar** (one row, breadcrumbs or page name, combined bell, New with the current customer): this is the only slice drafted so far.
+- **Slice 1, the bar** (one row, breadcrumbs or page name, combined bell, New with the current customer): built Dec 23, 2026. The bell's "Clear" means mark read (no delete endpoint); bell mark-all was dropped in favour of the pages' own buttons; "Clear all updates" uses per-item reads so Needs you is never touched.
 - **Later slices:** 2 is search plus removing Tools, 3 is Crews, 4 is Weather. Their build order is NOT approved. Do not plan them until the user approves the order.
 - **Open question:** what field roles see in search, crews and weather. Search must never return a record the user can't open, and gate codes need the same check.
 - **New menu:** the user chose to keep the design's items: Task (submenu: Contract work, Billable work, To-do), Estimate request, Contract, More. This already matches today's menu.

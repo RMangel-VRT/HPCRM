@@ -30,7 +30,6 @@ import { snowRailKey } from "@/lib/snow";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import AppBreadcrumb from "@/components/AppBreadcrumb";
 import NotificationsDropdown from "@/components/NotificationsDropdown";
-import MentionsDropdown from "@/components/MentionsDropdown";
 import LoginPage from "@/pages/LoginPage";
 import SetupPage from "@/pages/SetupPage";
 import CommunicationsCenter from "@/pages/CommunicationsCenter";
@@ -506,15 +505,16 @@ function Router() {
             />
             <SettingsModal />
             <div className="flex min-w-0 flex-col flex-1 overflow-hidden">
-              <header className="flex items-center justify-between p-4 border-b bg-background">
-                <SidebarTrigger data-testid="button-sidebar-toggle" />
-                <div className="flex items-center gap-1">
-                  <TopbarMenus />
-                  <MentionsDropdown />
+              <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4 border-b bg-background" data-testid="header-bar">
+                <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
+                <div className="flex min-w-0 flex-1 items-center">
+                  <AppBreadcrumb />
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
                   <NotificationsDropdown />
+                  <TopbarMenus />
                 </div>
               </header>
-              <AppBreadcrumb />
               <main className={`flex-1 min-h-0 relative ${location === "/dashboard/scheduling" || location === "/dashboard/routes" ? "sb-main" : "overflow-y-auto"} ${isVisualScopeDraft || isCustomerDetail || isRailPage ? "" : "p-6 md:p-8 [--shell-pad:1.5rem] md:[--shell-pad:2rem]"}`}>
                 {phantomRailVisible && (
                   <div

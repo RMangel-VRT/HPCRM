@@ -2418,6 +2418,17 @@ const en = {
     contractHint: "New customer agreement",
     moreHint: "RFP, invoice, shop to-do, project",
   },
+  headerBar: {
+    new: { forCustomer: "For customer", removeCustomer: "Remove {{name}} from new items" },
+    bell: {
+      title: "Notifications", trigger: "Notifications, {{count}} unread", trigger_one: "Notifications, 1 unread",
+      needsYou: "Needs you", updates: "Updates", clear: "Clear", clearAllUpdates: "Clear all updates",
+      emptyNeedsYou: "Nothing needs you right now.", emptyUpdates: "No new updates.",
+      loading: "Loading…", loadFailed: "Could not load notifications.", viewAll: "View all notifications",
+      type: { assigned: "Assigned", completed: "Completed", due_tomorrow: "Due tomorrow", due_today: "Due today", overdue: "Overdue", mentioned: "Mentioned", other: "Notification" },
+      toast: { assigned: "New ticket assigned", completed: "Ticket completed", due_tomorrow: "Due tomorrow", due_today: "Due today", overdue: "Ticket overdue", mentioned: "You were mentioned", other: "Notification" },
+    },
+  },
   profile: {
     myMailbox: "My Mailbox",
     notifications: "Notifications",

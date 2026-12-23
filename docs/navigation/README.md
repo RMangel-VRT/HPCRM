@@ -4,6 +4,7 @@
 - [Scheduling reference materials](../scheduling/README.md) — scheduling design and rules.
 - [Data ownership audit](../ownership/reports/data-ownership-audit.md) — dated audit evidence for ownership questions, including seasons and service months.
 - [Implementation reports](reports/) — N1–N4, N6, Estimates board and Settings modal S1 evidence.
+- [Header bar slice 1 report](reports/header-bar-slice-1-report.md)
 - [Dashboard section router report](reports/dashboard-section-router-report.md)
 
 The navigation design is preserved as supplied. Its implementation-status statements are a dated snapshot, not a live status report. Only service-month ownership and retirement of the old Contracts route remain open, both non-blocking. Saving this reference does not resolve those questions or start implementation.

@@ -27,7 +27,9 @@ describe("shell routes and permission boundaries", () => {
     expect(getRoute("/dashboard/mentions")).toBe('<ProtectedRoute path="/dashboard/mentions" component={MentionsPage} />');
     expect(getRoute("/dashboard/notifications")).toContain('allowedRoles={["admin", "office", ...allFieldRoles]}');
     expect(getRoute("/dashboard/communications/:tab?")).not.toContain("crew_supervisor");
-    expect(app).toMatch(/<TopbarMenus \/>\s*<MentionsDropdown \/>\s*<NotificationsDropdown \/>/);
+    // One bell carries mentions; the separate mentions button is gone.
+    expect(app).toMatch(/<NotificationsDropdown \/>\s*<TopbarMenus \/>/);
+    expect(app).not.toContain("MentionsDropdown");
   });
   it("registers all canonical plant pages with unchanged admin/office gates before Estimates", () => {
     const base = "/dashboard/estimates/catalogs/plants";
