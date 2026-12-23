@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatCents } from "@/lib/hardscapeCatalog";
 import { invoiceEditorPath } from "@/lib/invoices";
 import { formatDoneLabel, formatPct, groupLinesBySection } from "@/lib/projectBilling";
-import { SCHEDULING_PATH, formatShortDate } from "@/lib/projectCenter";
+import { SCHEDULING_PATH, formatShortDate, unrecordedProgressKey } from "@/lib/projectCenter";
 import { mondayOf } from "@/lib/scheduling";
 import { cn } from "@/lib/utils";
 import type { ProjectLedgerDto } from "@shared/schema";
@@ -97,7 +97,7 @@ function ProjectProgressCardLoaded({
               ? lastName
                 ? t("projectBilling.progressCard.lastUpdated", { date: formatShortDate(progress.lastUpdate.at, lang), name: lastName })
                 : t("projectBilling.progressCard.lastUpdatedNoName", { date: formatShortDate(progress.lastUpdate.at, lang) })
-              : t("projectBilling.progressCard.noProgress")}
+              : t(`projectBilling.progressCard.${unrecordedProgressKey(progress.workCompleteCents, value)}`)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

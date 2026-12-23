@@ -414,6 +414,16 @@ export interface EstimateNextAction {
   bucket: EstimateActionBucket; urgency: "red" | "amber" | null;
   reason: EstimateActionMessage; detail?: EstimateActionMessage | null;
 }
+/**
+ * UTC cutoff for legacy estimate-request tickets created before Legacy Flow Guardrails.
+ * Shared by the ticket page badge and the server's next-action reasons.
+ */
+export const LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO = "2026-12-21T23:05:00.000Z";
+export function isBeforeLegacyEstimateCutoff(createdAt: string | Date | null | undefined): boolean {
+  if (!createdAt) return false;
+  const ms = new Date(createdAt).getTime();
+  return !Number.isNaN(ms) && ms < Date.parse(LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO);
+}
 export interface EstimateActionTicket {
   id: string; title: string; typeKey: string; statusKey: string; statusName: string;
   customer: { id: string; name: string } | null; assignee: { id: string; name: string } | null;

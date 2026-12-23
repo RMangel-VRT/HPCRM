@@ -4,6 +4,7 @@
  */
 
 import type { TicketTypeKey } from "./schema";
+import { LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO, isBeforeLegacyEstimateCutoff } from "../../../../lib/db/src/estimateContracts";
 export type { TicketTypeKey } from "./schema";
 
 /** Mirrors the server's TICKET_TYPE_NAMES_BY_KEY — keep in sync. */
@@ -116,11 +117,10 @@ export function isEstimateOwnedStatus(status: TicketStatusIdentity | null | unde
 }
 
 /**
- * UTC cutoff for legacy estimate-request tickets created before Legacy Flow Guardrails.
- * Estimate-request tickets without a linked CRM estimate created before this timestamp
- * show the "Legacy request: no CRM estimate" badge.
+ * Estimate-request tickets without a linked CRM estimate created before the shared
+ * legacy cutoff show the "Legacy request: no CRM estimate" badge.
  */
-export const LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO = "2026-12-21T23:05:00.000Z";
+export { LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO };
 
 export function isLegacyEstimateRequest(
   ticket: { createdAt?: string | Date | null } | null | undefined,
@@ -128,10 +128,7 @@ export function isLegacyEstimateRequest(
   hasLinkedEstimate: boolean,
 ): boolean {
   if (!ticket || hasLinkedEstimate || !estimateDrivesStatus(ticketType)) return false;
-  if (!ticket.createdAt) return false;
-  const createdMs = new Date(ticket.createdAt).getTime();
-  if (Number.isNaN(createdMs)) return false;
-  return createdMs < Date.parse(LEGACY_ESTIMATE_REQUEST_CUTOFF_ISO);
+  return isBeforeLegacyEstimateCutoff(ticket.createdAt);
 }
 
 /** Task-only workflow projection; unrelated branching workflows remain unchanged. */

@@ -15,7 +15,7 @@ import { parseInvoiceError } from "@/lib/invoices";
 import { projectBillingPanelHref } from "@/lib/projectBilling";
 import {
   FLOW_STEP, PROJECTS_PATH, SCHEDULING_PATH, WORK_STEPS, applyProjectFilters, flowStepOf, formatCompactCents, formatShortDate,
-  inView, parseProjectView, percentOf, pipelineCounts, projectViewHref, sortProjects, tileSums, useProjectList, useProjectRailCounts, viewFlowStep,
+  inView, parseProjectView, percentOf, pipelineCounts, projectViewHref, sortProjects, tileSums, unrecordedProgressKey, useProjectList, useProjectRailCounts, viewFlowStep,
   type FlowStepKey, type ProjectFilters, type ProjectView, type SizeFilter,
 } from "@/lib/projectCenter";
 import { saveTicketOrigin } from "@/lib/ticketListReturn";
@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import "./ProjectCenterPage.css";
 
 const scStyle = (step: FlowStepKey) => ({ "--sc": FLOW_STEP[step].color }) as CSSProperties;
-const SECTION_ORDER: FlowStepKey[] = ["work", "billing", "closed"];
+const SECTION_ORDER: FlowStepKey[] = ["billing", "work", "closed"];
 const SUB_LABEL: Partial<Record<ProjectView, string>> = {
   ready_to_schedule: "projectCenter.subs.readyToSchedule",
   scheduled: "projectCenter.subs.scheduled",
@@ -302,7 +302,7 @@ function ProjectRow({ p, showChip, lang, returnUrl }: { p: ProjectListItemDto; s
         <small>
           {p.lastUpdate
             ? [t("projectCenter.row.updated", { date: formatShortDate(p.lastUpdate.at, lang) }), p.lastUpdate.byName?.split(/\s+/)[0]].filter(Boolean).join(" · ")
-            : t("projectCenter.row.noProgress")}
+            : t(`projectCenter.row.${unrecordedProgressKey(p.workCompleteCents, p.valueCents)}`)}
         </small>
       </td>
       <td className="pc-gm pc-gm1">

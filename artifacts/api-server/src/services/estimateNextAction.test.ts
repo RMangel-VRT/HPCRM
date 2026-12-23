@@ -42,6 +42,28 @@ describe("ordered next actions", () => {
     expect(action({ stage, estimate: null, daysInStage: 3, assignee: { id: "a" } }).urgency).toBe("amber");
     expect(action({ stage, estimate: null, daysInStage: 2 }).urgency).toBeNull();
   });
+  describe("legacy requests with no CRM estimate", () => {
+    const old = "2026-02-20T17:00:00.000Z";
+    it.each(["sent", "proposal"])("%s created before the cutoff keeps bucket and urgency with the legacy reason", stage => {
+      expect(action({ stage, estimate: null, createdAt: old, daysInStage: 306, assignee: { id: "a" } })).toMatchObject({
+        bucket: "start", urgency: "amber", reason: { key: "estimateActions.reason.legacy", params: { count: 306 } },
+      });
+      expect(action({ stage, estimate: null, createdAt: old, daysInStage: 306 })).toMatchObject({
+        bucket: "start", urgency: "red", reason: { key: "estimateActions.reason.legacy", params: { count: 306 } },
+      });
+    });
+    it.each([["sent", "2026-12-22T17:00:00.000Z"], ["proposal", "2026-12-22T17:00:00.000Z"], ["sent", null], ["proposal", null], ["sent", undefined]])(
+      "%s created %s is not legacy", (stage, createdAt) => {
+        expect(action({ stage, estimate: null, createdAt, daysInStage: 306, assignee: { id: "a" } })).toMatchObject({
+          bucket: "start", urgency: "amber", reason: { key: "estimateActions.reason.new" },
+        });
+      });
+    it("stage new and a sent estimate are never legacy", () => {
+      expect(action({ stage: "new", estimate: null, createdAt: old, daysInStage: 306 }).reason.key).toBe("estimateActions.reason.unassigned");
+      expect(action({ stage: "new", estimate: null, createdAt: old, daysInStage: 306, assignee: { id: "a" } }).reason.key).toBe("estimateActions.reason.new");
+      expect(action({ stage: "sent", createdAt: old, daysInStage: 306 }).reason.key).not.toBe("estimateActions.reason.legacy");
+    });
+  });
   it.each([["2026-03-09T06:00:00Z", "2026-03-07T20:00:00Z", 2], ["2026-11-02T07:00:00Z", "2026-10-31T20:00:00Z", 2],
     ["2026-11-13T02:00:00Z", "2026-11-12T02:00:00Z", 1]])("Colorado DST / evening %s", (now, edited, count) => {
     expect(action({ stage: "estimating", estimate: { ...base.estimate, draftEditedAt: edited } }, companyToday(new Date(now))).reason.params?.count).toBe(count);

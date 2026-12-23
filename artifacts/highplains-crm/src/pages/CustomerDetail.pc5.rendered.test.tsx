@@ -107,8 +107,8 @@ describe("PC5 Projects view", () => {
     expect(html).toMatch(/data-testid="tile-needs_billing"[^>]*data-hot="true"|data-hot="true"[^>]*data-testid="tile-needs_billing"/);
     expect(html).toContain('data-testid="tile-value-left"');
     const rows = [...html.matchAll(/data-testid="row-customer-project-([\w-]+)"/g)].map(m => m[1]);
-    // PC2's order: Work, then Needs Billing, then Closed last.
-    expect(rows).toEqual(["est-b", "est-a", "est-c"]);
+    // PC7's order: Needs Billing first, then Work, then Closed last.
+    expect(rows).toEqual(["est-a", "est-b", "est-c"]);
     expect(html).toContain('href="/dashboard/tickets/t-a?bill=work#project-billing"');
     expect(html).toContain('href="/dashboard/tickets/t-a#project-billing"');
     expect(html).toContain('href="/dashboard/estimates/est-b#project-billing"');

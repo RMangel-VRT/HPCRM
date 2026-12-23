@@ -45,15 +45,21 @@ export function inView(item: Pick<ProjectListItemDto, "step">, view: ProjectView
   return item.step === view;
 }
 
-/** Needs billing first, then left to bill; on All the flow order (Work, Needs Billing, Closed) leads. */
+/** Needs Billing projects first, then the Work steps, then Closed; inside each group needs billing, then left to bill. */
 export function sortProjects(items: ProjectListItemDto[]): ProjectListItemDto[] {
-  const group = (s: ProjectStep) => s === "closed" ? 2 : s === "needs_billing" ? 1 : 0;
+  const group = (s: ProjectStep) => s === "needs_billing" ? 0 : s === "closed" ? 2 : 1;
   return [...items].sort((a, b) =>
     group(a.step) - group(b.step)
     || b.needsBillingCents - a.needsBillingCents
     || b.leftToBillCents - a.leftToBillCents
     || a.estimateNumber.localeCompare(b.estimateNumber)
     || a.estimateId.localeCompare(b.estimateId));
+}
+
+/** What to say under Work complete when nobody has recorded progress. */
+export function unrecordedProgressKey(workCompleteCents: number, valueCents: number): "noProgress" | "workComplete" | "fromInvoices" {
+  if (workCompleteCents <= 0) return "noProgress";
+  return workCompleteCents >= valueCents ? "workComplete" : "fromInvoices";
 }
 
 export type SizeFilter = "all" | "10k" | "50k";

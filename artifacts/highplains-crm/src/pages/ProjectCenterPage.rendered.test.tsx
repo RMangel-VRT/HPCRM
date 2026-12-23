@@ -102,12 +102,12 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("Project Center page", () => {
-  it("shows section rows only on All, in flow order, with open projects first and closed last", async () => {
+  it("shows section rows only on All, Needs Billing first, then Work, closed last", async () => {
     renderPage();
     await screen.findByTestId("row-project-e1");
     const sections = screen.getAllByTestId(/^section-/).map(s => s.getAttribute("data-testid"));
-    expect(sections).toEqual(["section-work", "section-billing", "section-closed"]);
-    expect(rowIds()).toEqual(["e3", "e2", "e1", "e7", "e4", "e5", "e6"]);
+    expect(sections).toEqual(["section-billing", "section-work", "section-closed"]);
+    expect(rowIds()).toEqual(["e4", "e5", "e3", "e2", "e1", "e7", "e6"]);
     expect(screen.getByTestId("section-work")).toHaveTextContent("4 projects · $165,600.00");
     expect(screen.getByTestId("text-section-needs-work")).toHaveTextContent("$20,000.00 needs billing");
     expect(screen.queryByTestId("text-section-needs-closed")).toBeNull();
@@ -200,6 +200,11 @@ describe("Project Center page", () => {
     expect(screen.getByTestId("row-project-e6")).toHaveTextContent("Nov 20 · paid");
     expect(screen.getByTestId("row-project-e3")).toHaveTextContent("updated Dec 15 · Carlos");
     expect(screen.getByTestId("row-project-e1")).toHaveTextContent("no progress yet");
+    // No recorded progress: the line under Work complete matches the percentage.
+    expect(screen.getByTestId("row-project-e4")).toHaveTextContent("work complete");
+    expect(screen.getByTestId("row-project-e4")).not.toHaveTextContent("no progress yet");
+    expect(screen.getByTestId("row-project-e7")).toHaveTextContent("from invoices billed");
+    expect(screen.getByTestId("row-project-e7")).not.toHaveTextContent("no progress yet");
     expect(screen.getByTestId("text-value-e3")).toHaveTextContent("$84.6K");
     fireEvent.click(row);
     expect(history.at(-1)).toBe("/dashboard/projects/jobs/t-e4?return=%2Fdashboard%2Fprojects#project-billing");
@@ -214,7 +219,7 @@ describe("Project Center page", () => {
     expect(rowIds()).toEqual(["e7"]);
     fireEvent.change(screen.getByTestId("input-project-search"), { target: { value: "" } });
     fireEvent.click(screen.getByTestId("button-size-10k"));
-    expect(rowIds()).toEqual(["e3", "e2", "e1", "e4", "e6"]);
+    expect(rowIds()).toEqual(["e4", "e3", "e2", "e1", "e6"]);
     expect(screen.getByTestId("button-size-10k")).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByTestId("button-size-50k"));
     expect(rowIds()).toEqual(["e3", "e2"]);
@@ -223,8 +228,8 @@ describe("Project Center page", () => {
     const select = screen.getByTestId("select-project-manager") as HTMLSelectElement;
     expect([...select.options].map(o => o.value)).toEqual(["", "Ana Ruiz", "Ben Cole"]);
     fireEvent.change(select, { target: { value: "Ben Cole" } });
-    expect(rowIds()).toEqual(["e2", "e4", "e6"]);
-    expect(screen.getAllByTestId(/^section-/).map(s => s.getAttribute("data-testid"))).toEqual(["section-work", "section-billing", "section-closed"]);
+    expect(rowIds()).toEqual(["e4", "e2", "e6"]);
+    expect(screen.getAllByTestId(/^section-/).map(s => s.getAttribute("data-testid"))).toEqual(["section-billing", "section-work", "section-closed"]);
   });
 
   it("shows loading skeleton, then the empty state", async () => {

@@ -196,6 +196,25 @@ describe("PC4 ProjectProgressCard", () => {
     expect(screen.getByTestId("link-next-visit-schedule-it").getAttribute("href")).toBe("/dashboard/scheduling");
   });
 
+  it("says Work complete for a finished job with no progress records, keeping the History empty state", async () => {
+    // Ticket reached Work completed: every line counts as complete without any record.
+    const ledger = buildLedger({ complete: { main: 1, lat: 1, valve: 1, shrub: 1 } });
+    expect(ledger.progress.workCompleteCents).toBe(ledger.totals.estimateNetCents);
+    ledgerRoutes(ledger);
+    mount(<ProjectProgressCard estimateId="est-1" onBillWork={() => {}} />);
+    await screen.findByTestId("card-project-progress");
+    expect(screen.getByTestId("text-progress-last-updated").textContent).toBe("Work complete");
+    expect(screen.getByTestId("text-progress-history-empty").textContent).toBe("No progress recorded yet");
+  });
+
+  it("says From invoices billed when unrecorded work is partly complete", async () => {
+    const ledger = buildLedger({ complete: { main: 0.5 }, billed: { main: 0.5 } });
+    ledgerRoutes(ledger);
+    mount(<ProjectProgressCard estimateId="est-1" onBillWork={() => {}} />);
+    await screen.findByTestId("card-project-progress");
+    expect(screen.getByTestId("text-progress-last-updated").textContent).toBe("From invoices billed");
+  });
+
   it("shows no callout when work complete equals billed", async () => {
     const ledger = buildLedger({ complete: { main: 0.5 }, billed: { main: 0.5 } });
     expect(ledger.progress.needsBillingCents).toBe(0);
