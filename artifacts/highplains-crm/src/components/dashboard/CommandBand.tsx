@@ -11,6 +11,7 @@ import { Link } from "wouter";
 
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/hooks/use-auth";
+import { openSearch, searchShortcutLabel } from "@/lib/openSearch";
 import type { PulseResponse } from "./pulseTypes";
 
 interface CommandBandProps {
@@ -128,12 +129,11 @@ export default function CommandBand({ pulse }: CommandBandProps) {
             </h1>
           </div>
 
-          <Button asChild variant="outline" className="w-fit border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
-            <Link href="/dashboard/customers" data-testid="link-command-customers">
-              <Search aria-hidden="true" />
-              <span>{t("dashboard.commandCustomers")}</span>
-              <kbd className="ml-1 rounded border border-sidebar-border px-1.5 py-0.5 font-mono text-[0.68rem] text-sidebar-foreground/70">⌘K</kbd>
-            </Link>
+          <Button type="button" variant="outline" onClick={openSearch} data-testid="button-command-search"
+            className="w-fit border-sidebar-border bg-transparent text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
+            <Search aria-hidden="true" />
+            <span>{t("headerBar.search.title")}</span>
+            <kbd className="ml-1 rounded border border-sidebar-border px-1.5 py-0.5 font-mono text-[0.68rem] text-sidebar-foreground/70">{searchShortcutLabel()}</kbd>
           </Button>
         </div>
 

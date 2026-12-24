@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { useRecordRecent } from "@/hooks/useRecordRecent";
 import { useQuery, useMutation, useQueryClient, useIsMutating } from "@tanstack/react-query";
 import { useRoute, Link, useLocation, useSearch } from "wouter";
 import { RfpTicketProgress } from "@/components/rfps/RfpTicketProgress";
@@ -494,6 +495,8 @@ export default function TicketDetail() {
     refetchOnWindowFocus: true,
     refetchInterval: query => query.state.data?.ticketType?.typeKey === "rfp_request" ? 60_000 : false,
   });
+
+  useRecordRecent("ticket", details ? ticketId : null);
 
   const canReadEstimate = ["admin", "office"].includes(currentUser?.accessRole ?? "") && !!currentUser?.activeCompanyId;
   const linkedEstimateQuery = useQuery<EstimateTicketSummaryDto | null>({

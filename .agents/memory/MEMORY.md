@@ -99,4 +99,4 @@
 - [Map layer direction](map-layer-direction.md) — server→dialog→Maps→panel order; admin/office/mapping edit; one catalog; standard layers keep catalog colour; rows untouched.
 - [Frozen QuickBooks item maps](frozen-qbo-item-maps.md) — updates reuse first-posted items; rebinding blocked until admin freeze; plants judged by effective item.
 - [Context publish loops](context-publish-loops.md) — publishers must not subscribe to what they publish; #185 naming Radix refs can be an effect→context loop.
-- [Header bar direction](header-bar-direction.md) — slice 1 built; clear = mark read; later slice order and field-role visibility still need user approval.
+- [Header bar direction](header-bar-direction.md) — slices 1–2 built; order (crews, then weather) and field-role rules approved; do not start slice 3 unasked.

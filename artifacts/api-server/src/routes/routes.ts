@@ -4,6 +4,7 @@ import { registerProposalPdfReads } from "./proposalPdfReads";
 import { registerAccountManagerRoutes } from "./accountManagers";
 import { registerCustomerDashboardRoutes } from "./customerDashboard";
 import { contactInstant, readDashboardCommunications } from "../services/customerDashboardActivity";
+import { registerGlobalSearchRoutes } from "./globalSearch";
 import { accessRole, ROLE_VALUES, type Role } from "../../../../lib/db/src/accessRole";
 import { settingsReadAllowed } from "../../../../lib/db/src/settingsPages";
 import { loadProposalExhibits } from "../services/proposalExhibits";
@@ -2098,6 +2099,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerTicketTypeChange(app);
   registerRfpLost(app);
   registerCustomerDashboardRoutes(app);
+  registerGlobalSearchRoutes(app);
   registerTicketOwnerResponseRoutes(app);
   registerTicketWorkRoutes(app);
   registerCrewsAndMobileRoutes(app);

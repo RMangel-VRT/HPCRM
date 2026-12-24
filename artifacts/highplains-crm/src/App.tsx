@@ -28,6 +28,7 @@ import { isInvoicingPage, useInvoiceCenterFeature } from "@/lib/invoices";
 import { WorkPageLayout } from "@/components/nav/WorkPageLayout";
 import { snowRailKey } from "@/lib/snow";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import HeaderSearch from "@/components/search/HeaderSearch";
 import AppBreadcrumb from "@/components/AppBreadcrumb";
 import NotificationsDropdown from "@/components/NotificationsDropdown";
 import LoginPage from "@/pages/LoginPage";
@@ -505,11 +506,12 @@ function Router() {
             />
             <SettingsModal />
             <div className="flex min-w-0 flex-col flex-1 overflow-hidden">
-              <header className="flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4 border-b bg-background" data-testid="header-bar">
+              <header className="header-bar flex h-14 shrink-0 items-center gap-2 px-3 sm:px-4 border-b bg-background" data-testid="header-bar">
                 <SidebarTrigger data-testid="button-sidebar-toggle" className="shrink-0" />
                 <div className="flex min-w-0 flex-1 items-center">
                   <AppBreadcrumb />
                 </div>
+                <HeaderSearch />
                 <div className="flex shrink-0 items-center gap-1">
                   <NotificationsDropdown />
                   <TopbarMenus />

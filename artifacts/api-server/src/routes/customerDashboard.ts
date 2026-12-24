@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import type { UserWithContext } from "../auth";
 import { storage } from "../storage";
-import { contactInstant, readDashboardCommunications } from "../services/customerDashboardActivity";
+import { contactInstant, contactPerson, readDashboardCommunications } from "../services/customerDashboardActivity";
 import { MailboxScopeForbiddenError } from "../services/mailboxScope";
 
 /** Read-only CP3 projection: source timestamps and real status-history events, no new persistence. */
@@ -35,8 +35,7 @@ export function registerCustomerDashboardRoutes(app: Express) {
       res.json({
         communications: communications.sort((a, b) => contactInstant(b).getTime() - contactInstant(a).getTime()).slice(0, 5)
           .map(c => ({ id: c.id, title: c.subject, at: contactInstant(c), direction: c.direction,
-            person: c.direction === "inbound" ? c.fromName || c.fromAddress : c.sentByName || c.fromName || c.fromAddress,
-            channel: c.type })),
+            person: contactPerson(c), channel: c.type })),
         ticketChanges,
       });
     } catch (error) {

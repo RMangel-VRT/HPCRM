@@ -87,9 +87,10 @@ describe("shell routes and permission boundaries", () => {
     expect(app).not.toContain('import("@/pages/ProposalVersion');
     expect(getRoute("/dashboard/tools/proposals")).toContain("component={LegacyProposalRedirect}");
     expect(getRoute("/dashboard/tools/proposals/:id")).toContain("component={LegacyProposalRedirect}");
-    const menus = readFileSync(new URL("./TopbarMenus.tsx", import.meta.url), "utf8");
-    expect(menus).toContain('href: "/dashboard/estimates/catalogs/plants"');
-    expect(menus).not.toContain("/dashboard/tools/plant-library");
+    // The canonical link now lives in header search; the Tools menu is gone.
+    const tools = readFileSync(new URL("../search/searchPages.ts", import.meta.url), "utf8");
+    expect(tools).toContain('href: "/dashboard/estimates/catalogs/plants"');
+    expect(tools).not.toContain("/dashboard/tools/plant-library");
   });
   it("protects Invoicing with unchanged billing access and redirects the old route with its query", () => {
     expect(getRoute("/dashboard/invoicing")).toContain("component={BillingPage} access={canViewBilling}");

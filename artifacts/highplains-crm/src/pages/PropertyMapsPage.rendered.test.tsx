@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Router } from "wouter";
@@ -19,7 +19,7 @@ vi.mock("@/hooks/use-auth", () => ({
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: fx.toast }) }));
 vi.mock("@/components/LayerMapViewer", () => ({
-  default: (p: { fullScreen?: boolean }) => <div data-testid="layer-map-viewer" data-full-screen={String(!!p.fullScreen)} />,
+  default: (p: { fullScreen?: boolean; customerId: string }) => <div data-testid="layer-map-viewer" data-customer={p.customerId} data-full-screen={String(!!p.fullScreen)} />,
 }));
 vi.mock("@/lib/queryClient", async original => ({
   ...await original<typeof import("@/lib/queryClient")>(),
@@ -51,7 +51,7 @@ function mount(path = "/dashboard/maps") {
   const wrap = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}><Router hook={loc.hook} searchHook={loc.searchHook}>{children}</Router></QueryClientProvider>
   );
-  return render(<PropertyMapsPage />, { wrapper: wrap });
+  return { ...render(<PropertyMapsPage />, { wrapper: wrap }), loc };
 }
 
 beforeEach(() => {
@@ -136,5 +136,31 @@ describe("PropertyMapsPage — ML3 editing", () => {
     expect(fx.toast).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("card-customer-map-c1")).toBeTruthy();
     expect(screen.queryByTestId("text-customer-name")).toBeNull();
+  });
+});
+
+describe("PropertyMapsPage — links that arrive while the page is open (header search)", () => {
+  const title = (name: string) => waitFor(() => expect(screen.getByTestId("text-customer-name").textContent).toBe(name));
+  it("switches from one customer to another, and reopens after Close", async () => {
+    const { loc } = mount("/dashboard/maps?customerId=c1");
+    await title("Aspen Ridge");
+    act(() => loc.navigate("/dashboard/maps?customerId=c2"));
+    await title("Birch Court");
+    fireEvent.click(screen.getByTestId("button-back-to-list"));
+    await screen.findByTestId("input-search-property");
+    act(() => loc.navigate("/dashboard/maps?customerId=c2"));
+    await title("Birch Court");
+    fireEvent.click(screen.getByTestId("button-back-to-list"));
+    act(() => loc.navigate("/dashboard/maps?customerId=c1"));
+    await title("Aspen Ridge");
+  });
+  it("ignores a late answer for an earlier link, and works for the read-only viewer", async () => {
+    fx.role = "field";
+    fx.responses["GET /api/customers/x1"] = { status: 200, body: customer("x1", "Late Lane") };
+    const { loc } = mount("/dashboard/maps?customerId=x1");
+    act(() => loc.navigate("/dashboard/maps?customerId=c2"));
+    await screen.findByTestId("layer-map-viewer");
+    await act(async () => {});
+    expect(screen.getByTestId("layer-map-viewer").getAttribute("data-customer")).toBe("c2");
   });
 });

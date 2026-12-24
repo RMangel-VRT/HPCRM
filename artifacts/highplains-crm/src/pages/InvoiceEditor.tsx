@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useRecordRecent } from "@/hooks/useRecordRecent";
 import { SupplementalContext } from "@/components/invoices/InvoiceChangeOrders";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -87,6 +88,7 @@ export function InvoiceEditor({ id, companyId, userId, isAdmin = false, canRevis
     refetchInterval: 30_000,
   });
   const invoice = q.data;
+  useRecordRecent("invoice", invoice ? id : null);
   useInvoicePayments(companyId, userId, invoice?.status === "issued");
   const base = `${INVOICES_API}/${encodeURIComponent(id)}`;
 

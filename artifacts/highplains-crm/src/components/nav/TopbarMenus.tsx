@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { Building2, ChevronDown, ChevronRight, Plus, Wrench, X } from "lucide-react";
+import { Building2, ChevronDown, ChevronRight, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -59,11 +59,6 @@ export default function TopbarMenus() {
     ? customerQuery.data : null;
   const customerId = customer?.id ?? null;
 
-  const tools = [
-    { id: "visual-scope", href: "/dashboard/tools/visual-scope", label: t("topbar.visualScope") },
-    { id: "crew-worksheets", href: "/dashboard/tools/crew-worksheets", label: t("topbar.crewWorksheets"), hint: t("topbar.crewWorksheetsHint") },
-    { id: "plant-library", href: "/dashboard/estimates/catalogs/plants", label: t("topbar.plantLibrary") },
-  ];
   const tasks = [
     { id: "contract", href: withCustomer("/dashboard/tickets/new?workType=contract", customerId), label: t("topbar.contractWork"), hint: t("topbar.contractWorkHint") },
     { id: "extra-work", href: withCustomer("/dashboard/tickets/new?workType=extra_work", customerId), label: t("topbar.billableWork"), hint: t("topbar.billableWorkHint") },
@@ -72,25 +67,6 @@ export default function TopbarMenus() {
 
   return (
     <div className="flex items-center gap-1 sm:gap-2" onClickCapture={guardLinkClick as never}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" className="gap-1.5" data-testid="button-topbar-tools" aria-label={t("topbar.tools")}>
-            <Wrench className="w-4 h-4" />
-            <span className="hidden sm:inline">{t("topbar.tools")}</span>
-            <ChevronDown className="w-3.5 h-3.5 opacity-60" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-72">
-          {tools.map((tool) => (
-            <DropdownMenuItem key={tool.id} asChild data-testid={`menu-tools-${tool.id}`}>
-              <Link href={tool.href} className="cursor-pointer">
-                <Row label={tool.label} hint={tool.hint} />
-              </Link>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-
       <DropdownMenu onOpenChange={(o) => { if (!o) setTaskOpen(false); }}>
         <DropdownMenuTrigger asChild>
           <Button size="sm" className="gap-1.5" data-testid="button-topbar-new">

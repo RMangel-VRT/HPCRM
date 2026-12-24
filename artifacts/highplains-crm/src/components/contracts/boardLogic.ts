@@ -1,3 +1,4 @@
+import { representativeSeason } from "../../../../../lib/db/src/contractRowTerm";
 import { termForm, termLine } from "./contractTypes";
 import type { BoardLine, ContractListItem, TermSummary } from "./contractTypes";
 import { hasMissingDoc, itemSegment, itemState, onLine, signedRecently, stateTerm } from "./contractAttention";
@@ -52,7 +53,7 @@ export function renewalProgress(items: ContractListItem[], board: BoardLine, q: 
 export type SortKey = "customer" | "type" | "form" | "season" | "status" | "price" | "agent" | "ends";
 export type FilterChip = "review" | "renewal" | "expired" | "lost" | "signed" | "nodoc";
 
-export const rowTerm = (item: ContractListItem) => item.current ?? item.latest ?? item.renewalDraft ?? null;
+export const rowTerm = (item: ContractListItem) => representativeSeason<TermSummary>(item);
 
 export function priceLabel(item: Pick<ContractListItem, "line">, term: TermSummary, money: (c: number | null | undefined) => string, board?: BoardLine): string {
   const flat = term.snowPricing === "flat_rate" && term.snowFlatPriceCents != null;

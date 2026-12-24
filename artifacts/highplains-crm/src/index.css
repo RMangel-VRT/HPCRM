@@ -669,3 +669,11 @@
   body:has(> [data-print-sheet])::before { display: none !important; }
   body > [data-print-sheet] { display: block !important; }
 }
+
+/* Header search switches on the header's own width, because the sidebar opens and closes. */
+.header-bar { container: header-bar / inline-size; }
+.header-search-wide { display: none; }
+@container header-bar (min-width: 48rem) {
+  .header-search-wide { display: flex; width: min(440px, 42cqi); }
+  .header-search-narrow { display: none; }
+}

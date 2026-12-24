@@ -86,6 +86,10 @@ export async function readEstimate(companyId: string, id: string, versionNumber?
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 export interface EstimateListFilters { customerId?: string; ticketId?: string; search?: string; includeVoid?: "true" | "false"; status?: "open" | "sent" | "accepted" | "declined" | "void" }
+/** Number, title or customer name. Shared with header search; the caller builds the LIKE pattern. */
+export function estimateSearchCondition(pattern: string) {
+  return or(ilike(estimates.title, pattern), ilike(estimates.estimateNumber, pattern), ilike(customers.name, pattern));
+}
 /** At most three bounded queries irrespective of container count; no catalog/rate joins. */
 export async function listEstimates(companyId: string, filters: EstimateListFilters) {
   return db.transaction(async tx => {
@@ -106,7 +110,7 @@ export async function listEstimates(companyId: string, filters: EstimateListFilt
           : filters.status && filters.status !== "void" ? eq(estimateVersions.status, filters.status) : undefined,
         filters.customerId ? eq(estimates.customerId, filters.customerId) : undefined,
         filters.ticketId ? eq(estimates.ticketId, filters.ticketId) : undefined,
-        filters.search ? or(ilike(estimates.title, `%${filters.search}%`), ilike(estimates.estimateNumber, `%${filters.search}%`), ilike(customers.name, `%${filters.search}%`)) : undefined))
+        filters.search ? estimateSearchCondition(`%${filters.search}%`) : undefined))
       .orderBy(desc(estimates.updatedAt), desc(estimates.id));
     const draftIds = rows.flatMap(r => r.currentVersion?.status === "draft" ? [r.currentVersion.id] : []);
     const lines = draftIds.length ? await tx.select().from(estimateLines).where(and(eq(estimateLines.companyId, companyId), inArray(estimateLines.versionId, draftIds))) : [];

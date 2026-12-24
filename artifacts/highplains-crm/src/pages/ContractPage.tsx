@@ -1,4 +1,5 @@
 import { SnowTriggerDepthInputs, SnowTriggerDepthDisplay } from "@/components/contracts/SnowTriggerDepths";
+import { useRecordRecent } from "@/hooks/useRecordRecent";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Redirect, useLocation, useParams } from "wouter";
@@ -817,6 +818,7 @@ export default function ContractPage({ initialHash }: { initialHash?: string } =
   const notFound = detailQ.isError && errorStatus(detailQ.error) === 404;
   const legacyQ = useQuery<{ agreementId: string }>({ queryKey: [`${LIST_KEY}/by-legacy`, id], enabled: notFound, retry: false });
 
+  useRecordRecent("contract", detailQ.data?.id);
   if (detailQ.isLoading || (notFound && legacyQ.isLoading)) return <div className="space-y-3" data-testid="loading-contract"><Skeleton className="h-8 w-72" /><Skeleton className="h-24 w-full" /><Skeleton className="h-64 w-full" /></div>;
   if (detailQ.data) return <ContractView key={`${companyId}:${detailQ.data.id}`} detail={detailQ.data} initialHash={initialHash ?? (typeof window !== "undefined" ? window.location.hash : "")} />;
   if (notFound && legacyQ.data?.agreementId) return <Redirect to={`/dashboard/contracts/${legacyQ.data.agreementId}`} replace />;

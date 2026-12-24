@@ -258,6 +258,18 @@ export default function CustomerDetail() {
     if (customer.companyId === user?.activeCompanyId) recordRecentCustomer(user?.activeCompanyId, customer.id);
   }, [id, customer, isLoadingCustomer, user?.activeCompanyId]);
 
+  // One-time `?log=1` (header search "Log a call"): open the dialog for viewers who may log, then drop it.
+  useEffect(() => {
+    // Let the legacy-alias rewrite above finish first, so neither navigation undoes the other.
+    if (!customer || isLoadingCustomer || canonicalCustomerSearch(search) != null) return;
+    const next = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+    if (!next.has("log")) return;
+    if (next.get("log") === "1" && isPrivilegedUser) setIsLogCommOpen(true);
+    next.delete("log");
+    const query = next.toString();
+    navigate(`${location}${query ? `?${query}` : ""}${currentHash()}`, { replace: true });
+  }, [search, location, navigate, customer, isLoadingCustomer, isPrivilegedUser]);
+
   if (isLoadingCustomer) {
     return (
       <div className="space-y-6 p-6">

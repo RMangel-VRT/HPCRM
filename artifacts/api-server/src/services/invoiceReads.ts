@@ -134,6 +134,12 @@ export async function readInvoice(companyId: string, id: string): Promise<Invoic
     return invoicePayload(tx, companyId, invoice);
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
+/** Title, customer name or PREFIX-seq, with LIKE wildcards taken literally. Shared with header search. */
+export function invoiceSearchCondition(input: string) {
+  const search = `%${input.replace(/[\\%_]/g, "\\$&")}%`;
+  return or(ilike(invoices.title, search), ilike(customers.name, search),
+    ilike(sql`${invoices.invoicePrefix} || '-' || ${invoices.invoiceSeq}::text`, search))!;
+}
 export async function listInvoices(companyId: string, input: InvoiceListQuery): Promise<InvoiceListItemDto[]> {
   const filters = [eq(invoices.companyId, companyId)];
   // Cancelled attempts are history, not a replacement for the effective row.
@@ -142,11 +148,7 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   if (input.status) filters.push(eq(invoices.status, input.status));
   if (input.customerId) filters.push(eq(invoices.customerId, input.customerId));
   if (input.prefix) filters.push(eq(invoices.invoicePrefix, input.prefix));
-  if (input.search) {
-    const search = `%${input.search.replace(/[\\%_]/g, "\\$&")}%`;
-    filters.push(or(ilike(invoices.title, search), ilike(customers.name, search),
-      ilike(sql`${invoices.invoicePrefix} || '-' || ${invoices.invoiceSeq}::text`, search))!);
-  }
+  if (input.search) filters.push(invoiceSearchCondition(input.search));
   const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId,
     sourceTotalProblem: sql<{ expectedCents: number; actualCents: number } | null>`(
       SELECT jsonb_build_object('expectedCents', (e.detail->'acceptedEstimate'->>'totalCents')::integer,

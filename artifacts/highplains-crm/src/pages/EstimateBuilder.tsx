@@ -1,4 +1,5 @@
 import { EstimateInvoicingPanel } from "@/components/invoices/TicketInvoicing";
+import { useRecordRecent } from "@/hooks/useRecordRecent";
 import { ProjectBillingPanel } from "@/components/projectBilling/ProjectBillingPanel";
 import { ProjectProgressCard } from "@/components/projectBilling/ProjectProgressCard";
 import { ProjectStepBand } from "@/components/projectBilling/ProjectStepBand";
@@ -137,6 +138,7 @@ function BuilderContent({ id }: { id: string }) {
     staleTime: 0,
     refetchOnWindowFocus: true,
   });
+  useRecordRecent("estimate", data ? id : null);
   const activeVersionRef = useRef(data?.version.id);
   activeVersionRef.current = data?.version.id;
   const contentEditableRef = useRef(false);

@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import type { Customer, CustomerMapLayer } from "@shared/schema";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -125,7 +125,9 @@ export default function PropertyMapsPage() {
   const [selectedCustomer, setSelectedCustomer] = useState<CustomerWithLayers | null>(null);
   const [initialTab, setInitialTab] = useState<ManagerTab>("view");
   const searchString = useSearch();
-  const autoSelectDone = useRef(false);
+  const [location, navigate] = useLocation();
+  /** The deep link already acted on; a different one (header search, while this page is open) is acted on again. */
+  const handledLink = useRef<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
@@ -134,14 +136,16 @@ export default function PropertyMapsPage() {
   });
   const customers = customersResp?.customers ?? [];
 
-  // Deep link: ?customerId=<id>[&tab=edit]. Runs once; customers outside the loaded list are fetched by id.
+  // Deep link: ?customerId=<id>[&tab=edit]. Runs once per link; customers outside the loaded list are fetched by id.
   useEffect(() => {
-    if (autoSelectDone.current || isLoading) return;
+    if (isLoading) return;
     const params = new URLSearchParams(searchString);
     const customerId = params.get("customerId");
-    if (!customerId) return;
-    autoSelectDone.current = true;
+    if (!customerId) { handledLink.current = null; return; }
     const tab: ManagerTab = params.get("tab") === "edit" ? "edit" : "view";
+    const link = `${customerId}|${tab}`;
+    if (handledLink.current === link) return;
+    handledLink.current = link;
     const match = customers.find((c) => c.id === customerId);
     if (match) {
       setInitialTab(tab);
@@ -152,12 +156,13 @@ export default function PropertyMapsPage() {
     scope.request("GET", `/api/customers/${encodeURIComponent(customerId)}`)
       .then((res) => res.json() as Promise<CustomerWithLayers>)
       .then((customer) => {
-        if (!mounted.current) return;
+        // A later link, a list pick or Close supersedes this answer.
+        if (!mounted.current || handledLink.current !== link) return;
         setInitialTab(tab);
         setSelectedCustomer(customer);
       })
       .catch((error: unknown) => {
-        if (!mounted.current) return;
+        if (!mounted.current || handledLink.current !== link) return;
         const notFound = error instanceof Error && error.message.startsWith("404:");
         toast({ title: t(notFound ? "propertyMaps.propertyNotFound" : "propertyMaps.propertyLoadFailed"), variant: "destructive" });
       });
@@ -179,10 +184,15 @@ export default function PropertyMapsPage() {
   if (selectedCustomer) {
     return (
       <CustomerMapManager
+        key={`${selectedCustomer.id}|${initialTab}`}
         customerId={selectedCustomer.id}
         customerName={selectedCustomer.name}
         initialTab={initialTab}
-        onClose={() => setSelectedCustomer(null)}
+        onClose={() => {
+          setSelectedCustomer(null);
+          // Drop the link so that asking for the same customer again reopens the map.
+          if (new URLSearchParams(searchString).has("customerId")) navigate(location, { replace: true });
+        }}
       />
     );
   }
