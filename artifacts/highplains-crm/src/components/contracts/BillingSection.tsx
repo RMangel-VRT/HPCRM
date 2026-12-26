@@ -32,10 +32,10 @@ const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia
 export interface BillingFocus { key: MonthKey; n: number }
 
 export function BillingSection({
-  term, projection, open, onToggle, focus, snow, snowLineOnly, canEdit, editing, editDisabled, chargeDisabled,
+  term, billingStartMonth, projection, open, onToggle, focus, snow, snowLineOnly, canEdit, editing, editDisabled, chargeDisabled,
   onEditSchedule, onAddCharge, onEndCharge, onChangeCharge, editor, notices,
 }: {
-  term: DetailTerm; projection: BillingProjection; open: boolean; onToggle: (open: boolean) => void; focus: BillingFocus | null;
+  term: DetailTerm; billingStartMonth?: string | null; projection: BillingProjection; open: boolean; onToggle: (open: boolean) => void; focus: BillingFocus | null;
   snow: boolean; snowLineOnly: boolean; canEdit: boolean; editing: boolean; editDisabled: boolean; chargeDisabled: boolean;
   onEditSchedule: () => void; onAddCharge: () => void; onEndCharge: (component: string) => void; onChangeCharge: () => void;
   editor: ReactNode; notices?: ReactNode;
@@ -112,8 +112,17 @@ export function BillingSection({
       </Link>;
       })}</span>;
     }
-    return <span className="inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-px text-xs text-muted-foreground" style={{ borderColor: `color-mix(in srgb, ${TONE.grey} 40%, transparent)` }} data-testid={`text-invoice-none-${m.key}`}>
-      <span className="h-1.5 w-1.5 rounded-full" style={{ background: TONE.grey }} aria-hidden />{t(m.past ? "billingSection.noInvoice" : "billingSection.notBilled")}</span>;
+    // MB1: a past month with money and no invoice was either missed or billed before the CRM.
+    const start = billingStartMonth?.slice(0, 7);
+    const owed = !!start && m.past && m.totalCents > 0;
+    const beforeStart = owed && m.key < start;
+    const missed = owed && !beforeStart && ["signed", "active", "renewed"].includes(term.status)
+      && !(snowLineOnly && term.snowPricing === "time_and_materials");
+    const color = missed ? TONE.amber : TONE.grey;
+    return <span className={cn("inline-flex w-fit items-center gap-1.5 rounded-full border px-2 py-px text-xs", missed ? "font-medium" : "text-muted-foreground")}
+      style={{ borderColor: `color-mix(in srgb, ${color} 40%, transparent)`, ...(missed ? { background: `color-mix(in srgb, ${color} 12%, transparent)` } : {}) }} data-testid={`text-invoice-none-${m.key}`}>
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: color }} aria-hidden />
+      {t(missed ? "billingSection.notInvoiced" : beforeStart ? "billingSection.beforeCrm" : m.past ? "billingSection.noInvoice" : "billingSection.notBilled")}</span>;
   };
 
   return (

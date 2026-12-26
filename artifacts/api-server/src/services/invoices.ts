@@ -1,4 +1,4 @@
-import { and, asc, eq, sql, inArray } from "drizzle-orm";
+import { and, asc, eq, sql, inArray, isNull } from "drizzle-orm";
 import { invoices, invoiceLines, invoicePhotos, invoiceNumberSequences, invoiceEvents, invoiceSends, customers, users, type Invoice } from "@workspace/db";
 import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patchInvoiceLineSchema,
   reorderInvoiceLinesSchema, cancelInvoiceSchema, categoryAllowedOnPrefix, type CreateInvoiceInput, type PatchInvoiceInput,
@@ -71,19 +71,21 @@ export async function mutateDraft(companyId: string, id: string, work: (ctx: Con
 export async function materializeMonthlyDraft(tx: AppTransaction, companyId: string, userId: string | null,
   month: string, period: string, group: MonthlyRunGroup) {
   await customerLock(tx, companyId, group.customerId);
-  let [invoice] = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
+  const sameRun = and(eq(invoices.companyId, companyId),
     eq(invoices.customerId, group.customerId), eq(invoices.invoicePrefix, group.prefix),
-    eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month),
-    sql`${invoices.status} IN ('draft','issued')`)).for("update");
-  if (invoice && invoice.status !== "draft") throw new InvoiceError(409, "MONTHLY_ALREADY_ISSUED");
+    eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month));
+  // Only an ordinary draft takes more lines: never an issued invoice or a revision draft.
+  let [invoice] = await tx.select().from(invoices).where(and(sameRun, eq(invoices.status, "draft"),
+    isNull(invoices.supersedesInvoiceId))).orderBy(invoices.invoiceSeq).limit(1).for("update");
   const existing = !!invoice;
   if (!invoice) {
+    const [sent] = await tx.select({ id: invoices.id }).from(invoices).where(and(sameRun, eq(invoices.status, "issued"))).limit(1);
     const [counter] = await tx.insert(invoiceNumberSequences).values({ companyId, prefix: group.prefix, nextValue: 1001 })
       .onConflictDoUpdate({ target: [invoiceNumberSequences.companyId, invoiceNumberSequences.prefix],
         set: { nextValue: sql`${invoiceNumberSequences.nextValue} + 1` } }).returning();
     [invoice] = await tx.insert(invoices).values({ companyId, customerId: group.customerId, invoicePrefix: group.prefix,
       invoiceSeq: counter.nextValue, kind: "monthly", periodMonth: month, txnDate: month,
-      title: `${period} ${group.prefix === "SN" ? "snow contract" : "contract billing"}`,
+      title: `${period} ${group.prefix === "SN" ? "snow contract" : "contract billing"}${sent ? " (added charges)" : ""}`,
       poNumber: group.poNumber, memo: group.memo, sourceSummary: `Contract · ${period}`, createdById: userId }).returning();
     await event(tx, invoice, userId, "created", { source: "monthly", month });
   }

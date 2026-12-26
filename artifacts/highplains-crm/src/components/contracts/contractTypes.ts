@@ -112,6 +112,8 @@ export interface ContractDetail extends ProjectionFields {
   canRecordNonRenewal?: boolean;
   canUndoNonRenewal?: boolean;
   canCorrectPastSeasons?: boolean;
+  /** MB1: first month billed in the CRM, null until one is issued. */
+  billingStartMonth?: string | null;
   notRenewing?: boolean;
   otherOpenLines?: number;
   companyDay?: string;

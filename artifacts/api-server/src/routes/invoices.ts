@@ -37,7 +37,7 @@ import { createSupplementalInvoice, listInvoiceChangeOrders } from "../services/
 import { createDraftFromJob, rebuildInvoiceFromWork, waitingInvoiceJobs } from "../services/invoiceFeeders";
 import { sourceInvoicePanel } from "../services/invoiceJobSources";
 import { applyInvoiceQuote, acknowledgeEstimateTotal } from "../services/invoiceJobActions";
-import { previewMonthlyRun, createMonthlyRun, saveComponentCategories, monthlyRunReminder } from "../services/invoiceMonthly";
+import { previewMonthlyRun, createMonthlyRun, saveComponentCategories, monthlyRunReminder, unbilledContractPayments } from "../services/invoiceMonthly";
 import { ImageNormalizeError } from "../services/imageNormalize";
 import {
   attachInvoicePhoto,
@@ -218,6 +218,9 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/runs/monthly", handle(async (req, res) => {
     res.json(await previewMonthlyRun((req.user as UserWithContext).activeCompanyId, monthlyRunInput.parse(req.query).month));
+  }));
+  router.get("/runs/monthly/unbilled", handle(async (req, res) => {
+    res.json(await unbilledContractPayments((req.user as UserWithContext).activeCompanyId));
   }));
   router.get("/runs/monthly/send-list", handle(async (req, res) => {
     res.json(GetMonthlyInvoiceSendListResponse.parse(await monthlySendList((req.user as UserWithContext).activeCompanyId, monthlyRunInput.parse(req.query).month)));

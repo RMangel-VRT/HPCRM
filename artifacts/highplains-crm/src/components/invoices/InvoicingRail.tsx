@@ -2,6 +2,7 @@ import type { JSX, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { SectionRail, SectionRailLayout, type RailSection } from "@/components/nav/SectionRail";
 import { useInvoicingCounts } from "@/hooks/use-invoicing-counts";
+import { useUnbilledContracts } from "@/hooks/use-unbilled-contracts";
 import { INVOICING_STATEMENTS_PATH } from "@/lib/statements";
 import {
   INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH,
@@ -9,7 +10,7 @@ import {
 
 export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review" | "monthly_run" | "statements";
 
-export function invoicingRailSections(t: (k: string) => string, counts: { drafts: number; billing: number }): RailSection[] {
+export function invoicingRailSections(t: (k: string) => string, counts: { drafts: number; billing: number; unbilled?: number }): RailSection[] {
   return [
     { items: [
       { key: "to_invoice", label: t("invoiceCenter.rail.toInvoice"), href: INVOICING_BASE, badge: counts.drafts + counts.billing || undefined },
@@ -18,7 +19,7 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
       { key: "paid", label: t("invoiceCenter.rail.paid"), href: INVOICING_PAID_PATH },
     ] },
     { label: t("invoiceCenter.rail.runs"), items: [
-      { key: "monthly_run", label: t("invoiceCenter.rail.monthlyRun"), href: INVOICING_MONTHLY_RUN_PATH },
+      { key: "monthly_run", label: t("invoiceCenter.rail.monthlyRun"), href: INVOICING_MONTHLY_RUN_PATH, badge: counts.unbilled || undefined },
       { key: "statements", label: t("invoiceCenter.rail.statements"), href: INVOICING_STATEMENTS_PATH },
     ] },
     { label: t("invoiceCenter.rail.setup"), items: [
@@ -30,12 +31,13 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
 export function InvoicingRail({ activeKey, companyId, userId }: { activeKey: InvoicingRailKey; companyId: string; userId: string }): JSX.Element {
   const { t } = useTranslation();
   const counts = useInvoicingCounts(companyId, userId);
+  const unbilled = useUnbilledContracts(companyId, userId).data?.count;
   return (
     <SectionRail
       title={t("invoiceCenter.title")}
       ariaLabel={t("invoiceCenter.rail.label")}
       activeKey={activeKey}
-      sections={invoicingRailSections(t, counts)}
+      sections={invoicingRailSections(t, { ...counts, unbilled })}
     />
   );
 }

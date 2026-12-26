@@ -594,7 +594,7 @@ export function ContractView({ detail, initialHash }: { detail: ContractDetail; 
         {tiles}
       </div>
 
-      <BillingSection term={term} projection={billingProjection} open={billingOpen} onToggle={setBillingOpenStored} focus={billingFocus}
+      <BillingSection term={term} billingStartMonth={detail.billingStartMonth} projection={billingProjection} open={billingOpen} onToggle={setBillingOpenStored} focus={billingFocus}
         snow={snow} snowLineOnly={seasonLine === "snow"} canEdit={editable} editing={editingPanel === "billing"} editDisabled={saving}
         chargeDisabled={dirty || saving || !editable || !owner}
         onEditSchedule={() => { setBillingOpenStored(true); openPanel("billing"); }}

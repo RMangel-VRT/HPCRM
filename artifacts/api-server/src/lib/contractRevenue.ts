@@ -1,13 +1,31 @@
 import { agreements, agreementTerms, customers, termBillingMonths, termStatusHistory } from "@workspace/db";
 import { paymentIsBillable } from "./contractIntegrity";
-import { and, eq, gte, inArray, lte, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { Reader } from "./contractCenterPersistence";
 import { compareTermPriority, IN_EFFECT_TERM_STATUSES, isNotRenewing } from "./contractCenterService";
 import { billingMonth, monthOf } from "./companyDay";
 
 export { billingMonth } from "./companyDay";
 
-/** Payment dates own the schedule, including explicitly permitted pre-start payments. */
+const sameServiceLine = (a: string, b: string) => a === b || a === "both" || b === "both";
+
+/** Draft seasons the monthly run may list: a renewal of an in-effect season
+ * that has no recorded non-renewal. */
+async function openRenewalDraftIds(reader: Reader, companyId: string, termIds: string[]) {
+  if (!termIds.length) return new Set<string>();
+  const drafts = await reader.select({ id: agreementTerms.id, sourceId: agreementTerms.renewedFromTermId }).from(agreementTerms)
+    .where(and(eq(agreementTerms.companyId, companyId), inArray(agreementTerms.id, termIds)));
+  const sourceIds = drafts.flatMap(d => d.sourceId ? [d.sourceId] : []);
+  const sources = sourceIds.length ? await reader.select({ id: agreementTerms.id }).from(agreementTerms).where(and(
+    eq(agreementTerms.companyId, companyId), inArray(agreementTerms.id, sourceIds),
+    inArray(agreementTerms.status, IN_EFFECT_TERM_STATUSES), isNull(agreementTerms.nonRenewalOn))) : [];
+  const open = new Set(sources.map(s => s.id));
+  return new Set(drafts.filter(d => d.sourceId && open.has(d.sourceId)).map(d => d.id));
+}
+
+/** Payment dates own the schedule, including explicitly permitted pre-start payments.
+ * `includeSent` belongs to the monthly run only: it adds sent seasons and qualifying
+ * draft renewals, neither of which is ever revenue. */
 export async function loadContractRevenueRows(reader: Reader, companyId: string, fromMonth: string, toMonth: string,
   renewalBasis?: { includeLostFrom?: string }, includeSent = false) {
   const window = and(gte(termBillingMonths.month, fromMonth), lte(termBillingMonths.month, toMonth));
@@ -48,7 +66,7 @@ export async function loadContractRevenueRows(reader: Reader, companyId: string,
       eq(agreementTerms.companyId, companyId),
       eq(agreements.companyId, companyId),
       eq(customers.companyId, companyId),
-      inArray(agreementTerms.status, includeSent ? [...IN_EFFECT_TERM_STATUSES, "sent"] : IN_EFFECT_TERM_STATUSES),
+      inArray(agreementTerms.status, includeSent ? [...IN_EFFECT_TERM_STATUSES, "sent", "draft"] : IN_EFFECT_TERM_STATUSES),
       renewalBasis ? or(window,
         sql`${agreementTerms.annualPriceCents} is null and not ${termBillingMonths.isFee}
           and ${termBillingMonths.month} >= ${seasonStartMonth}
@@ -61,8 +79,22 @@ export async function loadContractRevenueRows(reader: Reader, companyId: string,
   const ids = [...new Set(rows.map(r => r.termId))];
   const evidence = ids.length ? await reader.select().from(termStatusHistory).where(and(
     eq(termStatusHistory.companyId, companyId), inArray(termStatusHistory.termId, ids))) : [];
-  return rows.filter(r => paymentIsBillable(r, { id: r.termId, startDate: r.startDate,
-    endDate: r.endDate, paymentSchedule: r.paymentSchedule }, evidence)).map(({ nonRenewalOn, paymentSchedule: _schedule, ...row }) => ({
+  let billable = rows.filter(r => paymentIsBillable(r, { id: r.termId, startDate: r.startDate,
+    endDate: r.endDate, paymentSchedule: r.paymentSchedule }, evidence));
+  if (includeSent) {
+    const renewals = await openRenewalDraftIds(reader, companyId,
+      [...new Set(billable.filter(r => r.status === "draft").map(r => r.termId))]);
+    // Judged month by month: an in-effect season already billing the line covers the draft.
+    const covered = new Map<string, string[]>();
+    for (const r of billable) {
+      if (r.amountCents <= 0 || !IN_EFFECT_TERM_STATUSES.some(status => status === r.status)) continue;
+      const key = JSON.stringify([r.customerId, r.month]);
+      covered.set(key, [...(covered.get(key) ?? []), r.line]);
+    }
+    billable = billable.filter(r => r.status !== "draft" || (renewals.has(r.termId) &&
+      !covered.get(JSON.stringify([r.customerId, r.month]))?.some(line => sameServiceLine(line, r.line))));
+  }
+  return billable.map(({ nonRenewalOn, paymentSchedule: _schedule, ...row }) => ({
     ...row,
     notRenewing: isNotRenewing({ nonRenewalOn }),
     stream: row.line === "snow" ? "snow" as const : "contract" as const,

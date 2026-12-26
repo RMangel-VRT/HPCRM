@@ -16,6 +16,7 @@ import { missingContractDocument, documentsCovering } from "./contractDocumentCo
 import { contractNeedsAction, emptyContractCounts, type ContractProjection } from "@workspace/db/contract-attention";
 import { projectActiveCustomers } from "@workspace/db/active-customers";
 import { logger } from "./logger";
+import { contractBillingStart } from "./contractBillingStart";
 import { isCalendarDate } from "@workspace/db/estimate-contracts";
 import { separateMergeCandidates } from "./contractMergeEligibility";
 import { formatInvoiceNumber } from "@workspace/db/invoice-contracts";
@@ -457,7 +458,7 @@ export async function fullDetail(reader: Reader, companyId: string, agreementId:
     renewalSourceId: renewalSource?.id ?? null,
     canRecordNonRenewal: !!renewalSource && ["signed", "active", "renewed"].includes(renewalSource.status) && !isNotRenewing(renewalSource)
       && !terms.some(t => t.renewedFromTermId === renewalSource.id && ["signed", "active", "renewed"].includes(t.status)),
-    ...projection, otherOpenLines, companyDay: today,
+    ...projection, otherOpenLines, companyDay: today, billingStartMonth: await contractBillingStart(reader, companyId),
     canMergeSeparate: canMerge && separateMergeCandidates(agreement, terms, customerAgreements, customerTerms).some(c => c.blockedReason === null) };
 }
 async function nonRenewalActorNames(reader: Reader, terms: AgreementTerm[]): Promise<Map<string, string>> {

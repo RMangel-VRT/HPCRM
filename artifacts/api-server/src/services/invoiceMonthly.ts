@@ -1,18 +1,20 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { customers, invoices, invoiceLines, invoiceComponentCategories } from "@workspace/db";
 import { monthlyRunInput, componentCategoryInput, formatInvoiceNumber,
   type MonthlyReadyLine, type MonthlyException, type MonthlyRunGroup, type MonthlyRunDto,
-  type MonthlyCreateResult, type InvoiceCategory } from "@workspace/db/invoice-contracts";
+  type MonthlyCreateResult, type InvoiceCategory, type UnbilledContractDto, type UnbilledContractMonth } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
 import { loadContractRevenueRows, countInEffectSnowTm, type ContractBillingRevenueRow as ContractRevenueRow } from "../lib/contractRevenue";
 import { lockContractCompany } from "../lib/contractCenterPersistence";
-import { companyToday } from "../lib/companyDay";
+import { companyToday, monthOf } from "../lib/companyDay";
+import { contractBillingStart } from "../lib/contractBillingStart";
 import { monthAt, monthIndex } from "../lib/contractCenterService";
 import { invoicePayload, currentInvoiceRow } from "./invoiceReads";
 import { materializeMonthlyDraft } from "./invoices";
 import { InvoiceError } from "./invoiceErrors";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
 
+export { contractBillingStart };
 type Reader = AppTransaction | typeof db;
 type ContractCategory = "grounds_contract" | "chemical_contract" | "snow_contract";
 export function monthlyCategory(row: Pick<ContractRevenueRow, "component" | "isFee">,
@@ -57,7 +59,9 @@ export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: Readonl
     if (row.snowPricing === "time_and_materials" && (row.line === "snow" || category === "snow_contract")) continue;
     // Claimed sources never become groups, but keep any independent remediation reason.
     if (billed.has(paymentId)) reasons.push("already_billed");
+    // Unsigned seasons are listed only: no link or conflict checks, never billed.
     if (row.status === "sent") reasons.push("unsigned");
+    else if (row.status === "draft") reasons.push("renewal_draft");
     else {
       if ((keys.get(conflictKey(row))?.size ?? 0) > 1) reasons.push("schedule_conflict");
       if (!row.qboCustomerId) reasons.push("customer_unlinked");
@@ -87,38 +91,96 @@ export function classifyMonthlyRows(rows: ContractRevenueRow[], choices: Readonl
   }
   return { groups: [...groups.values()], exceptions };
 }
-async function sourceProjection(reader: Reader, companyId: string, month: string, hideSameRun = false) {
-  // Same reader and exact month as Contract Center. Sent rows are requested only for this exception projection.
-  const rows = await loadContractRevenueRows(reader, companyId, month, month, undefined, true);
-  const choices = await reader.select().from(invoiceComponentCategories).where(eq(invoiceComponentCategories.companyId, companyId));
-  const sourceIds = rows.map(r => r.paymentId);
-  const existing = sourceIds.length ? await reader.select({ sourceId: invoiceLines.sourceId, prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq,
+/** Payments already claimed by a live invoice line (draft or issued). */
+async function billingClaims(reader: Reader, companyId: string, sourceIds: string[]) {
+  if (!sourceIds.length) return [];
+  return reader.select({ sourceId: invoiceLines.sourceId, prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq,
     kind: invoices.kind, month: invoices.periodMonth })
     .from(invoiceLines).innerJoin(invoices, and(eq(invoices.id, invoiceLines.invoiceId), eq(invoices.companyId, companyId)))
     .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.sourceType, "term_billing_month"),
-      eq(invoiceLines.live, true), inArray(invoiceLines.sourceId, sourceIds))) : [];
+      eq(invoiceLines.live, true), inArray(invoiceLines.sourceId, sourceIds)));
+}
+async function componentChoices(reader: Reader, companyId: string) {
+  const choices = await reader.select().from(invoiceComponentCategories).where(eq(invoiceComponentCategories.companyId, companyId));
+  return new Map(choices.map(c => [c.component, c.category]));
+}
+async function sourceProjection(reader: Reader, companyId: string, month: string, hideSameRun = false) {
+  // Same reader and exact month as Contract Center. Sent rows and draft renewals are
+  // requested only for this exception projection.
+  const rows = await loadContractRevenueRows(reader, companyId, month, month, undefined, true);
+  const choices = await componentChoices(reader, companyId);
+  const existing = await billingClaims(reader, companyId, rows.map(r => r.paymentId));
   const recipients = await loadInvoiceRecipients(reader, companyId);
-  return classifyMonthlyRows(rows, new Map(choices.map(c => [c.component, c.category])),
+  return classifyMonthlyRows(rows, choices,
     new Map(existing.map(e => [e.sourceId!, formatInvoiceNumber(e.prefix, e.seq)])),
     new Map([...recipients].map(([id, value]) => [id, value.defaultTo.length])),
     new Set(hideSameRun ? existing.filter(e => e.kind === "monthly" && e.month === month).map(e => e.sourceId!) : []));
 }
+/** Contract payments from the billing start through the current month that no invoice
+ * carries. Eligibility is classifyMonthlyRows, applied one month at a time. */
+export async function unbilledContractPayments(companyId: string, today = companyToday()): Promise<UnbilledContractDto> {
+  return db.transaction(async tx => {
+    const billingStartMonth = await contractBillingStart(tx, companyId);
+    const current = monthOf(today);
+    if (!billingStartMonth || billingStartMonth > current) return { billingStartMonth, months: [], count: 0 };
+    const rows = await loadContractRevenueRows(tx, companyId, billingStartMonth, current, undefined, true);
+    const choices = await componentChoices(tx, companyId);
+    const claims = await billingClaims(tx, companyId, rows.map(r => r.paymentId));
+    const billed = new Map(claims.map(e => [e.sourceId!, formatInvoiceNumber(e.prefix, e.seq)]));
+    const records = await tx.select({ customerId: invoices.customerId, prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq,
+      month: invoices.periodMonth, status: invoices.status }).from(invoices).where(and(eq(invoices.companyId, companyId),
+      eq(invoices.kind, "monthly"), gte(invoices.periodMonth, billingStartMonth), lte(invoices.periodMonth, current),
+      inArray(invoices.status, ["draft", "issued"]))).orderBy(invoices.invoiceSeq);
+    const issued = new Map<string, string>();
+    for (const r of records) {
+      const key = JSON.stringify([r.month, r.customerId, r.prefix]);
+      if (r.status === "issued" && !issued.has(key)) issued.set(key, formatInvoiceNumber(r.prefix, r.seq));
+    }
+    const byMonth = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const list = byMonth.get(monthOf(row.month));
+      if (list) list.push(row); else byMonth.set(monthOf(row.month), [row]);
+    }
+    const months: UnbilledContractMonth[] = [];
+    let count = 0;
+    for (const month of [...byMonth.keys()].sort()) {
+      const projection = classifyMonthlyRows(byMonth.get(month)!, choices, billed);
+      const ready = projection.groups.flatMap(group => {
+        const lines = group.lines.filter(l => l.amountCents > 0);
+        return lines.length ? [{ customerId: group.customerId, customerName: group.customerName, prefix: group.prefix,
+          amountCents: total(lines), components: lines.map(l => l.component),
+          issuedInvoiceNumber: issued.get(JSON.stringify([month, group.customerId, group.prefix])) ?? null }] : [];
+      });
+      const blocked = projection.exceptions.filter(e => e.amountCents > 0 && !e.reasons.includes("already_billed"));
+      if (!ready.length && !blocked.length) continue;
+      const notRun = month === current && !records.some(r => r.month === month);
+      count += notRun ? 1 : new Set([...ready, ...blocked].map(x => x.customerId)).size;
+      months.push({ month, notRun, ready, blocked });
+    }
+    return { billingStartMonth, months, count };
+  }, { isolationLevel: "repeatable read", accessMode: "read only" });
+}
 export async function previewMonthlyRun(companyId: string, rawMonth: string): Promise<MonthlyRunDto> {
   const { month } = monthlyRunInput.parse({ month: rawMonth });
   return db.transaction(async tx => {
-    const projection = await sourceProjection(tx, companyId, month, true);
+    const billingStartMonth = await contractBillingStart(tx, companyId);
+    const beforeBillingStart = !!billingStartMonth && month < billingStartMonth;
+    const projection: Awaited<ReturnType<typeof sourceProjection>> = beforeBillingStart
+      ? { groups: [], exceptions: [] } : await sourceProjection(tx, companyId, month, true);
     const records = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
       eq(invoices.kind, "monthly"), eq(invoices.periodMonth, month), inArray(invoices.status, ["draft", "issued"]), currentInvoiceRow()));
     const details = [];
     for (const record of records) details.push(await invoicePayload(tx, companyId, record));
-    const all = [...projection.groups.map(g => ({ prefix: g.prefix, amountCents: g.amountCents })),
-      ...details.map(i => ({ prefix: i.invoicePrefix, amountCents: i.preTaxTotalCents }))];
-    return { month, period: monthlyPeriod(month), ...projection, invoices: details,
-      snowTmCount: await countInEffectSnowTm(tx, companyId, month),
-      totals: { invoiceCount: new Set([...projection.groups.map(g => g.key), ...details.map(i => `${i.customerId}:${i.invoicePrefix}`)]).size,
-        maCount: new Set([...projection.groups.filter(g => g.prefix === "MA").map(g => g.key), ...details.filter(i => i.invoicePrefix === "MA").map(i => `${i.customerId}:MA`)]).size,
-        snCount: new Set([...projection.groups.filter(g => g.prefix === "SN").map(g => g.key), ...details.filter(i => i.invoicePrefix === "SN").map(i => `${i.customerId}:SN`)]).size, amountCents: total(all),
-        needsAttention: projection.exceptions.filter(e => e.reasons.some(r => !["already_billed", "unsigned"].includes(r))).length } };
+    // Every actual invoice counts; a ready group adds one unless it will append to an open draft.
+    const open = new Set(details.filter(i => i.status === "draft" && !i.supersedesInvoiceId).map(i => `${i.customerId}:${i.invoicePrefix}`));
+    const all = [...projection.groups.map(g => ({ prefix: g.prefix, amountCents: g.amountCents, isNew: !open.has(g.key) })),
+      ...details.map(i => ({ prefix: i.invoicePrefix, amountCents: i.preTaxTotalCents, isNew: true }))];
+    const counted = all.filter(x => x.isNew);
+    return { month, period: monthlyPeriod(month), ...projection, invoices: details, billingStartMonth, beforeBillingStart,
+      snowTmCount: beforeBillingStart ? 0 : await countInEffectSnowTm(tx, companyId, month),
+      totals: { invoiceCount: counted.length, maCount: counted.filter(x => x.prefix === "MA").length,
+        snCount: counted.filter(x => x.prefix === "SN").length, amountCents: total(all),
+        needsAttention: projection.exceptions.filter(e => e.reasons.some(r => !["already_billed", "unsigned", "renewal_draft"].includes(r))).length } };
   }, { isolationLevel: "repeatable read", accessMode: "read only" });
 }
 export async function saveComponentCategories(companyId: string, raw: unknown) {
@@ -136,6 +198,8 @@ export async function saveComponentCategories(companyId: string, raw: unknown) {
 }
 export async function createMonthlyRun(companyId: string, actorId: string | null, raw: unknown): Promise<MonthlyCreateResult> {
   const { month } = monthlyRunInput.parse(raw);
+  const start = await contractBillingStart(db, companyId);
+  if (start && month < start) throw new InvoiceError(409, "BEFORE_BILLING_START");
   const initial = await sourceProjection(db, companyId, month);
   const result: MonthlyCreateResult = { created: 0, skipped: initial.exceptions.filter(e => e.reasons.includes("already_billed")).length,
     waiting: initial.exceptions.filter(e => !e.reasons.includes("already_billed")).length, errors: [] };

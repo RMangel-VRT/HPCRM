@@ -31,6 +31,7 @@ export function nextMonthStart(now = new Date()): string {
 export const monthlyRunKeys = {
   run: (companyId: string, userId: string, month: string) => [INVOICES_API, companyId, userId, "monthly-run", month] as const,
   reminder: (companyId: string, userId: string) => [INVOICES_API, companyId, userId, "monthly-reminder"] as const,
+  unbilled: (companyId: string, userId: string) => [INVOICES_API, companyId, userId, "monthly-unbilled"] as const,
 };
 export const invoiceEditorPath = (id: string) => `${INVOICING_BASE}/invoices/${encodeURIComponent(id)}`;
 export const isInvoicingPage = (location: string) => location === INVOICING_BASE || location.startsWith(`${INVOICING_BASE}/`);
@@ -113,6 +114,8 @@ export function useCompanyGuard(companyId: string) {
 /** Stores an authoritative detail returned by any mutation, plus list/event refreshes. */
 export function storeInvoiceDetail(companyId: string, userId: string, detail: InvoiceDetailDto) {
   queryClient.setQueryData(invoiceKeys.detail(companyId, userId, detail.id), detail);
+  // Cancelling or voiding frees payments, and issuing can set the billing start.
+  if (detail.status !== "draft") void queryClient.invalidateQueries({ queryKey: monthlyRunKeys.unbilled(companyId, userId) });
   void queryClient.invalidateQueries({ queryKey: [...invoiceKeys.all(companyId, userId), "change-orders"] });
   if (detail.supplementsInvoiceId) void queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(companyId, userId, detail.supplementsInvoiceId) });
   for (const member of detail.revisions ?? []) if (member.id !== detail.id) {
@@ -171,6 +174,7 @@ export const SEND_ERROR_CODES = new Set([
 /** Plain-English message for any invoice request failure. */
 export function invoiceErrorMessage(error: unknown, t: T, prefix?: InvoicePrefix): string {
   const { status, code } = parseInvoiceError(error);
+  if (code === "BEFORE_BILLING_START") return t("invoiceCenter.errors.beforeBillingStart");
   if (code === "INVOICE_PAID") return t("invoiceRevisions.paid");
   if (code === "REVISION_IN_PROGRESS" || code === "REVISION_IDENTITY_LOCKED") return t(`invoiceRevisions.${code}`);
   if (code === "INVOICE_NOT_DRAFT") return t("invoiceCenter.errors.notDraft");

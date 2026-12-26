@@ -10,6 +10,9 @@ import { loadEstimatesBoard, estimateDaysInStage } from "./estimatesBoard";
 import { loadBidsBoard } from "./bidsBoard";
 import { loadSchedulingQueue } from "./schedulingQueue";
 import { loadPendingInvoices } from "./pendingInvoices";
+import { isInvoiceCenterEnabled } from "../services/invoiceFeature";
+import { unbilledContractPayments } from "../services/invoiceMonthly";
+import type { UnbilledContractMonth } from "@workspace/db/invoice-contracts";
 import { conversationScope, listConversations } from "../services/conversations";
 import { contractsSection } from "../lib/contractCenterPersistence";
 import { compareRows, flattenActionBoard, isAction, type EstimateActionMessage } from "@workspace/db/estimate-contracts";
@@ -79,6 +82,17 @@ export async function schedulingSummary(companyId: string, now: Date, language =
   } : null);
 }
 
+/** The first missed contract bill: a month that wasn't run, else its first customer. */
+function missedBilling(entry: UnbilledContractMonth, language?: string | null): Oldest {
+  const es = language === "es";
+  const month = new Intl.DateTimeFormat(es ? "es-US" : "en-US", { month: "long", year: "numeric", timeZone: "UTC" })
+    .format(new Date(`${entry.month}T12:00:00Z`));
+  const customer = entry.notRun ? null : (entry.ready[0] ?? entry.blocked[0]).customerName;
+  return { label: customer ?? month,
+    detail: customer ? `${es ? "Sin facturar" : "Not invoiced"} · ${month}` : es ? "Facturación de contratos sin ejecutar" : "Contract billing not run",
+    href: `/dashboard/invoicing/runs/monthly?month=${entry.month}` };
+}
+
 export async function invoicingSummary(user: UserWithContext, now: Date) {
   const rows = await loadPendingInvoices(user, { now });
   // Only histories for the authorized charge population and their scoped source tickets.
@@ -103,10 +117,14 @@ export async function invoicingSummary(user: UserWithContext, now: Date) {
     return { row, days: base ? estimateDaysInStage(base, now) : null };
   }).sort((a, b) => (b.days ?? -1) - (a.days ?? -1) || a.row.id.localeCompare(b.row.id));
   const first = aged[0];
-  return summary("invoicing", rows.length, aged.filter(item => item.days !== null && item.days >= 7).length, first ? {
-    label: first.row.customer?.name ?? first.row.title,
-    detail: ageDetail(first.row.title, first.days, user.language), href: ticketHref(first.row.id),
-  } : null);
+  const unbilled = await isInvoiceCenterEnabled(user.activeCompanyId)
+    ? await unbilledContractPayments(user.activeCompanyId, companyToday(now)) : null;
+  const missed = unbilled?.count ?? 0;
+  return summary("invoicing", rows.length + missed, aged.filter(item => item.days !== null && item.days >= 7).length + missed,
+    missed ? missedBilling(unbilled!.months[0], user.language) : first ? {
+      label: first.row.customer?.name ?? first.row.title,
+      detail: ageDetail(first.row.title, first.days, user.language), href: ticketHref(first.row.id),
+    } : null);
 }
 
 export async function inboxSummary(user: UserWithContext, now: Date) {

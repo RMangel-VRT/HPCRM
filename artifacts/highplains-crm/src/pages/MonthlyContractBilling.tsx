@@ -1,10 +1,11 @@
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { Link, Redirect } from "wouter";
+import { Link, Redirect, useLocation, useSearch } from "wouter";
 import { AlertTriangle, Check, ChevronDown, ChevronRight, Info, RotateCw, Upload } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
+import { useUnbilledContracts } from "@/hooks/use-unbilled-contracts";
 import { queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
 import { formatCents } from "@/lib/hardscapeCatalog";
@@ -23,7 +24,7 @@ import {
   INVOICES_API, INVOICING_BASE, INVOICING_MONTHLY_RUN_PATH, MONTHLY_RUN_API, QBO_CUSTOMERS_PATH, invoiceEditorPath, invoiceErrorMessage, invoiceGet, invoiceKeys, invoiceSend,
   monthlyRunKeys, nextMonthStart, pushErrorText, storeInvoiceDetail, useCompanyGuard, useInvoiceCenterFeature, type InvoiceDetailDto,
 } from "@/lib/invoices";
-import type { MonthlyCreateResult, MonthlyException, MonthlyRunDto, MonthlyRunGroup } from "@shared/schema";
+import type { MonthlyCreateResult, MonthlyException, MonthlyRunDto, MonthlyRunGroup, UnbilledContractDto, UnbilledContractMonth } from "@shared/schema";
 
 const PICKABLE = ["grounds_contract", "chemical_contract", "snow_contract"] as const;
 type Pickable = typeof PICKABLE[number];
@@ -42,6 +43,11 @@ function shiftMonth(month: string, by: number): string {
 }
 const contractPath = (e: { agreementId: string; termId: string }) =>
   `/dashboard/contracts/${encodeURIComponent(e.agreementId)}#term-${encodeURIComponent(e.termId)}`;
+/** `?month=YYYY-MM-01`, else null. */
+const linkedMonth = (search: string) => {
+  const value = new URLSearchParams(search).get("month");
+  return value && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(value) ? value : null;
+};
 const isOwner = (role: unknown) => role === "admin" || role === "office";
 
 /** Optional frozen contract metadata the server attaches to monthly invoices. */
@@ -65,7 +71,8 @@ export function buildRows(run: MonthlyRunDto): RunRow[] {
   const used = new Set<string>();
   for (const inv of run.invoices) {
     const k = `${inv.customerId}:${inv.invoicePrefix}`;
-    const g = inv.status === "draft" ? run.groups.find((x) => `${x.customerId}:${x.prefix}` === k && !used.has(x.key)) : undefined;
+    // A revision draft never takes new lines, so a ready group only folds into an ordinary draft.
+    const g = inv.status === "draft" && !inv.supersedesInvoiceId ? run.groups.find((x) => `${x.customerId}:${x.prefix}` === k && !used.has(x.key)) : undefined;
     if (g) used.add(g.key);
     rows.push({ kind: "invoice", key: `i:${inv.id}`, invoice: inv, group: g });
   }
@@ -110,7 +117,9 @@ function MonthlyRun({ companyId, userId, owner, userEmail }: { companyId: string
   const lang = i18n.language;
   const { toast } = useToast();
   const same = useCompanyGuard(companyId);
-  const [month, setMonth] = useState(() => nextMonthStart());
+  const urlMonth = linkedMonth(useSearch());
+  const [location, navigate] = useLocation();
+  const [month, setMonth] = useState(() => urlMonth ?? nextMonthStart());
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [outcomes, setOutcomes] = useState<Record<string, Outcome>>({});
   const [busy, setBusy] = useState<null | "create" | "push">(null);
@@ -132,17 +141,30 @@ function MonthlyRun({ companyId, userId, owner, userEmail }: { companyId: string
   // CI1: read-only schedule findings; a 403 or failure simply hides the banner.
   const integrity = useContractIntegrity(companyId, userId);
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
+  const unbilled = useUnbilledContracts(companyId, userId);
+  const billingStart = unbilled.data?.billingStartMonth ?? data?.billingStartMonth ?? null;
+  // The usual four months from the billing start on, plus the selected month and every month with missed bills.
   const months = useMemo(() => {
     const base = nextMonthStart();
-    return [-2, -1, 0, 1].map((n) => shiftMonth(base, n));
-  }, []);
+    const usual = [-2, -1, 0, 1].map((n) => shiftMonth(base, n)).filter((m) => !billingStart || m >= billingStart);
+    return [...new Set([...usual, month, ...(unbilled.data?.months.map((m) => m.month) ?? [])])].sort();
+  }, [billingStart, month, unbilled.data]);
 
   const refresh = async () => {
     void queryClient.invalidateQueries({ queryKey: invoiceKeys.list(companyId, userId) });
     void queryClient.invalidateQueries({ queryKey: monthlyRunKeys.reminder(companyId, userId) });
+    void queryClient.invalidateQueries({ queryKey: monthlyRunKeys.unbilled(companyId, userId) });
     await queryClient.invalidateQueries({ queryKey: key });
   };
   const setOutcome = (id: string, o: Outcome) => setOutcomes((p) => ({ ...p, [id]: o }));
+
+  const showMonth = (next: string) => { setMonth(next); setOutcomes({}); setCreateErrors([]); setOpen({}); setNotice(null); };
+  // A `?month=` link followed while the page is already open selects that month too.
+  useEffect(() => { if (urlMonth && urlMonth !== month && !busy && !sendRunning) showMonth(urlMonth); }, [urlMonth]);
+  const selectMonth = (next: string) => {
+    showMonth(next);
+    if (urlMonth) navigate(`${location}?month=${next}`, { replace: true });
+  };
 
   async function createDrafts() {
     const captured = companyId;
@@ -205,16 +227,21 @@ function MonthlyRun({ companyId, userId, owner, userEmail }: { companyId: string
         <h1 className="mt-0.5 text-2xl font-semibold tracking-tight" data-testid="text-invoicing-title">{t("invoiceCenter.monthly.title")}</h1>
         <p className="mt-0.5 text-sm text-muted-foreground">{t("invoiceCenter.monthly.sub")}</p>
       </div>
-      <Select value={month} onValueChange={(v) => { setMonth(v); setOutcomes({}); setCreateErrors([]); setOpen({}); setNotice(null); }} disabled={!!busy || sendRunning}>
+      <Select value={month} onValueChange={selectMonth} disabled={!!busy || sendRunning}>
         <SelectTrigger className="h-8 w-48 text-sm" aria-label={t("invoiceCenter.monthly.month")} data-testid="select-run-month"><SelectValue /></SelectTrigger>
         <SelectContent>{months.map((m) => <SelectItem key={m} value={m} data-testid={`option-month-${m}`}>{monthLabel(m, lang)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
   );
 
-  if (run.isLoading) return <div data-testid="page-monthly-run">{head}<div className="grid gap-3 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div><div className="mt-4"><InvoiceTableSkeleton /></div></div>;
+  const missed = (
+    <UnbilledPanel query={unbilled} lang={lang} owner={owner} disabled={!!busy || sendRunning}
+      onOpenMonth={selectMonth} />
+  );
+
+  if (run.isLoading) return <div data-testid="page-monthly-run">{head}{missed}<div className="grid gap-3 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div><div className="mt-4"><InvoiceTableSkeleton /></div></div>;
   if (run.isError || !data) return (
-    <div data-testid="page-monthly-run">{head}
+    <div data-testid="page-monthly-run">{head}{missed}
       <div role="alert" className="flex flex-wrap items-center gap-3 rounded-md border bg-card px-4 py-6 text-sm" data-testid="monthly-error">
         <span className="text-destructive">{invoiceErrorMessage(run.error, t)}</span>
         <Button size="sm" variant="outline" onClick={() => void run.refetch()} data-testid="button-monthly-retry">{t("invoiceCenter.retry")}</Button>
@@ -238,6 +265,13 @@ function MonthlyRun({ companyId, userId, owner, userEmail }: { companyId: string
   return (
     <div data-testid="page-monthly-run">
       {head}
+      {missed}
+      {data.beforeBillingStart && data.billingStartMonth && (
+        <p className="mb-3 flex items-center gap-2 rounded-md border bg-muted/50 px-4 py-2.5 text-sm" data-testid="banner-before-billing-start">
+          <Info aria-hidden className="h-4 w-4 shrink-0 text-muted-foreground" />
+          {t("invoiceCenter.monthly.beforeStart", { month: monthLabel(data.billingStartMonth, lang) })}
+        </p>
+      )}
       <ol className="grid gap-2 sm:grid-cols-4" aria-label={t("invoiceCenter.monthly.stepsLabel")} data-testid="list-run-steps">
         {steps.map((s, i) => {
           const n = i + 1; const done = n < step || (n === 4 && step === 4 && sendDone); const cur = n === step;
@@ -274,7 +308,7 @@ function MonthlyRun({ companyId, userId, owner, userEmail }: { companyId: string
       )}
 
       <div className="mt-4 flex flex-wrap items-center gap-3" data-testid="run-actions">
-        {data.groups.length > 0 && (
+        {data.groups.length > 0 && !data.beforeBillingStart && (
           <Button size="sm" onClick={() => void createDrafts()} disabled={!!busy || sendRunning} data-testid="button-create-drafts">
             {busy === "create" ? t("invoiceCenter.monthly.creating") : t("invoiceCenter.monthly.create", { count: data.groups.length })}
           </Button>
@@ -436,6 +470,78 @@ function RunRowView({ row, open, onToggle, outcome, lang, busy, month, onRetry }
   );
 }
 
+function reasonText(e: MonthlyException, t: (k: string, o?: Record<string, unknown>) => string): string {
+  return e.reasons.map((r) => r === "already_billed" ? t("invoiceCenter.monthly.reason.already_billed", { number: e.invoiceNumber ?? "" })
+    : r === "needs_review" && e.reviewNote ? `${t("invoiceCenter.monthly.reason.needs_review")}: ${e.reviewNote}` : t(`invoiceCenter.monthly.reason.${r}`)).join(" · ");
+}
+
+/** Contract billing not on an invoice, month by month. A failed check is an error, never "nothing missed". */
+function UnbilledPanel({ query, lang, owner, disabled, onOpenMonth }: {
+  query: { data?: UnbilledContractDto; isError: boolean; isFetching: boolean; refetch: () => unknown };
+  lang: string; owner: boolean; disabled: boolean; onOpenMonth: (month: string) => void;
+}) {
+  const { t } = useTranslation();
+  if (query.isError) return (
+    <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm" data-testid="unbilled-error">
+      <span className="text-destructive">{t("invoiceCenter.monthly.unbilled.loadError")}</span>
+      <Button size="sm" variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()} data-testid="button-unbilled-retry">
+        {t("invoiceCenter.monthly.unbilled.retry")}
+      </Button>
+    </div>
+  );
+  const data = query.data;
+  if (!data?.count) return null;
+  const readyRow = (row: UnbilledContractMonth["ready"][number]) => (
+    <li key={`${row.customerId}:${row.prefix}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm" data-testid={`unbilled-ready-${row.customerId}-${row.prefix}`}>
+      <Info aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+      <span className="font-medium">{row.customerName}</span>
+      <span className="min-w-0 flex-1 text-muted-foreground">
+        {row.components.join(", ")}
+        {row.issuedInvoiceNumber && <span className="block text-xs">{t("invoiceCenter.monthly.unbilled.alreadySent", { number: row.issuedInvoiceNumber })}</span>}
+      </span>
+      <span className="tabular-nums">{formatCents(row.amountCents, lang)}</span>
+    </li>
+  );
+  return (
+    <section className="mb-4 rounded-md border border-[hsl(var(--est-warn)/0.35)] bg-[hsl(var(--est-warn-bg)/0.4)]" data-testid="panel-unbilled">
+      <div className="border-b border-[hsl(var(--est-warn)/0.25)] px-4 py-2">
+        <h2 className="flex items-center gap-2 text-sm font-semibold"><AlertTriangle aria-hidden className="h-4 w-4 text-[hsl(var(--est-warn))]" />{t("invoiceCenter.monthly.unbilled.title")}</h2>
+      </div>
+      <div className="divide-y divide-[hsl(var(--est-warn)/0.25)]">
+        {data.months.map((entry) => {
+          const label = monthLabel(entry.month, lang);
+          return (
+            <div key={entry.month} data-testid={`unbilled-month-${entry.month}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-2">
+                <h3 className="text-sm font-semibold">{label}</h3>
+                <Button size="sm" variant="outline" disabled={disabled} onClick={() => onOpenMonth(entry.month)} data-testid={`button-open-month-${entry.month}`}>
+                  {t("invoiceCenter.monthly.unbilled.openMonth", { month: label })}
+                </Button>
+              </div>
+              <ul className="divide-y divide-[hsl(var(--est-warn)/0.15)]">
+                {entry.notRun
+                  ? <li className="px-4 py-2 text-sm" data-testid={`unbilled-not-run-${entry.month}`}>{t("invoiceCenter.monthly.unbilled.notRun", { month: label, count: entry.ready.length })}</li>
+                  : entry.ready.map(readyRow)}
+                {entry.blocked.map((e) => (
+                  <li key={e.paymentId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 text-sm" data-testid={`unbilled-blocked-${e.paymentId}`}>
+                    <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--est-warn))]" />
+                    <span className="font-medium">{e.customerName}</span>
+                    <span className="min-w-0 flex-1 text-muted-foreground">{e.component} · {e.seasonLabel} — {reasonText(e, t)}</span>
+                    <span className="tabular-nums">{formatCents(e.amountCents, lang)}</span>
+                    {(e.reasons.includes("renewal_draft") || e.reasons.includes("unsigned")) && owner && (
+                      <Button asChild size="sm" variant="ghost"><Link href={contractPath(e)} data-testid={`link-unbilled-contract-${e.paymentId}`}>{t("invoiceCenter.monthly.openContract")}</Link></Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function ExceptionsPanel({ exceptions, unsorted, snowTm, owner, companyId, lang, onChanged, same }: {
   exceptions: MonthlyException[]; unsorted: MonthlyException[]; snowTm: number; owner: boolean; companyId: string; lang: string;
   onChanged: () => Promise<void>; same: (c: string) => boolean;
@@ -488,14 +594,13 @@ function ExceptionsPanel({ exceptions, unsorted, snowTm, owner, companyId, lang,
               {actionable ? <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0 text-[hsl(var(--est-warn))]" /> : <Info aria-hidden className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />}
               <span className="font-medium">{e.customerName}</span>
               <span className="min-w-0 flex-1 text-muted-foreground">
-                {e.component} · {e.seasonLabel} — {e.reasons.map((r) => r === "already_billed" ? t("invoiceCenter.monthly.reason.already_billed", { number: e.invoiceNumber ?? "" })
-                  : r === "needs_review" && e.reviewNote ? `${t("invoiceCenter.monthly.reason.needs_review")}: ${e.reviewNote}` : t(`invoiceCenter.monthly.reason.${r}`)).join(" · ")}
+                {e.component} · {e.seasonLabel} — {reasonText(e, t)}
               </span>
               <span className="tabular-nums">{formatCents(e.amountCents, lang)}</span>
               {e.reasons.includes("customer_unlinked") && owner && (
                 <Button asChild size="sm" variant="outline"><Link href={QBO_CUSTOMERS_PATH} data-testid={`link-customer-${e.paymentId}`}>{t("invoiceCenter.monthly.linkCustomer")}</Link></Button>
               )}
-              {(e.reasons.includes("needs_review") || e.reasons.includes("unsigned")) && owner && (
+              {(e.reasons.includes("needs_review") || e.reasons.includes("unsigned") || e.reasons.includes("renewal_draft")) && owner && (
                 <Button asChild size="sm" variant="ghost"><Link href={contractPath(e)} data-testid={`link-contract-${e.paymentId}`}>{t("invoiceCenter.monthly.openContract")}</Link></Button>
               )}
               {e.reasons.includes("needs_review") && (
@@ -520,7 +625,7 @@ function ExceptionsPanel({ exceptions, unsorted, snowTm, owner, companyId, lang,
   );
 }
 
-/** To invoice reminder: from the 15th, until drafts exist for next month. */
+/** To invoice banners: missed contract bills, then the next-month reminder. One per month at most. */
 export function MonthlyRunReminder({ companyId, userId }: { companyId: string; userId: string }) {
   const { t, i18n } = useTranslation();
   const q = useQuery<{ month: string; show: boolean }>({
@@ -530,11 +635,26 @@ export function MonthlyRunReminder({ companyId, userId }: { companyId: string; u
     staleTime: 30_000,
     refetchOnMount: "always",
   });
-  if (!q.data?.show) return null;
+  const unbilled = useUnbilledContracts(companyId, userId).data;
+  const oldest = unbilled?.count ? unbilled.months[0] : undefined;
+  const onlyNotRun = oldest?.notRun && unbilled!.months.length === 1;
+  const reminder = q.data?.show && !(onlyNotRun && oldest.month === q.data.month) ? q.data : undefined;
+  if (!oldest && !reminder) return null;
   return (
+    <>
+    {oldest && (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[hsl(var(--est-warn)/0.35)] bg-[hsl(var(--est-warn-bg)/0.4)] px-4 py-2.5 text-sm" data-testid="banner-unbilled">
+        <span>{onlyNotRun ? t("invoiceCenter.monthly.reminder", { month: monthLabel(oldest.month, i18n.language) })
+          : t("invoiceCenter.monthly.unbilled.banner", { count: unbilled!.count })}</span>
+        <Link href={`${INVOICING_MONTHLY_RUN_PATH}?month=${oldest.month}`} className="font-semibold text-primary hover:underline" data-testid="link-unbilled">{t("invoiceCenter.monthly.openRun")}</Link>
+      </div>
+    )}
+    {reminder && (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[hsl(var(--rail-active-icon))]/40 bg-[hsl(var(--rail-active-icon))]/5 px-4 py-2.5 text-sm" data-testid="banner-monthly-reminder">
-      <span>{t("invoiceCenter.monthly.reminder", { month: monthLabel(q.data.month, i18n.language) })}</span>
+      <span>{t("invoiceCenter.monthly.reminder", { month: monthLabel(reminder.month, i18n.language) })}</span>
       <Link href={INVOICING_MONTHLY_RUN_PATH} className="font-semibold text-primary hover:underline" data-testid="link-monthly-run">{t("invoiceCenter.monthly.openRun")}</Link>
     </div>
+    )}
+    </>
   );
 }
