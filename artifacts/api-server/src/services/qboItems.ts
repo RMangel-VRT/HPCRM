@@ -8,13 +8,15 @@ export class QboItemError extends Error {
   constructor(public status: number, message: string, public details: Record<string, unknown> = {}) { super(message); }
 }
 export const supportedItem = (type: string) => ["Service", "NonInventory"].includes(type);
-type CachedItem = Pick<QboItemCache, "qboId" | "name" | "type" | "incomeAccountName" | "active">;
+type CachedItem = Pick<QboItemCache, "qboId" | "name" | "type" | "incomeAccountName" | "incomeAccountId" | "active">;
 function parseItem(item: Record<string, unknown>): CachedItem {
   if (typeof item.Id !== "string" || !item.Id || typeof item.Name !== "string" || !item.Name || typeof item.Type !== "string") {
     throw new QboItemError(502, "QuickBooks returned an invalid item; the local cache was not changed");
   }
+  const account = item.IncomeAccountRef as { name?: string; value?: unknown } | undefined;
   return { qboId: item.Id, name: item.Name, type: item.Type, active: item.Active !== false,
-    incomeAccountName: (item.IncomeAccountRef as { name?: string } | undefined)?.name ?? null };
+    incomeAccountName: account?.name ?? null,
+    incomeAccountId: typeof account?.value === "string" && account.value ? account.value : null };
 }
 async function query(companyId: string, text: string, entity: "Item" | "Account") {
   const response = await qboRequest(companyId, "GET", `/query?query=${encodeURIComponent(text)}`);
@@ -58,6 +60,7 @@ async function upsertBatch(tx: AppTransaction, companyId: string, rows: CachedIt
     await tx.insert(qboItemCache).values(rows.slice(i, i + 500).map(row => ({ ...row, companyId, fetchedAt })))
       .onConflictDoUpdate({ target: [qboItemCache.companyId, qboItemCache.qboId], set: {
         name: sql`excluded.name`, type: sql`excluded.type`, incomeAccountName: sql`excluded.income_account_name`,
+        incomeAccountId: sql`excluded.income_account_id`,
         active: sql`excluded.active`, fetchedAt,
       } });
   }

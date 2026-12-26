@@ -62,6 +62,7 @@ const InvoicingPaidPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({
 const MonthlyContractBillingPage = lazy(() => import("@/pages/MonthlyContractBilling"));
 const StatementsListPage = lazy(() => import("@/pages/StatementsPage"));
 const RevenueByTradePage = lazy(() => import("@/pages/RevenueByTrade"));
+const TieOutPage = lazy(() => import("@/pages/TieOut"));
 const StatementDetailPage = lazy(() => import("@/pages/StatementsPage").then(m => ({ default: m.StatementDetailPage })));
 const InvoicingQboReviewPage = lazy(() => import("@/pages/InvoicingHub").then(m => ({ default: m.InvoicingQboReviewPage })));
 const InvoiceEditorPage = lazy(() => import("@/pages/InvoiceEditor"));
@@ -305,6 +306,7 @@ function Router() {
         <ProtectedRoute path="/dashboard/invoicing/runs/monthly" component={MonthlyContractBillingPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/quickbooks-review" component={InvoicingQboReviewPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/reports/revenue-by-trade" component={RevenueByTradePage} access={canViewBilling} />
+        <ProtectedRoute path="/dashboard/invoicing/reports/tie-out" component={TieOutPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/drafts" component={InvoicingDraftsPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/in-quickbooks" component={InvoicingInQuickBooksPage} access={canViewBilling} />
         <ProtectedRoute path="/dashboard/invoicing/paid" component={InvoicingPaidPage} access={canViewBilling} />

@@ -93,7 +93,7 @@ export const qboItemCache = pgTable("qbo_item_cache", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   companyId: varchar("company_id").notNull(),
   qboId: varchar("qbo_id").notNull(), name: text("name").notNull(), type: text("type").notNull(),
-  incomeAccountName: text("income_account_name"), active: boolean("active").notNull().default(true),
+  incomeAccountName: text("income_account_name"), incomeAccountId: text("income_account_id"), active: boolean("active").notNull().default(true),
   fetchedAt: timestamp("fetched_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("qbo_item_cache_company_qbo_idx").on(t.companyId, t.qboId),

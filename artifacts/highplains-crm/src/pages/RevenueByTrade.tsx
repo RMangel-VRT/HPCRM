@@ -1,21 +1,18 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, Redirect } from "wouter";
+import { Redirect } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Check, ChevronLeft, ChevronRight } from "lucide-react";
+import { AlertTriangle, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { InvoicingLayout } from "@/components/invoices/InvoicingRail";
+import { DrilldownLines, MonthPicker, coloradoMonth } from "@/components/invoices/ReportParts";
 import { TradeChip, TypeIcon, tradeColorVar } from "@/components/revenue/RevenueTradeUI";
 import { useAuth } from "@/hooks/use-auth";
 import { useRevenueGrid } from "@/hooks/use-revenue-grid";
 import { formatCents } from "@/lib/hardscapeCatalog";
-import { INVOICES_API, INVOICING_BASE, invoiceEditorPath, invoiceErrorMessage, invoiceGet, invoiceKeys, useInvoiceCenterFeature } from "@/lib/invoices";
-import { shiftMonthStart } from "@/lib/statements";
+import { INVOICES_API, INVOICING_BASE, invoiceErrorMessage, invoiceGet, invoiceKeys, useInvoiceCenterFeature } from "@/lib/invoices";
 import { POSTING_KEYS, POSTING_KEY_META, REVENUE_TRADES, REVENUE_TYPES, type RevenueTrade, type RevenueType } from "@shared/estimateSetup";
 import type { RevenueByTradeCellDto, RevenueByTradeReportDto } from "@shared/schema";
-
-const coloradoMonth = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Denver", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
 
 export default function RevenueByTradePage() {
   const { user } = useAuth();
@@ -45,7 +42,6 @@ function Report({ companyId, userId }: { companyId: string; userId: string }) {
   const report = query.data;
   const money = (cents: number) => formatCents(cents, lang);
   const pick = (value: string) => { setMonth(value); setSelected(null); };
-  const shift = (by: number) => pick(shiftMonthStart(`${month}-01`, by).slice(0, 7));
 
   const cells = new Map((report?.cells ?? []).map((c) => [`${c.trade}:${c.type}`, c]));
   const max = Math.max(1, ...(report?.cells ?? []).map((c) => c.amountCents));
@@ -66,12 +62,7 @@ function Report({ companyId, userId }: { companyId: string; userId: string }) {
           <h1 className="text-2xl font-semibold tracking-tight">{t("invoiceCenter.revenueByTrade.title")}</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">{t("invoiceCenter.revenueByTrade.sub")}</p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button size="icon" variant="outline" onClick={() => shift(-1)} aria-label={t("invoiceCenter.revenueByTrade.previous")} data-testid="button-month-previous"><ChevronLeft className="h-4 w-4" /></Button>
-          <Input type="month" value={month} onChange={(e) => { if (/^\d{4}-\d{2}$/.test(e.target.value)) pick(e.target.value); }}
-            aria-label={t("invoiceCenter.revenueByTrade.month")} className="w-44" data-testid="input-report-month" />
-          <Button size="icon" variant="outline" onClick={() => shift(1)} aria-label={t("invoiceCenter.revenueByTrade.next")} data-testid="button-month-next"><ChevronRight className="h-4 w-4" /></Button>
-        </div>
+        <MonthPicker month={month} onChange={pick} />
       </div>
 
       {query.isError ? (
@@ -160,31 +151,7 @@ function Report({ companyId, userId }: { companyId: string; userId: string }) {
                   {t("projectBilling.breakdown.qboTag", { items: destination(cell) })}
                 </span>
               </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-[13px] tabular-nums">
-                  <thead className="text-xs text-muted-foreground">
-                    <tr>
-                      {(["invoice", "customer", "line", "category"] as const).map((column) => (
-                        <th key={column} className="px-3 py-1.5 text-left font-medium">{t(`invoiceCenter.revenueByTrade.col.${column}`)}</th>
-                      ))}
-                      <th className="px-3 py-1.5 text-right font-medium">{t("invoiceCenter.revenueByTrade.col.amount")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {cell.lines.map((line) => (
-                      <tr key={line.id} className="border-t" data-testid={`row-drilldown-${line.id}`}>
-                        <td className="whitespace-nowrap px-3 py-1.5">
-                          <Link href={invoiceEditorPath(line.invoiceId)} className="font-mono text-primary underline">{line.invoiceNumber}</Link>
-                        </td>
-                        <td className="px-3 py-1.5">{line.customerName}</td>
-                        <td className="px-3 py-1.5">{line.description}</td>
-                        <td className="px-3 py-1.5">{line.reportCategory}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-right">{money(line.amountCents)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <DrilldownLines lines={cell.lines} />
             </section>
           )}
         </>

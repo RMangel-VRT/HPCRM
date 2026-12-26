@@ -541,6 +541,49 @@ export interface ProjectRailCountsDto extends ProjectCountsDto {
   estimates: number;
 }
 
+/** RC5: one line of a report drill-down. */
+export type ReportDrillLineDto = Pick<RevenueByTradeLineDto,
+  "id" | "invoiceId" | "invoiceNumber" | "customerName" | "description" | "reportCategory" | "amountCents">;
+/** RC5: an invoice in a tie-out amount whose QuickBooks state is not reconciled. */
+export interface TieOutInvoiceDto {
+  invoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  qboState: InvoiceDetailDto["qboState"];
+  voidedInQuickBooks: boolean;
+}
+export interface TieOutAccountDto {
+  accountId: string;
+  name: string;
+  crmCents: number;
+  /** null while the year has not been loaded from QuickBooks. */
+  qboCents: number | null;
+  lines: ReportDrillLineDto[];
+  unreconciled: TieOutInvoiceDto[];
+}
+export interface TieOutReportDto {
+  month: string;
+  connected: boolean;
+  /** When the year's QuickBooks income was last loaded; null if never. */
+  loadedAt: string | null;
+  /** Whether the loaded year has any income in this month. */
+  hasQboIncome: boolean;
+  accounts: TieOutAccountDto[];
+  /** QuickBooks income with no CRM invoices this month. */
+  outside: { accountId: string; name: string; qboCents: number }[];
+  /** CRM amounts that cannot be placed: the item has no account ID yet, or the invoice has no frozen item. */
+  unknown: { reason: "no_account" | "no_item"; crmCents: number; items: string[]; lines: ReportDrillLineDto[] }[];
+  /** Total discounts, as a negative amount. */
+  discount: {
+    crmCents: number;
+    status: "compared" | "not_compared" | "in_account";
+    accountId: string | null;
+    name: string | null;
+    qboCents: number | null;
+    unreconciled: TieOutInvoiceDto[];
+  };
+}
+
 /** RC4 Invoicing > Reports > Revenue by trade: issued CRM invoices only. */
 export interface RevenueByTradeLineDto {
   /** Invoice line id, or a synthetic id for a labor-discount or fuel-surcharge row. */

@@ -11,6 +11,8 @@ Capture them instead from the real running CRM dev server with puppeteer-core (i
 
 **How to apply:** Keep the harness script in ignored `generated-artifacts/`, store the images under the report's tracked `assets/` folder.
 
+If every page (even `/login`) ends in "Page crashed!" under the Nix-store Chromium, the browser build is at fault, not the app: launch `/repl/tools/bin/chromium` instead.
+
 The app shell's sidebar crashes the whole page (error boundary) if `/api/scheduling/queue` is answered with the generic empty `[]`; answer it with `{ needsScheduling: [], slipped: [] }`. Other unknown endpoints tolerate `[]`.
 **Why:** the badge reads `.needsScheduling.length` without a guard.
 
