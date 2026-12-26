@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { and, eq } from "drizzle-orm";
 import {
+  campaignItems,
+  campaigns,
   companies,
   customers,
   estimateQuickItems,
@@ -14,11 +16,17 @@ import {
   snowBillingLines,
   snowEvents,
   snowRunStops,
+  ticketFieldValues,
+  ticketLinks,
+  tickets,
+  ticketTypeFields,
+  ticketTypes,
+  ticketTypeStatuses,
   users,
   type TicketWorkLine,
 } from "@workspace/db";
 import { db } from "../db";
-import { buildRecordedWorkInvoiceLines } from "./invoiceFeeders";
+import { buildRecordedWorkInvoiceLines, createDraftFromJob, moveLegacyInvoiceTicket } from "./invoiceFeeders";
 import { createStormInvoices } from "./snowBilling";
 import { estimateQuickCatalog } from "./estimateQuickItems";
 import { estimateCategoryCatalog } from "./estimateServiceCategories";
@@ -309,5 +317,134 @@ describe("RC3 active-cell-gated defaults, validation, and qboItemName", () => {
     await db.delete(estimateQuickItems).where(eq(estimateQuickItems.companyId, companyId));
     await db.delete(estimateServiceCategories).where(eq(estimateServiceCategories.companyId, companyId));
     await setUmbrellaActive(companyId, "landscape_equipment", false);
+  });
+});
+
+describe.each([
+  { maintenanceActive: true, fallback: "maintenance_labor" },
+  { maintenanceActive: false, fallback: "landscape_labor" },
+])("RC3B job and legacy invoice default category (maintenance_labor active: $maintenanceActive)", ({ maintenanceActive, fallback }) => {
+  type TypeKey = "task" | "project" | "estimate_request" | "invoice";
+  const types = {} as Record<TypeKey, { typeId: string; statusId: string }>;
+  let amountFieldId: string;
+
+  beforeAll(async () => {
+    await setUmbrellaActive(companyId, "maintenance_labor", maintenanceActive);
+    const existing = await db.select().from(ticketTypes).where(eq(ticketTypes.companyId, companyId));
+    for (const [typeKey, name] of [["task", "Task"], ["project", "Project"], ["estimate_request", "Estimate Request"], ["invoice", "Invoice"]] as const) {
+      const type = existing.find(t => t.typeKey === typeKey)
+        ?? (await db.insert(ticketTypes).values({ companyId, name, typeKey }).returning())[0];
+      let statuses = await db.select().from(ticketTypeStatuses).where(eq(ticketTypeStatuses.ticketTypeId, type.id));
+      if (!statuses.length) {
+        statuses = await db.insert(ticketTypeStatuses).values(typeKey === "invoice"
+          ? [
+            { ticketTypeId: type.id, name: "Pending Invoice", statusKey: "pending_invoice", displayOrder: 0, isFinal: "false" as const },
+            { ticketTypeId: type.id, name: "Invoiced", statusKey: "invoiced", displayOrder: 1, isFinal: "true" as const },
+          ]
+          : [{ ticketTypeId: type.id, name: "Ready to invoice", statusKey: "ready_for_billing", displayOrder: 0, isFinal: "false" as const }]).returning();
+      }
+      const openKey = typeKey === "invoice" ? "pending_invoice" : "ready_for_billing";
+      types[typeKey] = { typeId: type.id, statusId: statuses.find(st => st.statusKey === openKey)!.id };
+    }
+    const [field] = await db.select().from(ticketTypeFields).where(eq(ticketTypeFields.ticketTypeId, types.invoice.typeId));
+    amountFieldId = field?.id ?? (await db.insert(ticketTypeFields).values({
+      ticketTypeId: types.invoice.typeId, fieldKey: "invoice_amount", fieldLabel: "Invoice Amount", fieldType: "currency", displayOrder: 0,
+    }).returning())[0].id;
+  });
+
+  afterAll(async () => {
+    await setUmbrellaActive(companyId, "maintenance_labor", false);
+  });
+
+  async function makeTicket(typeKey: TypeKey, extra: Partial<typeof tickets.$inferInsert> = {}) {
+    const [row] = await db.insert(tickets).values({
+      companyId,
+      customerId,
+      ticketTypeId: types[typeKey].typeId,
+      currentStatusId: types[typeKey].statusId,
+      title: "RC3B job",
+      workType: "extra_work",
+      billingBehavior: "invoice_required",
+      createdById: actorId,
+      ...extra,
+    }).returning();
+    return row;
+  }
+
+  async function onlyLine(invoiceId: string) {
+    const lines = await db.select().from(invoiceLines)
+      .where(and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.invoiceId, invoiceId)));
+    expect(lines).toHaveLength(1);
+    return lines[0];
+  }
+
+  async function draftLine(ticketId: string) {
+    const draft = await createDraftFromJob(companyId, ticketId, actorId);
+    return onlyLine(draft.id);
+  }
+
+  it("defaults a Task with a quoted price", async () => {
+    const job = await makeTicket("task", { quotedPriceCents: 45000 });
+    expect(await draftLine(job.id)).toMatchObject({
+      category: fallback, quantity: "1.00", unit: "lot", rateCents: 45000, amountCents: 45000,
+      rateSource: "quoted", sourceType: "ticket", sourceId: job.id,
+    });
+  });
+
+  it("defaults a Task with no price", async () => {
+    const job = await makeTicket("task");
+    expect(await draftLine(job.id)).toMatchObject({
+      category: fallback, quantity: null, rateCents: null, amountCents: null,
+      rateSource: null, sourceType: "ticket", sourceId: job.id, sourceLabel: "Source job",
+    });
+  });
+
+  it("defaults an extra billable campaign ticket with an estimated amount", async () => {
+    const job = await makeTicket("task");
+    const [campaign] = await db.insert(campaigns).values({
+      companyId, title: "RC3B extras", category: "extra_billable",
+      windowStart: "2026-12-01", windowEnd: "2026-12-31",
+    }).returning();
+    await db.insert(campaignItems).values({
+      companyId, campaignId: campaign.id, customerId, customerName: "RC3 Property",
+      ticketId: job.id, estimatedAmount: "325.50",
+    });
+    expect(await draftLine(job.id)).toMatchObject({
+      category: fallback, rateCents: 32550, amountCents: 32550, sourceLabel: "Campaign estimate",
+    });
+  });
+
+  it.each(["project", "estimate_request"] as const)("keeps a %s without an accepted estimate on landscape_labor", async (typeKey) => {
+    const job = await makeTicket(typeKey, { quotedPriceCents: 90000 });
+    expect(await draftLine(job.id)).toMatchObject({ category: "landscape_labor", amountCents: 90000 });
+  });
+
+  it.each([
+    { label: "with", value: "$1,250.00", amountCents: 125000 },
+    { label: "without", value: null, amountCents: null },
+  ])("defaults a parentless legacy invoice $label an amount", async ({ value, amountCents }) => {
+    const legacy = await makeTicket("invoice", { title: "RC3B legacy", billingBehavior: "internal" });
+    if (value) {
+      await db.insert(ticketFieldValues).values({ ticketId: legacy.id, fieldId: amountFieldId, value, capturedById: actorId });
+    }
+    const moved = await moveLegacyInvoiceTicket(companyId, actorId, legacy.id);
+    expect(moved.parentTicketId).toBeNull();
+    expect(await onlyLine(moved.invoice.id)).toMatchObject({
+      category: fallback, amountCents, rateCents: amountCents,
+      rateSource: amountCents == null ? null : "manual", sourceType: "manual", sourceId: null,
+    });
+  });
+
+  it("defaults a legacy invoice through its Task parent", async () => {
+    const parent = await makeTicket("task", { quotedPriceCents: 60000 });
+    const legacy = await makeTicket("invoice", { title: "RC3B child", billingBehavior: "internal" });
+    await db.insert(ticketLinks).values({
+      sourceTicketId: parent.id, targetTicketId: legacy.id, linkType: "invoice_for",
+    });
+    const moved = await moveLegacyInvoiceTicket(companyId, actorId, legacy.id);
+    expect(moved.parentTicketId).toBe(parent.id);
+    expect(await onlyLine(moved.invoice.id)).toMatchObject({
+      category: fallback, amountCents: 60000, sourceType: "ticket", sourceId: parent.id,
+    });
   });
 });

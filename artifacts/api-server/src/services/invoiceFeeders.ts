@@ -48,6 +48,15 @@ function normalizeDecimal2(raw: string): string {
   return num.toFixed(2);
 }
 
+/** Posting category for a draft line that has neither an accepted estimate nor recorded work. */
+function defaultJobLineCategory(
+  ticketType: Parameters<typeof isSeededTicketType>[0],
+  activeKeys: ReadonlySet<PostingKey>,
+): InvoiceCategory {
+  if (isSeededTicketType(ticketType, "project") || isSeededTicketType(ticketType, "estimate_request")) return "landscape_labor";
+  return activeKeys.has("maintenance_labor") ? "maintenance_labor" : "landscape_labor";
+}
+
 export async function buildRecordedWorkInvoiceLines(
   tx: AppTransaction | typeof db,
   companyId: string,
@@ -262,7 +271,8 @@ export async function createDraftFromJobInTx(
       // Campaign decimal dollars use the same exact decimal extension as prices.
       const campaignCents = campaign?.estimatedAmount != null ? calculateExtendedCents(campaign.estimatedAmount, 100) : null;
       const rate = job.quotedPriceCents ?? campaignCents;
-      await tx.insert(invoiceLines).values({ companyId, invoiceId: invoice.id, category: "landscape_labor",
+      const category = defaultJobLineCategory(type, await activePostingKeySet(companyId, tx));
+      await tx.insert(invoiceLines).values({ companyId, invoiceId: invoice.id, category,
         description: job.title, quantity: rate == null ? null : "1", unit: "lot", rateCents: rate, amountCents: rate,
         rateSource: rate == null ? null : "quoted", sourceType: "ticket", sourceId: ticketId, addedById: actorId,
         sourceLabel: job.quotedPriceCents != null
@@ -478,12 +488,13 @@ export async function moveLegacyInvoiceTicket(
         sourceSummary: `Legacy invoice · ${legacyTicket.title}`,
         memo: legacyTicket.description?.trim() ? legacyTicket.description.trim() : null,
       }).returning();
+      const category = defaultJobLineCategory(legacyType, await activePostingKeySet(companyId, tx));
       await mutateDraft(companyId, created.id, async ({ tx: draftTx }) => {
         await draftTx.insert(invoiceLines).values({
           companyId,
           invoiceId: created.id,
           displayOrder: 0,
-          category: "landscape_labor",
+          category,
           description: legacyTicket.title,
           quantity: amountCents == null ? null : "1",
           unit: "lot",
