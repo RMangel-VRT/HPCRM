@@ -24,6 +24,7 @@ import {
 import { DocumentPdfPreviewDialog } from "@/components/estimates/PdfPreviewDialog";
 import { BillDepositDialog } from "./BillDepositDialog";
 import { BillWorkDialog } from "./BillWorkDialog";
+import { RevenueBreakdownCard } from "./RevenueBreakdownCard";
 import { cn } from "@/lib/utils";
 import type { ProjectLedgerDto, ProjectLedgerInvoiceDto, ProjectLedgerLineDto } from "@shared/schema";
 
@@ -271,6 +272,7 @@ function ProjectBillingPanelLoaded({
   }
 
   return (
+    <>
     <section
       id="project-billing"
       className="overflow-hidden rounded-xl border bg-card shadow-xs"
@@ -842,5 +844,7 @@ function ProjectBillingPanelLoaded({
         />
       )}
     </section>
+    <RevenueBreakdownCard ledger={ledger} companyId={companyId} />
+    </>
   );
 }

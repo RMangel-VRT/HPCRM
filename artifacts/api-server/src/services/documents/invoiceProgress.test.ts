@@ -48,6 +48,8 @@ function buildSampleProject(bills: SampleBillSpec[]) {
     rateCents: l.rate,
     amountCents: l.amt,
     lineType: "custom",
+    category: "landscape_labor",
+    reportCategory: "Labor",
     laborDiscountShareCents: 0,
     totalDiscountShareCents: Math.round((EST_DISC * l.amt) / EST_GROSS),
     billedCents: 0,

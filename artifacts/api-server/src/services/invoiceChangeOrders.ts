@@ -121,7 +121,7 @@ export async function createSupplementalInvoice(companyId: string, actorId: stri
       if (delta.length) await tx.insert(invoiceLines).values(delta.map((d, displayOrder) => {
         const line = current.find(r => r.line.id === d.id)!.line;
         return { companyId, invoiceId: invoice.id, displayOrder, sectionLabel: d.sectionName,
-          category: line.umbrellaKey as InvoiceCategory, description: line.name + (line.detail ? ` — ${line.detail}` : "") + (d.added ? " (added)" : ""),
+          category: line.umbrellaKey as InvoiceCategory, reportCategory: line.reportCategory, description: line.name + (line.detail ? ` — ${line.detail}` : "") + (d.added ? " (added)" : ""),
           quantity: d.quantity, unit: line.unit, rateCents: line.unitPriceCents, amountCents: d.amountCents,
           rateKey: line.rateKey, termId: line.termId, rateSource: "estimate" as const, sourceType: "estimate_line" as const,
           sourceId: line.id, sourceLabel: `${estimate.estimateNumber} v${accepted.versionNumber}`, addedById: actorId };

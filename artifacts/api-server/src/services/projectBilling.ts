@@ -42,6 +42,7 @@ import {
   type RecordProjectProgressInput,
   recordProjectProgressInputSchema,
 } from "@workspace/db/invoice-contracts";
+import { reportCategoryLabel } from "@workspace/db/revenue-grid";
 import { versionDiscountShares, versionDiscounts, type VersionDiscounts } from "@workspace/db/estimate-math";
 import { db, type AppTransaction } from "../db";
 import { addCalendarDays, companyToday } from "../lib/companyDay";
@@ -131,6 +132,8 @@ export async function projectLedger(
         unitPriceCents: estimateLines.unitPriceCents,
         extendedCents: estimateLines.extendedCents,
         lineType: estimateLines.lineType,
+        umbrellaKey: estimateLines.umbrellaKey,
+        reportCategory: estimateLines.reportCategory,
         sortOrder: estimateLines.sortOrder,
       })
       .from(estimateLines)
@@ -231,6 +234,8 @@ export async function projectLedger(
     rateCents: row.unitPriceCents,
     amountCents: row.extendedCents,
     lineType: row.lineType,
+    category: row.umbrellaKey,
+    reportCategory: reportCategoryLabel(row.umbrellaKey, row.reportCategory),
     laborDiscountShareCents: shares.laborShares[idx] ?? 0,
     totalDiscountShareCents: shares.totalShares[idx] ?? 0,
     billedCents: 0,
@@ -309,6 +314,8 @@ export async function projectLedger(
           rateCents: hist.unitPriceCents,
           amountCents: 0,
           lineType: hist.lineType,
+          category: hist.umbrellaKey,
+          reportCategory: reportCategoryLabel(hist.umbrellaKey, hist.reportCategory),
           laborDiscountShareCents: 0,
           totalDiscountShareCents: 0,
           billedCents: 0,
@@ -1042,6 +1049,7 @@ export async function buildProgressBillInTx(
           displayOrder,
           sectionLabel: p.section.name,
           category: p.line.umbrellaKey as InvoiceCategory,
+          reportCategory: p.line.reportCategory,
           description: p.line.name + (p.line.detail ? ` — ${p.line.detail}` : ""),
           quantity: qtyNum.toFixed(2),
           unit: p.line.unit,

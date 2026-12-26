@@ -7,6 +7,7 @@ import { createInvoiceSchema, patchInvoiceSchema, createInvoiceLineSchema, patch
 import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { normalizeQuantity } from "./estimateMath";
+import { reportCategoryLabel } from "@workspace/db/revenue-grid";
 import { invoiceLineAmount, computeInvoiceTotals } from "./invoiceMath";
 import { invoiceSurchargeSetting } from "./invoiceSurcharge";
 import { discountColumns, versionDiscounts } from "@workspace/db/estimate-math";
@@ -94,6 +95,7 @@ export async function materializeMonthlyDraft(tx: AppTransaction, companyId: str
       .from(invoiceLines).where(linesWhere(companyId, invoice.id));
     await tx.insert(invoiceLines).values(group.lines.map((line, i) => ({
       companyId, invoiceId: invoice.id, displayOrder: last.order + i + 1, category: line.category,
+      reportCategory: reportCategoryLabel(line.category, line.component),
       description: `${line.component} — ${period}`, quantity: "1", unit: "month", rateCents: line.amountCents,
       amountCents: invoiceLineAmount("1", line.amountCents), sourceType: "term_billing_month" as const,
       sourceId: line.paymentId, sourceLabel: line.seasonLabel, termId: line.termId, addedById: userId,
@@ -178,6 +180,7 @@ function snapshotColumns(snapshot: EstimateSnapshot, lineType: NonNullable<Invoi
     plantCatalogItemId: snapshot.plantCatalogItemId ?? null, hardscapeCatalogItemId: snapshot.hardscapeCatalogItemId ?? null,
     irrigationCatalogItemId: snapshot.irrigationCatalogItemId ?? null, quickItemId: snapshot.quickItemId ?? null,
     rateKey: snapshot.rateKey ?? null, termId: snapshot.termId ?? null,
+    reportCategory: snapshot.reportCategory,
   };
 }
 const FIXED_TYPE_CATEGORIES: Partial<Record<NonNullable<InvoiceLine["lineType"]>, InvoiceCategory[]>> = {
@@ -196,6 +199,8 @@ async function createCatalogInvoiceLine(companyId: string, userId: string | null
       const snapshot = await snapshotEstimateLine(tx, companyId, invoice.customerId, reference);
       const columns = { ...snapshotColumns(snapshot, reference.lineType), ...(invoiceCategory ? { category: invoiceCategory } : {}) };
       checkCategory(invoice, columns.category);
+      // An invoice-only category replaces the snapshot's stand-in umbrella, including its fallback label.
+      if (input.lineType === "custom" && !input.reportCategory) columns.reportCategory = reportCategoryLabel(columns.category);
       const quantity = normalizeQuantity(input.quantity);
       const sectionLabel = await newLineSection(tx, companyId, id, requested);
       const [line] = await tx.insert(invoiceLines).values({ ...columns, companyId, invoiceId: id, sectionLabel, quantity,
@@ -219,6 +224,7 @@ export async function createInvoiceLine(companyId: string, userId: string | null
   return mutateDraft(companyId, id, async ({ tx, invoice }) => {
     let category = input.category!, description = input.description ?? "", unit = input.unit ?? "hour";
     let rateCents = input.rateCents ?? null;
+    let rateLabel: string | null = null;
     let provenance: { rateKey?: string; termId?: string | null; rateSource?: "contract" | "rate_card"; resolvedRateCents?: number | null } = {};
     if (input.rateKey) {
       const context = await loadEstimateRateContext(companyId, invoice.customerId, tx);
@@ -229,6 +235,7 @@ export async function createInvoiceLine(companyId: string, userId: string | null
       rateCents = resolved.rateCents;
       unit = resolved.unit || card.unit || "hour";
       description ||= resolved.label;
+      rateLabel = resolved.label;
       provenance = { rateKey: input.rateKey, termId: resolved.termId ?? null,
         rateSource: resolved.source === "contract" ? "contract" : "rate_card", resolvedRateCents: rateCents };
     }
@@ -236,6 +243,7 @@ export async function createInvoiceLine(companyId: string, userId: string | null
     const quantity = input.quantity == null ? null : normalizeQuantity(input.quantity);
     const sectionLabel = await newLineSection(tx, companyId, id, input.sectionLabel);
     const [line] = await tx.insert(invoiceLines).values({ category, description, unit, ...provenance, companyId, invoiceId: id,
+      reportCategory: reportCategoryLabel(category, rateLabel),
       sectionLabel,
       quantity, rateCents, amountCents: invoiceLineAmount(quantity, rateCents), displayOrder: await nextDisplayOrder(tx, companyId, id),
       sourceType: "manual", sourceId: null, sourceLabel: await addedByLabel(tx, userId), addedById: userId,

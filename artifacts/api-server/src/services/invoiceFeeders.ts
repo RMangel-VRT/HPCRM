@@ -19,6 +19,8 @@ import { readInvoice } from "./invoiceReads";
 import { calculateExtendedCents } from "./estimateMath";
 import { invoiceLineAmount } from "./invoiceMath";
 import { loadEstimateRateContext, resolveFromRows } from "./estimateRates";
+import { reportCategoryLabel } from "@workspace/db/revenue-grid";
+import { workLineReportCategories } from "./workLineReportCategories";
 import { activePostingKeySet } from "./qboItems";
 import { companyToday } from "../lib/companyDay";
 
@@ -86,6 +88,7 @@ export async function buildRecordedWorkInvoiceLines(
       invoiceId: "",
       displayOrder: displayOrder++,
       category,
+      reportCategory: reportCategoryLabel(category, resolved.label),
       description: resolved.label,
       quantity: laborQty,
       unit: "HR",
@@ -103,6 +106,7 @@ export async function buildRecordedWorkInvoiceLines(
     });
   }
 
+  const catalogCategory = await workLineReportCategories(tx, companyId, workLines);
   for (const wl of workLines) {
     const qty = normalizeDecimal2(String(wl.quantity));
     let category = wl.category as InvoiceCategory;
@@ -119,6 +123,7 @@ export async function buildRecordedWorkInvoiceLines(
       invoiceId: "",
       displayOrder: displayOrder++,
       category,
+      reportCategory: reportCategoryLabel(category, catalogCategory(wl)),
       description: wl.name + (wl.detail ? ` — ${wl.detail}` : ""),
       detail: wl.detail ?? null,
       quantity: qty,
@@ -255,7 +260,7 @@ export async function createDraftFromJobInTx(
         .orderBy(asc(estimateSections.sortOrder), asc(estimateSections.id), asc(estimateLines.sortOrder), asc(estimateLines.id));
       if (rows.length) await tx.insert(invoiceLines).values(rows.map(({ line, section }, displayOrder) => ({
         companyId, invoiceId: invoice.id, displayOrder, sectionLabel: section.name,
-        category: line.umbrellaKey as InvoiceCategory, description: line.name + (line.detail ? ` — ${line.detail}` : ""),
+        category: line.umbrellaKey as InvoiceCategory, reportCategory: line.reportCategory, description: line.name + (line.detail ? ` — ${line.detail}` : ""),
         quantity: line.quantity, unit: line.unit, rateCents: line.unitPriceCents, amountCents: line.extendedCents,
         rateKey: line.rateKey, termId: line.termId, rateSource: "estimate" as const, sourceType: "estimate_line" as const,
         sourceId: line.id, sourceLabel: `${accepted.estimate.estimateNumber} v${version!.versionNumber}`, addedById: actorId,
@@ -272,7 +277,7 @@ export async function createDraftFromJobInTx(
       const campaignCents = campaign?.estimatedAmount != null ? calculateExtendedCents(campaign.estimatedAmount, 100) : null;
       const rate = job.quotedPriceCents ?? campaignCents;
       const category = defaultJobLineCategory(type, await activePostingKeySet(companyId, tx));
-      await tx.insert(invoiceLines).values({ companyId, invoiceId: invoice.id, category,
+      await tx.insert(invoiceLines).values({ companyId, invoiceId: invoice.id, category, reportCategory: reportCategoryLabel(category),
         description: job.title, quantity: rate == null ? null : "1", unit: "lot", rateCents: rate, amountCents: rate,
         rateSource: rate == null ? null : "quoted", sourceType: "ticket", sourceId: ticketId, addedById: actorId,
         sourceLabel: job.quotedPriceCents != null
@@ -495,6 +500,7 @@ export async function moveLegacyInvoiceTicket(
           invoiceId: created.id,
           displayOrder: 0,
           category,
+          reportCategory: reportCategoryLabel(category),
           description: legacyTicket.title,
           quantity: amountCents == null ? null : "1",
           unit: "lot",

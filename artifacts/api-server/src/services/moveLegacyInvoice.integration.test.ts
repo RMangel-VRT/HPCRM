@@ -296,6 +296,7 @@ describe("TJ4 — POST /api/tickets/:id/move-to-invoice-center", () => {
     expect(res.body.legacyTicketId).toBe(legacy.id);
     expect(res.body.invoiceNumber).toMatch(/^PR-\d+$/);
     expect(res.body.invoice.lines).toHaveLength(2);
+    expect(res.body.invoice.lines.map((l: any) => l.reportCategory)).toEqual(["General Labor", "Irrigation Materials"]);
     expect(res.body.invoice.lines[0]).toMatchObject({
       quantity: "2.50",
       rateCents: 9500,

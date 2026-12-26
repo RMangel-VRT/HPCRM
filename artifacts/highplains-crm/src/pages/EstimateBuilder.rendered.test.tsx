@@ -697,7 +697,7 @@ describe("pickers", () => {
     expect(posted()).toBeUndefined();
     fireEvent.change(screen.getByTestId("input-free-rate"), { target: { value: "450" } });
     fireEvent.click(screen.getByTestId("button-free-add"));
-    await waitFor(() => expect(posted()).toEqual({ lineType: "custom", sectionId: "s1", quantity: "1", name: "Boulder set", unit: "EA", unitPriceCents: 45000, umbrellaKey: "landscape_materials" }));
+    await waitFor(() => expect(posted()).toEqual({ lineType: "custom", sectionId: "s1", quantity: "1", name: "Boulder set", unit: "EA", unitPriceCents: 45000, umbrellaKey: "landscape_materials", reportCategory: "Hardscape & materials" }));
     await waitFor(() => expect(screen.queryByTestId("dialog-add-line")).toBeNull());
   });
 });

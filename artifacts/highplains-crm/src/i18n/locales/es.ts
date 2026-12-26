@@ -1325,6 +1325,17 @@ const es = {
     },
   },
   invoiceCenter: {
+    revenueByTrade: {
+      title: "Ingresos por oficio",
+      sub: "Lo facturado en facturas emitidas del CRM, por oficio y tipo. El mes sigue la fecha de la factura.",
+      month: "Mes", previous: "Mes anterior", next: "Mes siguiente",
+      invoiceCount_one: "{{count}} factura emitida", invoiceCount_other: "{{count}} facturas emitidas",
+      matches: "El total de cada oficio coincide con QuickBooks",
+      notInQbo_one: "{{count}} factura aún no está en QuickBooks", notInQbo_other: "{{count}} facturas aún no están en QuickBooks",
+      differs_one: "{{count}} factura difiere de QuickBooks", differs_other: "{{count}} facturas difieren de QuickBooks",
+      trade: "Oficio", total: "Total", allTrades: "Todos los oficios", discounts: "Descuentos",
+      col: { invoice: "Factura", customer: "Cliente", line: "Línea", category: "Categoría de informe", amount: "Importe" },
+    },
     photos: {
       title: "Fotos",
       description: "Fotos opcionales incluidas en el PDF de la factura. Una puede aparecer junto al resumen en la página 1; el resto se imprime dos por página.",
@@ -1469,7 +1480,7 @@ const es = {
     },
     title: "Facturación", newInvoice: "Nueva factura", retry: "Reintentar", all: "Todas", optional: "Opcional",
     saving: "Guardando…", saved: "Guardado", notSaved: "No se guardó",
-    rail: { statements: "Estados de cuenta", runs: "Corridas", monthlyRun: "Facturación mensual de contratos", label: "Secciones de facturación", toInvoice: "Por facturar", drafts: "Borradores", inQuickBooks: "En QuickBooks", paid: "Pagadas", setup: "Configuración", qboReview: "Revisión de QuickBooks" },
+    rail: { reports: "Informes", revenueByTrade: "Ingresos por oficio", statements: "Estados de cuenta", runs: "Corridas", monthlyRun: "Facturación mensual de contratos", label: "Secciones de facturación", toInvoice: "Por facturar", drafts: "Borradores", inQuickBooks: "En QuickBooks", paid: "Pagadas", setup: "Configuración", qboReview: "Revisión de QuickBooks" },
     rebuildPdfs: {
       title: "Quitar el impuesto sobre ventas de los PDF de facturas emitidas",
       description: "Vuelve a generar el PDF de cada factura emitida sin la línea de impuesto sobre ventas. No se envía nada por correo ni a QuickBooks. Se conservan los archivos anteriores.",
@@ -6179,6 +6190,11 @@ const es = {
     },
   },
   projectBilling: {
+    breakdown: {
+      title: "Desglose de ingresos", share: "{{pct}} del proyecto", colName: "Oficio, tipo, categoría y línea",
+      colEstimate: "Importe del presupuesto", colBilled: "Facturado a la fecha", qboTag: "QuickBooks: {{items}}",
+      beforeDiscounts: "Los importes de línea se muestran antes de descuentos.",
+    },
     title: "Facturación del proyecto",
     estimateSectionTitle: "Facturación",
     depositPaid: "Depósito pagado",

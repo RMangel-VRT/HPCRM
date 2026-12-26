@@ -55,6 +55,9 @@ import { appendStormLog, eventScope, requireStorm, stormSeason } from "./snowRun
 import { regenerateCustomerStormSummaryTx } from "./snowStormWeather";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
+/** RC4: invoice report category by billing line kind. */
+const SNOW_REPORT_CATEGORIES = { service: "Snow service", ice_melt: "Ice melt", check: "Check", added: "Added" } as const;
+
 type Connection = typeof db | AppTransaction;
 
 export interface SnowBillingSettingsDto {
@@ -1669,6 +1672,7 @@ export async function createStormInvoices(
             invoiceId: invoice.id,
             displayOrder: last.order + i + 1,
             category: line.kind === "ice_melt" ? iceMeltCategory : ("snow_services" as const),
+            reportCategory: SNOW_REPORT_CATEGORIES[line.kind],
             description,
             quantity: line.quantity,
             unit: line.unit,

@@ -1324,6 +1324,17 @@ const en = {
     },
   },
   invoiceCenter: {
+    revenueByTrade: {
+      title: "Revenue by trade",
+      sub: "What issued CRM invoices billed, by trade and type. Months follow the invoice date.",
+      month: "Month", previous: "Previous month", next: "Next month",
+      invoiceCount_one: "{{count}} issued invoice", invoiceCount_other: "{{count}} issued invoices",
+      matches: "Each trade's total matches QuickBooks",
+      notInQbo_one: "{{count}} invoice not yet in QuickBooks", notInQbo_other: "{{count}} invoices not yet in QuickBooks",
+      differs_one: "{{count}} invoice differs from QuickBooks", differs_other: "{{count}} invoices differ from QuickBooks",
+      trade: "Trade", total: "Total", allTrades: "All trades", discounts: "Discounts",
+      col: { invoice: "Invoice", customer: "Customer", line: "Line", category: "Report category", amount: "Amount" },
+    },
     photos: {
       title: "Photos",
       description: "Optional photos included on the invoice PDF. One can appear beside the summary on page 1; the rest print two per page.",
@@ -1468,7 +1479,7 @@ const en = {
     },
     title: "Invoicing", newInvoice: "New invoice", retry: "Retry", all: "All", optional: "Optional",
     saving: "Saving…", saved: "Saved", notSaved: "Not saved",
-    rail: { statements: "Statements", runs: "Runs", monthlyRun: "Monthly contract billing", label: "Invoicing sections", toInvoice: "To invoice", drafts: "Drafts", inQuickBooks: "In QuickBooks", paid: "Paid", setup: "Setup", qboReview: "QuickBooks review" },
+    rail: { reports: "Reports", revenueByTrade: "Revenue by trade", statements: "Statements", runs: "Runs", monthlyRun: "Monthly contract billing", label: "Invoicing sections", toInvoice: "To invoice", drafts: "Drafts", inQuickBooks: "In QuickBooks", paid: "Paid", setup: "Setup", qboReview: "QuickBooks review" },
     rebuildPdfs: {
       title: "Remove sales tax from issued invoice PDFs",
       description: "Re-makes the PDF of every issued invoice without the sales tax line. Nothing is emailed or sent to QuickBooks. Old files are kept.",
@@ -5966,6 +5977,11 @@ const en = {
     },
   },
   projectBilling: {
+    breakdown: {
+      title: "Revenue breakdown", share: "{{pct}} of project", colName: "Trade, type, category and line",
+      colEstimate: "Estimate amount", colBilled: "Billed to date", qboTag: "QuickBooks: {{items}}",
+      beforeDiscounts: "Line amounts are shown before discounts.",
+    },
     title: "Project billing",
     estimateSectionTitle: "Billing",
     depositPaid: "Deposit paid",

@@ -343,7 +343,7 @@ describe("custom line dialog", () => {
     fill("Boulder set", "450", "1");
     fireEvent.change(screen.getByTestId("select-free-unit"), { target: { value: "TON" } });
     fireEvent.click(screen.getByTestId("button-free-add"));
-    await waitFor(() => expect(posts()[0]?.body).toEqual({ lineType: "custom", sectionId: "s1", quantity: "1", name: "Boulder set", unit: "TON", unitPriceCents: 45000, umbrellaKey: "landscape_labor" }));
+    await waitFor(() => expect(posts()[0]?.body).toEqual({ lineType: "custom", sectionId: "s1", quantity: "1", name: "Boulder set", unit: "TON", unitPriceCents: 45000, umbrellaKey: "landscape_labor", reportCategory: "Labor" }));
     await waitFor(() => expect(screen.queryByTestId("dialog-add-line")).toBeNull());
   });
 
@@ -369,7 +369,7 @@ describe("custom line dialog", () => {
     fireEvent.change(screen.getByTestId("input-free-detail"), { target: { value: "6in" } });
     fireEvent.click(screen.getByTestId("button-free-add"));
     await waitFor(() => expect(posts()[0]?.body).toEqual({ lineType: "custom", sectionId: "s1", quantity: "3", name: "Rip rap", detail: "6in", unit: "CU. YD",
-      unitPriceCents: 6000, umbrellaKey: "landscape_materials", saveToCatalog: { catalog: "hardscape" } }));
+      unitPriceCents: 6000, umbrellaKey: "landscape_materials", reportCategory: "Hardscape & materials", saveToCatalog: { catalog: "hardscape" } }));
   });
 
   it("similar-item matches (3+ chars, debounced) and Use this instead adds the reference with entered quantity", async () => {

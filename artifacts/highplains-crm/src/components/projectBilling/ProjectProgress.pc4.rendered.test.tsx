@@ -52,7 +52,7 @@ function buildLedger(opts: {
     const complete = opts.complete?.[l.id] ?? 0;
     return {
       id: l.id, sectionId: `sec-${l.sec}`, section: l.sec, name: l.name, unit: l.unit, quantity: l.qty,
-      rateCents: l.rate, amountCents: amount, lineType: "custom", laborDiscountShareCents: 0, totalDiscountShareCents: 0,
+      rateCents: l.rate, amountCents: amount, lineType: "custom", category: "landscape_labor" as const, reportCategory: "Labor", laborDiscountShareCents: 0, totalDiscountShareCents: 0,
       billedCents: 0, draftCents: 0, leftCents: amount, doneToDate: 0, removed: false, overBilled: false, cells: {},
       completeToDate: complete, valueCompleteCents: Math.round(amount * complete),
     };

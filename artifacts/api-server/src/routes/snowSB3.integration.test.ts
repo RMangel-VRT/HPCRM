@@ -91,7 +91,10 @@ describe("SB3 storm invoice ownership and delivery", () => {
     expect(appended.body).toMatchObject({ created: 0, appended: 1 });
     expect((await list(id)).body).toHaveLength(2);
     const [source] = await db.select().from(invoiceLines).where(eq(invoiceLines.sourceId, extra.id));
-    expect(source).toMatchObject({ category: "snow_services", sourceType: "snow_billing_line", live: true, rateSource: "manual" });
+    // RC4: the report category is frozen from the billing line kind.
+    const reportCategories = (await db.select().from(invoiceLines).where(eq(invoiceLines.companyId, source.companyId))).map(l => l.reportCategory);
+    expect(new Set(reportCategories)).toEqual(new Set(["Snow service", "Ice melt", "Check", "Added"]));
+    expect(source).toMatchObject({ reportCategory: "Added", category: "snow_services", sourceType: "snow_billing_line", live: true, rateSource: "manual" });
     expect(source.invoiceId).toBe(rows.find((r: any) => r.customerId === aspen).id);
   }, 60000);
 

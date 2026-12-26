@@ -59,6 +59,19 @@ export function usedQboItemMap(keys: readonly InvoiceCategory[], items: Partial<
   for (const key of keys) if (items[key] && !map[key]) map[key] = items[key];
   return map;
 }
+/** The labor discount per labor posting key, exactly as QuickBooks receives it
+ * (RC4: the Revenue by trade report reuses this). Split by category, not line:
+ * a category's first display position/id breaks ties. */
+export function splitLaborDiscount(all: readonly { id: string; displayOrder: number; category: InvoiceCategory; amountCents: number | null }[],
+  laborDiscountCents: number): { category: InvoiceCategory; shareCents: number }[] {
+  const lines = [...all].sort((a, b) => a.displayOrder - b.displayOrder || a.id.localeCompare(b.id));
+  const categories = [...new Set(lines.filter(l => (LABOR_POSTING_KEYS as readonly string[]).includes(l.category)).map(l => l.category))];
+  const weights = categories.map(c => lines.filter(l => l.category === c).reduce((n, l) => n + BigInt(l.amountCents ?? 0), 0n));
+  const shares = allocate(BigInt(laborDiscountCents), weights, categories.map(c => {
+    const l = lines.find(l => l.category === c)!; return { id: l.id, sortOrder: l.displayOrder };
+  }));
+  return shares.flatMap((share, i) => share > 0n ? [{ category: categories[i], shareCents: Number(share) }] : []);
+}
 export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, items: Partial<Record<InvoiceCategory, string>>, today: string) {
   const sales = (category: InvoiceCategory, description: string, qty: number, unitPrice: number, amount: number) => {
     const item = items[category];
@@ -71,13 +84,8 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
     if (l.quantity === null || l.rateCents === null || l.amountCents === null) throw new InvoiceError(409, "UNPRICED_LINE");
     return sales(l.category, qboLineDescription(l.description, l.detail, l.lineType), Number(l.quantity), centsDollars(l.rateCents), l.amountCents);
   });
-  // Split by category, not line: category's first display position/id breaks ties.
-  const categories = [...new Set(lines.filter(l => (LABOR_POSTING_KEYS as readonly string[]).includes(l.category)).map(l => l.category))];
-  const weights = categories.map(c => lines.filter(l => l.category === c).reduce((n, l) => n + BigInt(l.amountCents!), 0n));
-  const shares = allocate(BigInt(d.laborDiscountCents), weights, categories.map(c => {
-    const l = lines.find(l => l.category === c)!; return { id: l.id, sortOrder: l.displayOrder };
-  }));
-  shares.forEach((share, i) => { if (share > 0n) Line.push(sales(categories[i], label(d, "labor"), 1, centsDollars(-Number(share)), -Number(share))); });
+  for (const { category, shareCents } of splitLaborDiscount(lines, d.laborDiscountCents))
+    Line.push(sales(category, label(d, "labor"), 1, centsDollars(-shareCents), -shareCents));
   if (d.totalDiscountCents > 0) Line.push({ DetailType: "DiscountLineDetail", Description: label(d, "total"),
     Amount: centsDollars(d.totalDiscountCents), DiscountLineDetail: { PercentBased: false } });
   if (d.fuelSurchargeCents > 0) Line.push(sales("fees_surcharges", invoiceSurchargeLabel(d), 1,

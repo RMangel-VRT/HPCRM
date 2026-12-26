@@ -5,10 +5,10 @@ import { useInvoicingCounts } from "@/hooks/use-invoicing-counts";
 import { useUnbilledContracts } from "@/hooks/use-unbilled-contracts";
 import { INVOICING_STATEMENTS_PATH } from "@/lib/statements";
 import {
-  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH,
+  INVOICING_BASE, INVOICING_DRAFTS_PATH, INVOICING_MONTHLY_RUN_PATH, INVOICING_IN_QBO_PATH, INVOICING_PAID_PATH, INVOICING_QBO_REVIEW_PATH, INVOICING_REVENUE_BY_TRADE_PATH,
 } from "@/lib/invoices";
 
-export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review" | "monthly_run" | "statements";
+export type InvoicingRailKey = "to_invoice" | "drafts" | "in_quickbooks" | "paid" | "quickbooks_review" | "monthly_run" | "statements" | "revenue_by_trade";
 
 export function invoicingRailSections(t: (k: string) => string, counts: { drafts: number; billing: number; unbilled?: number }): RailSection[] {
   return [
@@ -21,6 +21,9 @@ export function invoicingRailSections(t: (k: string) => string, counts: { drafts
     { label: t("invoiceCenter.rail.runs"), items: [
       { key: "monthly_run", label: t("invoiceCenter.rail.monthlyRun"), href: INVOICING_MONTHLY_RUN_PATH, badge: counts.unbilled || undefined },
       { key: "statements", label: t("invoiceCenter.rail.statements"), href: INVOICING_STATEMENTS_PATH },
+    ] },
+    { label: t("invoiceCenter.rail.reports"), items: [
+      { key: "revenue_by_trade", label: t("invoiceCenter.rail.revenueByTrade"), href: INVOICING_REVENUE_BY_TRADE_PATH },
     ] },
     { label: t("invoiceCenter.rail.setup"), items: [
       { key: "quickbooks_review", label: t("invoiceCenter.rail.qboReview"), href: INVOICING_QBO_REVIEW_PATH },

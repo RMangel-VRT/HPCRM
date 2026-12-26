@@ -17,6 +17,7 @@ export const QBO_ITEMS_SETTINGS_PATH = "/dashboard/estimates/settings/quickbooks
 export const QBO_CUSTOMERS_PATH = "/dashboard/settings/qbo-customers";
 export const MONTHLY_RUN_API = `${INVOICES_API}/runs/monthly`;
 export const INVOICING_MONTHLY_RUN_PATH = `${INVOICING_BASE}/runs/monthly`;
+export const INVOICING_REVENUE_BY_TRADE_PATH = `${INVOICING_BASE}/reports/revenue-by-trade`;
 /** Contract billing item keys for the QuickBooks setup card; estimates keep their six UMBRELLA_KEYS. */
 import { CONTRACT_ITEM_KEYS, LABOR_POSTING_KEYS, type ContractItemKey } from "@shared/estimateSetup";
 export { CONTRACT_ITEM_KEYS, type ContractItemKey };

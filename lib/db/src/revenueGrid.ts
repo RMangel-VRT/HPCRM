@@ -236,6 +236,11 @@ export const POSTING_KEY_META: Record<PostingKey, PostingKeyMeta> = {
 
 export const POSTING_GRID_ITEMS: readonly PostingKeyMeta[] = POSTING_KEYS.map((k) => POSTING_KEY_META[k]);
 
+/** RC4: a line's report category, falling back to the key's label for legacy (NULL) lines. */
+export function reportCategoryLabel(key: PostingKey, stored?: string | null): string {
+  return stored?.trim() || POSTING_KEY_META[key].label;
+}
+
 export function postingTrade(key: PostingKey): RevenueTrade {
   return POSTING_KEY_META[key].trade;
 }

@@ -166,6 +166,7 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
     void send({
       lineType: "custom", sectionId, quantity: qty, name: name.trim(), ...(detail.trim() ? { detail: detail.trim() } : {}),
       unit, unitPriceCents: c, umbrellaKey: target.umbrella,
+      reportCategory: chipReportCategory(),
       ...(saveOn && saveTarget ? { saveToCatalog: saveToCatalogBody(saveTarget) } : {}),
     });
   }
@@ -246,6 +247,18 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
 
     return groups;
   }, [activeSet, activeCats, visibleExtraCategories, allowedUmbrellas, t]);
+
+  /** RC4: the chosen chip's label, in English so reports group the same in every language. */
+  function chipReportCategory(): string | undefined {
+    if (!categoryId) return undefined;
+    if (categoryId.startsWith(SVC)) return activeCats.find((c) => c.id === categoryId.slice(SVC.length))?.name;
+    if (categoryId.startsWith(INV)) {
+      const key = categoryId.slice(INV.length);
+      return POSTING_KEY_META[key as PostingKey]?.type === "contract"
+        ? t(`invoiceCenter.category.${key}`, { lng: "en" }) : t(`estimateBuilder.customLine.cat.${key}`, { lng: "en" });
+    }
+    return t(`estimateBuilder.customLine.cat.${categoryId}`, { lng: "en" });
+  }
 
   const targetMeta = target ? POSTING_KEY_META[target.umbrella as PostingKey] : null;
   const targetQboName = target ? (itemByKey.get(target.umbrella)?.qboItemName ?? null) : null;

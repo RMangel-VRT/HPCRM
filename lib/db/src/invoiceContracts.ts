@@ -2,7 +2,7 @@
 import { z } from "zod/v4";
 import { estimateQuantitySchema, estimateDiscountInputSchema, createEstimateLineSchema, replaceEstimateLineSchema,
   ESTIMATE_UMBRELLAS, type EstimateDiscountKind, type CreateEstimateLineInput, type ESTIMATE_LINE_TYPES } from "./estimateContracts";
-import { ESTIMATE_POSTING_KEYS, INVOICE_ONLY_POSTING_KEYS, POSTING_KEYS } from "./revenueGrid";
+import { ESTIMATE_POSTING_KEYS, INVOICE_ONLY_POSTING_KEYS, POSTING_KEYS, type PostingKey, type RevenueTrade, type RevenueType } from "./revenueGrid";
 import { isCalendarDate } from "./schema/calendarDate";
 export { isCalendarDate } from "./schema/calendarDate";
 export * from "./invoiceEmailContracts";
@@ -136,6 +136,8 @@ export interface InvoiceDto {
 }
 export interface InvoiceLineDto {
   sectionLabel?: string | null;
+  /** RC4: frozen source-catalog category; NULL displays the posting key's label. */
+  reportCategory?: string | null;
   id: string; companyId: string; invoiceId: string; displayOrder: number; category: InvoiceCategory;
   description: string; quantity: string | null; unit: string; rateCents: number | null; amountCents: number | null;
   sourceType: typeof INVOICE_SOURCE_TYPES[number]; sourceId: string | null; sourceLabel: string | null;
@@ -340,6 +342,9 @@ export interface ProjectLedgerLineDto {
   rateCents: number;
   amountCents: number;
   lineType: typeof ESTIMATE_LINE_TYPES[number];
+  /** RC4: posting key, and the frozen report category (the key's label on legacy lines). */
+  category: PostingKey;
+  reportCategory: string;
   laborDiscountShareCents: number;
   totalDiscountShareCents: number;
   billedCents: number;
@@ -534,4 +539,36 @@ export interface ProjectRailCountsDto extends ProjectCountsDto {
   requests: number;
   /** Estimate Request tickets in board stages estimating · proposal · sent · decision. */
   estimates: number;
+}
+
+/** RC4 Invoicing > Reports > Revenue by trade: issued CRM invoices only. */
+export interface RevenueByTradeLineDto {
+  /** Invoice line id, or a synthetic id for a labor-discount or fuel-surcharge row. */
+  id: string;
+  kind: "line" | "labor_discount" | "fuel_surcharge";
+  invoiceId: string;
+  invoiceNumber: string;
+  customerName: string;
+  description: string;
+  reportCategory: string;
+  category: PostingKey;
+  amountCents: number;
+}
+export interface RevenueByTradeCellDto {
+  trade: RevenueTrade;
+  type: RevenueType;
+  amountCents: number;
+  lines: RevenueByTradeLineDto[];
+}
+export interface RevenueByTradeReportDto {
+  /** YYYY-MM, Colorado calendar month of the invoice transaction date. */
+  month: string;
+  cells: RevenueByTradeCellDto[];
+  /** Sum of total discounts (not part of any trade cell). */
+  discountCents: number;
+  invoiceCount: number;
+  /** Included invoices with no successful QuickBooks push (not pushed or errored). */
+  notInQuickBooksCount: number;
+  /** Included invoices QuickBooks holds with different figures (mismatch, edited or voided there). */
+  differsInQuickBooksCount: number;
 }

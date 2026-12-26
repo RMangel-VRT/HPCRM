@@ -196,7 +196,9 @@ export const createEstimateLineSchema = z.discriminatedUnion("lineType", [
   z.object({ ...base, lineType: z.literal("irrigation"), irrigationCatalogItemId: estimateIdSchema }).strict(),
   z.object({ ...base, lineType: z.literal("labor"), rateKey: name }).strict(),
   quickBranch("service"), quickBranch("equipment"), quickBranch("fee"),
-  z.object({ ...base, lineType: z.literal("custom"), ...free, saveToCatalog: saveToCatalogSchema.optional() }).strict(),
+  z.object({ ...base, lineType: z.literal("custom"), ...free, saveToCatalog: saveToCatalogSchema.optional(),
+    /** RC4: the chosen category chip's English label, frozen on the line. */
+    reportCategory: z.string().trim().min(1).max(200).optional() }).strict(),
 ]);
 const catalogReferences = {
   plant: z.object({ lineType: z.literal("plant"), plantCatalogItemId: estimateIdSchema }).strict(),

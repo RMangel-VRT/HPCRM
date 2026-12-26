@@ -130,6 +130,8 @@ export const estimateLines = pgTable("estimate_lines", {
   name: text("name").notNull(), detail: text("detail"), unit: text("unit").notNull(),
   quantity: numeric("quantity", { precision: 12, scale: 2 }).notNull(),
   unitPriceCents: integer("unit_price_cents").notNull(), unitCostCents: integer("unit_cost_cents"),
+  // RC4: frozen source-catalog category, written at line creation. NULL (legacy) displays the key's label.
+  reportCategory: text("report_category"),
   extendedCents: integer("extended_cents").notNull(), umbrellaKey: text("umbrella_key").notNull().$type<EstimateUmbrella>(),
   includeInPalette: boolean("include_in_palette").notNull().default(false), paletteTypeLabel: text("palette_type_label"),
   sortOrder: integer("sort_order").notNull().default(0), ...times(),

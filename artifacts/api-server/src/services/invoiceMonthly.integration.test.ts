@@ -149,6 +149,8 @@ describe("monthly run database workflow", () => {
     expect(run.invoices.reduce((n, i) => n + i.subtotalCents, 0)).toBe(revenue.totals.amountCents);
     for (const i of run.invoices) {
       expect(i).toMatchObject({ kind: "monthly", periodMonth: month, txnDate: month, sourceSummary: "Contract · December 2032", status: "draft" });
+      // RC4: monthly contract lines keep the component name.
+      expect(i.lines.every(l => l.reportCategory === l.description.split(" — ")[0])).toBe(true);
       expect(i.lines.every(l => l.sourceType === "term_billing_month" && l.sourceId && l.quantity === "1.00" && l.unit === "month" && l.sourceLabel === "2032")).toBe(true);
       expect(i.lines.map(l => l.displayOrder)).toEqual(i.lines.map((_, n) => n));
       expect(i.title).toBe(`December 2032 ${i.invoicePrefix === "SN" ? "snow contract" : "contract billing"}`);

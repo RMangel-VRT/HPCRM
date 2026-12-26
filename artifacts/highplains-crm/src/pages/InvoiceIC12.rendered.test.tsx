@@ -275,7 +275,7 @@ describe("IC12 invoice line editor", () => {
     await screen.findByTestId("row-line-cu");
     const custom = sent("POST", "/api/invoices/i1/lines")[3][2];
     expect(custom).toEqual({ lineType: "custom", quantity: "3", name: "Rip rap", detail: "6in", unit: "CU. YD", unitPriceCents: 6000,
-      umbrellaKey: "landscape_materials", saveToCatalog: { catalog: "hardscape" } });
+      umbrellaKey: "landscape_materials", reportCategory: "Hardscape & materials", saveToCatalog: { catalog: "hardscape" } });
     expect(custom).not.toHaveProperty("sectionId");
     expect(within(screen.getByTestId("card-section-landscape_materials")).getByTestId("row-line-cu")).toBeTruthy();
   });
@@ -336,7 +336,7 @@ describe("IC12 invoice line editor", () => {
     fireEvent.click(screen.getByTestId("button-free-add"));
     await screen.findByTestId("row-line-cu");
     expect(sent("POST", "/api/invoices/i1/lines")[0][2]).toEqual({ lineType: "custom", quantity: "1", name: "Extra weed spray", unit: "EA",
-      unitPriceCents: 4000, umbrellaKey: "chemical_contract" });
+      unitPriceCents: 4000, umbrellaKey: "chemical_contract", reportCategory: "Chemical contract" });
     expect(within(screen.getByTestId("card-section-chemical_contract")).getByTestId("row-line-cu")).toBeTruthy();
   });
 

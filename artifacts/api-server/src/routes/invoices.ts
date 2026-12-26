@@ -7,6 +7,7 @@ import { readSnowBillingSettings } from "../services/snowBilling";
 import type { UserWithContext } from "../auth";
 import { db } from "../db";
 import { invoiceAccess } from "../lib/invoiceAccess";
+import { revenueByTradeReport } from "../services/revenueByTradeReport";
 import { logger } from "../lib/logger";
 import { InvoiceError } from "../services/invoiceErrors";
 import { postgresCode, EstimateError } from "../services/estimateErrors";
@@ -173,6 +174,10 @@ export function registerInvoiceRoutes(app: Express) {
   }));
   router.get("/picker/service-categories", handle(async (req, res) => {
     res.json((await estimateCategoryCatalog.list((req.user as UserWithContext).activeCompanyId)).filter(c => c.isActive));
+  }));
+  router.get("/reports/revenue-by-trade", handle(async (req, res) => {
+    const { month } = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).strict().parse(req.query);
+    res.json(await revenueByTradeReport((req.user as UserWithContext).activeCompanyId, month));
   }));
   router.get("/runs/monthly/reminder", handle(async (req, res) => {
     res.json(await monthlyRunReminder((req.user as UserWithContext).activeCompanyId));
