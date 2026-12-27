@@ -2044,9 +2044,11 @@ export const equipment = pgTable("equipment", {
   purchaseDate: timestamp("purchase_date"),
   warrantyExpiration: timestamp("warranty_expiration"),
   // For vehicles - mileage tracking
+  // Automatic mirror of the newest equipment_readings value (recordReading).
   currentMileage: integer("current_mileage"),
   serviceMileageInterval: integer("service_mileage_interval"), // e.g., 5000 for oil change
   // For equipment with hours - engine hours tracking
+  // Automatic mirror of the newest equipment_readings value (recordReading).
   currentHours: real("current_hours"),
   serviceHoursInterval: real("service_hours_interval"), // e.g., 250 for mower service
   // Mower-specific
@@ -2063,17 +2065,69 @@ export const equipment = pgTable("equipment", {
   customSpecs: jsonb("custom_specs").$type<Record<string, string>>(),
   // Profile photo
   profilePhotoPath: text("profile_photo_path"),
+  // EQ1 shop and fleet record. `meterType` is an override; NULL uses the type default.
+  meterType: text("meter_type"),
+  gvwrLbs: integer("gvwr_lbs"),
+  fuelCard: text("fuel_card"),
+  registrationState: text("registration_state"),
+  titleHolder: text("title_holder"),
+  lienHolder: text("lien_holder"),
+  tollOnAccount: boolean("toll_on_account").notNull().default(false),
+  tollTransponder: text("toll_transponder"),
+  purchasedFrom: text("purchased_from"),
+  purchasePriceCents: integer("purchase_price_cents"),
+  currentValueCents: integer("current_value_cents"),
+  currentValueAsOf: date("current_value_as_of"),
+  retiredOn: date("retired_on"),
+  salePriceCents: integer("sale_price_cents"),
+  retiredNote: text("retired_note"),
+  shopOpinion: text("shop_opinion"),
+  shopOpinionAt: timestamp("shop_opinion_at"),
+  shopOpinionById: varchar("shop_opinion_by_id"),
+  replacementDecision: text("replacement_decision"),
+  replacementDecisionAt: timestamp("replacement_decision_at"),
+  replacementDecisionById: varchar("replacement_decision_by_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (table) => ({
   equipmentCompanyIdIdx: index("equipment_company_id_idx").on(table.companyId),
   equipmentSnowRoleCheck: check("equipment_snow_role_check", sql`${table.snowRole} IS NULL OR ${table.snowRole} IN ('plow_truck','shovel_truck','skid_loader','atv','snowblower','spreader')`),
+  eq10: check("equipment_meter_type_check", sql`${table.meterType} IS NULL OR ${table.meterType} IN ('miles','hours','none')`),
+  eq11: check("equipment_purchase_price_check", sql`${table.purchasePriceCents} IS NULL OR ${table.purchasePriceCents} >= 0`),
+  eq12: check("equipment_current_value_check", sql`${table.currentValueCents} IS NULL OR ${table.currentValueCents} >= 0`),
+  eq13: check("equipment_sale_price_check", sql`${table.salePriceCents} IS NULL OR ${table.salePriceCents} >= 0`),
+  eq14: check("equipment_shop_opinion_check", sql`${table.shopOpinion} IS NULL OR ${table.shopOpinion} IN ('keep','one_more_season','replace')`),
+  eq15: check("equipment_replacement_decision_check", sql`${table.replacementDecision} IS NULL OR ${table.replacementDecision} IN ('keep','one_more_season','replace')`),
+  eq16: foreignKey({ name: "equipment_shop_opinion_by_id_fkey", columns: [table.shopOpinionById], foreignColumns: [users.id] }).onDelete("set null"),
+  eq17: foreignKey({ name: "equipment_replacement_decision_by_id_fkey", columns: [table.replacementDecisionById], foreignColumns: [users.id] }).onDelete("set null"),
 }));
 
 export const insertEquipmentSchema = createInsertSchema(equipment).omit({
   id: true,
   createdAt: true,
   updatedAt: true,
+  // EQ1 columns are written only through /api/shop, never the legacy equipment routes.
+  meterType: true,
+  gvwrLbs: true,
+  fuelCard: true,
+  registrationState: true,
+  titleHolder: true,
+  lienHolder: true,
+  tollOnAccount: true,
+  tollTransponder: true,
+  purchasedFrom: true,
+  purchasePriceCents: true,
+  currentValueCents: true,
+  currentValueAsOf: true,
+  retiredOn: true,
+  salePriceCents: true,
+  retiredNote: true,
+  shopOpinion: true,
+  shopOpinionAt: true,
+  shopOpinionById: true,
+  replacementDecision: true,
+  replacementDecisionAt: true,
+  replacementDecisionById: true,
 }).extend({
   snowRole: snowRoleSchema.optional(),
   equipmentType: z.enum(["truck", "mower", "trailer", "skid_steer", "atv_utv", "specialty", "other_vehicle"]),
@@ -2094,6 +2148,93 @@ export const insertEquipmentSchema = createInsertSchema(equipment).omit({
 
 export type InsertEquipment = z.infer<typeof insertEquipmentSchema>;
 export type Equipment = typeof equipment.$inferSelect;
+
+// ==================== EQ1: SHOP SERVICE FOUNDATION ====================
+
+export const equipmentMeterChecks = pgTable("equipment_meter_checks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  doneOn: date("done_on").notNull(), doneById: varchar("done_by_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t: any) => [
+  index("equipment_meter_checks_company_done_idx").on(t.companyId, t.doneOn),
+  foreignKey({ name: "equipment_meter_checks_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_meter_checks_done_by_id_fkey", columns: [t.doneById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+
+// Owner of every odometer and hour-meter reading. equipment.current_mileage and
+// current_hours are its automatic mirror, both written only by recordReading().
+export const equipmentReadings = pgTable("equipment_readings", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  equipmentId: varchar("equipment_id").notNull(),
+  meterType: text("meter_type").notNull(),
+  value: numeric("value", { precision: 10, scale: 1, mode: "number" }).notNull(),
+  readOn: date("read_on").notNull(),
+  source: text("source").notNull(),
+  note: text("note"), meterCheckId: varchar("meter_check_id"),
+  jobId: varchar("job_id"), // EQ2 adds its foreign key.
+  createdById: varchar("created_by_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t: any) => [
+  index("equipment_readings_company_equipment_read_idx").on(t.companyId, t.equipmentId, t.readOn.desc().nullsFirst()),
+  check("equipment_readings_meter_type_check", sql`${t.meterType} IN ('miles','hours')`),
+  check("equipment_readings_value_check", sql`${t.value} >= 0`),
+  check("equipment_readings_source_check", sql`${t.source} IN ('check','job','correction')`),
+  foreignKey({ name: "equipment_readings_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_readings_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_readings_meter_check_id_fkey", columns: [t.meterCheckId], foreignColumns: [equipmentMeterChecks.id] }).onDelete("set null"),
+  foreignKey({ name: "equipment_readings_created_by_id_fkey", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+
+export const equipmentServiceTasks = pgTable("equipment_service_tasks", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  equipmentType: text("equipment_type").notNull(),
+  defaultKey: text("default_key"), name: text("name").notNull(),
+  everyMeter: integer("every_meter"), everyMonths: integer("every_months"),
+  position: integer("position").notNull().default(0), archivedAt: timestamp("archived_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t: any) => [
+  uniqueIndex("equipment_service_tasks_default_key").on(t.companyId, t.equipmentType, t.defaultKey).where(sql`${t.defaultKey} IS NOT NULL`),
+  index("equipment_service_tasks_company_idx").on(t.companyId),
+  check("equipment_service_tasks_limit_check", sql`${t.everyMeter} IS NOT NULL OR ${t.everyMonths} IS NOT NULL`),
+  check("equipment_service_tasks_every_meter_check", sql`${t.everyMeter} IS NULL OR ${t.everyMeter} > 0`),
+  check("equipment_service_tasks_every_months_check", sql`${t.everyMonths} IS NULL OR ${t.everyMonths} > 0`),
+  foreignKey({ name: "equipment_service_tasks_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+]);
+
+// Owner of "when was this last done".
+export const equipmentServiceRecords = pgTable("equipment_service_records", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  equipmentId: varchar("equipment_id").notNull(), taskId: varchar("task_id").notNull(),
+  doneOn: date("done_on").notNull(),
+  meterValue: numeric("meter_value", { precision: 10, scale: 1, mode: "number" }),
+  source: text("source").notNull(),
+  jobId: varchar("job_id"), createdById: varchar("created_by_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t: any) => [
+  index("equipment_service_records_company_equipment_idx").on(t.companyId, t.equipmentId, t.taskId),
+  check("equipment_service_records_source_check", sql`${t.source} IN ('job','baseline')`),
+  check("equipment_service_records_meter_value_check", sql`${t.meterValue} IS NULL OR ${t.meterValue} >= 0`),
+  foreignKey({ name: "equipment_service_records_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_service_records_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_service_records_task_id_fkey", columns: [t.taskId], foreignColumns: [equipmentServiceTasks.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_service_records_created_by_id_fkey", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+
+// One row per company. The auto policy expiration stays on the linked company document.
+export const equipmentSettings = pgTable("equipment_settings", {
+  companyId: varchar("company_id").primaryKey(),
+  shopRateCents: integer("shop_rate_cents").notNull().default(4500),
+  meterCheckDays: integer("meter_check_days").notNull().default(14),
+  tollAccountNumber: text("toll_account_number"),
+  autoPolicyCarrier: text("auto_policy_carrier"), autoPolicyNumber: text("auto_policy_number"),
+  autoPolicyDocumentId: varchar("auto_policy_document_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t: any) => [
+  check("equipment_settings_shop_rate_check", sql`${t.shopRateCents} >= 0`),
+  check("equipment_settings_meter_check_days_check", sql`${t.meterCheckDays} > 0`),
+  foreignKey({ name: "equipment_settings_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "equipment_settings_auto_policy_document_id_fkey", columns: [t.autoPolicyDocumentId], foreignColumns: [companyDocuments.id] }).onDelete("set null"),
+]);
 
 // Equipment Files - attachments like photos, manuals, registrations
 export const equipmentFiles = pgTable("equipment_files", {

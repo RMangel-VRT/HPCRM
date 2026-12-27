@@ -179,6 +179,7 @@ import { registerRequiredSqlObjectsRoutes } from "./requiredSqlObjects";
 import { registerServiceCalendarRoutes } from "./serviceCalendar";
 import { registerCampaignGenerationRoutes } from "./campaignGeneration";
 import { registerSnowRoutes } from "./snow";
+import { registerShopRoutes } from "./shop";
 import { validateEquipmentSnowRole } from "../lib/snowEquipmentValidation";
 import { registerCampaignRoundLists } from "./campaignRoundLists";
 import { canAccessGeneratedRound, roundField, roundAssigned, roundTeamIds } from "../lib/campaignRoundAccess";
@@ -2122,6 +2123,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerServiceCalendarRoutes(app);
   registerCampaignGenerationRoutes(app);
   registerSnowRoutes(app);
+  registerShopRoutes(app);
   registerCampaignIdentityGuards(app);
   registerCampaignRoundLists(app);
   registerContractCenterRoutes(app);
