@@ -3638,7 +3638,7 @@ const es = {
   },
   shop: {
     home: { title: "Taller", openBoard: "Abrir el tablero del taller", doNext: "Lo siguiente", caughtUp: "Todo al día.", comingUp: "Próximamente", nothingComing: "No hay nada más programado.", continue: "Continuar", open: "Abrir", since: "En el taller desde", seeAll: "Ver todo", nothingToGet: "No hay nada que conseguir.", todos: "Mis tareas", noTodos: "No hay tareas abiertas.", todosFrom: "Vienen de Tickets, como hasta ahora.", due: "Vence", last30: "Últimos 30 días", jobsFinished: "Trabajos terminados", shopHours: "Horas de taller" },
-    rail: { shopSection: "Taller", fleetSection: "Flota", setupSection: "Configuración", shop: "Tablero del taller", meter: "Lectura de medidores", parts: "Piezas por conseguir", schedule: "Calendario de servicio", history: "Historial de trabajo", list: "Lista de equipos", plans: "Planes de servicio" },
+    rail: { shopSection: "Taller", fleetSection: "Flota", setupSection: "Configuración", shop: "Tablero del taller", meter: "Lectura de medidores", parts: "Piezas por conseguir", schedule: "Calendario de servicio", history: "Historial de trabajo", list: "Lista de equipos", plans: "Planes de servicio", overview: "Resumen", renewals: "Renovaciones", accounts: "Pólizas y cuentas" },
     board: { title: "Tablero del taller", subtitle: "El servicio aparece solo según el plan de cada unidad. Los problemas los registra el taller o la oficina.", next: "Siguientes", inShop: "En el taller", waiting: "Esperando piezas", finished: "Terminados, últimos 30 días", empty: "Nada aquí." },
     signal: { partsIn: "Llegaron las piezas", cantRun: "No puede funcionar", snow: "Nieve" },
     due: { overdue_one: "Atrasado {{count}} día", overdue_other: "Atrasado {{count}} días", today: "Vence hoy", in_one: "Vence en {{count}} día", in_other: "Vence en {{count}} días" },
@@ -3656,6 +3656,79 @@ const es = {
     systems: { engine: "Motor", cooling: "Enfriamiento", transmission: "Transmisión", brakes: "Frenos", electrical: "Eléctrico", drivetrain: "Tren motriz", hydraulics: "Hidráulico", steering_suspension: "Dirección y suspensión", tires: "Llantas", deck: "Plataforma de corte", body: "Carrocería", other: "Otro" },
     names: { oil: "Aceite y filtro", rotate: "Rotación de llantas", brake: "Servicio de frenos", trans: "Servicio de transmisión", bearings: "Engrasar baleros de las ruedas", trailerLights: "Luces, frenos y enganche", blades: "Afilar o cambiar cuchillas", beltsSpindles: "Bandas y husillos", hydraulicFilter: "Filtro hidráulico", grease: "Engrase completo", snowPrepAtv: "Preparación para nieve: pala, batería, bandas", snowPrepPlow: "Preparación para nieve: hidráulico, filo, cableado", tires: "Llantas", brakes: "Frenos", lightsSignals: "Luces y direccionales", leaks: "Fugas de líquidos", beltsHoses: "Bandas y mangueras", hitch: "Enganche", coupler: "Acoplador y cadenas", deckRamps: "Plataforma y rampas", deckSpindles: "Plataforma de corte y husillos", belts: "Bandas", switches: "Interruptores de seguridad", hoses: "Mangueras hidráulicas", lights: "Luces", seat: "Barra del asiento y cinturón", plowMount: "Montaje de la pala", edge: "Filo de corte", wiring: "Cableado y luces", mounts: "Montajes" },
     unitLabel: "Unidad", logged: "Registrado", opened: "Abierto", finished: "Terminado", ourShop: "Nuestro taller", about: "Aprox.", startService: "Empezar servicio", startFailed: "No se empezó el servicio", noServiceTasks: "No hay nada pendiente para esta unidad. Anote en el Calendario de servicio cuándo se le hizo por última vez.", serviceTitle: "Servicio", needsWorkTitle: "necesita arreglo", foundDuring: "Encontrado en el trabajo", saved: "Guardado.", saveFailed: "No se guardó", loadFailed: "No se pudo cargar. Recargue e intente otra vez.", notANumber: "Ingrese un número.",
+  },
+  eqo: {
+    registrationExpiring: "Registro por vencer",
+    none: "Ninguno", notSet: "Sin registrar", notNeeded: "No se necesita", yes: "Sí", no: "No", unit: "Unidad", editTitle: "Datos de {{name}}",
+    tabs: { overview: "Resumen", paperwork: "Documentación", service: "Servicio", files: "Archivos" },
+    expiry: { expired: "Venció el {{date}}", left_one: "Falta {{count}} día", left_other: "Faltan {{count}} días" },
+    missing: { serial: "VIN o número de serie", fuelCard: "tarjeta de combustible", gvwr: "GVWR" },
+    overview: {
+      title: "Resumen de equipo", fleet: "Unidades en la flota", down: "Fuera de servicio ahora", overdue: "Con servicio atrasado", spent: "Gastado en 12 meses",
+      needs: "Pendiente de la oficina", nothing: "Nada por ahora.", downNow: "Fuera de servicio ahora", allRunning: "Todo está funcionando.", noJob: "Sin trabajo registrado",
+      pulse: "Pulso del taller", finished30: "Terminados, 30 días", lastCheck: "Última lectura de medidores", never: "Nunca",
+      registration: "Registro de {{name}}", notOnToll: "{{name}} no está en la cuenta E-470", stillOnToll: "{{name}} se vendió o retiró pero sigue en E-470",
+      missing: "A {{name}} le faltan datos", replace: "{{name}} parece lista para reemplazo", viewUnit: "Ver unidad",
+    },
+    policy: {
+      name: "Póliza comercial de autos", carrier: "Aseguradora", number: "Número de póliza", document: "Documento de la póliza", covers: "Cubre",
+      documentHelp: "Documentos de seguro de Documentos de la empresa. La fecha de vencimiento viene del documento.",
+      platedUnits_one: "{{count}} unidad con placa", platedUnits_other: "{{count}} unidades con placa", notLinked: "Sin documento vinculado", noDate: "El documento no tiene vencimiento",
+      renewOnDocuments: "Abrir Documentos de la empresa para renovar", addOnDocuments: "Subirla en Documentos de la empresa", choose: "Elegir el documento de la póliza",
+    },
+    toll: {
+      name: "E-470 / ExpressToll", short: "E-470", account: "Número de cuenta", platesOn: "Placas en la cuenta", platesNotOn: "Placas fuera de la cuenta",
+      on: "En la cuenta", off: "No está en la cuenta", plateOnly: "Solo placa", missing: "Falta", add: "Marcar como agregada", remove: "Marcar como quitada",
+    },
+    renewals: {
+      subtitle: "Una sola lista de todo lo que vence. La oficina recibe un aviso a los 60 días, a los 14 días y cuando vence.",
+      item: "Concepto", for: "Para", expires: "Vence", registration: "Registro", markRenewed: "Marcar renovado", none: "Nada que renovar.",
+    },
+    renew: { title: "Renovar el registro de {{name}}", newDate: "Nueva fecha de vencimiento", attach: "Adjuntar el nuevo registro", save: "Guardar renovación" },
+    accounts: {
+      subtitle: "Lo que comparte toda la flota. Cámbielo una vez y todas las unidades lo siguen.", shop: "Ajustes del taller", shopRate: "Tarifa del taller, por hora",
+      meterDays: "Días entre lecturas de medidores", byUnit: "Por unidad", noPlates: "No hay unidades con placa.",
+    },
+    list: {
+      inFleetCount_one: "{{count}} unidad en la flota", inFleetCount_other: "{{count}} unidades en la flota", anyStatus: "Cualquier estado",
+      fleetLabel: "En la flota o no", fleet: { fleet: "En la flota", retired: "Vendidas o retiradas", all: "Todo" },
+      view: "Columnas", service: "Servicio", paperwork: "Documentación", nextService: "Próximo servicio", estimated: "Estimado hoy", noMeter: "Sin medidor", value: "Valor",
+    },
+    paper: {
+      registration: "Registro", plate: "Placa", state: "Estado", insurance: "Seguro", coveredBy: "Cubierta por",
+      onAccount: "En la cuenta de la empresa", transponder: "Transpondedor", purchase: "Compra y valor", bought: "Comprada", from: "Comprada a",
+      price: "Precio", valueToday: "Valor hoy", asOf: "al {{date}}", lien: "Préstamo o gravamen", identification: "Identificación",
+      ymm: "Año, marca, modelo", gvwr: "GVWR", gvwrLbs: "GVWR, lb", title: "Título a nombre de", fuelCard: "Tarjeta de combustible", cardLabel: "Tarjeta",
+      fuelCardHelp: "Solo un nombre o los últimos dígitos, nunca el número completo.",
+    },
+    details: { title: "Detalles", specs: "Especificaciones" },
+    unitPage: {
+      nextService: "Próximo servicio", noService: "Nada programado.", todos: "Pendientes del taller vinculados", last12: "Últimos 12 meses", totalCost: "Costo total",
+      repairs: "Solo reparaciones", daysDown: "Días fuera", assignment: "Asignación", nextDue: "Próxima vez",
+      offSchedule: "Las unidades vendidas o retiradas no están en el calendario de servicio.",
+    },
+    opinion: { title: "Opinión del taller", shopSays: "El taller dice", none: "Sin opinión todavía", keep: "Vale la pena conservarla", one_more_season: "Una temporada más", replace: "Debe irse" },
+    replacement: {
+      title: "Reemplazo", replace: "Reemplazar", watch: "Vigilar", keep: "Conservar", new: "Nueva", noHistory: "Todavía no hay suficiente historial",
+      low: "Costo bajo, dentro de su vida esperada", add_value: "Agregue un valor para comparar el costo de reparación", add_year: "Agregue el año para comparar la edad",
+      decision: "Decisión de la oficina", notDecided: "Sin decidir",
+    },
+    reason: {
+      age: "{{age}} años, se esperan {{expected}}", use: "{{value}} {{unit}}, se esperan {{expected}}", repairCost: "Las reparaciones fueron el {{percent}}% de su valor",
+      repairCostNoValue: "Reparaciones en una unidad sin valor restante", down: "{{days}} días fuera de servicio", system: "{{system}}: reparado {{count}} veces",
+    },
+    retire: {
+      action: "Vender o retirar", restore: "Reactivar", title: "Vender o retirar {{name}}", confirm: "Retirar unidad",
+      body: "Su historial, archivos y lecturas se conservan. Sale del calendario de servicio, la lectura de medidores, las renovaciones y la lista de la flota.",
+      date: "Fecha", price: "Precio de venta", note: "Nota (opcional)", retiredOn: "Vendida o retirada el {{date}}",
+      snow: "{{name}} está en el equipo de nieve {{team}} ({{season}}). El equipo no cambia.",
+      toll: "Sigue en la cuenta E-470. Queda en Pendiente de la oficina hasta que alguien la quite.",
+      openJob: "Primero termine o cancele el trabajo {{number}}, \"{{title}}\".",
+    },
+    remove: {
+      confirm: "Elimine {{name}} solo si se agregó por error. No se puede deshacer.",
+      hasHistory: "Esta unidad tiene historial y no se puede eliminar. Use Vender o retirar.",
+    },
   },
   equipment: {
     openJobs: "Trabajos abiertos",

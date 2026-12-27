@@ -49,7 +49,7 @@ import { rejectLegacyContractWrite, hasFrozenLegacyRows } from "../lib/legacyCon
 import { db, inTransaction } from "../db";
 import { logger } from "../lib/logger";
 import { eq, and, inArray, sql, gte, lte, isNull, ne } from "drizzle-orm";
-import { insertCustomerSchema, insertContactSchema, insertCompanySchema, insertCompanyUserSchema, insertSettingsSchema, insertNoteSchema, insertContractSchema, insertContractDocumentSchema, insertContractBuilderDocumentSchema, insertContractBuilderSectionSchema, insertContractBuilderVariableSchema, insertTicketTypeSchema, insertTicketTypeStatusSchema, insertTicketTypeFieldSchema, insertTicketSchema, insertTicketFieldValueSchema, insertTicketStatusHistorySchema, insertTicketCommentSchema, insertTicketLinkSchema, insertCustomerMapDocumentSchema, insertEquipmentSchema, insertEquipmentFileSchema, insertSnowEventSchema, insertSnowEventPropertyImpactSchema, insertSnowEventAttachmentSchema, insertEmailTemplateSchema, insertEmailRuleSchema, SNOW_RANGES, tickets, ticketLinks, ticketTypes, ticketTypeStatuses, customers as customersTable, contacts as contactsTable, contracts as contractsTable, equipment as equipmentTable, users as usersTable, contractMonthlyAmounts, contractDocuments, contractServices, contractStatusHistory, companyUsers as companyUsersTable, insertCommunicationSchema, communications as communicationsTable, campaigns as campaignsTable, campaignItems as campaignItemsTable, chemicalProducts as chemicalProductsTable, insertChemicalProductSchema } from "@workspace/db";
+import { insertCustomerSchema, insertContactSchema, insertCompanySchema, insertCompanyUserSchema, insertSettingsSchema, insertNoteSchema, insertContractSchema, insertContractDocumentSchema, insertContractBuilderDocumentSchema, insertContractBuilderSectionSchema, insertContractBuilderVariableSchema, insertTicketTypeSchema, insertTicketTypeStatusSchema, insertTicketTypeFieldSchema, insertTicketSchema, insertTicketFieldValueSchema, insertTicketStatusHistorySchema, insertTicketCommentSchema, insertTicketLinkSchema, insertCustomerMapDocumentSchema, insertEquipmentFileSchema, insertSnowEventSchema, insertSnowEventPropertyImpactSchema, insertSnowEventAttachmentSchema, insertEmailTemplateSchema, insertEmailRuleSchema, SNOW_RANGES, tickets, ticketLinks, ticketTypes, ticketTypeStatuses, customers as customersTable, contacts as contactsTable, contracts as contractsTable, equipment as equipmentTable, users as usersTable, contractMonthlyAmounts, contractDocuments, contractServices, contractStatusHistory, companyUsers as companyUsersTable, insertCommunicationSchema, communications as communicationsTable, campaigns as campaignsTable, campaignItems as campaignItemsTable, chemicalProducts as chemicalProductsTable, insertChemicalProductSchema } from "@workspace/db";
 import type { Customer, CaptureParams, CampaignItem, InsertCampaignItem, InsertTicketType, InsertTicketTypeStatus, Season, InsertCommunication, InsertCommunicationAuditLog, ServicePlanCategory, ChemicalProduct, InsertVisualScopeSheet } from "@workspace/db";
 import { insertServicePlanTemplateSchema, insertServicePlanTemplateItemSchema, insertCustomerServicePlanSchema } from "@workspace/db";
 import { sendPushToUser } from "../services/pushNotifications";
@@ -182,8 +182,10 @@ import { registerServiceCalendarRoutes } from "./serviceCalendar";
 import { registerCampaignGenerationRoutes } from "./campaignGeneration";
 import { registerSnowRoutes } from "./snow";
 import { registerShopRoutes } from "./shop";
+import { registerEquipmentOfficeRoutes } from "./equipmentOffice";
+import { equipmentExport } from "../services/equipmentOffice";
+import { EQUIPMENT_DOCUMENT_KINDS } from "../../../../lib/db/src/equipmentService";
 import { copyLegacyEquipmentTickets } from "../services/legacyEquipmentCopy";
-import { validateEquipmentSnowRole } from "../lib/snowEquipmentValidation";
 import { registerCampaignRoundLists } from "./campaignRoundLists";
 import { canAccessGeneratedRound, roundField, roundAssigned, roundTeamIds } from "../lib/campaignRoundAccess";
 import { moveRoundItems } from "../lib/campaignRoundLists";
@@ -2128,6 +2130,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   registerCampaignGenerationRoutes(app);
   registerSnowRoutes(app);
   registerShopRoutes(app);
+  registerEquipmentOfficeRoutes(app);
   registerCampaignIdentityGuards(app);
   registerCampaignRoundLists(app);
   registerContractCenterRoutes(app);
@@ -8178,8 +8181,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
   const canAccessEquipment = (role: string) => ["admin", "shop_manager", "office"].includes(accessRole(role));
   // Office can create and edit equipment
   const canEditEquipment = (role: string) => ["admin", "shop_manager", "office"].includes(accessRole(role));
-  // Admin, Office, and Shop Manager can retire or delete equipment
-  const canRetireOrDeleteEquipment = (role: string) => ["admin", "office", "shop_manager"].includes(accessRole(role));
 
   // Get all equipment (Admin, Shop Manager, Office)
   app.get("/api/equipment", async (req, res) => {
@@ -8212,116 +8213,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(404).send("Equipment not found");
     }
     res.json(equipmentItem);
-  });
-
-  // Create equipment (Admin, Shop Manager, Office)
-  app.post("/api/equipment", validateEquipmentSnowRole, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    
-    if (!canEditEquipment(user.activeRole)) {
-      return res.status(403).send("Insufficient permissions");
-    }
-    
-    // Office cannot create equipment with retired status
-    if (req.body.status === "retired" && !canRetireOrDeleteEquipment(user.activeRole)) {
-      return res.status(403).send("Only Admin and Shop Manager can create equipment with retired status");
-    }
-    
-    if (req.body.customerId) {
-      if (await assertNotParentCustomer(req.body.customerId, user.activeCompanyId, res)) return;
-    }
-
-    const parsed = insertEquipmentSchema.safeParse({
-      ...req.body,
-      companyId: user.activeCompanyId,
-    });
-    
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.errors });
-    }
-    
-    const equipmentItem = await storage.createEquipment(parsed.data);
-    res.status(201).json(equipmentItem);
-  });
-
-  // Update equipment (Admin, Shop Manager, Office - but Office cannot set status to retired)
-  app.patch("/api/equipment/:id", validateEquipmentSnowRole, async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    
-    if (!canEditEquipment(user.activeRole)) {
-      return res.status(403).send("Insufficient permissions");
-    }
-    
-    const parsed = insertEquipmentSchema.omit({ companyId: true }).partial().safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.message });
-    }
-    // Insert defaults must never turn a sparse photo/snow-role edit into a
-    // status change. Identity and company ownership are never client-editable.
-    const updates = pickProvided(parsed.data, req.body);
-
-    // Office cannot change status to retired
-    if (updates.status === "retired" && !canRetireOrDeleteEquipment(user.activeRole)) {
-      return res.status(403).send("Only Admin and Shop Manager can retire equipment");
-    }
-    
-    // If profilePhotoPath is being set to a new value, apply company-scoped ACL
-    if (updates.profilePhotoPath && typeof updates.profilePhotoPath === "string") {
-      try {
-        const objectStorageService = new ObjectStorageService();
-        const objectFile = await objectStorageService.getObjectEntityFile(updates.profilePhotoPath);
-        await setObjectAclPolicy(objectFile, {
-          owner: user.id,
-          visibility: "private",
-          aclRules: [{
-            group: {
-              type: ObjectAccessGroupType.COMPANY_MEMBER,
-              id: user.activeCompanyId,
-            },
-            permission: ObjectPermission.READ,
-          }],
-        });
-      } catch (aclErr) {
-        console.error("Error setting profile photo ACL:", aclErr);
-      }
-    }
-
-    const equipmentItem = Object.keys(updates).length
-      ? await storage.updateEquipment(String(req.params.id), user.activeCompanyId, updates)
-      : await storage.getEquipmentById(String(req.params.id), user.activeCompanyId);
-    if (!equipmentItem) {
-      return res.status(404).send("Equipment not found");
-    }
-    res.json(equipmentItem);
-  });
-
-  // Delete equipment (Admin, Shop Manager only)
-  app.delete("/api/equipment/:id", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    
-    if (!canRetireOrDeleteEquipment(user.activeRole)) {
-      return res.status(403).send("Insufficient permissions");
-    }
-    
-    try {
-      await storage.deleteEquipment(req.params.id, user.activeCompanyId);
-    } catch (error) {
-      const cause = (error as { cause?: unknown }).cause ?? error;
-      if ((cause as { constraint?: string }).constraint === "shop_jobs_equipment_id_fkey") {
-        return res.status(409).send("This unit has shop history and cannot be deleted. Retire it instead.");
-      }
-      throw error;
-    }
-    res.json({ success: true });
   });
 
   // Get main tickets linked to this equipment (Shop to-do tickets)
@@ -8387,14 +8278,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Insufficient permissions");
     }
     
-    // A shop job's photo or invoice also names the job and what the file is.
-    const job = z.object({ jobId: z.string().min(1).optional(), documentKind: z.enum(JOB_FILE_KINDS).optional() })
-      .refine(value => !value.jobId === !value.documentKind, "Send jobId and documentKind together")
+    // A file may carry a type; a shop job's photo or invoice also names the job.
+    const job = z.object({ jobId: z.string().min(1).optional(),
+      documentKind: z.preprocess(value => value === "" ? undefined : value, z.enum(EQUIPMENT_DOCUMENT_KINDS).optional()) })
+      .refine(value => !value.jobId || JOB_FILE_KINDS.some(kind => kind === value.documentKind), "Send jobId and documentKind together")
       .safeParse(req.body);
     if (!job.success) {
       return res.status(400).json({ error: job.error.issues });
     }
     const { jobId, documentKind } = job.data;
+    const jobKind = JOB_FILE_KINDS.find(kind => kind === documentKind);
+    // Title and registration papers belong to the office.
+    if ((documentKind === "registration" || documentKind === "title") && accessRole(user.activeRole) === "shop_manager") {
+      return res.status(403).send("Insufficient permissions");
+    }
     const expectedCompany = req.get("X-Company-Id");
     if (expectedCompany && expectedCompany !== user.activeCompanyId) {
       return res.status(409).json({ message: "Active company changed. Reload and try again." });
@@ -8411,9 +8308,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(400).json({ error: parsed.error.errors });
     }
     
+    if (!await storage.getEquipmentById(String(req.params.equipmentId), user.activeCompanyId)) {
+      return res.status(404).send("Equipment not found");
+    }
+
     try {
-      if (jobId && documentKind) await assertJobFile(accessRole(user.activeRole), {
-        companyId: user.activeCompanyId, equipmentId: String(req.params.equipmentId), jobId, documentKind,
+      if (jobId && jobKind) await assertJobFile(accessRole(user.activeRole), {
+        companyId: user.activeCompanyId, equipmentId: String(req.params.equipmentId), jobId, documentKind: jobKind,
       });
       // Set ACL for the file
       const objectStorageService = new ObjectStorageService();
@@ -8430,9 +8331,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }],
       });
       
-      const file = jobId && documentKind
-        ? await addJobFile(accessRole(user.activeRole), { ...parsed.data, jobId, documentKind })
-        : await storage.createEquipmentFile(parsed.data);
+      const file = jobId && jobKind
+        ? await addJobFile(accessRole(user.activeRole), { ...parsed.data, jobId, documentKind: jobKind })
+        : await storage.createEquipmentFile({ ...parsed.data, ...(documentKind ? { documentKind } : {}) });
       res.status(201).json(file);
     } catch (error) {
       if (error instanceof ShopError) return res.status(error.status).json({ message: error.message });
@@ -8455,6 +8356,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const existing = await storage.getEquipmentFileById(req.params.fileId, user.activeCompanyId);
     // Office cannot remove the shop's job photos.
     if (existing?.jobId && existing.documentKind !== "invoice" && accessRole(user.activeRole) === "office") {
+      return res.status(403).send("Insufficient permissions");
+    }
+    if ((existing?.documentKind === "registration" || existing?.documentKind === "title")
+      && accessRole(user.activeRole) === "shop_manager") {
       return res.status(403).send("Insufficient permissions");
     }
 
@@ -9359,44 +9264,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           });
         }
 
-        case "equipment": {
-          const allEquipment = await storage.getEquipment(companyId);
-          const companyUsersForEquip = await storage.getCompanyUsersByCompanyId(companyId);
-          const userMapEquip = new Map<string, string>();
-          for (const cu of companyUsersForEquip) {
-            const u = await storage.getUserById(cu.userId);
-            if (u) userMapEquip.set(u.id, u.name || u.email || "");
-          }
-
-          const rows = allEquipment.map(e => ({
-            name: e.name,
-            equipmentType: e.equipmentType,
-            status: e.status,
-            make: e.make || "",
-            model: e.model || "",
-            year: e.year ? String(e.year) : "",
-            serialNumber: e.serialNumber || "",
-            licensePlate: e.licensePlate || "",
-            assignedTo: e.assignedToId ? (userMapEquip.get(e.assignedToId) || "") : "",
-            location: e.location || "",
-          }));
-          return res.json({
-            title: "Equipment List",
-            columns: [
-              { key: "name", label: "Name" },
-              { key: "equipmentType", label: "Type" },
-              { key: "status", label: "Status" },
-              { key: "make", label: "Make" },
-              { key: "model", label: "Model" },
-              { key: "year", label: "Year" },
-              { key: "serialNumber", label: "Serial / VIN" },
-              { key: "licensePlate", label: "License Plate" },
-              { key: "assignedTo", label: "Assigned To" },
-              { key: "location", label: "Location" },
-            ],
-            rows,
-          });
-        }
+        case "equipment":
+          return res.json(await equipmentExport(companyId));
 
         case "contracts": {
           const allContracts = await db

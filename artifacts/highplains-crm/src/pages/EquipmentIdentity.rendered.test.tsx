@@ -59,6 +59,11 @@ beforeEach(() => {
   queryClient.setQueryData(["/api/equipment"], [stored]);
   apiRequest.mockImplementation(async (method, url, payload) => {
     if (method === "PATCH" && url === "/api/equipment/truck") stored = { ...stored, ...payload };
+    if (url === "/api/equipment/truck/summary") return { json: async () => ({ meterType: "miles", tasks: [], snowTeams: [],
+      figures: { totalCents: 0, repairCents: 0, daysDown: 0 }, suggestion: { verdict: "new", reasons: [], missing: [] } }) };
+    if (url.startsWith("/api/shop/history")) return { json: async () => ({ jobs: [], total: 0 }) };
+    if (url.startsWith("/api/shop/board")) return { json: async () => ({ next: [], inShop: [], waitingParts: [] }) };
+    if (url.startsWith("/api/shop/schedule")) return { json: async () => [] };
     return { json: async () => stored };
   });
   snowJson.mockImplementation(async (_method, url) => url === "/api/snow/equipment" ? [stored] : []);
@@ -67,31 +72,34 @@ beforeEach(() => {
 afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
 describe("equipment identifiers and dates", () => {
-  it("reopens and saves all four calendar dates unchanged, then retains them after remount", async () => {
+  it("keeps calendar days through the card dialogs and sends only what changed", async () => {
+    stored = { ...truck, status: "active" };
+    queryClient.setQueryData(["/api/equipment", "truck"], stored);
     let view = show(<EquipmentDetail />);
     expect(await screen.findByTestId("text-equipment-name")).toHaveProperty("textContent", "Plow 3");
     expect(screen.getByText("2017 Chevrolet 2500 · ABC-123")).toBeTruthy();
+    const patches = () => apiRequest.mock.calls.filter(args => args[0] === "PATCH").map(args => [args[1], args[2]]);
+
     fireEvent.click(screen.getByTestId("button-edit"));
     expect(screen.getByText(en.equipment.nameTruckIdHelp)).toBeTruthy();
-    for (const [id, label] of [["input-reg-exp", "Oct 31, 2027"], ["input-ins-exp", "Nov 7, 2027"],
-      ["input-purchase", "Feb 29, 2028"], ["input-warranty", "Mar 14, 2027"]]) {
-      // DatePickerField's actual trigger renders the selected local calendar day.
-      expect(screen.getByTestId(id).textContent).toContain(label);
-    }
-    fireEvent.change(screen.getByTestId("input-name"), { target: { value: "Truck 14" } });
-    fireEvent.click(screen.getByTestId("button-save"));
-    await waitFor(() => expect(apiRequest).toHaveBeenCalled());
-    expect(apiRequest.mock.calls.find(args => args[0] === "PATCH")?.[1]).toBe("/api/equipment/truck");
-    const payload = apiRequest.mock.calls.find(args => args[0] === "PATCH")?.[2];
-    expect(payload).toMatchObject({ name: "Truck 14", status: "retired", registrationExpiration: "2027-10-31",
-      insuranceExpiration: "2027-11-07", purchaseDate: "2028-02-29", warrantyExpiration: "2027-03-14" });
+    // DatePickerField's actual trigger renders the selected local calendar day.
+    expect(screen.getByTestId("field-warrantyExpiration").textContent).toContain("Mar 14, 2027");
+    fireEvent.change(screen.getByTestId("field-name"), { target: { value: "Truck 14" } });
+    fireEvent.click(screen.getByTestId("button-save-fields"));
+    await waitFor(() => expect(patches()).toEqual([["/api/equipment/truck", { name: "Truck 14" }]]));
     await waitFor(() => expect(screen.getByTestId("text-equipment-name").textContent).toBe("Truck 14"));
+
     view.unmount();
     view = show(<EquipmentDetail />);
-    expect(screen.getByText("Oct 31, 2027")).toBeTruthy();
-    fireEvent.click(screen.getByTestId("button-edit"));
-    expect(screen.getByTestId("input-name")).toHaveProperty("value", "Truck 14");
-    expect(apiRequest.mock.calls.filter(args => args[0] === "PATCH")).toHaveLength(1);
+    fireEvent.mouseDown(screen.getByTestId("tab-paperwork"), { button: 0 });
+    for (const [card, id, label] of [["registration", "field-registrationExpiration", "Oct 31, 2027"],
+      ["purchase", "field-purchaseDate", "Feb 29, 2028"]]) {
+      fireEvent.click(await screen.findByTestId(`button-edit-${card}`));
+      expect(screen.getByTestId(id).textContent).toContain(label);
+      // Saving an unchanged card writes nothing, so no date can drift.
+      fireEvent.click(screen.getByTestId("button-save-fields"));
+    }
+    expect(patches()).toHaveLength(1);
   });
 
   it.each(["en", "es"])("labels the new-equipment form in %s without changing required-name behavior", async lang => {
@@ -106,6 +114,8 @@ describe("equipment identifiers and dates", () => {
   });
 
   it("shows the crew name with the unit's own details in the Equipment list", () => {
+    // Sold or retired units are out of the default list.
+    queryClient.setQueryData(["/api/equipment"], [{ ...stored, status: "active" }]);
     show(<EquipmentList />, "/dashboard/equipment");
     const link = screen.getByTestId("link-equipment-truck");
     expect(link.textContent).toBe("Plow 3");

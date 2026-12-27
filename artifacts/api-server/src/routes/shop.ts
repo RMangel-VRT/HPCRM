@@ -11,6 +11,7 @@ import {
   JOB_KINDS, JOB_SYSTEMS, OPEN_JOB_STATUSES, PART_STATES, SERVICE_EQUIPMENT_TYPES,
 } from "../../../../lib/db/src/equipmentService";
 import { lockShopCompany, ShopError } from "../services/equipmentReadings";
+import { countRenewalsDue } from "../services/equipmentOffice";
 import {
   ensureServicePlans, listServicePlans, readMeterCheck, readSchedule, readShopSettings, saveBaselines,
   saveMeterCheck, saveShopSettings,
@@ -158,7 +159,11 @@ function registerJobRoutes(router: Router): void {
   const id = (req: Request) => String(req.params.id);
 
   router.get("/board", action(async (_req, res, companyId) => { res.json(await readBoard(companyId)); }));
-  router.get("/counts", action(async (_req, res, companyId) => { res.json(await readCounts(companyId)); }));
+  router.get("/counts", action(async (req, res, companyId) => {
+    const counts = await readCounts(companyId);
+    // Renewals is an office page, so only the office gets its badge.
+    res.json(roleOf(req) === "shop_manager" ? counts : { ...counts, renewalsDue: await countRenewalsDue(companyId) });
+  }));
   router.get("/parts", action(async (_req, res, companyId) => { res.json(await readParts(companyId)); }));
   router.get("/history", action(async (req, res, companyId) => {
     res.json(await readHistory(companyId, historyQuery.parse(req.query)));

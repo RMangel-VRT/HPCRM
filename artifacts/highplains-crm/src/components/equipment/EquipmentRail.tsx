@@ -1,7 +1,8 @@
-import { CalendarDays, Gauge, History, ListChecks, Package, Truck, Wrench } from "lucide-react";
+import { CalendarDays, FileCheck, Gauge, History, Landmark, LayoutDashboard, ListChecks, Package, Truck, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SectionRail, type RailItem, type RailSection } from "@/components/nav/SectionRail";
 import { useAuth } from "@/hooks/use-auth";
+import { isOffice } from "@/lib/equipmentOffice";
 import { SHOP_PATHS, useShopQuery, worksShop, type EquipmentRailKey, type ShopCounts } from "@/lib/shop";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 
@@ -18,7 +19,15 @@ export function equipmentRailSections(t: (key: string) => string, role: string, 
     item("schedule", SHOP_PATHS.schedule, CalendarDays),
     item("history", SHOP_PATHS.history, History),
   ] };
-  const fleet: RailSection = { label: t("shop.rail.fleetSection"), items: [item("list", SHOP_PATHS.list, Truck)] };
+  const office = isOffice(role);
+  const fleet: RailSection = { label: t("shop.rail.fleetSection"), items: [
+    ...(office ? [item("overview", SHOP_PATHS.overview, LayoutDashboard)] : []),
+    item("list", SHOP_PATHS.list, Truck),
+    ...(office ? [
+      item("renewals", SHOP_PATHS.renewals, FileCheck, counts?.renewalsDue),
+      item("accounts", SHOP_PATHS.accounts, Landmark),
+    ] : []),
+  ] };
   const setup: RailSection = { label: t("shop.rail.setupSection"), items: [item("plans", SHOP_PATHS.plans, ListChecks)] };
   return accessRole(role) === "shop_manager" ? [shop, fleet, setup] : [fleet, shop, setup];
 }

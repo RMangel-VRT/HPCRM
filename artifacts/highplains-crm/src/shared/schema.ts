@@ -4581,6 +4581,7 @@ export type MailboxBackfillRun = typeof mailboxBackfillRuns.$inferSelect;
 // Mobile v1 Slice 4 — flag tag taxonomy (mirrors lib/db/src/flag-tags.ts).
 export const FLAG_TAGS = [
   { value: "document_expiring",    label: "Document expiring",    color: "#b45309" },
+  { value: "equipment_renewal",    label: "Registration expiring", color: "#0369a1" },
   { value: "contract_question",    label: "Contract question",    color: "#be185d" },
   { value: "irrigation_issue",     label: "Irrigation issue",     color: "#2563eb" },
   { value: "property_damage",      label: "Property damage",      color: "#dc2626" },

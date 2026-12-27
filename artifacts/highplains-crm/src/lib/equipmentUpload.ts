@@ -1,6 +1,7 @@
 import { apiRequest } from "@/lib/queryClient";
 import { companyHeaders } from "@/lib/snow";
 import { isHeicPhoto } from "@/lib/estimatePhotoUpload";
+import type { EquipmentDocumentKind } from "../../../../lib/db/src/equipmentService";
 
 export const EQUIPMENT_FILE_ACCEPT = "image/*,.heic,.heif,.pdf,.doc,.docx,.xls,.xlsx,.txt";
 
@@ -18,7 +19,7 @@ async function asViewable(file: File) {
 /** The private equipment file flow: signed upload, then the record. */
 export async function uploadEquipmentFile(
   companyId: string | null | undefined, equipmentId: string, raw: File,
-  job?: { jobId: string; documentKind: "photo" | "invoice" },
+  details?: { jobId: string; documentKind: "photo" | "invoice" } | { documentKind: EquipmentDocumentKind },
 ) {
   const file = await asViewable(raw);
   const base = `/api/equipment/${equipmentId}/files`;
@@ -29,7 +30,7 @@ export async function uploadEquipmentFile(
   if (!put.ok) throw new Error("The file did not upload");
   const saved = await apiRequest("POST", base, {
     fileName: file.name, fileType: file.type.startsWith("image/") ? "image" : "document", fileSize: file.size,
-    storagePath, ...job,
+    storagePath, ...details,
   }, companyHeaders(companyId));
   return saved.json();
 }

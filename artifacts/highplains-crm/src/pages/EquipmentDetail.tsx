@@ -1,1511 +1,498 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
-import { useParams, Link, useLocation } from "wouter";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
-import { format } from "date-fns";
-import { equipmentDescription, equipmentDateInput, equipmentDateLabel } from "@/lib/equipmentPresentation";
-import { DatePickerField } from "@/components/DatePickerField";
-import { ArrowLeft, Save, Edit2, X, CheckCircle, WrenchIcon, XCircle, Loader2, Upload, FileText, Trash2, Download, Plus, Clock, AlertTriangle, Truck, Scissors, Package, Hammer, Bike, Settings2, Car, Image as ImageIcon } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Textarea } from "@/components/ui/textarea";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import { useState, useEffect } from "react";
-import { useAuth } from "@/hooks/use-auth";
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { ArrowLeft, Edit2, FileText, Image as ImageIcon, Loader2, Trash2, Upload } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { SNOW_ROLES } from "@shared/schema";
-import { companyHeaders, invalidateEquipmentProjections } from "@/lib/snow";
-import type { Equipment, User, EquipmentFile } from "@shared/schema";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { useRef } from "react";
+import { Link, useLocation, useParams, useSearch } from "wouter";
 import { LogProblemDialog } from "@/components/equipment/LogProblemDialog";
+import { Dot, DueLabel, LoadFailed, PageHeader, UnitStatusBadge } from "@/components/equipment/shopBits";
 import { UnitJobHistory, UnitOpenJobs } from "@/components/equipment/UnitJobs";
+import { useStartService } from "@/components/equipment/useStartService";
+import { Expiry, FactCard, Muted, Rows, typeIcon } from "@/components/equipment/office/bits";
+import { RenewDialog, RetireDialog, TollButton } from "@/components/equipment/office/dialogs";
+import { FieldDialog, type FieldDef } from "@/components/equipment/office/FieldDialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
+  AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useAuth } from "@/hooks/use-auth";
+import { useToast } from "@/hooks/use-toast";
+import { isOffice, patchUnit, useEquipmentQuery, useEquipmentWrite, useReasonText, type UnitSummary } from "@/lib/equipmentOffice";
+import { equipmentDateInput, equipmentDescription } from "@/lib/equipmentPresentation";
 import { EQUIPMENT_FILE_ACCEPT, uploadEquipmentFile } from "@/lib/equipmentUpload";
+import { apiRequest } from "@/lib/queryClient";
+import { SHOP_PATHS, useShopQuery, useShopText, worksShop, type ShopBoard } from "@/lib/shop";
+import { companyHeaders } from "@/lib/snow";
+import { BaselineForm } from "@/pages/shop/ServiceSchedule";
+import { SNOW_ROLES, type Equipment, type EquipmentFile, type User } from "@shared/schema";
+import { accessRole } from "../../../../lib/db/src/accessRole";
+import {
+  EQUIPMENT_DOCUMENT_KINDS, SERVICE_EQUIPMENT_TYPES, SHOP_OPINIONS, type EquipmentDocumentKind,
+} from "../../../../lib/db/src/equipmentService";
+import { isPlated } from "../../../../lib/db/src/equipmentReports";
 
-const equipmentFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  snowRole: z.union([z.enum(SNOW_ROLES), z.literal("")]).optional(),
-  equipmentType: z.enum(["truck", "mower", "trailer", "skid_steer", "atv_utv", "specialty", "other_vehicle"]),
-  status: z.enum(["active", "in_repair", "out_of_service", "retired"]),
-  assignedToId: z.string().nullable().optional(),
-  location: z.string().optional(),
-  make: z.string().optional(),
-  model: z.string().optional(),
-  year: z.coerce.number().nullable().optional(),
-  serialNumber: z.string().optional(),
-  licensePlate: z.string().optional(),
-  registrationExpiration: z.string().optional(),
-  insuranceExpiration: z.string().optional(),
-  purchaseDate: z.string().optional(),
-  warrantyExpiration: z.string().optional(),
-  currentMileage: z.coerce.number().nullable().optional(),
-  serviceMileageInterval: z.coerce.number().nullable().optional(),
-  currentHours: z.coerce.number().nullable().optional(),
-  serviceHoursInterval: z.coerce.number().nullable().optional(),
-  deckSize: z.string().optional(),
-  axleCount: z.coerce.number().nullable().optional(),
-  loadRating: z.string().optional(),
-  tireSize: z.string().optional(),
-  fuelType: z.string().optional(),
-  notes: z.string().optional(),
-  customSpecs: z.record(z.string(), z.string()).optional().nullable(),
-});
-
-type EquipmentFormData = z.infer<typeof equipmentFormSchema>;
-
-function formatDate(date: string | Date | null | undefined) {
-  return equipmentDateLabel(date);
-}
-
-function formatDateForInput(date: string | Date | null | undefined) {
-  return equipmentDateInput(date);
-}
-
-function getEquipmentTypeIcon(equipmentType: string): React.ComponentType<{ className?: string }> {
-  const icons: Record<string, React.ComponentType<{ className?: string }>> = {
-    truck: Truck,
-    mower: Scissors,
-    trailer: Package,
-    skid_steer: Hammer,
-    atv_utv: Bike,
-    specialty: Settings2,
-    other_vehicle: Car,
-  };
-  return icons[equipmentType] ?? Truck;
-}
+const TABS = ["overview", "paperwork", "service", "files"] as const;
+type Tab = typeof TABS[number];
+/** Which card's dialog is open. */
+type Card = "unit" | "registration" | "toll" | "purchase" | "identification" | "fuel" | "opinion";
+type Linked = { id: string; title: string; completedAt: string | null };
+type Settings = {
+  autoPolicyCarrier: string | null; autoPolicyNumber: string | null;
+  policyDocument: { name: string; expiresOn: string | null } | null;
+};
 
 export default function EquipmentDetail() {
   const { t } = useTranslation();
   const { id } = useParams<{ id: string }>();
   const [, navigate] = useLocation();
+  const search = useSearch();
   const { toast } = useToast();
   const { user } = useAuth();
-  const [isEditing, setIsEditing] = useState(false);
-  const [loggingProblem, setLoggingProblem] = useState(false);
+  const { num, money, day, name: taskName, unit: meterUnit } = useShopText();
+  const reason = useReasonText();
+  const office = isOffice(user?.activeRole);
+  const admin = accessRole(user?.activeRole ?? "") === "admin";
+  const shop = worksShop(user?.activeRole);
+  const companyId = user?.activeCompanyId;
 
-  const EQUIPMENT_TYPES = [
-    { value: "truck", label: t("equipment.types.truck") },
-    { value: "mower", label: t("equipment.types.mower") },
-    { value: "trailer", label: t("equipment.types.trailer") },
-    { value: "skid_steer", label: t("equipment.types.skid_steer") },
-    { value: "atv_utv", label: t("equipment.types.atv_utv") },
-    { value: "specialty", label: t("equipment.types.specialty") },
-    { value: "other_vehicle", label: t("equipment.types.other_vehicle") },
-  ];
+  const [editing, setEditing] = useState<Card | null>(null);
+  const [logging, setLogging] = useState(false);
+  const [renewing, setRenewing] = useState(false);
+  const [retiring, setRetiring] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [baseline, setBaseline] = useState<UnitSummary["tasks"][number] | null>(null);
+  const [fileKind, setFileKind] = useState<EquipmentDocumentKind>("other");
+  const [fileToDelete, setFileToDelete] = useState<EquipmentFile | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
 
-  const STATUS_OPTIONS = [
-    { value: "active", label: t("equipment.statusLabels.active") },
-    { value: "in_repair", label: t("equipment.statusLabels.in_repair") },
-    { value: "out_of_service", label: t("equipment.statusLabels.out_of_service") },
-    { value: "retired", label: t("equipment.statusLabels.retired") },
-  ];
+  const requested = new URLSearchParams(search).get("tab") as Tab | null;
+  const [tab, setTab] = useState<Tab>(requested && TABS.includes(requested) ? requested : "overview");
 
-  const FUEL_TYPES = [
-    { value: "not_specified", label: t("equipment.fuelTypes.not_specified") },
-    { value: "gasoline", label: t("equipment.fuelTypes.gasoline") },
-    { value: "diesel", label: t("equipment.fuelTypes.diesel") },
-    { value: "propane", label: t("equipment.fuelTypes.propane") },
-    { value: "electric", label: t("equipment.fuelTypes.electric") },
-    { value: "hybrid", label: t("equipment.fuelTypes.hybrid") },
-  ];
-
-  function getPriorityBadge(priority: string) {
-    switch (priority) {
-      case "low":
-        return <Badge variant="outline">{t("priorities.low")}</Badge>;
-      case "normal":
-        return <Badge variant="outline">{t("priorities.normal")}</Badge>;
-      case "high":
-        return <Badge variant="default" className="bg-orange-600 hover:bg-orange-600">{t("priorities.high")}</Badge>;
-      case "urgent":
-        return <Badge variant="default" className="bg-red-600 hover:bg-red-600"><AlertTriangle className="w-3 h-3 mr-1" />{t("priorities.urgent")}</Badge>;
-      default:
-        return <Badge variant="outline">{priority}</Badge>;
-    }
-  }
-
-  function getStatusBadge(status: string) {
-    switch (status) {
-      case "active":
-        return <Badge variant="default" className="bg-green-600 hover:bg-green-600"><CheckCircle className="w-3 h-3 mr-1" />{t("equipment.statusLabels.active")}</Badge>;
-      case "in_repair":
-        return <Badge variant="default" className="bg-yellow-600 hover:bg-yellow-600"><WrenchIcon className="w-3 h-3 mr-1" />{t("equipment.statusLabels.in_repair")}</Badge>;
-      case "out_of_service":
-        return <Badge variant="default" className="bg-red-600 hover:bg-red-600"><XCircle className="w-3 h-3 mr-1" />{t("equipment.statusLabels.out_of_service")}</Badge>;
-      case "retired":
-        return <Badge variant="secondary"><XCircle className="w-3 h-3 mr-1" />{t("equipment.statusLabels.retired")}</Badge>;
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  }
-
-  function getEquipmentTypeLabel(type: string) {
-    const found = EQUIPMENT_TYPES.find(t => t.value === type);
-    return found ? found.label : type;
-  }
-
-  const canEdit = user?.accessRole === "admin" || user?.accessRole === "shop_manager" || user?.accessRole === "office";
-  const canRetireOrDelete = user?.accessRole === "admin" || user?.accessRole === "shop_manager";
-
-  const { data: equipment, isLoading } = useQuery<Equipment>({
-    queryKey: ["/api/equipment", id],
-  });
-
-  const { data: users } = useQuery<User[]>({
-    queryKey: ["/api/users"],
-  });
+  const { data: unit, isLoading } = useQuery<Equipment>({ queryKey: ["/api/equipment", id] });
+  const summary = useEquipmentQuery<UnitSummary>(`/api/equipment/${id}/summary`, !!id);
+  const settings = useShopQuery<Settings>("/settings");
+  const board = useShopQuery<ShopBoard>("/board");
+  const start = useStartService();
+  const { data: users } = useQuery<User[]>({ queryKey: ["/api/users"] });
+  const files = useQuery<EquipmentFile[]>({ queryKey: ["/api/equipment", id, "files"], enabled: !!id });
+  const linked = useQuery<Linked[]>({ queryKey: ["/api/equipment", id, "linked-tickets"], enabled: !!id });
 
   useEffect(() => {
-    const equipmentName = equipment?.name;
-    if (!equipmentName) return;
-    document.title = `${equipmentName} | High Plains Property Maintenance`;
-    return () => {
-      document.title = "High Plains Property Maintenance";
-    };
-  }, [equipment?.name]);
+    if (!unit?.name) return;
+    document.title = `${unit.name} | High Plains Property Maintenance`;
+    return () => { document.title = "High Plains Property Maintenance"; };
+  }, [unit?.name]);
 
-  const form = useForm<EquipmentFormData>({
-    resolver: zodResolver(equipmentFormSchema),
-    defaultValues: {
-      name: "",
-      snowRole: "",
-      equipmentType: "truck",
-      status: "active",
-      assignedToId: null,
-      location: "",
-      make: "",
-      model: "",
-      year: null,
-      serialNumber: "",
-      licensePlate: "",
-      registrationExpiration: "",
-      insuranceExpiration: "",
-      purchaseDate: "",
-      warrantyExpiration: "",
-      currentMileage: null,
-      serviceMileageInterval: null,
-      currentHours: null,
-      serviceHoursInterval: null,
-      deckSize: "",
-      axleCount: null,
-      loadRating: "",
-      tireSize: "",
-      fuelType: "",
-      notes: "",
-      customSpecs: null,
-    },
-  });
+  const write = useEquipmentWrite(() => setEditing(null));
+  const restore = useEquipmentWrite();
+  const remove = useEquipmentWrite(() => navigate(SHOP_PATHS.list));
+  const fileWrite = useEquipmentWrite(() => setFileToDelete(null));
+  const failed = (error: Error) => toast({ title: t("equipment.uploadFailed"), description: error.message, variant: "destructive" });
 
-  const updateMutation = useMutation({
-    mutationFn: async (data: EquipmentFormData) => {
-      const payload = {
-        ...data,
-        assignedToId: data.assignedToId === "none" ? null : data.assignedToId || null,
-        snowRole: data.snowRole || null,
-        registrationExpiration: data.registrationExpiration || null,
-        insuranceExpiration: data.insuranceExpiration || null,
-        purchaseDate: data.purchaseDate || null,
-        warrantyExpiration: data.warrantyExpiration || null,
-        year: data.year || null,
-        currentMileage: data.currentMileage || null,
-        serviceMileageInterval: data.serviceMileageInterval || null,
-        currentHours: data.currentHours || null,
-        serviceHoursInterval: data.serviceHoursInterval || null,
-        axleCount: data.axleCount || null,
-        customSpecs: data.customSpecs || null,
-      };
-      return apiRequest("PATCH", `/api/equipment/${id}`, payload, companyHeaders(user?.activeCompanyId));
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment", id] });
-      invalidateEquipmentProjections(queryClient);
-      setIsEditing(false);
-      toast({ title: t("equipment.updated") });
-    },
-    onError: (error: Error) => {
-      toast({ title: t("equipment.updateFailed"), description: error.message, variant: "destructive" });
-    },
-  });
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const [isUploading, setIsUploading] = useState(false);
-  const [fileToDelete, setFileToDelete] = useState<EquipmentFile | null>(null);
-
-  const photoInputRef = useRef<HTMLInputElement>(null);
-  const [isPhotoUploading, setIsPhotoUploading] = useState(false);
-
-  const uploadPhotoMutation = useMutation({
+  const photo = useMutation({
     mutationFn: async (file: File) => {
-      setIsPhotoUploading(true);
-      const urlRes = await apiRequest("POST", `/api/equipment/${id}/profile-photo-upload-url`);
-      const { uploadUrl, storagePath } = await urlRes.json();
-      await fetch(uploadUrl, {
-        method: "PUT",
-        body: file,
-        headers: { "Content-Type": file.type },
-      });
-      const saveRes = await apiRequest("PATCH", `/api/equipment/${id}`, { profilePhotoPath: storagePath });
-      return saveRes.json();
+      const signed = await apiRequest("POST", `/api/equipment/${id}/profile-photo-upload-url`, undefined, companyHeaders(companyId));
+      const { uploadUrl, storagePath } = await signed.json();
+      const put = await fetch(uploadUrl, { method: "PUT", body: file, headers: { "Content-Type": file.type } });
+      if (!put.ok) throw new Error(t("equipment.uploadFailed"));
+      await write.mutateAsync(patchUnit(id!, { profilePhotoPath: storagePath }));
     },
-    onSuccess: () => {
-      setIsPhotoUploading(false);
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment", id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment"] });
-      toast({ title: t("equipment.photoUploaded") });
-      if (photoInputRef.current) photoInputRef.current.value = "";
-    },
-    onError: (error: Error) => {
-      setIsPhotoUploading(false);
-      toast({ title: t("equipment.uploadFailed"), description: error.message, variant: "destructive" });
-    },
+    onError: failed,
+  });
+  const upload = useMutation({
+    mutationFn: async (file: File) => uploadEquipmentFile(companyId, id!, file, { documentKind: fileKind }),
+    onSuccess: () => { void files.refetch(); toast({ title: t("equipment.fileUploaded") }); },
+    onError: failed,
   });
 
-  const removePhotoMutation = useMutation({
-    mutationFn: async () => {
-      return apiRequest("PATCH", `/api/equipment/${id}`, { profilePhotoPath: null });
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment", id] });
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment"] });
-      toast({ title: t("equipment.photoRemoved") });
-    },
-    onError: (error: Error) => {
-      toast({ title: t("equipment.uploadFailed"), description: error.message, variant: "destructive" });
-    },
-  });
-
-  const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) uploadPhotoMutation.mutate(file);
-  };
-
-  const { data: files, isLoading: filesLoading } = useQuery<EquipmentFile[]>({
-    queryKey: ["/api/equipment", id, "files"],
-    enabled: !!id,
-  });
-
-  const uploadFileMutation = useMutation({
-    mutationFn: async (file: File) => {
-      setIsUploading(true);
-      return uploadEquipmentFile(user?.activeCompanyId, id!, file);
-    },
-    onSuccess: () => {
-      setIsUploading(false);
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment", id, "files"] });
-      toast({ title: t("equipment.fileUploaded") });
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    },
-    onError: (error: Error) => {
-      setIsUploading(false);
-      toast({ title: t("equipment.uploadFailed"), description: error.message, variant: "destructive" });
-    },
-  });
-
-  const deleteFileMutation = useMutation({
-    mutationFn: async (fileId: string) => {
-      return apiRequest("DELETE", `/api/equipment/${id}/files/${fileId}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment", id, "files"] });
-      setFileToDelete(null);
-      toast({ title: t("equipment.fileDeleted") });
-    },
-    onError: (error: Error) => {
-      toast({ title: t("equipment.fileDeleteFailed"), description: error.message, variant: "destructive" });
-    },
-  });
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      uploadFileMutation.mutate(file);
-    }
-  };
-
-  const getFileIcon = (fileType: string) => {
-    if (fileType === "image") {
-      return <ImageIcon className="w-5 h-5 text-blue-500" />;
-    }
-    return <FileText className="w-5 h-5 text-muted-foreground" />;
-  };
-
-  const formatFileSize = (bytes: number | null) => {
-    if (!bytes) return "-";
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  };
-
-  interface LinkedTicket {
-    id: string;
-    title: string;
-    description: string | null;
-    workType: string;
-    priority: string;
-    dueDate: string | null;
-    completedAt: string | null;
-    createdAt: string;
-  }
-  const { data: linkedTickets, isLoading: linkedTicketsLoading } = useQuery<LinkedTicket[]>({
-    queryKey: ["/api/equipment", id, "linked-tickets"],
-    enabled: !!id,
-  });
-
-  const openLinkedTickets = linkedTickets?.filter(t => !t.completedAt) || [];
-  const completedLinkedTickets = linkedTickets?.filter(t => t.completedAt) || [];
-
-  const startEditing = () => {
-    if (!equipment) return;
-    form.reset({
-      name: equipment.name,
-      snowRole: equipment.snowRole ?? "",
-      equipmentType: equipment.equipmentType as EquipmentFormData["equipmentType"],
-      status: equipment.status as EquipmentFormData["status"],
-      assignedToId: equipment.assignedToId || "none",
-      location: equipment.location || "",
-      make: equipment.make || "",
-      model: equipment.model || "",
-      year: equipment.year || null,
-      serialNumber: equipment.serialNumber || "",
-      licensePlate: equipment.licensePlate || "",
-      registrationExpiration: formatDateForInput(equipment.registrationExpiration),
-      insuranceExpiration: formatDateForInput(equipment.insuranceExpiration),
-      purchaseDate: formatDateForInput(equipment.purchaseDate),
-      warrantyExpiration: formatDateForInput(equipment.warrantyExpiration),
-      currentMileage: equipment.currentMileage || null,
-      serviceMileageInterval: equipment.serviceMileageInterval || null,
-      currentHours: equipment.currentHours || null,
-      serviceHoursInterval: equipment.serviceHoursInterval || null,
-      deckSize: equipment.deckSize || "",
-      axleCount: equipment.axleCount || null,
-      loadRating: equipment.loadRating || "",
-      tireSize: equipment.tireSize || "",
-      fuelType: equipment.fuelType || "",
-      notes: equipment.notes || "",
-      customSpecs: (equipment as any).customSpecs || null,
-    });
-    setIsEditing(true);
-  };
-
-  const cancelEditing = () => {
-    setIsEditing(false);
-    form.reset();
-  };
-
-  const onSubmit = (data: EquipmentFormData) => {
-    updateMutation.mutate(data);
-  };
-
-  if (isLoading) {
+  if (isLoading) return <Skeleton className="h-64 w-full" />;
+  if (!unit) {
     return (
-      <div className="space-y-6">
-        <div className="flex items-center gap-4">
-          <Skeleton className="h-10 w-24" />
-          <Skeleton className="h-8 w-48" />
-        </div>
-        <Skeleton className="h-64 w-full" />
+      <div className="py-12 text-center">
+        <p className="text-muted-foreground">{t("equipment.equipmentNotFound")}</p>
+        <Button asChild variant="outline" className="mt-4"><Link href={SHOP_PATHS.list}>{t("equipment.backToEquipment")}</Link></Button>
       </div>
     );
   }
 
-  if (!equipment) {
-    return (
-      <div>
-        <div className="text-center py-12">
-          <p className="text-muted-foreground">{t("equipment.equipmentNotFound")}</p>
-          <Button asChild variant="outline" className="mt-4">
-            <Link href="/dashboard/equipment">{t("equipment.backToEquipment")}</Link>
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const retired = unit.status === "retired";
+  const plated = isPlated(unit);
+  const info = summary.data;
+  const description = equipmentDescription(unit);
+  const vehicle = [unit.year, unit.make, unit.model].filter(Boolean).join(" ");
+  const registration = equipmentDateInput(unit.registrationExpiration) || null;
+  const assigned = users?.find(u => u.id === unit.assignedToId)?.name;
+  const openService = [...(board.data?.next ?? []), ...(board.data?.inShop ?? []), ...(board.data?.waitingParts ?? [])]
+    .find(job => job.kind === "service" && job.equipmentId === unit.id);
+  const notSet = <Muted>{t("eqo.notSet")}</Muted>;
+  const or = (value: React.ReactNode) => (value === null || value === undefined || value === "" ? notSet : value);
+  const date = (value: unknown) => {
+    const text = equipmentDateInput(value as string | Date | null);
+    return text ? day(text) : null;
+  };
 
-  const assignedUser = users?.find(u => u.id === equipment.assignedToId);
+  const editButton = (card: Card, allowed = true) => allowed && (
+    <Button size="sm" variant="outline" onClick={() => setEditing(card)} data-testid={`button-edit-${card}`}>{t("common.edit")}</Button>
+  );
+
+  // ── Dialog fields, one set per card ─────────────────────────────────────
+  const field = (key: string, label: string, kind?: FieldDef["kind"], extra?: Partial<FieldDef>): FieldDef =>
+    ({ key, label, kind, ...extra });
+  const opinionOptions = [{ value: "", label: t("eqo.opinion.none") },
+    ...SHOP_OPINIONS.map(value => ({ value, label: t(`eqo.opinion.${value}`) }))];
+  const forms: Record<Card, { fields: FieldDef[]; title: string }> = {
+    unit: {
+      title: t("eqo.editTitle", { name: unit.name }),
+      fields: [
+        field("name", t("equipment.nameTruckId"), undefined, { required: true, help: t("equipment.nameTruckIdHelp") }),
+        field("equipmentType", t("common.type"), "select",
+          { options: SERVICE_EQUIPMENT_TYPES.map(value => ({ value, label: t(`equipment.types.${value}`) })) }),
+        // Retiring and bringing back are their own actions.
+        ...(retired ? [] : [field("status", t("common.status"), "select",
+          { options: ["active", "in_repair", "out_of_service"].map(value => ({ value, label: t(`equipment.statusLabels.${value}`) })) })]),
+        field("snowRole", t("equipment.snowRole"), "select", { help: t("equipment.snowRoleHelp"),
+          options: [{ value: "", label: t("equipment.notUsedForSnow") }, ...SNOW_ROLES.map(value => ({ value, label: t(`snow.roles.${value}`) }))] }),
+        field("assignedToId", t("ticketDetail.assignedTo"), "select",
+          { options: [{ value: "", label: t("common.unassigned") }, ...(users ?? []).map(u => ({ value: u.id, label: u.name }))] }),
+        field("location", t("ticketDetail.location")),
+        field("make", t("equipment.make")),
+        field("model", t("equipment.model")),
+        field("year", t("equipment.year"), "number"),
+        field("fuelType", t("equipment.fuelType"), "select", { options: [{ value: "", label: t("equipment.fuelTypes.not_specified") },
+          ...["gasoline", "diesel", "propane", "electric", "hybrid"].map(value => ({ value, label: t(`equipment.fuelTypes.${value}`) }))] }),
+        field("warrantyExpiration", t("equipment.warrantyExpiration"), "date"),
+        ...(unit.equipmentType === "mower" || unit.deckSize ? [field("deckSize", t("equipment.deckSize"))] : []),
+        ...(unit.equipmentType === "trailer" || unit.axleCount || unit.loadRating || unit.tireSize ? [
+          field("axleCount", t("equipment.axleCount"), "number"), field("loadRating", t("equipment.loadRating")),
+          field("tireSize", t("equipment.tireSize")),
+        ] : []),
+        ...(unit.equipmentType === "specialty" || unit.customSpecs ? [field("customSpecs", t("eqo.details.specs"), "specs")] : []),
+        field("notes", t("common.notes"), "textarea"),
+      ],
+    },
+    registration: { title: t("eqo.paper.registration"), fields: [
+      field("licensePlate", t("equipment.licensePlate")), field("registrationExpiration", t("equipment.registrationExpiration"), "date"),
+      field("registrationState", t("eqo.paper.state")),
+    ] },
+    toll: { title: t("eqo.toll.name"), fields: [
+      field("tollOnAccount", t("eqo.paper.onAccount"), "check"), field("tollTransponder", t("eqo.paper.transponder")),
+    ] },
+    purchase: { title: t("eqo.paper.purchase"), fields: [
+      field("purchaseDate", t("equipment.purchaseDate"), "date"), field("purchasedFrom", t("eqo.paper.from")),
+      field("purchasePriceCents", t("eqo.paper.price"), "money"), field("currentValueCents", t("eqo.paper.valueToday"), "money"),
+      field("lienHolder", t("eqo.paper.lien")),
+    ] },
+    identification: { title: t("eqo.paper.identification"), fields: [
+      field("serialNumber", t("equipment.serialNumber")), field("year", t("equipment.year"), "number"),
+      field("make", t("equipment.make")), field("model", t("equipment.model")),
+      field("gvwrLbs", t("eqo.paper.gvwrLbs"), "number"),
+      ...(office ? [field("titleHolder", t("eqo.paper.title"))] : []),
+    ] },
+    fuel: { title: t("eqo.paper.fuelCard"), fields: [
+      field("fuelCard", t("eqo.paper.cardLabel"), undefined, { help: t("eqo.paper.fuelCardHelp") }),
+    ] },
+    opinion: { title: t("eqo.opinion.title"), fields: [field("shopOpinion", t("eqo.opinion.title"), "select", { options: opinionOptions })] },
+  };
+  const initial = { ...unit, registrationExpiration: registration,
+    purchaseDate: equipmentDateInput(unit.purchaseDate), warrantyExpiration: equipmentDateInput(unit.warrantyExpiration) };
+
+  const suggestion = info?.suggestion;
+  const details: [string, React.ReactNode][] = ([
+    [t("equipment.fuelType"), unit.fuelType && unit.fuelType !== "not_specified" ? t(`equipment.fuelTypes.${unit.fuelType}`) : null],
+    [t("equipment.warrantyExpiration"), date(unit.warrantyExpiration)],
+    [t("equipment.deckSize"), unit.deckSize],
+    [t("equipment.axleCount"), unit.axleCount],
+    [t("equipment.loadRating"), unit.loadRating],
+    [t("equipment.tireSize"), unit.tireSize],
+    ...Object.entries((unit.customSpecs ?? {}) as Record<string, string>),
+    [t("common.notes"), unit.notes && <span className="whitespace-pre-wrap">{unit.notes}</span>],
+  ] as [string, React.ReactNode][]).filter(([, value]) => value !== null && value !== undefined && value !== "");
+  const PhotoIcon = typeIcon(unit.equipmentType);
 
   return (
-    <div className="space-y-6" data-testid="equipment-detail-page">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="flex items-center gap-4">
-          <Button asChild variant="ghost" size="icon" data-testid="button-back">
-            <Link href="/dashboard/equipment">
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-          </Button>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold" data-testid="text-equipment-name">{equipment.name}</h1>
-              {getStatusBadge(equipment.status)}
-            </div>
-            <p className="text-muted-foreground">{equipmentDescription(equipment) || getEquipmentTypeLabel(equipment.equipmentType)}</p>
-          </div>
-        </div>
-        {canEdit && !isEditing && (
-          <div className="flex flex-wrap gap-2">
-            {equipment.status !== "retired" && (
-              <Button variant="outline" onClick={() => setLoggingProblem(true)} data-testid="button-log-problem">
-                {t("shop.problem.title")}
-              </Button>
-            )}
-            <Button onClick={startEditing} data-testid="button-edit">
-              <Edit2 className="w-4 h-4 mr-2" />
-              {t("common.edit")}
-            </Button>
-          </div>
-        )}
-        {isEditing && (
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={cancelEditing} data-testid="button-cancel">
-              <X className="w-4 h-4 mr-2" />
-              {t("common.cancel")}
-            </Button>
-            <Button onClick={form.handleSubmit(onSubmit)} disabled={updateMutation.isPending} data-testid="button-save">
-              {updateMutation.isPending ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Save className="w-4 h-4 mr-2" />}
-              {t("common.save")}
-            </Button>
-          </div>
-        )}
-      </div>
+    <div className="space-y-4" data-testid="equipment-detail-page">
+      <Button asChild variant="ghost" size="sm" data-testid="button-back">
+        <Link href={SHOP_PATHS.list}><ArrowLeft className="mr-2 h-4 w-4" />{t("shop.rail.list")}</Link>
+      </Button>
+      <PageHeader
+        title={<span className="inline-flex flex-wrap items-center gap-3">
+          <span data-testid="text-equipment-name">{unit.name}</span><UnitStatusBadge status={unit.status} />
+        </span>}
+        subtitle={description || t(`equipment.types.${unit.equipmentType}`)}
+        actions={<>
+          {!retired && <Button variant="outline" onClick={() => setLogging(true)} data-testid="button-log-problem">{t("shop.problem.title")}</Button>}
+          {office && !retired && <Button variant="outline" onClick={() => setRetiring(true)} disabled={!info} data-testid="button-retire">{t("eqo.retire.action")}</Button>}
+          {office && retired && <Button variant="outline" disabled={restore.isPending} data-testid="button-restore"
+            onClick={() => restore.mutate({ method: "POST", url: `/api/equipment/${unit.id}/restore` })}>{t("eqo.retire.restore")}</Button>}
+          {admin && <Button variant="ghost" onClick={() => setDeleting(true)} data-testid="button-delete">
+            <Trash2 className="mr-2 h-4 w-4" />{t("common.delete")}
+          </Button>}
+          <Button onClick={() => setEditing("unit")} data-testid="button-edit"><Edit2 className="mr-2 h-4 w-4" />{t("common.edit")}</Button>
+        </>} />
+      {retired && (
+        <p className="rounded-md border p-3 text-sm" data-testid="text-retired">
+          {[unit.retiredOn ? t("eqo.retire.retiredOn", { date: day(unit.retiredOn) }) : t("equipment.statusLabels.retired"),
+            unit.salePriceCents != null && `${t("eqo.retire.price")}: ${money(unit.salePriceCents)}`,
+            unit.retiredNote].filter(Boolean).join(" · ")}
+          {unit.tollOnAccount && <span className="block">{t("eqo.retire.toll")}</span>}
+        </p>
+      )}
 
-      <LogProblemDialog open={loggingProblem} onOpenChange={setLoggingProblem} equipmentId={equipment.id} />
-
-      <Tabs defaultValue="details">
+      <Tabs value={tab} onValueChange={value => setTab(value as Tab)}>
         <TabsList className="h-auto max-w-full flex-wrap justify-start">
-          <TabsTrigger value="details" data-testid="tab-details">{t("common.details")}</TabsTrigger>
-          <TabsTrigger value="files" data-testid="tab-files">{t("equipment.files")}</TabsTrigger>
-          <TabsTrigger value="jobs" data-testid="tab-jobs">{t("equipment.jobsTab")}</TabsTrigger>
-          <TabsTrigger value="history" data-testid="tab-history">{t("equipment.serviceHistory")}</TabsTrigger>
+          {TABS.map(key => <TabsTrigger key={key} value={key} data-testid={`tab-${key}`}>{t(`eqo.tabs.${key}`)}</TabsTrigger>)}
         </TabsList>
 
-        <TabsContent value="details" className="space-y-6 mt-6">
-          {isEditing ? (
-            <Form {...form}>
-              <form className="space-y-6">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>{t("equipment.basicInfo")}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <FormField
-                        control={form.control}
-                        name="name"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.nameTruckId")}</FormLabel>
-                            <FormControl>
-                              <Input {...field} data-testid="input-name" />
-                            </FormControl>
-                            <p className="text-xs text-muted-foreground">{t("equipment.nameTruckIdHelp")}</p>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="equipmentType"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("common.type")}</FormLabel>
-                            <Select value={field.value} onValueChange={field.onChange}>
-                              <FormControl>
-                                <SelectTrigger data-testid="select-type">
-                                  <SelectValue />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                {EQUIPMENT_TYPES.map((type) => (
-                                  <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="status"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("common.status")}</FormLabel>
-                            <Select value={field.value} onValueChange={field.onChange}>
-                              <FormControl>
-                                <SelectTrigger data-testid="select-status">
-                                  <SelectValue />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                {STATUS_OPTIONS.filter((status) => 
-                                  status.value !== "retired" || canRetireOrDelete
-                                ).map((status) => (
-                                  <SelectItem key={status.value} value={status.value}>{status.label}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="snowRole"
-                        render={({ field }) => (
-                          <FormItem className="md:col-span-2">
-                            <FormLabel>{t("equipment.snowRole")}</FormLabel>
-                            <Select value={field.value || "none"} onValueChange={(v) => field.onChange(v === "none" ? "" : v)}>
-                              <FormControl>
-                                <SelectTrigger data-testid="select-snow-role">
-                                  <SelectValue />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="none">{t("equipment.notUsedForSnow")}</SelectItem>
-                                {SNOW_ROLES.map((r) => (
-                                  <SelectItem key={r} value={r}>{t(`snow.roles.${r}`)}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <p className="text-xs text-muted-foreground">{t("equipment.snowRoleHelp")}</p>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="assignedToId"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("ticketDetail.assignedTo")}</FormLabel>
-                            <Select value={field.value || "none"} onValueChange={field.onChange}>
-                              <FormControl>
-                                <SelectTrigger data-testid="select-assigned">
-                                  <SelectValue />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                <SelectItem value="none">{t("common.unassigned")}</SelectItem>
-                                {users?.map((u) => (
-                                  <SelectItem key={u.id} value={u.id}>{u.name}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="location"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("ticketDetail.location")}</FormLabel>
-                            <FormControl>
-                              <Input {...field} placeholder="Shop, Yard, etc." data-testid="input-location" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>{t("equipment.makeModel")}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <FormField
-                        control={form.control}
-                        name="make"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.make")}</FormLabel>
-                            <FormControl>
-                              <Input {...field} data-testid="input-make" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="model"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.model")}</FormLabel>
-                            <FormControl>
-                              <Input {...field} data-testid="input-model" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="year"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.year")}</FormLabel>
-                            <FormControl>
-                              <Input type="number" {...field} value={field.value || ""} data-testid="input-year" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="serialNumber"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.serialNumber")}</FormLabel>
-                            <FormControl>
-                              <Input {...field} data-testid="input-serial" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="fuelType"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.fuelType")}</FormLabel>
-                            <Select value={field.value || ""} onValueChange={field.onChange}>
-                              <FormControl>
-                                <SelectTrigger data-testid="select-fuel">
-                                  <SelectValue placeholder={t("equipment.fuelType")} />
-                                </SelectTrigger>
-                              </FormControl>
-                              <SelectContent>
-                                {FUEL_TYPES.map((type) => (
-                                  <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>{t("equipment.registrationInsurance")}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <FormField
-                        control={form.control}
-                        name="licensePlate"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.licensePlate")}</FormLabel>
-                            <FormControl>
-                              <Input {...field} data-testid="input-plate" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="registrationExpiration"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.registrationExpiration")}</FormLabel>
-                            <FormControl>
-                              <DatePickerField
-                                value={field.value ? new Date(field.value + 'T00:00:00') : undefined}
-                                onChange={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
-                                data-testid="input-reg-exp"
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="insuranceExpiration"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.insuranceExpiration")}</FormLabel>
-                            <FormControl>
-                              <DatePickerField
-                                value={field.value ? new Date(field.value + 'T00:00:00') : undefined}
-                                onChange={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
-                                data-testid="input-ins-exp"
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="purchaseDate"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.purchaseDate")}</FormLabel>
-                            <FormControl>
-                              <DatePickerField
-                                value={field.value ? new Date(field.value + 'T00:00:00') : undefined}
-                                onChange={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
-                                data-testid="input-purchase"
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="warrantyExpiration"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.warrantyExpiration")}</FormLabel>
-                            <FormControl>
-                              <DatePickerField
-                                value={field.value ? new Date(field.value + 'T00:00:00') : undefined}
-                                onChange={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
-                                data-testid="input-warranty"
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </CardContent>
-                  </Card>
-
-                  <Card>
-                    <CardHeader>
-                      <CardTitle>{t("equipment.engineService")}</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      <FormField
-                        control={form.control}
-                        name="currentMileage"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.currentMileage")}</FormLabel>
-                            <FormControl>
-                              <Input type="number" {...field} value={field.value || ""} data-testid="input-mileage" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="serviceMileageInterval"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.serviceMileageInterval")}</FormLabel>
-                            <FormControl>
-                              <Input type="number" {...field} value={field.value || ""} data-testid="input-service-miles" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="currentHours"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.currentHours")}</FormLabel>
-                            <FormControl>
-                              <Input type="number" step="0.1" {...field} value={field.value || ""} data-testid="input-hours" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="serviceHoursInterval"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("equipment.serviceHoursInterval")}</FormLabel>
-                            <FormControl>
-                              <Input type="number" step="0.1" {...field} value={field.value || ""} data-testid="input-service-hours" />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </CardContent>
-                  </Card>
-
-                  {(form.watch("equipmentType") === "mower" || equipment.equipmentType === "mower") && (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>{t("equipment.types.mower")}</CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <FormField
-                          control={form.control}
-                          name="deckSize"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>{t("equipment.deckSize")}</FormLabel>
-                              <FormControl>
-                                <Input {...field} placeholder='e.g., 60"' data-testid="input-deck" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </CardContent>
-                    </Card>
+        <TabsContent value="overview" className="mt-4">
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="min-w-0 space-y-4">
+              {!retired && (
+                <FactCard title={t("eqo.unitPage.nextService")} testId="card-next-service"
+                  action={info?.nextService && <DueLabel date={info.nextService.dueDate} />}>
+                  {!info ? <Skeleton className="h-10 w-full" /> : (
+                    <p className="text-sm">
+                      {info.nextService ? info.nextService.tasks.map(task => taskName(task.name)).join(", ") : t("eqo.unitPage.noService")}
+                      {info.estimate && <span className="block text-muted-foreground">
+                        {t("shop.schedule.estimated")} {num(info.estimate.value)} {meterUnit(info.meterType)}
+                      </span>}
+                    </p>
                   )}
-
-                  {(form.watch("equipmentType") === "trailer" || equipment.equipmentType === "trailer") && (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>{t("equipment.types.trailer")}</CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <FormField
-                          control={form.control}
-                          name="axleCount"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>{t("equipment.axleCount")}</FormLabel>
-                              <FormControl>
-                                <Input type="number" {...field} value={field.value || ""} data-testid="input-axle" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="loadRating"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>{t("equipment.loadRating")}</FormLabel>
-                              <FormControl>
-                                <Input {...field} placeholder="e.g., 7,000 lbs" data-testid="input-load" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={form.control}
-                          name="tireSize"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>{t("equipment.tireSize")}</FormLabel>
-                              <FormControl>
-                                <Input {...field} data-testid="input-tire" />
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </CardContent>
-                    </Card>
-                  )}
-
-                  {(form.watch("equipmentType") === "specialty" || equipment.equipmentType === "specialty") && (
-                    <Card className="md:col-span-2">
-                      <CardHeader>
-                        <CardTitle>{t("equipment.types.specialty")}</CardTitle>
-                      </CardHeader>
-                      <CardContent className="space-y-4">
-                        <p className="text-sm text-muted-foreground mb-4">
-                          {t("equipment.manage")}
-                        </p>
-                        <FormField
-                          control={form.control}
-                          name="customSpecs"
-                          render={({ field }) => {
-                            const specs = field.value || {};
-                            const specEntries = Object.entries(specs);
-                            
-                            const addSpec = () => {
-                              const newKey = `Specification ${specEntries.length + 1}`;
-                              field.onChange({ ...specs, [newKey]: "" });
-                            };
-                            
-                            const updateSpecKey = (oldKey: string, newKey: string) => {
-                              if (oldKey === newKey) return;
-                              const newSpecs = { ...specs };
-                              const value = newSpecs[oldKey];
-                              delete newSpecs[oldKey];
-                              newSpecs[newKey] = value;
-                              field.onChange(newSpecs);
-                            };
-                            
-                            const updateSpecValue = (key: string, value: string) => {
-                              field.onChange({ ...specs, [key]: value });
-                            };
-                            
-                            const removeSpec = (key: string) => {
-                              const newSpecs = { ...specs };
-                              delete newSpecs[key];
-                              field.onChange(newSpecs);
-                            };
-                            
-                            return (
-                              <FormItem>
-                                <div className="space-y-3">
-                                  {specEntries.map(([key, value], index) => (
-                                    <div key={index} className="flex items-center gap-2">
-                                      <Input
-                                        placeholder={t("common.name")}
-                                        value={key}
-                                        onChange={(e) => updateSpecKey(key, e.target.value)}
-                                        className="flex-1"
-                                        data-testid={`input-spec-name-${index}`}
-                                      />
-                                      <Input
-                                        placeholder={t("common.details")}
-                                        value={value}
-                                        onChange={(e) => updateSpecValue(key, e.target.value)}
-                                        className="flex-1"
-                                        data-testid={`input-spec-value-${index}`}
-                                      />
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        onClick={() => removeSpec(key)}
-                                        data-testid={`button-remove-spec-${index}`}
-                                      >
-                                        <X className="w-4 h-4" />
-                                      </Button>
-                                    </div>
-                                  ))}
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={addSpec}
-                                    data-testid="button-add-spec"
-                                  >
-                                    <Plus className="w-4 h-4 mr-2" />
-                                    {t("common.add")}
-                                  </Button>
-                                </div>
-                                <FormMessage />
-                              </FormItem>
-                            );
-                          }}
-                        />
-                      </CardContent>
-                    </Card>
-                  )}
-                </div>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("common.notes")}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <FormField
-                      control={form.control}
-                      name="notes"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormControl>
-                            <Textarea {...field} rows={4} placeholder={t("common.notes")} data-testid="input-notes" />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </CardContent>
-                </Card>
-              </form>
-            </Form>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Profile Photo Card */}
-              <Card className="md:col-span-2">
-                <CardHeader>
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <CardTitle>{t("equipment.profilePhoto")}</CardTitle>
-                    {canEdit && (
-                      <div className="flex items-center gap-2">
-                        <input
-                          ref={photoInputRef}
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={handlePhotoChange}
-                          data-testid="input-photo-file"
-                        />
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => photoInputRef.current?.click()}
-                          disabled={isPhotoUploading || uploadPhotoMutation.isPending}
-                          data-testid="button-upload-photo"
-                        >
-                          {isPhotoUploading || uploadPhotoMutation.isPending ? (
-                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                          ) : (
-                            <Upload className="w-4 h-4 mr-2" />
-                          )}
-                          {equipment.profilePhotoPath ? t("equipment.replacePhoto") : t("equipment.uploadPhoto")}
-                        </Button>
-                        {equipment.profilePhotoPath && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => removePhotoMutation.mutate()}
-                            disabled={removePhotoMutation.isPending}
-                            data-testid="button-remove-photo"
-                          >
-                            <Trash2 className="w-4 h-4 mr-2 text-destructive" />
-                            {t("equipment.removePhoto")}
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent>
-                  {equipment.profilePhotoPath ? (
-                    <div className="flex justify-center">
-                      <img
-                        src={equipment.profilePhotoPath}
-                        alt={equipment.name}
-                        className="max-h-64 rounded-md object-contain"
-                        data-testid="img-profile-photo"
-                      />
-                    </div>
-                  ) : (
-                    <div
-                      className="flex flex-col items-center justify-center h-40 rounded-md border border-dashed text-muted-foreground cursor-pointer"
-                      onClick={canEdit ? () => photoInputRef.current?.click() : undefined}
-                      data-testid="placeholder-photo"
-                    >
-                      {(() => { const Icon = getEquipmentTypeIcon(equipment.equipmentType); return <Icon className="w-10 h-10 mb-2 opacity-40" />; })()}
-                      <p className="text-sm">{canEdit ? t("equipment.clickToUploadPhoto") : t("equipment.noPhoto")}</p>
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("equipment.basicInfo")}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("common.name")}</span>
-                    <span className="font-medium">{equipment.name}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("common.type")}</span>
-                    <span>{getEquipmentTypeLabel(equipment.equipmentType)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("common.status")}</span>
-                    {getStatusBadge(equipment.status)}
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("ticketDetail.assignedTo")}</span>
-                    <span>{assignedUser?.name || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("ticketDetail.location")}</span>
-                    <span>{equipment.location || "-"}</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("equipment.makeModel")}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.make")}</span>
-                    <span>{equipment.make || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.model")}</span>
-                    <span>{equipment.model || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.year")}</span>
-                    <span>{equipment.year || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.serialNumber")}</span>
-                    <span className="font-mono text-sm">{equipment.serialNumber || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.fuelType")}</span>
-                    <span className="capitalize">{equipment.fuelType || "-"}</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("equipment.registrationInsurance")}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.licensePlate")}</span>
-                    <span className="font-mono">{equipment.licensePlate || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.registrationExpiration")}</span>
-                    <span>{formatDate(equipment.registrationExpiration)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.insuranceExpiration")}</span>
-                    <span>{formatDate(equipment.insuranceExpiration)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.purchaseDate")}</span>
-                    <span>{formatDate(equipment.purchaseDate)}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.warrantyExpiration")}</span>
-                    <span>{formatDate(equipment.warrantyExpiration)}</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle>{t("equipment.engineService")}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.currentMileage")}</span>
-                    <span>{equipment.currentMileage?.toLocaleString() || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.serviceMileageInterval")}</span>
-                    <span>{equipment.serviceMileageInterval?.toLocaleString() || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.currentHours")}</span>
-                    <span>{equipment.currentHours || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.serviceHoursInterval")}</span>
-                    <span>{equipment.serviceHoursInterval || "-"}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">{t("equipment.serviceHistory")}</span>
-                    <span>{equipment.lastServiceDate ? format(new Date(equipment.lastServiceDate), "MMM d, yyyy") : "-"}</span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {equipment.equipmentType === "mower" && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("equipment.types.mower")}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{t("equipment.deckSize")}</span>
-                      <span>{equipment.deckSize || "-"}</span>
-                    </div>
-                  </CardContent>
-                </Card>
+                  {openService ? <Button asChild size="sm" variant="outline"><Link href={SHOP_PATHS.job(openService.id)}>{t("shop.schedule.openJob")}</Link></Button>
+                    : shop && <Button size="sm" disabled={start.isPending} onClick={() => start.mutate(unit.id)}>{t("shop.startService")}</Button>}
+                </FactCard>
               )}
-
-              {equipment.equipmentType === "trailer" && (
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{t("equipment.types.trailer")}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{t("equipment.axleCount")}</span>
-                      <span>{equipment.axleCount || "-"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{t("equipment.loadRating")}</span>
-                      <span>{equipment.loadRating || "-"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-muted-foreground">{t("equipment.tireSize")}</span>
-                      <span>{equipment.tireSize || "-"}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              )}
-
-              {equipment.equipmentType === "specialty" && (equipment as any).customSpecs && Object.keys((equipment as any).customSpecs).length > 0 && (
-                <Card className="md:col-span-2">
-                  <CardHeader>
-                    <CardTitle>{t("equipment.types.specialty")}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-3">
-                    {Object.entries((equipment as any).customSpecs).map(([key, value]) => (
-                      <div key={key} className="flex justify-between">
-                        <span className="text-muted-foreground">{key}</span>
-                        <span>{value as string || "-"}</span>
-                      </div>
+              <UnitOpenJobs equipmentId={unit.id} />
+              {(linked.data?.length ?? 0) > 0 && (
+                <FactCard title={t("eqo.unitPage.todos")} testId="card-linked-tickets">
+                  <ul className="space-y-2 text-sm">
+                    {linked.data!.map(ticket => (
+                      <li key={ticket.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <Link href={`/dashboard/tickets/${ticket.id}`} className="min-w-0 break-words hover:underline">{ticket.title}</Link>
+                        {ticket.completedAt && <Dot tone="success">{t("shop.job.done")}</Dot>}
+                      </li>
                     ))}
-                  </CardContent>
-                </Card>
+                  </ul>
+                </FactCard>
               )}
-
-              {equipment.notes && (
-                <Card className="md:col-span-2">
-                  <CardHeader>
-                    <CardTitle>{t("common.notes")}</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="whitespace-pre-wrap">{equipment.notes}</p>
-                  </CardContent>
-                </Card>
-              )}
+              <UnitJobHistory equipmentId={unit.id} />
             </div>
-          )}
-        </TabsContent>
-
-        <TabsContent value="files" className="mt-6">
-          <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
-              <CardTitle>{t("equipment.files")}</CardTitle>
-              {canEdit && (
-                <div>
-                  <input
-                    type="file"
-                    ref={fileInputRef}
-                    onChange={handleFileChange}
-                    className="hidden"
-                    accept={EQUIPMENT_FILE_ACCEPT}
-                    data-testid="input-file-upload"
-                  />
-                  <Button
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={isUploading}
-                    data-testid="button-upload-file"
-                  >
-                    {isUploading ? (
-                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    ) : (
-                      <Upload className="w-4 h-4 mr-2" />
-                    )}
-                    {t("common.upload")}
+            <div className="min-w-0 space-y-4">
+              <FactCard title={t("eqo.opinion.title")} testId="card-opinion" action={editButton("opinion", shop)}>
+                <p className="text-sm">{unit.shopOpinion ? t(`eqo.opinion.${unit.shopOpinion}`) : <Muted>{t("eqo.opinion.none")}</Muted>}
+                  {unit.shopOpinion && info?.shopOpinionByName && <Muted> · {info.shopOpinionByName}</Muted>}</p>
+              </FactCard>
+              {!retired && (
+                <FactCard title={t("eqo.replacement.title")} testId="card-replacement"
+                  action={suggestion && <Dot testId="text-verdict" tone={suggestion.verdict === "replace" ? "danger"
+                    : suggestion.verdict === "watch" ? "warning" : suggestion.verdict === "keep" ? "success" : "info"}>
+                    {t(`eqo.replacement.${suggestion.verdict}`)}</Dot>}>
+                  {!suggestion ? (summary.isError ? <LoadFailed /> : <Skeleton className="h-10 w-full" />) : (
+                    <ul className="space-y-1 text-sm">
+                      {suggestion.verdict === "new" ? <li>{t("eqo.replacement.noHistory")}</li>
+                        : suggestion.reasons.length ? suggestion.reasons.map((r, i) => <li key={i}>{reason(r)}</li>)
+                          : <li>{t("eqo.replacement.low")}</li>}
+                      {suggestion.missing.map(key => (
+                        <li key={key}><button type="button" className="text-left text-primary underline" onClick={() => setTab("paperwork")}>
+                          {t(`eqo.replacement.add_${key}`)}
+                        </button></li>
+                      ))}
+                      <li className="text-muted-foreground">{t("eqo.replacement.decision")}: {unit.replacementDecision
+                        ? t(`eqo.opinion.${unit.replacementDecision}`) : t("eqo.replacement.notDecided")}</li>
+                    </ul>
+                  )}
+                </FactCard>
+              )}
+              {info && (
+                <FactCard title={t("eqo.unitPage.last12")} testId="card-last-12" facts={[
+                  [t("eqo.unitPage.totalCost"), money(info.figures.totalCents)],
+                  [t("eqo.unitPage.repairs"), money(info.figures.repairCents)],
+                  [t("eqo.unitPage.daysDown"), info.figures.daysDown],
+                ]} />
+              )}
+              <FactCard title={t("eqo.unitPage.assignment")} testId="card-assignment" facts={[
+                [t("ticketDetail.assignedTo"), assigned ?? <Muted>{t("common.unassigned")}</Muted>],
+                [t("ticketDetail.location"), or(unit.location)],
+                [t("equipment.snowRole"), unit.snowRole ? t(`snow.roles.${unit.snowRole}`) : <Muted>{t("eqo.none")}</Muted>],
+              ]} />
+              {details.length > 0 && <FactCard title={t("eqo.details.title")} testId="card-details" facts={details} />}
+              <FactCard title={t("equipment.profilePhoto")} testId="card-photo">
+                <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-photo-file"
+                  onChange={e => { const file = e.target.files?.[0]; if (file) photo.mutate(file); e.target.value = ""; }} />
+                {unit.profilePhotoPath
+                  ? <img src={unit.profilePhotoPath} alt={unit.name} className="max-h-64 w-full rounded-md object-contain" data-testid="img-profile-photo" />
+                  : <div className="flex h-32 items-center justify-center rounded-md border border-dashed"><PhotoIcon className="h-10 w-10 text-muted-foreground" /></div>}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={photo.isPending} onClick={() => photoInput.current?.click()} data-testid="button-upload-photo">
+                    {photo.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                    {unit.profilePhotoPath ? t("equipment.replacePhoto") : t("equipment.uploadPhoto")}
                   </Button>
+                  {unit.profilePhotoPath && <Button size="sm" variant="ghost" disabled={write.isPending}
+                    onClick={() => write.mutate(patchUnit(unit.id, { profilePhotoPath: null }))} data-testid="button-remove-photo">
+                    {t("equipment.removePhoto")}
+                  </Button>}
                 </div>
-              )}
-            </CardHeader>
-            <CardContent>
-              {filesLoading ? (
-                <div className="space-y-2">
-                  {[...Array(3)].map((_, i) => (
-                    <Skeleton key={i} className="h-12 w-full" />
-                  ))}
-                </div>
-              ) : files?.length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  <FileText className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                  <p>{t("equipment.noFilesUploaded")}</p>
-                </div>
-              ) : (
-                <div className="space-y-2">
-                  {files?.map((file) => (
-                    <div
-                      key={file.id}
-                      className="flex items-center justify-between p-3 rounded-lg border bg-card hover-elevate"
-                      data-testid={`row-file-${file.id}`}
-                    >
-                      <div className="flex items-center gap-3">
-                        {getFileIcon(file.fileType)}
-                        <div>
-                          <p className="font-medium">{file.fileName}</p>
-                          <p className="text-sm text-muted-foreground">
-                            {formatFileSize(file.fileSize)} • {format(new Date(file.createdAt), "MMM d, yyyy")}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {file.storagePath && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            asChild
-                            data-testid={`button-download-${file.id}`}
-                          >
-                            <a href={file.storagePath} target="_blank" rel="noopener noreferrer">
-                              <Download className="w-4 h-4" />
-                            </a>
-                          </Button>
-                        )}
-                        {canEdit && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => setFileToDelete(file)}
-                            data-testid={`button-delete-file-${file.id}`}
-                          >
-                            <Trash2 className="w-4 h-4 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <AlertDialog open={!!fileToDelete} onOpenChange={() => setFileToDelete(null)}>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>{t("equipment.deleteFile")}</AlertDialogTitle>
-                <AlertDialogDescription>
-                  {t("equipment.deleteConfirm", { name: fileToDelete?.fileName })}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel data-testid="button-cancel-delete">{t("common.cancel")}</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={() => fileToDelete && deleteFileMutation.mutate(fileToDelete.id)}
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  data-testid="button-confirm-delete"
-                >
-                  {t("common.delete")}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+              </FactCard>
+            </div>
+          </div>
         </TabsContent>
 
-        <TabsContent value="jobs" className="mt-6">
-          <UnitOpenJobs equipmentId={equipment.id} />
+        <TabsContent value="paperwork" className="mt-4">
+          <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <FactCard title={t("eqo.paper.registration")} testId="card-registration"
+              action={office && <div className="flex flex-wrap gap-2">
+                {plated && !retired && <Button size="sm" variant="outline" onClick={() => setRenewing(true)} data-testid="button-renew">{t("eqo.renewals.markRenewed")}</Button>}
+                {editButton("registration")}
+              </div>}
+              facts={[
+                [t("eqo.paper.plate"), or(unit.licensePlate)],
+                [t("eqo.renewals.expires"), plated && !retired ? <Expiry date={registration} testId="text-registration-expiry" /> : or(registration && day(registration))],
+                [t("eqo.paper.state"), or(unit.registrationState)],
+              ]} />
+            <FactCard title={t("eqo.paper.insurance")} testId="card-insurance"
+              facts={plated && !retired ? [
+                [t("eqo.paper.coveredBy"), t("eqo.policy.name")],
+                [t("eqo.policy.carrier"), or(settings.data?.autoPolicyCarrier)],
+                [t("eqo.policy.number"), or(settings.data?.autoPolicyNumber)],
+                [t("eqo.renewals.expires"), <Expiry date={settings.data?.policyDocument?.expiresOn ?? null}
+                  empty={t(settings.data?.policyDocument ? "eqo.policy.noDate" : "eqo.policy.notLinked")} testId="text-insurance-expiry" />],
+              ] : undefined}>
+              {!(plated && !retired) && <p className="text-sm text-muted-foreground">{t("eqo.notNeeded")}</p>}
+            </FactCard>
+            <FactCard title={t("eqo.toll.name")} testId="card-toll" action={editButton("toll", office)} facts={[
+              [t("eqo.paper.onAccount"), unit.tollOnAccount ? <Dot tone="success">{t("eqo.yes")}</Dot>
+                : plated && !retired ? <Dot tone="warning">{t("eqo.no")}</Dot> : <Muted>{t("eqo.no")}</Muted>],
+              [t("eqo.paper.transponder"), unit.tollTransponder
+                ?? <Muted>{t(unit.equipmentType === "trailer" ? "eqo.toll.plateOnly" : "eqo.none")}</Muted>],
+            ]}>
+              {office && (unit.tollOnAccount || (plated && !retired)) && <TollButton unit={unit} onAccount={unit.tollOnAccount} />}
+            </FactCard>
+            <FactCard title={t("eqo.paper.purchase")} testId="card-purchase" action={editButton("purchase", office)} facts={[
+              [t("eqo.paper.bought"), or(date(unit.purchaseDate))],
+              [t("eqo.paper.from"), or(unit.purchasedFrom)],
+              [t("eqo.paper.price"), or(unit.purchasePriceCents != null ? money(unit.purchasePriceCents) : null)],
+              [t("eqo.paper.valueToday"), unit.currentValueCents != null ? <>{money(unit.currentValueCents)}
+                {unit.currentValueAsOf && <Muted> · {t("eqo.paper.asOf", { date: day(unit.currentValueAsOf) })}</Muted>}</> : notSet],
+              [t("eqo.paper.lien"), unit.lienHolder ?? <Muted>{t("eqo.none")}</Muted>],
+            ]} />
+            <FactCard title={t("eqo.paper.identification")} testId="card-identification" action={editButton("identification")} facts={[
+              [t("equipment.serialNumber"), or(unit.serialNumber)],
+              [t("eqo.paper.ymm"), or(vehicle)],
+              [t("eqo.paper.gvwr"), or(unit.gvwrLbs ? `${num(unit.gvwrLbs)} lb` : null)],
+              [t("eqo.paper.title"), or(unit.titleHolder)],
+            ]} />
+            <FactCard title={t("eqo.paper.fuelCard")} testId="card-fuel" action={editButton("fuel")} facts={[
+              [t("eqo.paper.cardLabel"), or(unit.fuelCard)],
+              [t("ticketDetail.assignedTo"), assigned ?? <Muted>{t("common.unassigned")}</Muted>],
+            ]} />
+          </div>
+        </TabsContent>
 
-          {(openLinkedTickets.length > 0 || completedLinkedTickets.length > 0) && (
-            <Card className="mt-4">
-              <CardHeader>
-                <CardTitle className="text-lg">
-                  {t("workTypes.shop_todo")} ({openLinkedTickets.length} {t("statuses.open").toLowerCase()})
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                {linkedTicketsLoading ? (
-                  <div className="space-y-2">
-                    {[...Array(2)].map((_, i) => (
-                      <Skeleton key={i} className="h-16 w-full" />
-                    ))}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {openLinkedTickets.map((ticket) => (
-                      <div
-                        key={ticket.id}
-                        className="p-4 rounded-lg border bg-card hover-elevate"
-                        data-testid={`row-linked-ticket-${ticket.id}`}
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                          <div className="space-y-1 flex-1">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-medium">{ticket.title}</span>
-                              <Badge variant="outline" className="bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300">
-                                {t("workTypes.shop_todo")}
-                              </Badge>
-                              {getPriorityBadge(ticket.priority)}
-                            </div>
-                            {ticket.description && (
-                              <p className="text-sm text-muted-foreground line-clamp-2">{ticket.description}</p>
-                            )}
-                            <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                              {ticket.dueDate && (
-                                <span className="flex items-center gap-1">
-                                  <Clock className="w-3 h-3" />
-                                  {t("ticketDetail.dueDate")}: {format(new Date(ticket.dueDate), "MMM d, yyyy")}
-                                </span>
-                              )}
-                              <span>{t("common.date")}: {format(new Date(ticket.createdAt), "MMM d, yyyy")}</span>
-                            </div>
-                          </div>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            asChild
-                            data-testid={`button-view-linked-ticket-${ticket.id}`}
-                          >
-                            <Link href={`/dashboard/tickets/${ticket.id}`}>{t("common.view")}</Link>
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                    {completedLinkedTickets.length > 0 && (
-                      <div className="mt-4 pt-4 border-t">
-                        <p className="text-sm text-muted-foreground mb-2">{t("statuses.completed")} ({completedLinkedTickets.length})</p>
-                        <div className="space-y-2 opacity-60">
-                          {completedLinkedTickets.slice(0, 5).map((ticket) => (
-                            <div
-                              key={ticket.id}
-                              className="p-3 rounded-lg border bg-card"
-                              data-testid={`row-linked-completed-${ticket.id}`}
-                            >
-                              <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
-                                  <CheckCircle className="w-4 h-4 text-green-600" />
-                                  <span className="text-sm">{ticket.title}</span>
-                                </div>
-                                <Button variant="ghost" size="sm" asChild>
-                                  <Link href={`/dashboard/tickets/${ticket.id}`}>{t("common.view")}</Link>
-                                </Button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
+        <TabsContent value="service" className="mt-4 space-y-4">
+          {retired ? <p className="text-sm text-muted-foreground">{t("eqo.unitPage.offSchedule")}</p>
+            : !info ? (summary.isError ? <LoadFailed /> : <Skeleton className="h-40 w-full" />) : (
+              <Rows template="1.6fr 1.2fr 1.2fr 1fr auto" empty={t("shop.plans.noTasks")}
+                columns={[t("shop.kinds.service"), t("shop.plans.every"), t("shop.schedule.lastDone"), t("eqo.unitPage.nextDue"), ""]}
+                rows={info.tasks.map(task => ({
+                  key: task.id, testId: `row-task-${task.id}`,
+                  cells: [
+                    <span className="font-semibold">{taskName(task.name)}</span>,
+                    [task.everyMeter && `${num(task.everyMeter)} ${meterUnit(info.meterType) || t("shop.plans.meterUnits")}`,
+                      task.everyMonths && t("shop.plans.months", { count: task.everyMonths })].filter(Boolean).join(` ${t("shop.plans.or")} `),
+                    task.lastDone ? `${day(task.lastDone.doneOn)}${task.lastDone.meterValue != null
+                      ? ` · ${num(task.lastDone.meterValue)} ${meterUnit(info.meterType)}` : ""}` : notSet,
+                    task.due.dueDate ? <DueLabel date={task.due.dueDate} /> : <Muted>{t("shop.schedule.needsStart")}</Muted>,
+                    <Button size="sm" variant="outline" onClick={() => setBaseline(task)} data-testid={`button-baseline-${task.id}`}>
+                      {t("shop.schedule.setStart")}
+                    </Button>,
+                  ],
+                }))} />
+            )}
+          <UnitJobHistory equipmentId={unit.id} />
+        </TabsContent>
+
+        <TabsContent value="files" className="mt-4 space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={fileKind} onValueChange={value => setFileKind(value as EquipmentDocumentKind)}>
+              <SelectTrigger className="w-48" aria-label={t("common.type")} data-testid="select-file-kind"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {EQUIPMENT_DOCUMENT_KINDS.filter(kind => office || (kind !== "registration" && kind !== "title"))
+                  .map(kind => <SelectItem key={kind} value={kind}>{t(`shop.fileKinds.${kind}`)}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <input ref={fileInput} type="file" accept={EQUIPMENT_FILE_ACCEPT} className="hidden" data-testid="input-file-upload"
+              onChange={e => { const file = e.target.files?.[0]; if (file) upload.mutate(file); e.target.value = ""; }} />
+            <Button disabled={upload.isPending} onClick={() => fileInput.current?.click()} data-testid="button-upload-file">
+              {upload.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+              {t("common.upload")}
+            </Button>
+          </div>
+          {files.isError ? <LoadFailed /> : !files.data ? <Skeleton className="h-24 w-full" /> : (
+            <Rows template="2fr 1fr auto" empty={t("equipment.noFilesUploaded")}
+              columns={[t("common.name"), t("common.type"), ""]}
+              rows={files.data.map(file => ({
+                key: file.id, testId: `row-file-${file.id}`,
+                cells: [
+                  <a href={file.storagePath} target="_blank" rel="noopener noreferrer" className="flex items-center gap-2 break-all font-medium hover:underline">
+                    {file.fileType === "image" ? <ImageIcon className="h-4 w-4 shrink-0" /> : <FileText className="h-4 w-4 shrink-0" />}{file.fileName}
+                  </a>,
+                  file.documentKind ? t(`shop.fileKinds.${file.documentKind}`) : notSet,
+                  // The server keeps job photos and title papers from roles that may not remove them.
+                  (office && !shop && file.jobId && file.documentKind !== "invoice")
+                    || (!office && (file.documentKind === "registration" || file.documentKind === "title")) ? null
+                    : <Button size="icon" variant="ghost" aria-label={t("equipment.deleteFile")} onClick={() => setFileToDelete(file)}
+                      data-testid={`button-delete-file-${file.id}`}><Trash2 className="h-4 w-4 text-destructive" /></Button>,
+                ],
+              }))} />
           )}
-        </TabsContent>
-
-        <TabsContent value="history" className="mt-6">
-          <UnitJobHistory equipmentId={equipment.id} />
         </TabsContent>
       </Tabs>
+
+      <LogProblemDialog open={logging} onOpenChange={setLogging} equipmentId={unit.id} />
+      {editing && <FieldDialog key={editing} {...forms[editing]} initial={initial} saving={write.isPending}
+        onClose={() => setEditing(null)} onSave={changes => write.mutate(patchUnit(unit.id, changes))} />}
+      {renewing && <RenewDialog unit={unit} expiresOn={registration} onClose={() => setRenewing(false)} />}
+      {retiring && info && <RetireDialog unit={unit} snowTeams={info.snowTeams} onClose={() => setRetiring(false)} />}
+      <Dialog open={!!baseline} onOpenChange={open => { if (!open) setBaseline(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
+          <DialogHeader><DialogTitle>{t("shop.schedule.lastDone")}: {baseline && taskName(baseline.name)}</DialogTitle></DialogHeader>
+          {baseline && info && <BaselineForm close={() => setBaseline(null)} unit={{
+            id: unit.id, meterType: info.meterType, estimate: info.estimate,
+            needsStart: [{ taskId: baseline.id, name: baseline.name }],
+          }} />}
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={deleting} onOpenChange={setDeleting}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("equipment.deleteEquipment")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("eqo.remove.confirm", { name: unit.name })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90" data-testid="button-confirm-delete"
+              onClick={() => remove.mutate({ method: "DELETE", url: `/api/equipment/${unit.id}` })}>{t("common.delete")}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={!!fileToDelete} onOpenChange={open => { if (!open) setFileToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("equipment.deleteFile")}</AlertDialogTitle>
+            <AlertDialogDescription className="break-all">{fileToDelete?.fileName}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => fileWrite.mutate({ method: "DELETE", url: `/api/equipment/${unit.id}/files/${fileToDelete!.id}` })}>
+              {t("common.delete")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

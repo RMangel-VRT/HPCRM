@@ -1,11 +1,12 @@
 // Mobile v1 Slice 4 — flag tag taxonomy.
 //
-// Single source of truth for the 8 flag tag values exposed in the mobile
+// Single source of truth for the flag tag values exposed in the mobile
 // composer and the admin Flags inbox. Imported by both the API (for Zod
 // validation) and the web/mobile UIs (for the chip palette / colors).
 
 export const FLAG_TAGS = [
   { value: "document_expiring",    label: "Document expiring",    color: "#b45309" }, // system only
+  { value: "equipment_renewal",    label: "Registration expiring", color: "#0369a1" }, // system only
   { value: "contract_question",    label: "Contract question",    color: "#be185d" }, // pink
   { value: "irrigation_issue",     label: "Irrigation issue",     color: "#2563eb" }, // blue
   { value: "property_damage",      label: "Property damage",      color: "#dc2626" }, // red

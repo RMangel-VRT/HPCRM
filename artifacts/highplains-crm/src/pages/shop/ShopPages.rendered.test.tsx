@@ -197,9 +197,9 @@ describe("Equipment navigation", () => {
   const keys = (who: string) => equipmentRailSections(t, who).flatMap(s => s.items.map(i => i.key));
   it("orders the rail by role", () => {
     expect(keys("shop_manager")).toEqual(["shop", "meter", "parts", "schedule", "history", "list", "plans"]);
-    expect(keys("admin")).toEqual(["list", "shop", "meter", "parts", "schedule", "history", "plans"]);
+    expect(keys("admin")).toEqual(["overview", "list", "renewals", "accounts", "shop", "meter", "parts", "schedule", "history", "plans"]);
     expect(keys("account_manager")).toEqual(keys("admin"));
-    expect(keys("office")).toEqual(["list", "shop", "schedule", "history", "plans"]);
+    expect(keys("office")).toEqual(["overview", "list", "renewals", "accounts", "shop", "schedule", "history", "plans"]);
   });
 
   it.each(["admin", "office", "shop_manager"])("links each %s rail item to its own page", who => {
@@ -228,7 +228,7 @@ describe("Equipment navigation", () => {
     expect(app).toContain("equipmentRailKey(location) !== null");
   });
   it.each([
-    ["shop_manager", 6], ["admin", 6], ["office", 4], ["field_manager", 0],
+    ["shop_manager", 6], ["admin", 9], ["office", 7], ["field_manager", 0],
   ])("offers %s its Equipment pages in search", (who, count) => {
     const user = { activeRole: who } as never;
     const { result } = renderHook(() => useSearchPages(user));

@@ -15,6 +15,7 @@ import { startInvoicePaymentSync } from "./services/invoicePayments";
 import { startContractNonRenewalSweep } from "./lib/contractNonRenewalSweep";
 import { startContractQuestionSweep } from "./lib/contractQuestionFlags";
 import { startCompanyDocumentExpirySweep } from "./lib/companyDocumentExpiryFlags";
+import { startEquipmentRegistrationSweep } from "./lib/equipmentRegistrationFlags";
 import { startCampaignMembershipSweep } from "./lib/campaignMembership";
 
 async function warnIfSchemaDrift(): Promise<void> {
@@ -68,6 +69,7 @@ registerRoutes(app)
       server.once("close", startContractNonRenewalSweep());
       server.once("close", startContractQuestionSweep());
       server.once("close", startCompanyDocumentExpirySweep());
+      server.once("close", startEquipmentRegistrationSweep());
       server.once("close", startCampaignMembershipSweep());
     });
   })

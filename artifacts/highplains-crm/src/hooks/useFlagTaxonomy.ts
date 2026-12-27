@@ -35,6 +35,7 @@ export function useFlagTaxonomy(): {
       ? (data.statuses as readonly FlagStatus[])
       : LOCAL_STATUSES;
   return { tags: tags.map(tag => tag.value === "document_expiring" ? { ...tag, label: t("companyDocuments.documentExpiring") }
+    : tag.value === "equipment_renewal" ? { ...tag, label: t("eqo.registrationExpiring") }
     : tag.value === "contract_question" ? { ...tag, label: t("cp1.contractQuestion") } : tag),
     statuses, noteMaxLength: data?.noteMaxLength ?? 280 };
 }

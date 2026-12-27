@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, ClipboardList, Gauge, History, Leaf, ListChecks, Package, PencilRuler, Snowflake, Wrench, type LucideIcon } from "lucide-react";
+import { CalendarDays, ClipboardList, FileCheck, Gauge, History, Landmark, LayoutDashboard, Leaf, ListChecks, Package, PencilRuler, Snowflake, Truck, Wrench, type LucideIcon } from "lucide-react";
 import { getNavForUser, type NavUser } from "@/components/nav/navConfig";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 
@@ -21,6 +21,10 @@ const EQUIPMENT = [...OFFICE, "shop_manager"];
 const SHOP_WORK = ["admin", "shop_manager"];
 /** The Equipment section's pages; each role list mirrors its route in App.tsx. */
 const EQUIPMENT_PAGES: typeof TOOLS = [
+  { href: "/dashboard/equipment/overview", labelKey: "shop.rail.overview", icon: LayoutDashboard, roles: OFFICE },
+  { href: "/dashboard/equipment/renewals", labelKey: "shop.rail.renewals", icon: FileCheck, roles: OFFICE },
+  { href: "/dashboard/equipment/accounts", labelKey: "shop.rail.accounts", icon: Landmark, roles: OFFICE },
+  { href: "/dashboard/equipment", labelKey: "shop.rail.list", icon: Truck, roles: EQUIPMENT },
   { href: "/dashboard/equipment/shop", labelKey: "shop.rail.shop", icon: Wrench, roles: EQUIPMENT },
   { href: "/dashboard/equipment/meter-check", labelKey: "shop.rail.meter", icon: Gauge, roles: SHOP_WORK },
   { href: "/dashboard/equipment/parts", labelKey: "shop.rail.parts", icon: Package, roles: SHOP_WORK },
@@ -35,10 +39,12 @@ export function useSearchPages(user: NavUser): { pages: SearchPage[]; tools: Sea
     const role: string = accessRole(user.activeRole);
     const tools = TOOLS.filter(tool => tool.roles.includes(role))
       .map(tool => ({ href: tool.href, label: t(tool.labelKey), icon: tool.icon }));
-    const nav = getNavForUser(user).flatMap(group => group.items)
+    const items = getNavForUser(user).flatMap(group => group.items);
+    // The Equipment link opens a different page per role, so its pages are listed by name instead.
+    const nav = items.filter(item => item.key !== "equipment")
       .map(item => ({ href: item.href, label: t(item.labelKey), icon: item.icon }));
     // Only for people whose navigation has Equipment at all.
-    const equipment = nav.some(item => item.href === "/dashboard/equipment")
+    const equipment = items.some(item => item.key === "equipment")
       ? EQUIPMENT_PAGES.filter(page => page.roles.includes(role))
         .map(page => ({ href: page.href, label: t(page.labelKey), icon: page.icon }))
       : [];

@@ -162,11 +162,14 @@ describe("SN1 cache freshness", () => {
     invalidateEquipmentProjections(queryClient);
     for (const k of [["/api/snow/equipment", "c1"], ["/api/snow/teams", "c1", "s1"], ["/api/equipment"], ["/api/equipment", "e1"]])
       expect(queryClient.getQueryState(k)?.isInvalidated).toBe(true);
-    for (const f of ["NewEquipment", "EquipmentDetail"]) {
-      const src = readFileSync(path.resolve(process.cwd(), `src/pages/${f}.tsx`), "utf8");
-      expect(src).toContain("invalidateEquipmentProjections(queryClient)");
-      expect(src).toContain("companyHeaders(user?.activeCompanyId)");
-    }
+    // The Add page saves itself; every other equipment write goes through the shared hook.
+    const source = (file: string) => readFileSync(path.resolve(process.cwd(), `src/${file}`), "utf8");
+    expect(source("pages/NewEquipment.tsx")).toContain("invalidateEquipmentProjections(queryClient)");
+    expect(source("lib/equipmentOffice.ts")).toContain("useRefreshShop()");
+    expect(source("lib/shop.ts")).toContain("invalidateEquipmentProjections(");
+    expect(source("pages/EquipmentDetail.tsx")).toContain("useEquipmentWrite(");
+    for (const file of ["pages/NewEquipment.tsx", "lib/equipmentOffice.ts"])
+      expect(source(file)).toContain("companyHeaders(user?.activeCompanyId)");
     expect(companyHeaders("c1")).toEqual({ headers: { "X-Company-Id": "c1" } });
     expect(companyHeaders(null)).toBeUndefined();
   });

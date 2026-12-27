@@ -28,6 +28,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/hooks/use-auth";
+import { isOffice } from "@/lib/equipmentOffice";
 import { useTranslation } from "react-i18next";
 import { SNOW_ROLES } from "@shared/schema";
 import { companyHeaders, invalidateEquipmentProjections } from "@/lib/snow";
@@ -37,7 +38,7 @@ const equipmentFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
   snowRole: z.union([z.enum(SNOW_ROLES), z.literal("")]).optional(),
   equipmentType: z.enum(["truck", "mower", "trailer", "skid_steer", "atv_utv", "specialty", "other_vehicle"]),
-  status: z.enum(["active", "in_repair", "out_of_service", "retired"]),
+  status: z.enum(["active", "in_repair", "out_of_service"]),
   assignedToId: z.string().nullable().optional(),
   location: z.string().optional(),
   make: z.string().optional(),
@@ -48,14 +49,11 @@ const equipmentFormSchema = z.object({
   fuelType: z.string().optional(),
   notes: z.string().optional(),
   customSpecs: z.record(z.string(), z.string()).optional().nullable(),
-  currentMileage: z.coerce.number().nullable().optional(),
-  currentHours: z.coerce.number().nullable().optional(),
   deckSize: z.string().optional(),
   axleCount: z.coerce.number().nullable().optional(),
   loadRating: z.string().optional(),
   tireSize: z.string().optional(),
   registrationExpiration: z.string().optional(),
-  insuranceExpiration: z.string().optional(),
 });
 
 type EquipmentFormData = z.infer<typeof equipmentFormSchema>;
@@ -66,7 +64,8 @@ export default function NewEquipment() {
   const { toast } = useToast();
   const { user } = useAuth();
   
-  const canRetireOrDelete = user?.accessRole === "admin" || user?.accessRole === "shop_manager";
+  // Registration belongs to the office; the server enforces it.
+  const office = isOffice(user?.activeRole);
 
   const EQUIPMENT_TYPES = [
     { value: "truck", label: t("equipment.types.truck") },
@@ -82,7 +81,6 @@ export default function NewEquipment() {
     { value: "active", label: t("equipment.statusLabels.active") },
     { value: "in_repair", label: t("equipment.statusLabels.in_repair") },
     { value: "out_of_service", label: t("equipment.statusLabels.out_of_service") },
-    { value: "retired", label: t("equipment.statusLabels.retired") },
   ];
 
   const FUEL_TYPES = [
@@ -115,14 +113,11 @@ export default function NewEquipment() {
       fuelType: "not_specified",
       notes: "",
       customSpecs: null,
-      currentMileage: null,
-      currentHours: null,
       deckSize: "",
       axleCount: null,
       loadRating: "",
       tireSize: "",
       registrationExpiration: "",
-      insuranceExpiration: "",
     },
   });
 
@@ -134,14 +129,11 @@ export default function NewEquipment() {
         snowRole: data.snowRole || null,
         year: data.year ?? null,
         customSpecs: data.customSpecs || null,
-        currentMileage: data.currentMileage ?? null,
-        currentHours: data.currentHours ?? null,
         deckSize: data.deckSize || null,
         axleCount: data.axleCount ?? null,
         loadRating: data.loadRating || null,
         tireSize: data.tireSize || null,
         registrationExpiration: data.registrationExpiration || null,
-        insuranceExpiration: data.insuranceExpiration || null,
       };
       const res = await apiRequest("POST", "/api/equipment", payload, companyHeaders(user?.activeCompanyId));
       return res.json() as Promise<{ id: string }>;
@@ -233,9 +225,7 @@ export default function NewEquipment() {
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          {STATUS_OPTIONS.filter((status) => 
-                            status.value !== "retired" || canRetireOrDelete
-                          ).map((status) => (
+                          {STATUS_OPTIONS.map((status) => (
                             <SelectItem key={status.value} value={status.value}>{status.label}</SelectItem>
                           ))}
                         </SelectContent>
@@ -364,6 +354,7 @@ export default function NewEquipment() {
                     </FormItem>
                   )}
                 />
+                {office && (
                 <FormField
                   control={form.control}
                   name="licensePlate"
@@ -377,6 +368,7 @@ export default function NewEquipment() {
                     </FormItem>
                   )}
                 />
+                )}
                 <FormField
                   control={form.control}
                   name="fuelType"
@@ -403,25 +395,12 @@ export default function NewEquipment() {
             </Card>
           </div>
 
-          {(equipmentType === "truck" || equipmentType === "other_vehicle") && (
+          {office && (equipmentType === "truck" || equipmentType === "other_vehicle") && (
             <Card>
               <CardHeader>
                 <CardTitle>{equipmentType === "truck" ? t("equipment.types.truck") : t("equipment.types.other_vehicle")}</CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <FormField
-                  control={form.control}
-                  name="currentMileage"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("equipment.currentMileage")}</FormLabel>
-                      <FormControl>
-                        <Input type="number" {...field} value={field.value || ""} placeholder="e.g., 45000" data-testid="input-mileage" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
                 <FormField
                   control={form.control}
                   name="registrationExpiration"
@@ -433,23 +412,6 @@ export default function NewEquipment() {
                           value={field.value ? new Date(field.value + 'T00:00:00') : undefined}
                           onChange={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
                           data-testid="input-reg-exp"
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="insuranceExpiration"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("equipment.insuranceExpiration")}</FormLabel>
-                      <FormControl>
-                        <DatePickerField
-                          value={field.value ? new Date(field.value + 'T00:00:00') : undefined}
-                          onChange={(date) => field.onChange(date ? format(date, 'yyyy-MM-dd') : '')}
-                          data-testid="input-ins-exp"
                         />
                       </FormControl>
                       <FormMessage />
@@ -474,19 +436,6 @@ export default function NewEquipment() {
                       <FormLabel>{t("equipment.deckSize")}</FormLabel>
                       <FormControl>
                         <Input {...field} placeholder='e.g., 60"' data-testid="input-deck" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="currentHours"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("equipment.currentHours")}</FormLabel>
-                      <FormControl>
-                        <Input type="number" step="0.1" {...field} value={field.value || ""} placeholder="e.g., 1250" data-testid="input-hours" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -536,29 +485,6 @@ export default function NewEquipment() {
                       <FormLabel>{t("equipment.tireSize")}</FormLabel>
                       <FormControl>
                         <Input {...field} placeholder="e.g., 205/75R15" data-testid="input-tire" />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </CardContent>
-            </Card>
-          )}
-
-          {(equipmentType === "skid_steer" || equipmentType === "atv_utv") && (
-            <Card>
-              <CardHeader>
-                <CardTitle>{equipmentType === "skid_steer" ? t("equipment.types.skid_steer") : t("equipment.types.atv_utv")}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FormField
-                  control={form.control}
-                  name="currentHours"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("equipment.currentHours")}</FormLabel>
-                      <FormControl>
-                        <Input type="number" step="0.1" {...field} value={field.value || ""} placeholder="e.g., 500" data-testid="input-hours" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

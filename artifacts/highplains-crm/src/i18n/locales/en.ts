@@ -3636,7 +3636,7 @@ const en = {
   },
   shop: {
     home: { title: "Shop", openBoard: "Open shop board", doNext: "Do next", caughtUp: "All caught up.", comingUp: "Coming up", nothingComing: "Nothing more is scheduled.", continue: "Continue", open: "Open", since: "In the shop since", seeAll: "See all", nothingToGet: "Nothing to get.", todos: "My to-dos", noTodos: "No open to-dos.", todosFrom: "These come from Tickets, as they do now.", due: "Due", last30: "Last 30 days", jobsFinished: "Jobs finished", shopHours: "Shop hours" },
-    rail: { shopSection: "Shop", fleetSection: "Fleet", setupSection: "Setup", shop: "Shop board", meter: "Meter check", parts: "Parts to get", schedule: "Service schedule", history: "Work history", list: "Equipment list", plans: "Service plans" },
+    rail: { shopSection: "Shop", fleetSection: "Fleet", setupSection: "Setup", shop: "Shop board", meter: "Meter check", parts: "Parts to get", schedule: "Service schedule", history: "Work history", list: "Equipment list", plans: "Service plans", overview: "Overview", renewals: "Renewals", accounts: "Policies and accounts" },
     board: { title: "Shop board", subtitle: "Service comes up by itself from each unit's plan. Problems are logged by the shop or office.", next: "Up next", inShop: "In the shop", waiting: "Waiting on parts", finished: "Finished, last 30 days", empty: "Nothing here." },
     signal: { partsIn: "Parts are in", cantRun: "Can't run", snow: "Snow" },
     due: { overdue_one: "Overdue {{count}} day", overdue_other: "Overdue {{count}} days", today: "Due today", in_one: "Due in {{count}} day", in_other: "Due in {{count}} days" },
@@ -3654,6 +3654,79 @@ const en = {
     systems: { engine: "Engine", cooling: "Cooling", transmission: "Transmission", brakes: "Brakes", electrical: "Electrical", drivetrain: "Drivetrain", hydraulics: "Hydraulics", steering_suspension: "Steering and suspension", tires: "Tires", deck: "Deck", body: "Body", other: "Other" },
     names: { oil: "Oil and filter", rotate: "Tire rotation", brake: "Brake service", trans: "Transmission service", bearings: "Repack wheel bearings", trailerLights: "Lights, brakes and coupler", blades: "Sharpen or swap blades", beltsSpindles: "Belts and spindles", hydraulicFilter: "Hydraulic filter", grease: "Full grease", snowPrepAtv: "Snow prep: plow, battery, belts", snowPrepPlow: "Snow prep: hydraulics, edge, wiring", tires: "Tires", brakes: "Brakes", lightsSignals: "Lights and signals", leaks: "Fluid leaks", beltsHoses: "Belts and hoses", hitch: "Hitch", coupler: "Coupler and chains", deckRamps: "Deck and ramps", deckSpindles: "Deck and spindles", belts: "Belts", switches: "Safety switches", hoses: "Hydraulic hoses", lights: "Lights", seat: "Seat bar and belt", plowMount: "Plow mount", edge: "Cutting edge", wiring: "Wiring and lights", mounts: "Mounts" },
     unitLabel: "Unit", logged: "Logged", opened: "Opened", finished: "Finished", ourShop: "Our shop", about: "About", startService: "Start service", startFailed: "Service was not started", noServiceTasks: "Nothing is due for this unit. Set when its service was last done on the Service schedule.", serviceTitle: "Service", needsWorkTitle: "needs work", foundDuring: "Found during job", saved: "Saved.", saveFailed: "That was not saved", loadFailed: "This could not be loaded. Reload and try again.", notANumber: "Enter a number.",
+  },
+  eqo: {
+    registrationExpiring: "Registration expiring",
+    none: "None", notSet: "Not on file", notNeeded: "Not needed", yes: "Yes", no: "No", unit: "Unit", editTitle: "{{name}} details",
+    tabs: { overview: "Overview", paperwork: "Paperwork", service: "Service", files: "Files" },
+    expiry: { expired: "Expired {{date}}", left_one: "{{count}} day left", left_other: "{{count}} days left" },
+    missing: { serial: "VIN or serial", fuelCard: "fuel card", gvwr: "GVWR" },
+    overview: {
+      title: "Equipment overview", fleet: "Units in the fleet", down: "Down right now", overdue: "Overdue for service", spent: "Spent in 12 months",
+      needs: "Needs the office", nothing: "Nothing right now.", downNow: "Down right now", allRunning: "Everything is running.", noJob: "No job logged",
+      pulse: "Shop pulse", finished30: "Finished, 30 days", lastCheck: "Last meter check", never: "Never",
+      registration: "{{name}} registration", notOnToll: "{{name}} isn't on the E-470 account", stillOnToll: "{{name}} is sold or retired but still on E-470",
+      missing: "{{name}} is missing details", replace: "{{name}} looks ready to replace", viewUnit: "View unit",
+    },
+    policy: {
+      name: "Commercial auto policy", carrier: "Carrier", number: "Policy number", document: "Policy document", covers: "Covers",
+      documentHelp: "Insurance documents from Company documents. The expiration date comes from the document.",
+      platedUnits_one: "{{count}} plated unit", platedUnits_other: "{{count}} plated units", notLinked: "No document linked", noDate: "No expiration set on the document",
+      renewOnDocuments: "Open Company documents to renew", addOnDocuments: "Upload it in Company documents", choose: "Choose the policy document",
+    },
+    toll: {
+      name: "E-470 / ExpressToll", short: "E-470", account: "Account number", platesOn: "Plates on it", platesNotOn: "Plates not on it",
+      on: "On account", off: "Not on account", plateOnly: "Plate only", missing: "Missing", add: "Mark as added", remove: "Mark removed",
+    },
+    renewals: {
+      subtitle: "One list for everything that expires. Office gets a flag at 60 days, 14 days and when it lapses.",
+      item: "Item", for: "For", expires: "Expires", registration: "Registration", markRenewed: "Mark renewed", none: "Nothing to renew.",
+    },
+    renew: { title: "Renew registration for {{name}}", newDate: "New expiration date", attach: "Attach new registration", save: "Save renewal" },
+    accounts: {
+      subtitle: "Things the whole fleet shares. Change them once and every unit follows.", shop: "Shop settings", shopRate: "Shop rate, per hour",
+      meterDays: "Days between meter checks", byUnit: "By unit", noPlates: "No plated units.",
+    },
+    list: {
+      inFleetCount_one: "{{count}} unit in the fleet", inFleetCount_other: "{{count}} units in the fleet", anyStatus: "Any status",
+      fleetLabel: "In the fleet or not", fleet: { fleet: "In the fleet", retired: "Sold or retired", all: "Everything" },
+      view: "Columns", service: "Service", paperwork: "Paperwork", nextService: "Next service", estimated: "Estimated now", noMeter: "No meter", value: "Value",
+    },
+    paper: {
+      registration: "Registration", plate: "Plate", state: "State", insurance: "Insurance", coveredBy: "Covered by",
+      onAccount: "On company account", transponder: "Transponder", purchase: "Purchase and value", bought: "Bought", from: "Bought from",
+      price: "Price", valueToday: "Value today", asOf: "as of {{date}}", lien: "Loan or lien", identification: "Identification",
+      ymm: "Year, make, model", gvwr: "GVWR", gvwrLbs: "GVWR, lb", title: "Title held by", fuelCard: "Fuel card", cardLabel: "Card",
+      fuelCardHelp: "A label or the last digits only, never the full card number.",
+    },
+    details: { title: "Details", specs: "Specifications" },
+    unitPage: {
+      nextService: "Next service", noService: "Nothing scheduled.", todos: "Linked shop to-dos", last12: "Last 12 months", totalCost: "Total cost",
+      repairs: "Repairs only", daysDown: "Days down", assignment: "Assignment", nextDue: "Next due",
+      offSchedule: "Sold or retired units are off the service schedule.",
+    },
+    opinion: { title: "Shop's opinion", shopSays: "Shop says", none: "No opinion yet", keep: "Worth keeping", one_more_season: "One more season", replace: "Should go" },
+    replacement: {
+      title: "Replacement", replace: "Replace", watch: "Watch", keep: "Keep", new: "New", noHistory: "Not enough history yet",
+      low: "Low cost, within expected life", add_value: "Add a value to compare repair cost", add_year: "Add a year to compare age",
+      decision: "Office decision", notDecided: "Not decided",
+    },
+    reason: {
+      age: "{{age}} years old, {{expected}} expected", use: "{{value}} {{unit}}, {{expected}} expected", repairCost: "Repairs were {{percent}}% of its value",
+      repairCostNoValue: "Repairs on a unit with no value left", down: "Down {{days}} days", system: "{{system}} fixed {{count}} times",
+    },
+    retire: {
+      action: "Sell or retire", restore: "Bring back", title: "Sell or retire {{name}}", confirm: "Retire unit",
+      body: "Its history, files and readings stay. It leaves the service schedule, meter check, renewals and the fleet list.",
+      date: "Date", price: "Sale price", note: "Note (optional)", retiredOn: "Sold or retired {{date}}",
+      snow: "{{name}} is on the snow team {{team}} ({{season}}). The team is not changed.",
+      toll: "It's still on the E-470 account. It stays in Needs the office until someone takes it off.",
+      openJob: "Finish or cancel job {{number}}, \"{{title}}\", first.",
+    },
+    remove: {
+      confirm: "Delete {{name}} only if it was added by mistake. This cannot be undone.",
+      hasHistory: "This unit has history and cannot be deleted. Use Sell or retire instead.",
+    },
   },
   equipment: {
     openJobs: "Open jobs",

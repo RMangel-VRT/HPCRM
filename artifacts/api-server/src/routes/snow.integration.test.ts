@@ -3,13 +3,12 @@ import request from "supertest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { and, eq, inArray, sql } from "drizzle-orm";
-import { companies, seasons, equipment, snowSeasonEquipment, insertEquipmentSchema, pool as schemaPool } from "@workspace/db";
+import { eq, inArray, sql } from "drizzle-orm";
+import { companies, seasons, equipment, snowSeasonEquipment, pool as schemaPool } from "@workspace/db";
 import { db, pool } from "../db";
 import { registerSnowRoutes } from "./snow";
-import { validateEquipmentSnowRole } from "../lib/snowEquipmentValidation";
+import { registerEquipmentOfficeRoutes } from "./equipmentOffice";
 import { accessRole } from "../../../../lib/db/src/accessRole";
-import { pickProvided } from "../lib/patchBody";
 
 const a = `sn1-${randomUUID()}`, b = `sn1-${randomUUID()}`;
 const early = randomUUID(), latest = randomUUID(), other = randomUUID(), undated = randomUUID();
@@ -23,25 +22,8 @@ function app(role = "admin", companyId: string | null = a, authenticated = true)
     next();
   });
   registerSnowRoutes(instance);
-  // Execute the production POST/PATCH equipment route bodies, not copies of
-  // their validation logic. Inject only unrelated storage/ACL dependencies.
-  const source = readFileSync(new URL("./routes.ts", import.meta.url), "utf8");
-  const start = source.indexOf('  app.post("/api/equipment",');
-  const end = source.indexOf("  // Delete equipment", start);
-  const register = new Function("app", "storage", "validateEquipmentSnowRole", "canEditEquipment",
-    "canRetireOrDeleteEquipment", "insertEquipmentSchema", "assertNotParentCustomer", "pickProvided",
-    source.slice(start, end).replaceAll(" as UserWithContext", ""));
-  const store = {
-    createEquipment: async (data: typeof equipment.$inferInsert) => (await db.insert(equipment).values(data).returning())[0],
-    getEquipmentById: async (id: string, company: string) =>
-      (await db.select().from(equipment).where(and(eq(equipment.id, id), eq(equipment.companyId, company))))[0],
-    updateEquipment: async (id: string, company: string, data: Partial<typeof equipment.$inferInsert>) =>
-      (await db.update(equipment).set(data).where(and(eq(equipment.id, id), eq(equipment.companyId, company))).returning())[0],
-  };
-  register(instance, store, validateEquipmentSnowRole,
-    (r: string) => ["admin", "office", "shop_manager"].includes(accessRole(r)),
-    (r: string) => ["admin", "office", "shop_manager"].includes(accessRole(r)),
-    insertEquipmentSchema, async () => false, pickProvided);
+  // The production equipment routes; only reminders and photo ACLs are stubbed.
+  registerEquipmentOfficeRoutes(instance, { reconcile: () => {}, protectPhoto: async () => {} });
   return instance;
 }
 const body = { name: "Disposable rental", snowRole: "skid_loader", ownership: "rental",

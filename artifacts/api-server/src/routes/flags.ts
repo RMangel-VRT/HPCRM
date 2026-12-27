@@ -318,13 +318,15 @@ export async function notifyOfficeOfNewFlag(args: {
   }
 }
 
-const flagTagSchema = z.enum(FLAG_TAG_VALUES.filter(v => v !== "document_expiring") as [string, ...string[]]);
+/** Raised only by the app, so never offered or accepted from a person. */
+const SYSTEM_TAGS = new Set<string>(["document_expiring", "equipment_renewal"]);
+const flagTagSchema = z.enum(FLAG_TAG_VALUES.filter(v => !SYSTEM_TAGS.has(v)) as [string, ...string[]]);
 const flagStatusSchema = z.enum(FLAG_STATUSES as readonly [string, ...string[]]);
 
 export function registerFlagsRoutes(app: Express): void {
   app.get("/api/m/flag-tags", requireMobileAuth(), (req, res) => {
     const spanish = (req.user as UserWithContext).language === "es";
-    res.json({ tags: FLAG_TAGS.filter(t => t.value !== "document_expiring").map(t => spanish && t.value === "contract_question"
+    res.json({ tags: FLAG_TAGS.filter(t => !SYSTEM_TAGS.has(t.value)).map(t => spanish && t.value === "contract_question"
       ? { ...t, label: "Pregunta de contrato" } : t), noteMaxLength: FLAG_NOTE_MAX_LENGTH });
   });
   app.get("/api/flags/customer-search", async (req, res) => {

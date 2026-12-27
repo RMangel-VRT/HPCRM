@@ -101,7 +101,10 @@ export default function ServiceSchedule() {
   );
 }
 
-function BaselineForm({ unit, close }: { unit: ScheduleUnit; close: () => void }) {
+/** "Set last done", also used by the unit page's Service tab. */
+export function BaselineForm({ unit, close }: {
+  unit: Pick<ScheduleUnit, "id" | "meterType" | "estimate" | "needsStart">; close: () => void;
+}) {
   const { t, name, unit: meterUnit } = useShopText();
   const { user } = useAuth();
   const { toast } = useToast();

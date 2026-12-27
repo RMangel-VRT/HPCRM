@@ -14,6 +14,9 @@ import type {
 const BASE = "/dashboard/equipment";
 export const SHOP_PATHS = {
   list: BASE,
+  overview: `${BASE}/overview`,
+  renewals: `${BASE}/renewals`,
+  accounts: `${BASE}/accounts`,
   shop: `${BASE}/shop`,
   meter: `${BASE}/meter-check`,
   parts: `${BASE}/parts`,
@@ -23,7 +26,8 @@ export const SHOP_PATHS = {
   job: (id: string) => `${BASE}/jobs/${id}`,
   unit: (id: string) => `${BASE}/${id}`,
 };
-export type EquipmentRailKey = "shop" | "meter" | "parts" | "schedule" | "history" | "list" | "plans";
+export type EquipmentRailKey = "shop" | "meter" | "parts" | "schedule" | "history" | "list" | "plans"
+  | "overview" | "renewals" | "accounts";
 
 /** The rail item for a path, or null when the path is outside the Equipment section. */
 export function equipmentRailKey(path: string): EquipmentRailKey | null {
@@ -31,7 +35,7 @@ export function equipmentRailKey(path: string): EquipmentRailKey | null {
   if (!match) return null;
   const fixed: Record<string, EquipmentRailKey> = {
     shop: "shop", jobs: "shop", "meter-check": "meter", parts: "parts", schedule: "schedule",
-    history: "history", "service-plans": "plans",
+    history: "history", "service-plans": "plans", overview: "overview", renewals: "renewals", accounts: "accounts",
   };
   return fixed[match[1] ?? ""] ?? "list";
 }
@@ -66,7 +70,11 @@ export interface ScheduleUnit extends Omit<ShopUnit, "meterType" | "description"
   meterType: MeterType; estimate: MeterEstimate | null; nextService: NextService | null;
   needsStart: { taskId: string; name: string }[];
 }
-export interface ShopCounts { jobs: number; partsNotHere: number; meterCheckDue: boolean; meterUnits: number }
+export interface ShopCounts {
+  jobs: number; partsNotHere: number; meterCheckDue: boolean; meterUnits: number;
+  /** Sent to the office only. */
+  renewalsDue?: number;
+}
 export interface OpenPart extends ShopPart {
   jobId: string; jobNumber: number; jobTitle: string; jobStatus: JobStatus; equipmentId: string; unitName: string;
 }
