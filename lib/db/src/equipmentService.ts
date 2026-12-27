@@ -292,7 +292,8 @@ export function jobTotalCents(
   parts: { quantity: number; unitCostCents: number | null }[], shopRateCents: number,
 ): number {
   if (job.status === "canceled") return 0;
-  const rate = job.status === "done" ? job.laborRateCents ?? shopRateCents : shopRateCents;
+  // A saved rate is set at finish, or on a job copied from an old ticket.
+  const rate = job.laborRateCents ?? shopRateCents;
   return parts.reduce((sum, part) => sum + Math.round(part.quantity * (part.unitCostCents ?? 0)), 0)
     + Math.round((job.hours ?? 0) * rate) + (job.vendorCostCents ?? 0) + (job.otherCostCents ?? 0);
 }

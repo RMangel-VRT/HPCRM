@@ -49,7 +49,7 @@ export interface ShopUnit {
 export interface ShopJob {
   id: string; jobNumber: number; equipmentId: string; kind: JobKind; status: JobStatus; title: string;
   note: string | null; system: JobSystem | null; reportedByName: string | null; hours: number | null;
-  vendorName: string | null; vendorCostCents: number | null; openedOn: string; finishedOn: string | null;
+  vendorName: string | null; vendorCostCents: number | null; openedOn: string; startedOn: string | null; finishedOn: string | null;
   unit: ShopUnit; totalCents: number; daysDown: number | null; partCount: number; partsHere: boolean;
 }
 export interface ShopPart { id: string; name: string; quantity: number; unitCostCents: number | null; state: PartState }

@@ -166,25 +166,10 @@ export default function NewTicket() {
   const [documents, setDocuments] = useState<{ path: string; fileName: string }[]>([]);
   const [isUploadingDocument, setIsUploadingDocument] = useState(false);
   
-  // Shop to-do specific state
-  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
-
   const { data: ticketTypes = [], isSuccess: ticketTypesLoaded } = useQuery<TicketType[]>({
     queryKey: ["/api/ticket-types"],
   });
   
-  // Equipment query for shop_todo tickets
-  interface EquipmentItem {
-    id: string;
-    name: string;
-    type: string;
-    status: string;
-  }
-  const { data: equipmentList = [] } = useQuery<EquipmentItem[]>({
-    queryKey: ["/api/equipment"],
-    enabled: selectedWorkType === "shop_todo",
-  });
-
   const { data: customersResp, isSuccess: customersLoaded } = useQuery<{ customers: Customer[]; total: number }>({
     queryKey: ["/api/customers"],
   });
@@ -374,8 +359,6 @@ export default function NewTicket() {
           service_request_type: serviceRequestType,
           proposal_due_date: responseDue,
         } : undefined,
-        // Shop to-do specific - equipment link
-        equipmentId: selectedWorkType === "shop_todo" ? selectedEquipmentId : null,
       }, documents.length > 0 && documentCompanyId.current ? { headers: { "X-Company-Id": documentCompanyId.current } } : undefined);
     },
     onSuccess: async (res) => {
@@ -1195,32 +1178,13 @@ export default function NewTicket() {
               />
             </div>
 
-            {/* Equipment selection - Shop to-do only */}
             {selectedWorkType === "shop_todo" && (
-              <div className="space-y-2">
-                <Label htmlFor="equipment">{t('tickets.equipment')}</Label>
-                <Select 
-                  value={selectedEquipmentId || "none"} 
-                  onValueChange={(value) => setSelectedEquipmentId(value === "none" ? null : value)}
-                >
-                  <SelectTrigger id="equipment" className="h-11" data-testid="select-equipment">
-                    <SelectValue placeholder="Link to equipment..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">{t('common.none')}</SelectItem>
-                    {equipmentList
-                      .filter(e => e.status !== "retired")
-                      .map((equipment) => (
-                        <SelectItem key={equipment.id} value={equipment.id}>
-                          {equipment.name}{equipment.type ? ` (${equipment.type.replace("_", " ")})` : ""}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  Link this task to a piece of equipment to track it in that equipment's service history.
-                </p>
-              </div>
+              <p className="text-sm text-muted-foreground" data-testid="text-shop-board-prompt">
+                {t("newTicket.shopBoardPrompt")}{" "}
+                <Link href="/dashboard/equipment/shop" className="text-primary underline" data-testid="link-shop-board">
+                  {t("newTicket.shopBoardLink")}
+                </Link>
+              </p>
             )}
 
             <div className="space-y-2">

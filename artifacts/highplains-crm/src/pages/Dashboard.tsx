@@ -9,6 +9,7 @@ import type { PulseResponse } from "@/components/dashboard/pulseTypes";
 import { useAuth } from "@/hooks/use-auth";
 import SuperAdminDashboard from "./SuperAdminDashboard";
 import FieldHomeDashboard from "./FieldHomeDashboard";
+import ShopHome from "./shop/ShopHome";
 
 export default function Dashboard() {
   const { user, isLoading } = useAuth();
@@ -29,7 +30,11 @@ export default function Dashboard() {
     return <SuperAdminDashboard />;
   }
 
-  const FIELD_APP_ROLES = ["field", "field_manager", "chemical_manager", "irrigation_manager", "shop_manager", "landscape_supervisor"];
+  if (user?.activeRole === "shop_manager") {
+    return <ShopHome />;
+  }
+
+  const FIELD_APP_ROLES = ["field", "field_manager", "chemical_manager", "irrigation_manager", "landscape_supervisor"];
   if (user?.activeRole && FIELD_APP_ROLES.includes(user.activeRole)) {
     return <FieldHomeDashboard />;
   }

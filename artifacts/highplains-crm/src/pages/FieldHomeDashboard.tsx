@@ -2,7 +2,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import {
   ClipboardList,
   ClipboardCheck,
-  Wrench,
   UserCheck,
   AlertCircle,
   ArrowRight,
@@ -33,11 +32,6 @@ interface Ticket {
   } | null;
 }
 
-interface EquipmentTicket {
-  id: string;
-  status: string;
-}
-
 interface Campaign {
   id: string;
   status: "active" | "completed" | "archived";
@@ -48,7 +42,6 @@ type FieldRole =
   | "field_manager"
   | "chemical_manager"
   | "irrigation_manager"
-  | "shop_manager"
   | "landscape_supervisor";
 
 const CAMPAIGN_PANEL_ROLES: FieldRole[] = ["field_manager", "chemical_manager", "landscape_supervisor"];
@@ -73,17 +66,6 @@ export default function FieldHomeDashboard() {
     staleTime: 60000,
   });
 
-  const { data: equipmentTickets = [], isLoading: equipLoading } = useQuery<EquipmentTicket[]>({
-    queryKey: ["/api/equipment-tickets", { assignedToId: user?.id }],
-    queryFn: async () => {
-      const res = await fetch(`/api/equipment-tickets?assignedToId=${user?.id}`, { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
-    enabled: !!user?.id,
-    staleTime: 60000,
-  });
-
   const { data: campaigns = [], isLoading: campaignsLoading } = useQuery<Campaign[]>({
     queryKey: ["/api/campaigns"],
     queryFn: async () => {
@@ -95,13 +77,9 @@ export default function FieldHomeDashboard() {
     staleTime: 60000,
   });
 
-  const isLoading = ticketsLoading || equipLoading;
+  const isLoading = ticketsLoading;
 
   const activeTickets = myTickets.filter((tk) => !tk.completedAt);
-  const openEquipTickets = equipmentTickets.filter((tk) => tk.status !== "completed" && tk.status !== "closed");
-
-  const totalOpenCount = showTabs ? activeTickets.length : activeTickets.length + openEquipTickets.length;
-
   const urgentTickets = activeTickets.filter((tk) => tk.priority === "urgent");
   const activeCampaignCount = campaigns.filter((c) => c.status === "active").length;
 
@@ -144,7 +122,7 @@ export default function FieldHomeDashboard() {
             >
               <CardContent className="flex items-stretch divide-x py-0">
                 <div className="flex flex-col items-center justify-center gap-1 flex-1 py-6" data-testid="stat-total-tickets">
-                  <span className="text-3xl font-bold">{totalOpenCount}</span>
+                  <span className="text-3xl font-bold">{activeTickets.length}</span>
                   <span className="text-xs text-muted-foreground text-center">{t("fieldDashboard.totalTickets", "Total tickets")}</span>
                 </div>
                 <div className="flex flex-col items-center justify-center gap-1 flex-1 py-6" data-testid="stat-urgent-tickets">

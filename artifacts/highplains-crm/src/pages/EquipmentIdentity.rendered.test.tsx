@@ -40,7 +40,7 @@ const truck = { id: "truck", name: "Plow 3", equipmentType: "truck", status: "re
   year: 2017, make: "Chevrolet", model: "2500", licensePlate: "ABC-123", snowRole: "plow_truck",
   registrationExpiration: "2027-10-31T00:00:00.000Z", insuranceExpiration: "2027-11-07T00:00:00.000Z",
   purchaseDate: "2028-02-29T00:00:00.000Z", warrantyExpiration: "2027-03-14T00:00:00.000Z", notes: "Keep",
-  currentMileage: null, currentHours: null, assignedToId: null, openTicketCount: 0, profilePhotoPath: null };
+  currentMileage: null, currentHours: null, assignedToId: null, openJobCount: 0, profilePhotoPath: null };
 let stored = { ...truck };
 function show(component: React.ReactNode, path = "/dashboard/equipment/truck") {
   const { hook, searchHook } = memoryLocation({ path });

@@ -16,7 +16,7 @@ import {
   saveMeterCheck, saveShopSettings,
 } from "../services/equipmentShop";
 import {
-  addPart, cancelJob, finishJob, logProblem, moveJob, patchJob, readBoard, readCounts, readHistory, readJob, readJobs,
+  addPart, cancelJob, findLegacyJobId, finishJob, logProblem, moveJob, patchJob, readBoard, readCounts, readHistory, readJob, readJobs,
   readNextService, readParts, removePart, setItemResult, startService, updatePart,
 } from "../services/shopJobs";
 
@@ -164,6 +164,10 @@ function registerJobRoutes(router: Router): void {
     res.json(await readHistory(companyId, historyQuery.parse(req.query)));
   }));
   router.get("/jobs/:id", action(async (req, res, companyId) => { res.json(await readJob(companyId, id(req))); }));
+
+  router.get("/legacy-tickets/:id", action(async (req, res, companyId) => {
+    res.json({ jobId: await findLegacyJobId(companyId, id(req)) });
+  }));
 
   router.post("/jobs", action(async (req, res, companyId) => {
     const jobId = await logProblem(companyId, actorOf(req), problemBody.parse(req.body));

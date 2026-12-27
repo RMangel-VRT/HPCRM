@@ -49,7 +49,7 @@ import { rejectLegacyContractWrite, hasFrozenLegacyRows } from "../lib/legacyCon
 import { db, inTransaction } from "../db";
 import { logger } from "../lib/logger";
 import { eq, and, inArray, sql, gte, lte, isNull, ne } from "drizzle-orm";
-import { insertCustomerSchema, insertContactSchema, insertCompanySchema, insertCompanyUserSchema, insertSettingsSchema, insertNoteSchema, insertContractSchema, insertContractDocumentSchema, insertContractBuilderDocumentSchema, insertContractBuilderSectionSchema, insertContractBuilderVariableSchema, insertTicketTypeSchema, insertTicketTypeStatusSchema, insertTicketTypeFieldSchema, insertTicketSchema, insertTicketFieldValueSchema, insertTicketStatusHistorySchema, insertTicketCommentSchema, insertTicketLinkSchema, insertCustomerMapDocumentSchema, insertEquipmentSchema, insertEquipmentFileSchema, insertEquipmentTicketSchema, insertEquipmentTicketStatusHistorySchema, insertSnowEventSchema, insertSnowEventPropertyImpactSchema, insertSnowEventAttachmentSchema, insertEmailTemplateSchema, insertEmailRuleSchema, SNOW_RANGES, tickets, ticketLinks, ticketTypes, ticketTypeStatuses, customers as customersTable, contacts as contactsTable, contracts as contractsTable, equipment as equipmentTable, users as usersTable, contractMonthlyAmounts, contractDocuments, contractServices, contractStatusHistory, companyUsers as companyUsersTable, insertCommunicationSchema, communications as communicationsTable, campaigns as campaignsTable, campaignItems as campaignItemsTable, chemicalProducts as chemicalProductsTable, insertChemicalProductSchema } from "@workspace/db";
+import { insertCustomerSchema, insertContactSchema, insertCompanySchema, insertCompanyUserSchema, insertSettingsSchema, insertNoteSchema, insertContractSchema, insertContractDocumentSchema, insertContractBuilderDocumentSchema, insertContractBuilderSectionSchema, insertContractBuilderVariableSchema, insertTicketTypeSchema, insertTicketTypeStatusSchema, insertTicketTypeFieldSchema, insertTicketSchema, insertTicketFieldValueSchema, insertTicketStatusHistorySchema, insertTicketCommentSchema, insertTicketLinkSchema, insertCustomerMapDocumentSchema, insertEquipmentSchema, insertEquipmentFileSchema, insertSnowEventSchema, insertSnowEventPropertyImpactSchema, insertSnowEventAttachmentSchema, insertEmailTemplateSchema, insertEmailRuleSchema, SNOW_RANGES, tickets, ticketLinks, ticketTypes, ticketTypeStatuses, customers as customersTable, contacts as contactsTable, contracts as contractsTable, equipment as equipmentTable, users as usersTable, contractMonthlyAmounts, contractDocuments, contractServices, contractStatusHistory, companyUsers as companyUsersTable, insertCommunicationSchema, communications as communicationsTable, campaigns as campaignsTable, campaignItems as campaignItemsTable, chemicalProducts as chemicalProductsTable, insertChemicalProductSchema } from "@workspace/db";
 import type { Customer, CaptureParams, CampaignItem, InsertCampaignItem, InsertTicketType, InsertTicketTypeStatus, Season, InsertCommunication, InsertCommunicationAuditLog, ServicePlanCategory, ChemicalProduct, InsertVisualScopeSheet } from "@workspace/db";
 import { insertServicePlanTemplateSchema, insertServicePlanTemplateItemSchema, insertCustomerServicePlanSchema } from "@workspace/db";
 import { sendPushToUser } from "../services/pushNotifications";
@@ -182,6 +182,7 @@ import { registerServiceCalendarRoutes } from "./serviceCalendar";
 import { registerCampaignGenerationRoutes } from "./campaignGeneration";
 import { registerSnowRoutes } from "./snow";
 import { registerShopRoutes } from "./shop";
+import { copyLegacyEquipmentTickets } from "../services/legacyEquipmentCopy";
 import { validateEquipmentSnowRole } from "../lib/snowEquipmentValidation";
 import { registerCampaignRoundLists } from "./campaignRoundLists";
 import { canAccessGeneratedRound, roundField, roundAssigned, roundTeamIds } from "../lib/campaignRoundAccess";
@@ -2082,6 +2083,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   await linkCrewsByName();
   await backfillVisitsFromTickets();
   await backfillVisitServices();
+  await copyLegacyEquipmentTickets();
   setupAuth(app);
   registerContractQuestionReconciliation(app);
   registerCampaignMembershipReconciliation(app);
@@ -8567,104 +8569,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
     res.json(ticket);
   });
 
-  // Equipment Tickets - Create ticket
-  app.post("/api/equipment-tickets", async (req, res) => {
+  // Equipment tickets are closed: shop jobs replaced them. Reads stay for one release.
+  const equipmentTicketsClosed: express.RequestHandler = (req, res) => {
     if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
+      res.status(401).send("Not authenticated"); return;
     }
-    const user = req.user as UserWithContext;
-    
-    if (!canEditEquipment(user.activeRole)) {
-      return res.status(403).send("Insufficient permissions");
-    }
-    
-    const parsed = insertEquipmentTicketSchema.safeParse({
-      ...req.body,
-      companyId: user.activeCompanyId,
-      reportedById: user.id,
-      assignedToId: req.body.assignedToId || user.id,
-    });
-    
-    if (!parsed.success) {
-      return res.status(400).json({ error: parsed.error.errors });
-    }
-    
-    const ticket = await storage.createEquipmentTicket(parsed.data);
-    
-    // Create initial status history
-    await storage.createEquipmentTicketStatusHistory({
-      ticketId: ticket.id,
-      fromStatus: null,
-      toStatus: ticket.status,
-      changedById: user.id,
-      notes: "Ticket created",
-    });
-    
-    res.status(201).json(ticket);
-  });
-
-  // Equipment Tickets - Update ticket
-  app.patch("/api/equipment-tickets/:id", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    
-    if (!canEditEquipment(user.activeRole)) {
-      return res.status(403).send("Insufficient permissions");
-    }
-    
-    // Get current ticket to track status changes
-    const currentTicket = await storage.getEquipmentTicketById(req.params.id, user.activeCompanyId);
-    if (!currentTicket) {
-      return res.status(404).send("Ticket not found");
-    }
-    
-    // If status is changing to completed or closed, require workPerformedNotes
-    const newStatus = req.body.status;
-    if ((newStatus === "completed" || newStatus === "closed") && !req.body.workPerformedNotes && !currentTicket.workPerformedNotes) {
-      return res.status(400).json({ error: "Work performed notes are required when completing or closing a ticket" });
-    }
-    
-    // Set timestamps for status changes
-    const updates = { ...req.body };
-    if (newStatus === "completed" && !currentTicket.completedAt) {
-      updates.completedAt = new Date();
-    }
-    if (newStatus === "closed" && !currentTicket.closedAt) {
-      updates.closedAt = new Date();
-    }
-    
-    const ticket = await storage.updateEquipmentTicket(req.params.id, user.activeCompanyId, updates);
-    
-    // Create status history if status changed
-    if (newStatus && newStatus !== currentTicket.status) {
-      await storage.createEquipmentTicketStatusHistory({
-        ticketId: ticket!.id,
-        fromStatus: currentTicket.status,
-        toStatus: newStatus,
-        changedById: user.id,
-        notes: req.body.statusChangeNotes || null,
-      });
-    }
-    
-    res.json(ticket);
-  });
-
-  // Equipment Tickets - Delete ticket
-  app.delete("/api/equipment-tickets/:id", async (req, res) => {
-    if (!req.isAuthenticated()) {
-      return res.status(401).send("Not authenticated");
-    }
-    const user = req.user as UserWithContext;
-    
-    if (!canEditEquipment(user.activeRole)) {
-      return res.status(403).send("Insufficient permissions");
-    }
-    
-    await storage.deleteEquipmentTicket(req.params.id, user.activeCompanyId);
-    res.json({ success: true });
-  });
+    res.status(409).json({ message: "Equipment tickets are closed. Use the Shop board under Equipment." });
+  };
+  app.post("/api/equipment-tickets", equipmentTicketsClosed);
+  app.patch("/api/equipment-tickets/:id", equipmentTicketsClosed);
+  app.delete("/api/equipment-tickets/:id", equipmentTicketsClosed);
 
   // Equipment Ticket Status History
   app.get("/api/equipment-tickets/:ticketId/history", async (req, res) => {
@@ -8677,6 +8591,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Insufficient permissions");
     }
     
+    if (!await storage.getEquipmentTicketById(req.params.ticketId, user.activeCompanyId)) {
+      return res.status(404).send("Ticket not found");
+    }
     const history = await storage.getEquipmentTicketStatusHistory(req.params.ticketId);
     res.json(history);
   });

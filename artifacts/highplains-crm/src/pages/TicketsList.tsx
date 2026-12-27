@@ -30,10 +30,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Plus, Search, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, Clock, User as UserIcon, MapPin, CalendarDays, Filter, Loader2, Trash2, X, Layers, Check, List, Columns, Wrench, AlertCircle } from "lucide-react";
+import { Plus, Search, ChevronRight, ChevronLeft, ChevronDown, ChevronUp, Clock, User as UserIcon, MapPin, CalendarDays, Filter, Loader2, Trash2, X, Layers, Check, List, Columns, AlertCircle } from "lucide-react";
 import { Link, Redirect, useSearch } from "wouter";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import type { Ticket, TicketType, TicketTypeStatus, Customer, WorkType, User as UserType, CompanyUser, EquipmentTicket } from "@shared/schema";
+import type { Ticket, TicketType, TicketTypeStatus, Customer, WorkType, User as UserType, CompanyUser } from "@shared/schema";
 import { WORK_TYPE_CATALOG } from "@shared/workTypeCatalog";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
@@ -64,32 +64,6 @@ interface TicketWithDetails extends Ticket {
 
 
 const SCROLL_STORAGE_KEY = "ticketsList_scrollPosition";
-
-const EQUIPMENT_TICKET_STATUS_COLORS: Record<string, string> = {
-  new: "bg-primary/10 text-primary border-primary/30",
-  diagnosing: "bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-700",
-  waiting_on_parts: "bg-yellow-50 text-yellow-700 border-yellow-300 dark:bg-yellow-950 dark:text-yellow-300 dark:border-yellow-700",
-  in_repair: "bg-orange-50 text-orange-700 border-orange-300 dark:bg-orange-950 dark:text-orange-300 dark:border-orange-700",
-  completed: "bg-green-50 text-green-700 border-green-300 dark:bg-green-950 dark:text-green-300 dark:border-green-700",
-  closed: "bg-muted text-muted-foreground border-border",
-};
-
-const EQUIPMENT_TICKET_STATUS_LABELS: Record<string, string> = {
-  new: "New",
-  diagnosing: "Diagnosing",
-  waiting_on_parts: "Waiting on Parts",
-  in_repair: "In Repair",
-  completed: "Completed",
-  closed: "Closed",
-};
-
-const EQUIPMENT_CATEGORY_LABELS: Record<string, string> = {
-  preventative_maintenance: "PM",
-  repair: "Repair",
-  inspection: "Inspection",
-  safety: "Safety",
-  breakdown: "Breakdown",
-};
 
 export default function TicketsList() {
   const search = useSearch();
@@ -137,7 +111,6 @@ function OperationalTicketsList() {
   // Collapsible section states
   const [openSectionCollapsed, setOpenSectionCollapsed] = useState(urlParams.get("openCollapsed") === "true");
   const [completedSectionCollapsed, setCompletedSectionCollapsed] = useState(urlParams.get("completedCollapsed") === "true");
-  const [equipmentSectionCollapsed, setEquipmentSectionCollapsed] = useState(urlParams.get("equipmentCollapsed") === "true");
   
   // Sync state from URL when URL changes (e.g., browser back/forward)
   const prevSearchString = useRef(searchString);
@@ -167,7 +140,6 @@ function OperationalTicketsList() {
     setCompletedPage(Math.max(1, Number.parseInt(urlParams.get("completedPage") || "1", 10) || 1));
     setOpenSectionCollapsed(urlParams.get("openCollapsed") === "true");
     setCompletedSectionCollapsed(urlParams.get("completedCollapsed") === "true");
-    setEquipmentSectionCollapsed(urlParams.get("equipmentCollapsed") === "true");
   }, [searchString, urlParams]);
   const [completedPage, setCompletedPage] = useState(() => Math.max(1, Number.parseInt(urlParams.get("completedPage") || "1", 10) || 1));
   const completedPerPage = 10;
@@ -205,7 +177,6 @@ function OperationalTicketsList() {
     if (completedPage > 1) params.set("completedPage", String(completedPage));
     if (openSectionCollapsed) params.set("openCollapsed", "true");
     if (completedSectionCollapsed) params.set("completedCollapsed", "true");
-    if (equipmentSectionCollapsed) params.set("equipmentCollapsed", "true");
     
     const queryString = params.toString();
     const currentQuery = searchString.startsWith("?") ? searchString.slice(1) : searchString;
@@ -218,7 +189,7 @@ function OperationalTicketsList() {
     
     // Use replace to avoid adding to browser history on every keystroke
     window.history.replaceState(null, "", newUrl);
-  }, [search, priorityFilter, typeFilters, workTypeFilter, statusFilter, assignedToFilter, actionTypeFilter, showNeedsScheduling, viewMode, completedPage, openSectionCollapsed, completedSectionCollapsed, equipmentSectionCollapsed, searchString, hasPendingView]);
+  }, [search, priorityFilter, typeFilters, workTypeFilter, statusFilter, assignedToFilter, actionTypeFilter, showNeedsScheduling, viewMode, completedPage, openSectionCollapsed, completedSectionCollapsed, searchString, hasPendingView]);
 
   // Save scroll position before navigating away
   const saveScrollPosition = useCallback(() => {
@@ -240,7 +211,6 @@ function OperationalTicketsList() {
 
   const isAdmin = user?.accessRole === "admin";
   const canCreateTickets = isAdmin || user?.accessRole === "office";
-  const canSeeEquipmentTickets = user?.accessRole != null && ["admin", "shop_manager", "office", "field_manager", "chemical_manager", "irrigation_manager"].includes(user.accessRole);
 
   const { data: tickets = [], isLoading: ticketsLoading } = useQuery<TicketWithDetails[]>({
     queryKey: ["/api/tickets"],
@@ -261,12 +231,6 @@ function OperationalTicketsList() {
 
   // Every Needs scheduling status id across Task, Estimate Request and Project
   const schedulingStatusSet = useSchedulingStatusSet();
-
-  type EquipmentTicketWithName = EquipmentTicket & { equipmentName: string; _type: "equipment" };
-  const { data: equipmentTicketsList = [] } = useQuery<EquipmentTicketWithName[]>({
-    queryKey: ["/api/equipment-tickets-list"],
-    enabled: canSeeEquipmentTickets,
-  });
 
   // Restore scroll position after all required data loads
   const isDataLoaded = !ticketsLoading && !ticketTypesLoading && !customersLoading && tickets.length >= 0;
@@ -1032,76 +996,6 @@ function OperationalTicketsList() {
           })()}
         </div>
       ) : null}
-
-      {canSeeEquipmentTickets && viewMode === "list" && equipmentTicketsList.length > 0 && (
-        <div className="space-y-3 md:space-y-2 mt-6" data-testid="section-equipment-tickets">
-          <div className="flex items-center gap-2 px-1 mb-1">
-            <Wrench className="w-4 h-4 text-muted-foreground" />
-            <span className="text-sm font-semibold text-muted-foreground">Equipment Tickets</span>
-          </div>
-          <button
-            className="flex items-center gap-2 text-sm font-medium text-muted-foreground px-1 hover:text-foreground transition-colors w-full text-left"
-            onClick={() => setEquipmentSectionCollapsed(!equipmentSectionCollapsed)}
-            data-testid="button-toggle-equipment-section"
-          >
-            {equipmentSectionCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            All Equipment Tickets ({equipmentTicketsList.length})
-          </button>
-          {!equipmentSectionCollapsed && (
-            <div className="space-y-3 md:space-y-2">
-              {equipmentTicketsList.map((ticket) => {
-                const isCompleted = ticket.status === "completed" || ticket.status === "closed";
-                const barColor = isCompleted ? "#22c55e" : "#f59e0b";
-                return (
-                  <Link key={ticket.id} href={`/dashboard/equipment-tickets/${ticket.id}`}>
-                    <Card
-                      className={`hover-elevate active-elevate-2 cursor-pointer transition-colors ${isCompleted ? "opacity-75" : ""}`}
-                      data-testid={`card-equip-ticket-${ticket.id}`}
-                    >
-                      <CardContent className="p-4">
-                        <div className="flex items-start gap-3">
-                          <div className="w-1 self-stretch rounded-full" style={{ backgroundColor: barColor }} />
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <Badge
-                                variant="outline"
-                                className="text-xs font-normal"
-                                data-testid={`badge-equip-category-${ticket.id}`}
-                              >
-                                {EQUIPMENT_CATEGORY_LABELS[ticket.category] || ticket.category}
-                              </Badge>
-                              <Badge
-                                variant="outline"
-                                className={`text-xs capitalize ${EQUIPMENT_TICKET_STATUS_COLORS[ticket.status] || ""}`}
-                                data-testid={`badge-equip-status-${ticket.id}`}
-                              >
-                                {EQUIPMENT_TICKET_STATUS_LABELS[ticket.status] || ticket.status}
-                              </Badge>
-                              <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0 ml-auto" />
-                            </div>
-                            <div className="flex items-start justify-between gap-2 mt-1">
-                              <h3 className="font-medium text-base leading-tight line-clamp-2 flex-1" data-testid={`text-equip-ticket-title-${ticket.id}`}>
-                                {ticket.title}
-                              </h3>
-                              <span className="font-mono text-xs text-muted-foreground shrink-0" data-testid={`text-equip-ticket-id-${ticket.id}`}>
-                                #{ticket.id.slice(0, 8)}
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-1 mt-1.5 text-sm text-muted-foreground">
-                              <Wrench className="w-3.5 h-3.5 shrink-0" />
-                              <span className="truncate" data-testid={`text-equip-name-${ticket.id}`}>{ticket.equipmentName}</span>
-                            </div>
-                          </div>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </Link>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Batch Ticket Dialogs */}
       <BatchTicketDialog 

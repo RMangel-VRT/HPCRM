@@ -12,9 +12,9 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
-import { Search, ChevronRight, ChevronLeft, ChevronDown, Clock, CalendarDays, Filter, Loader2, CheckCircle2, RefreshCw, Wrench, ClipboardCheck, List, Columns, MapPin } from "lucide-react";
+import { Search, ChevronRight, ChevronLeft, ChevronDown, Clock, CalendarDays, Filter, Loader2, CheckCircle2, RefreshCw, ClipboardCheck, List, Columns, MapPin } from "lucide-react";
 import { Link, useSearch, useLocation } from "wouter";
-import type { Ticket, TicketType, TicketTypeStatus, Customer, EquipmentTicket, Equipment, CompanyUser, User as UserType, CampaignWithProgress } from "@shared/schema";
+import type { Ticket, TicketType, TicketTypeStatus, Customer, CompanyUser, User as UserType, CampaignWithProgress } from "@shared/schema";
 import { useTranslation } from "react-i18next";
 import { isNeedsSchedulingStatus, useSchedulingStatusSet } from "@/lib/schedulingStatus";
 import { useAuth } from "@/hooks/use-auth";
@@ -35,39 +35,6 @@ interface CompanyUserWithDetails {
   user: UserType;
   isSuperAdmin: boolean;
 }
-
-const EQUIPMENT_TICKET_STATUS_COLORS: Record<string, string> = {
-  new: "bg-primary/10 text-primary border-primary/30",
-  diagnosing: "bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-700",
-  waiting_on_parts: "bg-yellow-50 text-yellow-700 border-yellow-300 dark:bg-yellow-950 dark:text-yellow-300 dark:border-yellow-700",
-  in_repair: "bg-orange-50 text-orange-700 border-orange-300 dark:bg-orange-950 dark:text-orange-300 dark:border-orange-700",
-  completed: "bg-green-50 text-green-700 border-green-300 dark:bg-green-950 dark:text-green-300 dark:border-green-700",
-  closed: "bg-muted text-muted-foreground border-border",
-};
-
-const EQUIPMENT_TICKET_STATUS_LABELS: Record<string, string> = {
-  new: "New",
-  diagnosing: "Diagnosing",
-  waiting_on_parts: "Waiting on Parts",
-  in_repair: "In Repair",
-  completed: "Completed",
-  closed: "Closed",
-};
-
-const EQUIPMENT_CATEGORY_LABELS: Record<string, string> = {
-  preventative_maintenance: "PM",
-  repair: "Repair",
-  inspection: "Inspection",
-  safety: "Safety",
-  breakdown: "Breakdown",
-};
-
-const PRIORITY_COLORS: Record<string, string> = {
-  urgent: "bg-red-50 text-red-700 border-red-300 dark:bg-red-950 dark:text-red-300 dark:border-red-700",
-  high: "bg-orange-50 text-orange-700 border-orange-300 dark:bg-orange-950 dark:text-orange-300 dark:border-orange-700",
-  normal: "bg-muted text-muted-foreground border-border",
-  low: "bg-muted text-muted-foreground border-border",
-};
 
 type ViewMode = "list" | "kanban-type";
 
@@ -101,8 +68,6 @@ export default function MyTickets() {
   
   const [openSectionCollapsed, setOpenSectionCollapsed] = useState(false);
   const [completedSectionCollapsed, setCompletedSectionCollapsed] = useState(false);
-  const [equipOpenSectionCollapsed, setEquipOpenSectionCollapsed] = useState(false);
-  const [equipCompletedSectionCollapsed, setEquipCompletedSectionCollapsed] = useState(false);
   const [activeTab, setActiveTab] = useState<"tickets" | "campaigns">("tickets");
 
   const showTabs = user?.activeRole === "landscape_supervisor";
@@ -208,27 +173,6 @@ export default function MyTickets() {
     return map;
   }, [companyUsersData]);
 
-  const { data: equipmentTickets = [], isLoading: equipTicketsLoading } = useQuery<EquipmentTicket[]>({
-    queryKey: ["/api/equipment-tickets", { operatorUserId: user?.id }],
-    queryFn: async () => {
-      const res = await fetch(`/api/equipment-tickets?operatorUserId=${user?.id}`, { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
-    enabled: !!user?.id,
-    refetchOnMount: "always",
-    staleTime: 0,
-  });
-
-  const { data: equipmentList = [] } = useQuery<Equipment[]>({
-    queryKey: ["/api/equipment"],
-    queryFn: async () => {
-      const res = await fetch("/api/equipment", { credentials: "include" });
-      if (!res.ok) return [];
-      return res.json();
-    },
-  });
-
   const campaignAllowedRoles = ["admin", "office", "field_manager", "field", "landscape_supervisor"];
   const showCampaigns = campaignAllowedRoles.includes(user?.accessRole || "");
 
@@ -243,12 +187,6 @@ export default function MyTickets() {
   );
 
   const [campaignSectionCollapsed, setCampaignSectionCollapsed] = useState(false);
-
-  const equipmentMap = useMemo(() => {
-    const map = new Map<string, Equipment>();
-    equipmentList.forEach(e => map.set(e.id, e));
-    return map;
-  }, [equipmentList]);
 
   const isDataLoaded = !ticketsLoading && !ticketTypesLoading && !customersLoading;
   useEffect(() => {
@@ -337,11 +275,6 @@ export default function MyTickets() {
   const openTickets = filteredTickets.filter(t => !t.completedAt);
   const completedTickets = filteredTickets.filter(t => t.completedAt);
 
-  const openEquipTickets = equipmentTickets.filter(t => t.status !== "completed" && t.status !== "closed");
-  const completedEquipTickets = equipmentTickets.filter(t => t.status === "completed" || t.status === "closed");
-
-  const totalOpenCount = showTabs ? openTickets.length : openTickets.length + openEquipTickets.length;
-  
   useEffect(() => {
     setCompletedPage(1);
   }, [search, priorityFilter, workTypeFilter, typeFilters, statusFilter]);
@@ -375,7 +308,6 @@ export default function MyTickets() {
   }
 
   const hasAnyCustomerTickets = filteredTickets.length > 0;
-  const hasAnyEquipTickets = equipmentTickets.length > 0;
 
   // Shared filter controls used in both showTabs and non-showTabs paths
   const filterControls = (
@@ -527,7 +459,7 @@ export default function MyTickets() {
         </div>
         <div className="flex items-center gap-2 text-sm text-muted-foreground" data-testid="text-total-open-count">
           <CheckCircle2 className="w-4 h-4" />
-          <span>{totalOpenCount} open</span>
+          <span>{openTickets.length} open</span>
         </div>
       </div>
 
@@ -845,73 +777,6 @@ export default function MyTickets() {
             </>
           ) : null}
 
-              {hasAnyEquipTickets && (
-                <div className="space-y-3 md:space-y-2 mt-6" data-testid="section-equipment-tickets">
-                  <div className="flex items-center gap-2 px-1 mb-2">
-                    <Wrench className="w-4 h-4 text-muted-foreground" />
-                    <span className="text-sm font-semibold text-muted-foreground">Equipment Tickets</span>
-                  </div>
-
-                  {openEquipTickets.length > 0 && (
-                    <div className="space-y-3 md:space-y-2">
-                      <button
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground px-1 hover:text-foreground transition-colors w-full text-left"
-                        onClick={() => setEquipOpenSectionCollapsed(!equipOpenSectionCollapsed)}
-                        data-testid="button-toggle-equip-open-section"
-                      >
-                        {equipOpenSectionCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        Open ({openEquipTickets.length})
-                      </button>
-                      {!equipOpenSectionCollapsed && (
-                        <div className="space-y-3 md:space-y-2">
-                          {openEquipTickets.map((ticket) => (
-                            <EquipmentTicketCard
-                              key={ticket.id}
-                              ticket={ticket}
-                              equipmentMap={equipmentMap}
-                              formatDueDate={formatDueDate}
-                              onNavigate={saveScrollPosition}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {completedEquipTickets.length > 0 && (
-                    <div className="space-y-3 md:space-y-2 mt-4">
-                      <button
-                        className="flex items-center gap-2 text-sm font-medium text-muted-foreground px-1 hover:text-foreground transition-colors w-full text-left"
-                        onClick={() => setEquipCompletedSectionCollapsed(!equipCompletedSectionCollapsed)}
-                        data-testid="button-toggle-equip-completed-section"
-                      >
-                        {equipCompletedSectionCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        Completed ({completedEquipTickets.length})
-                      </button>
-                      {!equipCompletedSectionCollapsed && (
-                        <div className="space-y-3 md:space-y-2 opacity-75">
-                          {completedEquipTickets.map((ticket) => (
-                            <EquipmentTicketCard
-                              key={ticket.id}
-                              ticket={ticket}
-                              equipmentMap={equipmentMap}
-                              formatDueDate={formatDueDate}
-                              onNavigate={saveScrollPosition}
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {equipTicketsLoading && (
-                    <div className="flex items-center justify-center py-6">
-                      <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                    </div>
-                  )}
-                </div>
-              )}
-
               {showCampaigns && activeCampaigns.length > 0 && (
                 <div className="space-y-3 md:space-y-2 mt-6" data-testid="section-campaigns">
                   <div className="flex items-center gap-2 px-1 mb-2">
@@ -983,7 +848,7 @@ export default function MyTickets() {
                 </div>
               )}
 
-              {viewMode === "list" && !hasAnyCustomerTickets && !equipTicketsLoading && !hasAnyEquipTickets && !(showCampaigns && activeCampaigns.length > 0) && (
+              {viewMode === "list" && !hasAnyCustomerTickets && !(showCampaigns && activeCampaigns.length > 0) && (
                 <Card className="mt-8">
                   <CardContent className="flex flex-col items-center justify-center py-12 text-center">
                     <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mb-4">
@@ -1165,113 +1030,5 @@ function MyKanbanByType({ openTickets, ticketTypes, allStatuses, usersMap, sched
         />
       ))}
     </div>
-  );
-}
-
-// ─── Equipment Ticket Card ────────────────────────────────────────────────────
-
-interface EquipmentTicketCardProps {
-  ticket: EquipmentTicket;
-  equipmentMap: Map<string, Equipment>;
-  formatDueDate: (date: Date | null | undefined) => { text: string; className: string } | null;
-  onNavigate?: () => void;
-}
-
-function EquipmentTicketCard({ ticket, equipmentMap, formatDueDate, onNavigate }: EquipmentTicketCardProps) {
-  const dueInfo = formatDueDate(ticket.dueDate);
-  const equipmentItem = equipmentMap.get(ticket.equipmentId);
-
-  const createdDate = ticket.createdAt ? new Date(ticket.createdAt) : null;
-  const createdLabel = createdDate
-    ? createdDate.toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        ...(createdDate.getFullYear() !== new Date().getFullYear() ? { year: "numeric" } : {}),
-      })
-    : null;
-
-  const barColor = ticket.status === "completed" || ticket.status === "closed"
-    ? "#22c55e"
-    : "#f59e0b";
-
-  return (
-    <Link href={`/dashboard/equipment-tickets/${ticket.id}`} onClick={onNavigate}>
-      <Card
-        className="hover-elevate active-elevate-2 cursor-pointer transition-colors"
-        data-testid={`card-my-equip-ticket-${ticket.id}`}
-      >
-        <CardContent className="p-4">
-          <div className="flex items-start gap-3">
-            <div
-              className="w-1 self-stretch rounded-full"
-              style={{ backgroundColor: barColor }}
-            />
-
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Badge
-                  variant="outline"
-                  className="text-xs font-normal"
-                  data-testid={`badge-my-equip-category-${ticket.id}`}
-                >
-                  {EQUIPMENT_CATEGORY_LABELS[ticket.category] || ticket.category}
-                </Badge>
-                {ticket.priority && ticket.priority !== "normal" && (
-                  <Badge
-                    variant="outline"
-                    className={`text-xs capitalize ${PRIORITY_COLORS[ticket.priority] || ""}`}
-                    data-testid={`badge-my-equip-priority-${ticket.id}`}
-                  >
-                    {ticket.priority}
-                  </Badge>
-                )}
-                <ChevronRight className="w-5 h-5 text-muted-foreground shrink-0 ml-auto" />
-              </div>
-
-              <div className="flex items-start justify-between gap-2 mt-1">
-                <h3 className="font-medium text-base leading-tight line-clamp-2 flex-1" data-testid={`text-my-equip-ticket-title-${ticket.id}`}>
-                  {ticket.title}
-                </h3>
-                <span className="font-mono text-xs text-muted-foreground shrink-0" data-testid={`text-my-equip-ticket-id-${ticket.id}`}>
-                  #{ticket.id.slice(0, 8)}
-                </span>
-              </div>
-
-              {equipmentItem && (
-                <div className="flex items-center gap-1 mt-1.5 text-sm text-muted-foreground">
-                  <Wrench className="w-3.5 h-3.5" />
-                  <span className="truncate" data-testid={`text-my-equip-name-${ticket.id}`}>{equipmentItem.name}</span>
-                </div>
-              )}
-
-              {dueInfo && (
-                <div className={`flex items-center gap-1 mt-1.5 text-xs ${dueInfo.className}`}>
-                  <CalendarDays className="w-3 h-3" />
-                  <span>{dueInfo.text}</span>
-                </div>
-              )}
-
-              {createdLabel && (
-                <div className="mt-1.5">
-                  <span className="text-xs text-muted-foreground" data-testid={`text-created-at-${ticket.id}`}>
-                    Created {createdLabel}
-                  </span>
-                </div>
-              )}
-
-              <div className="mt-2">
-                <Badge
-                  variant="outline"
-                  className={`text-xs ${EQUIPMENT_TICKET_STATUS_COLORS[ticket.status] || ""}`}
-                  data-testid={`badge-my-equip-status-${ticket.id}`}
-                >
-                  {EQUIPMENT_TICKET_STATUS_LABELS[ticket.status] || ticket.status}
-                </Badge>
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-    </Link>
   );
 }

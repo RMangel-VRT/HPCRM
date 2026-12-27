@@ -75,7 +75,7 @@ const RoutesPage = lazy(() => import("@/pages/RoutesPage"));
 const EquipmentList = lazy(() => import("@/pages/EquipmentList"));
 const EquipmentDetail = lazy(() => import("@/pages/EquipmentDetail"));
 const NewEquipment = lazy(() => import("@/pages/NewEquipment"));
-const EquipmentTicketDetail = lazy(() => import("@/pages/EquipmentTicketDetail"));
+const LegacyEquipmentTicketRedirect = lazy(() => import("@/pages/LegacyEquipmentTicketRedirect"));
 const ShopBoard = lazy(() => import("@/pages/shop/ShopBoard"));
 const ShopJob = lazy(() => import("@/pages/shop/ShopJob"));
 const MeterCheck = lazy(() => import("@/pages/shop/MeterCheck"));
@@ -376,7 +376,7 @@ function Router() {
           component={EquipmentList}
           allowedRoles={["admin", "office", "shop_manager"]}
         />
-        <ProtectedRoute path="/dashboard/equipment-tickets/:id" component={EquipmentTicketDetail} allowedRoles={["admin", "office", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment-tickets/:id" component={LegacyEquipmentTicketRedirect} allowedRoles={["admin", "office", "shop_manager"]} />
         <ProtectedRoute path="/dashboard/tools/contract-builder" component={ContractBuilderPage} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/tools/proposals/:id/versions/:versionId" component={LegacyProposalRedirect} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/tools/proposals/:id" component={LegacyProposalRedirect} allowedRoles={["admin", "office"]} />

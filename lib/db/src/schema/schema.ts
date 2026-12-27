@@ -2615,7 +2615,7 @@ export type EquipmentTicketStatusHistory = typeof equipmentTicketStatusHistory.$
 
 // Extended type for equipment with ticket count
 export type EquipmentWithTicketCount = Equipment & {
-  openTicketCount: number;
+  openJobCount: number;
 };
 
 // ── Snow Storm Tracking ──────────────────────────────────────────────

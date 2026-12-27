@@ -1,12 +1,9 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { equipmentDescription } from "@/lib/equipmentPresentation";
-import { Plus, Search, Truck, AlertCircle, CheckCircle, WrenchIcon, XCircle, Trash2, ClipboardPlus, Scissors, Package, Hammer, Bike, Settings2, Car } from "lucide-react";
+import { Plus, Search, Truck, AlertCircle, CheckCircle, WrenchIcon, XCircle, Trash2, Scissors, Package, Hammer, Bike, Settings2, Car } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { useTranslation } from "react-i18next";
 import {
   AlertDialog,
@@ -18,25 +15,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -55,20 +37,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { useAuth } from "@/hooks/use-auth";
-import { format } from "date-fns";
-import { DatePickerField } from "@/components/DatePickerField";
 import type { EquipmentWithTicketCount } from "@shared/schema";
-
-const newEquipTicketSchema = z.object({
-  equipmentId: z.string().min(1, "Select equipment"),
-  category: z.enum(["preventative_maintenance", "repair", "inspection", "safety", "breakdown"]),
-  priority: z.enum(["low", "normal", "high", "urgent"]),
-  title: z.string().min(1, "Title is required"),
-  description: z.string().min(1, "Description is required"),
-  dueDate: z.string().optional(),
-});
-
-type NewEquipTicketFormData = z.infer<typeof newEquipTicketSchema>;
 
 function getStatusBadge(status: string, t: (key: string) => string) {
   switch (status) {
@@ -108,25 +77,8 @@ export default function EquipmentList() {
   const [snowFilter, setSnowFilter] = useState<"all" | "snow" | "none">("all");
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [equipmentToDelete, setEquipmentToDelete] = useState<EquipmentWithTicketCount | null>(null);
-  const [newTicketOpen, setNewTicketOpen] = useState(false);
-
   const canEdit = user?.accessRole === "admin" || user?.accessRole === "shop_manager" || user?.accessRole === "office";
   const canDelete = user?.accessRole === "admin" || user?.accessRole === "office" || user?.accessRole === "shop_manager";
-
-  const TICKET_CATEGORIES = [
-    { value: "preventative_maintenance", label: t("equipmentTicket.categories.preventative_maintenance") },
-    { value: "repair", label: t("equipmentTicket.categories.repair") },
-    { value: "inspection", label: t("equipmentTicket.categories.inspection") },
-    { value: "safety", label: t("equipmentTicket.categories.safety") },
-    { value: "breakdown", label: t("equipmentTicket.categories.breakdown") },
-  ];
-
-  const TICKET_PRIORITIES = [
-    { value: "low", label: t("priorities.low") },
-    { value: "normal", label: t("priorities.normal") },
-    { value: "high", label: t("priorities.high") },
-    { value: "urgent", label: t("priorities.urgent") },
-  ];
 
   const EQUIPMENT_TYPES = [
     { value: "all", label: t("equipment.allTypes") },
@@ -149,42 +101,6 @@ export default function EquipmentList() {
 
   const { data: equipment, isLoading } = useQuery<EquipmentWithTicketCount[]>({
     queryKey: ["/api/equipment"],
-  });
-
-  const newTicketForm = useForm<NewEquipTicketFormData>({
-    resolver: zodResolver(newEquipTicketSchema),
-    defaultValues: {
-      equipmentId: "",
-      category: "repair",
-      priority: "normal",
-      title: "",
-      description: "",
-      dueDate: "",
-    },
-  });
-
-  const createTicketMutation = useMutation({
-    mutationFn: async (data: NewEquipTicketFormData) => {
-      const res = await apiRequest("POST", "/api/equipment-tickets", {
-        equipmentId: data.equipmentId,
-        category: data.category,
-        priority: data.priority,
-        title: data.title,
-        description: data.description,
-        dueDate: data.dueDate || null,
-      });
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/equipment-tickets"] });
-      setNewTicketOpen(false);
-      newTicketForm.reset();
-      toast({ title: t("equipment.ticketCreated") });
-    },
-    onError: (error: Error) => {
-      toast({ title: t("equipment.ticketCreateFailed"), description: error.message, variant: "destructive" });
-    },
   });
 
   const deleteMutation = useMutation({
@@ -247,7 +163,7 @@ export default function EquipmentList() {
     total: equipment?.length || 0,
     active: equipment?.filter(e => e.status === "active").length || 0,
     inRepair: equipment?.filter(e => e.status === "in_repair").length || 0,
-    openTickets: equipment?.reduce((sum, e) => sum + e.openTicketCount, 0) || 0,
+    openJobs: equipment?.reduce((sum, e) => sum + e.openJobCount, 0) || 0,
   };
 
   return (
@@ -258,12 +174,6 @@ export default function EquipmentList() {
           <p className="text-muted-foreground">{t("equipment.manage")}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          {canEdit && (
-            <Button variant="outline" onClick={() => setNewTicketOpen(true)} data-testid="button-new-equipment-ticket">
-              <ClipboardPlus className="w-4 h-4 mr-2" />
-              {t("equipment.newTicket")}
-            </Button>
-          )}
           {canEdit && (
             <Button asChild data-testid="button-add-equipment">
               <Link href="/dashboard/equipment/new">
@@ -302,10 +212,10 @@ export default function EquipmentList() {
         </Card>
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">{t("equipment.openTickets")}</CardTitle>
+            <CardTitle className="text-sm font-medium text-muted-foreground">{t("equipment.openJobs")}</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-600" data-testid="text-stat-tickets">{stats.openTickets}</div>
+            <div className="text-2xl font-bold text-blue-600" data-testid="text-stat-jobs">{stats.openJobs}</div>
           </CardContent>
         </Card>
       </div>
@@ -384,7 +294,7 @@ export default function EquipmentList() {
                   <TableHead>{t("common.type")}</TableHead>
                   <TableHead>{t("equipment.makeModel")}</TableHead>
                   <TableHead>{t("common.status")}</TableHead>
-                  <TableHead>{t("equipment.openTickets")}</TableHead>
+                  <TableHead>{t("equipment.openJobs")}</TableHead>
                   <TableHead>{t("equipment.snowRole")}</TableHead>
                   <TableHead>{t("equipment.snowTeam")}</TableHead>
                   <TableHead className="text-right">{t("common.actions")}</TableHead>
@@ -433,10 +343,10 @@ export default function EquipmentList() {
                     </TableCell>
                     <TableCell>{getStatusBadge(item.status, t)}</TableCell>
                     <TableCell>
-                      {item.openTicketCount > 0 ? (
+                      {item.openJobCount > 0 ? (
                         <Badge variant="outline" className="text-orange-600 border-orange-600">
                           <AlertCircle className="w-3 h-3 mr-1" />
-                          {item.openTicketCount}
+                          {item.openJobCount}
                         </Badge>
                       ) : (
                         <span className="text-muted-foreground">-</span>
@@ -493,141 +403,6 @@ export default function EquipmentList() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <Dialog open={newTicketOpen} onOpenChange={setNewTicketOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle>{t("equipment.newTicket")}</DialogTitle>
-          </DialogHeader>
-          <Form {...newTicketForm}>
-            <form onSubmit={newTicketForm.handleSubmit((data) => createTicketMutation.mutate(data))} className="flex flex-col flex-1 min-h-0">
-              <div className="overflow-y-auto flex-1 space-y-4 pr-1">
-              <FormField
-                control={newTicketForm.control}
-                name="equipmentId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("equipment.title")} *</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <FormControl>
-                        <SelectTrigger data-testid="select-ticket-equipment">
-                          <SelectValue placeholder={t("equipment.title")} />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {equipment?.filter(e => e.status !== "retired").map((e) => (
-                          <SelectItem key={e.id} value={e.id}>
-                            {e.name} {e.make || e.model ? `(${[e.make, e.model].filter(Boolean).join(" ")})` : ""}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={newTicketForm.control}
-                name="title"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("common.title")} *</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder={t("equipmentTicket.workPerformedPlaceholder")} data-testid="input-equip-ticket-title" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <div className="grid grid-cols-2 gap-4">
-                <FormField
-                  control={newTicketForm.control}
-                  name="category"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("tickets.ticketType")}</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
-                        <FormControl>
-                          <SelectTrigger data-testid="select-equip-ticket-category">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {TICKET_CATEGORIES.map((cat) => (
-                            <SelectItem key={cat.value} value={cat.value}>{cat.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={newTicketForm.control}
-                  name="priority"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("common.priority")}</FormLabel>
-                      <Select value={field.value} onValueChange={field.onChange}>
-                        <FormControl>
-                          <SelectTrigger data-testid="select-equip-ticket-priority">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {TICKET_PRIORITIES.map((pri) => (
-                            <SelectItem key={pri.value} value={pri.value}>{pri.label}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-              <FormField
-                control={newTicketForm.control}
-                name="description"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("common.description")} *</FormLabel>
-                    <FormControl>
-                      <Textarea {...field} rows={3} placeholder={t("equipmentTicket.workPerformedPlaceholder")} data-testid="input-equip-ticket-description" />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={newTicketForm.control}
-                name="dueDate"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("ticketDetail.dueDate")}</FormLabel>
-                    <FormControl>
-                      <DatePickerField
-                        value={field.value ? new Date(field.value + "T12:00:00") : undefined}
-                        onChange={(date) => field.onChange(date ? format(date, "yyyy-MM-dd") : "")}
-                        data-testid="input-equip-ticket-due"
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              </div>
-              <div className="flex justify-end gap-2 pt-4">
-                <Button type="button" variant="outline" onClick={() => setNewTicketOpen(false)} data-testid="button-cancel-equip-ticket">
-                  {t("common.cancel")}
-                </Button>
-                <Button type="submit" disabled={createTicketMutation.isPending} data-testid="button-submit-equip-ticket">
-                  {createTicketMutation.isPending ? t("common.creating") : t("newTicket.createTicket")}
-                </Button>
-              </div>
-            </form>
-          </Form>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

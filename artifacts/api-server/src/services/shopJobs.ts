@@ -244,7 +244,9 @@ export async function finishJob(companyId: string, actor: Actor, id: string, inp
     }
     const { shopRateCents } = await readShopSettings(tx, companyId);
     await tx.update(shopJobs).set({
-      status: "done", system, finishedOn: today, finishedById: actor.id, laborRateCents: shopRateCents, updatedAt: new Date(),
+      status: "done", system, finishedOn: today, finishedById: actor.id, updatedAt: new Date(),
+      // A copied ticket keeps its zero rate: its old total may already include labor.
+      laborRateCents: job.legacyEquipmentTicketId && job.laborRateCents === 0 ? 0 : shopRateCents,
     }).where(jobScope(companyId, id));
     await addEvent(tx, job, job.status, "done", actor.id);
 
@@ -329,6 +331,14 @@ export async function addJobFile(role: string, values: typeof equipmentFiles.$in
     const [file] = await tx.insert(equipmentFiles).values(values).returning();
     return file;
   });
+}
+
+/** The job an old equipment ticket was copied to, for links saved before the cutover. */
+export async function findLegacyJobId(companyId: string, ticketId: string) {
+  const [job] = await db.select({ id: shopJobs.id }).from(shopJobs)
+    .where(and(eq(shopJobs.companyId, companyId), eq(shopJobs.legacyEquipmentTicketId, ticketId)));
+  if (!job) throw new ShopError(404, "Job not found");
+  return job.id;
 }
 
 // ── Reads ───────────────────────────────────────────────────────────────────
