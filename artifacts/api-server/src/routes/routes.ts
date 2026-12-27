@@ -8308,7 +8308,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Insufficient permissions");
     }
     
-    await storage.deleteEquipment(req.params.id, user.activeCompanyId);
+    try {
+      await storage.deleteEquipment(req.params.id, user.activeCompanyId);
+    } catch (error) {
+      const cause = (error as { cause?: unknown }).cause ?? error;
+      if ((cause as { constraint?: string }).constraint === "shop_jobs_equipment_id_fkey") {
+        return res.status(409).send("This unit has shop history and cannot be deleted. Retire it instead.");
+      }
+      throw error;
+    }
     res.json({ success: true });
   });
 

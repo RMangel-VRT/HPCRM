@@ -1,17 +1,6 @@
 import { dateOnly } from "@/components/contracts/contractFormat";
 
-export interface EquipmentDetails {
-  year?: number | null;
-  make?: string | null;
-  model?: string | null;
-  licensePlate?: string | null;
-}
-
-/** Vehicle facts are secondary to the crew's own name for the unit. */
-export function equipmentDescription(unit: EquipmentDetails): string {
-  const vehicle = [unit.year, unit.make?.trim(), unit.model?.trim()].filter(v => v != null && v !== "").join(" ");
-  return [vehicle, unit.licensePlate?.trim()].filter(Boolean).join(" · ");
-}
+export { equipmentDescription } from "../../../../lib/db/src/equipmentService";
 
 /** These timestamp columns carry calendar dates, not Denver-projected instants. */
 export function equipmentDateInput(value: string | Date | null | undefined): string {

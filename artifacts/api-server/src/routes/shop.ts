@@ -7,12 +7,18 @@ import type { UserWithContext } from "../auth";
 import { pickProvided } from "../lib/patchBody";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import { isCalendarDate } from "../../../../lib/db/src/schema/calendarDate";
-import { SERVICE_EQUIPMENT_TYPES } from "../../../../lib/db/src/equipmentService";
+import {
+  JOB_KINDS, JOB_SYSTEMS, OPEN_JOB_STATUSES, PART_STATES, SERVICE_EQUIPMENT_TYPES,
+} from "../../../../lib/db/src/equipmentService";
 import { lockShopCompany, ShopError } from "../services/equipmentReadings";
 import {
   ensureServicePlans, listServicePlans, readMeterCheck, readSchedule, readShopSettings, saveBaselines,
   saveMeterCheck, saveShopSettings,
 } from "../services/equipmentShop";
+import {
+  addPart, cancelJob, finishJob, logProblem, moveJob, patchJob, readBoard, readCounts, readHistory, readJob, readJobs,
+  readNextService, readParts, removePart, setItemResult, startService, updatePart,
+} from "../services/shopJobs";
 
 const SHOP_ROLES = ["admin", "office", "shop_manager"];
 const roleOf = (req: Request) => accessRole((req.user as UserWithContext).activeRole);
@@ -39,7 +45,8 @@ function action(fn: (req: Request, res: Response, companyId: string, userId: str
     try { await fn(req, res, user.activeCompanyId, user.id); }
     catch (error) {
       if (error instanceof ShopError) {
-        res.status(error.status).json({ message: error.message, code: error.code, equipmentId: error.equipmentId }); return;
+        res.status(error.status)
+          .json({ ...error.details, message: error.message, code: error.code, equipmentId: error.equipmentId }); return;
       }
       if (error instanceof z.ZodError) { res.status(400).json({ message: "Invalid shop details", errors: error.issues }); return; }
       req.log?.error({ err: error }, "Shop operation failed");
@@ -89,6 +96,121 @@ const meterCheckBody = z.object({
   })).max(1000).refine(rows => new Set(rows.map(r => r.equipmentId)).size === rows.length, "Each unit once"),
   confirmJump: z.boolean().optional(),
 });
+
+// ── Jobs ────────────────────────────────────────────────────────────────────
+const requiredText = z.string().trim().min(1).max(200);
+const emptyToUndefined = <T extends z.ZodType>(schema: T) =>
+  z.preprocess(value => (value === "" || value === null ? undefined : value), schema.optional());
+const cents = blankToNull(z.number().int().min(0).max(100_000_000).nullable().optional());
+const system = blankToNull(z.enum(JOB_SYSTEMS).nullable().optional());
+
+const problemBody = z.object({
+  equipmentId: z.string().min(1), title: requiredText, canStillBeUsed: z.boolean(), reportedByName: optionalText,
+});
+const serviceBody = z.object({
+  equipmentId: z.string().min(1),
+  taskIds: z.array(z.string().min(1)).min(1).max(100)
+    .refine(ids => new Set(ids).size === ids.length, "Each task once").optional(),
+});
+const jobPatch = z.strictObject({
+  title: requiredText,
+  note: z.string().trim().max(4000),
+  system,
+  reportedByName: optionalText,
+  hours: blankToNull(z.number().min(0).max(9999).nullable().optional()),
+  vendorName: optionalText,
+  vendorCostCents: cents,
+}).partial();
+const OFFICE_JOB_FIELDS = ["vendorName", "vendorCostCents"];
+const statusBody = z.object({ status: z.enum(OPEN_JOB_STATUSES) });
+const itemBody = z.object({ result: blankToNull(z.enum(["done", "skipped", "good", "needs_work"]).nullable()) });
+const finishBody = z.object({
+  reading: blankToNull(z.number().min(0).max(999_999_999).nullable().optional()),
+  confirmJump: z.boolean().optional(),
+  system,
+});
+const cancelBody = z.object({ reason: z.string().trim().min(1, "Give a reason").max(500) });
+const partFields = z.object({
+  name: requiredText,
+  quantity: z.number().min(0.01).max(999_999),
+  unitCostCents: cents,
+  state: z.enum(PART_STATES),
+});
+const partCreate = partFields.extend({ quantity: partFields.shape.quantity.default(1), state: partFields.shape.state.default("here") });
+const partPatch = partFields.partial();
+const historyQuery = z.object({
+  equipmentId: emptyToUndefined(z.string()),
+  kind: emptyToUndefined(z.enum(JOB_KINDS)),
+  from: emptyToUndefined(date),
+  to: emptyToUndefined(date),
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+/** Office reads, logs problems and adds an outside invoice. Only the shop works jobs. */
+function registerJobRoutes(router: Router): void {
+  const shop = only("admin", "shop_manager");
+  const actorOf = (req: Request) => {
+    const user = req.user as UserWithContext;
+    return { id: user.id, role: user.activeRole };
+  };
+  const id = (req: Request) => String(req.params.id);
+
+  router.get("/board", action(async (_req, res, companyId) => { res.json(await readBoard(companyId)); }));
+  router.get("/counts", action(async (_req, res, companyId) => { res.json(await readCounts(companyId)); }));
+  router.get("/parts", action(async (_req, res, companyId) => { res.json(await readParts(companyId)); }));
+  router.get("/history", action(async (req, res, companyId) => {
+    res.json(await readHistory(companyId, historyQuery.parse(req.query)));
+  }));
+  router.get("/jobs/:id", action(async (req, res, companyId) => { res.json(await readJob(companyId, id(req))); }));
+
+  router.post("/jobs", action(async (req, res, companyId) => {
+    const jobId = await logProblem(companyId, actorOf(req), problemBody.parse(req.body));
+    res.status(201).json(await readJob(companyId, jobId));
+  }));
+  router.post("/jobs/service", shop, action(async (req, res, companyId) => {
+    const jobId = await startService(companyId, actorOf(req), serviceBody.parse(req.body));
+    res.status(201).json(await readJob(companyId, jobId));
+  }));
+  router.patch("/jobs/:id", action(async (req, res, companyId) => {
+    if (roleOf(req) === "office" && Object.keys(req.body ?? {}).some(key => !OFFICE_JOB_FIELDS.includes(key))) {
+      res.status(403).send("Insufficient permissions"); return;
+    }
+    const updates = pickProvided(jobPatch.parse(req.body), req.body);
+    res.json(await readJob(companyId, await patchJob(companyId, id(req), updates)));
+  }));
+  router.post("/jobs/:id/status", shop, action(async (req, res, companyId) => {
+    const { status } = statusBody.parse(req.body);
+    res.json(await readJob(companyId, await moveJob(companyId, actorOf(req), id(req), status)));
+  }));
+  router.patch("/jobs/:id/items/:itemId", shop, action(async (req, res, companyId) => {
+    const { result } = itemBody.parse(req.body);
+    res.json(await readJob(companyId, await setItemResult(companyId, id(req), String(req.params.itemId), result)));
+  }));
+  router.post("/jobs/:id/finish", shop, action(async (req, res, companyId) => {
+    const { equipmentId, followUpIds } = await finishJob(companyId, actorOf(req), id(req), finishBody.parse(req.body));
+    const [job, nextService, followUps] = await Promise.all([
+      readJob(companyId, id(req)), readNextService(companyId, equipmentId), readJobs(companyId, followUpIds),
+    ]);
+    res.json({ job, nextService, followUps });
+  }));
+  router.post("/jobs/:id/cancel", shop, action(async (req, res, companyId) => {
+    const { reason } = cancelBody.parse(req.body);
+    res.json(await readJob(companyId, await cancelJob(companyId, actorOf(req), id(req), reason)));
+  }));
+
+  router.post("/jobs/:id/parts", shop, action(async (req, res, companyId) => {
+    const part = partCreate.parse(req.body);
+    res.status(201).json(await readJob(companyId, await addPart(companyId, id(req), part)));
+  }));
+  router.patch("/jobs/:id/parts/:partId", shop, action(async (req, res, companyId) => {
+    const updates = pickProvided(partPatch.parse(req.body), req.body);
+    res.json(await readJob(companyId, await updatePart(companyId, id(req), String(req.params.partId), updates)));
+  }));
+  router.delete("/jobs/:id/parts/:partId", shop, action(async (req, res, companyId) => {
+    res.json(await readJob(companyId, await removePart(companyId, id(req), String(req.params.partId))));
+  }));
+}
 
 export function registerShopRoutes(app: Express): void {
   const router = Router();
@@ -165,6 +287,8 @@ export function registerShopRoutes(app: Express): void {
     res.status(201).json(await saveMeterCheck(companyId,
       { id: userId, role: (req.user as UserWithContext).activeRole }, readings, input.confirmJump === true));
   }));
+
+  registerJobRoutes(router);
 
   app.use("/api/shop", router);
 }

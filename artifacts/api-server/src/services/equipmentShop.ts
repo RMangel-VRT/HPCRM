@@ -75,11 +75,13 @@ export async function listServicePlans(companyId: string) {
 }
 
 // ── Schedule and meter check reads (bulk; no query per unit) ────────────────
-async function readUnits(companyId: string) {
-  return db.select({
+async function readUnits(companyId: string, connection: Connection = db, equipmentId?: string) {
+  return connection.select({
     id: equipment.id, name: equipment.name, equipmentType: equipment.equipmentType, meterType: equipment.meterType,
     status: equipment.status, make: equipment.make, model: equipment.model, year: equipment.year,
-  }).from(equipment).where(and(eq(equipment.companyId, companyId), ne(equipment.status, "retired")))
+    licensePlate: equipment.licensePlate, snowRole: equipment.snowRole,
+  }).from(equipment).where(and(eq(equipment.companyId, companyId), ne(equipment.status, "retired"),
+    equipmentId ? eq(equipment.id, equipmentId) : undefined))
     .orderBy(asc(equipment.name), asc(equipment.id));
 }
 
@@ -92,26 +94,37 @@ function groupByUnit<T extends { equipmentId: string }>(rows: T[]) {
   return groups;
 }
 
-async function readReadings(companyId: string) {
-  const rows: (MeterReading & { equipmentId: string })[] = await db.select({
+async function readReadings(companyId: string, connection: Connection = db, equipmentId?: string) {
+  const rows: (MeterReading & { equipmentId: string })[] = await connection.select({
     equipmentId: equipmentReadings.equipmentId, meterType: equipmentReadings.meterType, value: equipmentReadings.value,
     readOn: equipmentReadings.readOn, source: equipmentReadings.source, createdAt: equipmentReadings.createdAt,
-  }).from(equipmentReadings).where(eq(equipmentReadings.companyId, companyId))
+  }).from(equipmentReadings).where(and(eq(equipmentReadings.companyId, companyId),
+    equipmentId ? eq(equipmentReadings.equipmentId, equipmentId) : undefined))
     .orderBy(asc(equipmentReadings.readOn), asc(equipmentReadings.createdAt));
   return groupByUnit(rows);
 }
 
-export async function readSchedule(companyId: string, today = companyToday()) {
-  const tasks = await listServicePlans(companyId);
-  const [units, readings, records] = await Promise.all([
-    readUnits(companyId),
-    readReadings(companyId),
-    db.select({
-      equipmentId: equipmentServiceRecords.equipmentId, taskId: equipmentServiceRecords.taskId,
-      doneOn: equipmentServiceRecords.doneOn, meterValue: equipmentServiceRecords.meterValue,
-      createdAt: equipmentServiceRecords.createdAt,
-    }).from(equipmentServiceRecords).where(eq(equipmentServiceRecords.companyId, companyId)),
-  ]);
+/**
+ * Every unit, or one of them. Inside a transaction, pass its connection; the
+ * company's default plans must already exist.
+ */
+export async function readSchedule(
+  companyId: string, today = companyToday(), scope: { connection?: AppTransaction; equipmentId?: string } = {},
+) {
+  const { connection = db, equipmentId } = scope;
+  if (!scope.connection) await ensureServicePlans(companyId);
+  // Sequential: a transaction has a single connection.
+  const tasks = await connection.select().from(equipmentServiceTasks)
+    .where(and(eq(equipmentServiceTasks.companyId, companyId), isNull(equipmentServiceTasks.archivedAt)))
+    .orderBy(asc(equipmentServiceTasks.equipmentType), asc(equipmentServiceTasks.position), asc(equipmentServiceTasks.name));
+  const units = await readUnits(companyId, connection, equipmentId);
+  const readings = await readReadings(companyId, connection, equipmentId);
+  const records = await connection.select({
+    equipmentId: equipmentServiceRecords.equipmentId, taskId: equipmentServiceRecords.taskId,
+    doneOn: equipmentServiceRecords.doneOn, meterValue: equipmentServiceRecords.meterValue,
+    createdAt: equipmentServiceRecords.createdAt,
+  }).from(equipmentServiceRecords).where(and(eq(equipmentServiceRecords.companyId, companyId),
+    equipmentId ? eq(equipmentServiceRecords.equipmentId, equipmentId) : undefined));
   const recordsByUnit = groupByUnit<ServiceRecordInput & { equipmentId: string }>(records);
   return units.map(unit => {
     const estimate = estimateReading(unit, readings.get(unit.id) ?? [], today);

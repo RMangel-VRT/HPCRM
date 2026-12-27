@@ -50,7 +50,10 @@ import { pgTable, text, char, varchar, timestamp, unique, primaryKey, integer, s
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 import { ESTIMATE_UNITS } from "../estimateUnits";
-import type { MeterType, ReadingMeterType, ReadingSource, ShopOpinion } from "../equipmentService";
+import type {
+  EquipmentDocumentKind, JobItemKind, JobItemResult, JobKind, JobStatus, JobSystem, MeterType, PartState,
+  ReadingMeterType, ReadingSource, ShopOpinion,
+} from "../equipmentService";
 import { isCalendarDate } from "./calendarDate";
 import { NON_RENEWAL_REASONS } from "../contractNonRenewal";
 import { estimates, estimateVersions } from "./estimates";
@@ -2338,7 +2341,7 @@ export const equipmentReadings = pgTable("equipment_readings", {
   readOn: date("read_on").notNull(),
   source: text("source").notNull().$type<ReadingSource>(),
   note: text("note"), meterCheckId: varchar("meter_check_id"),
-  jobId: varchar("job_id"), // EQ2 adds its foreign key.
+  jobId: varchar("job_id"),
   createdById: varchar("created_by_id"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (t) => [
@@ -2350,6 +2353,7 @@ export const equipmentReadings = pgTable("equipment_readings", {
   foreignKey({ name: "equipment_readings_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
   foreignKey({ name: "equipment_readings_meter_check_id_fkey", columns: [t.meterCheckId], foreignColumns: [equipmentMeterChecks.id] }).onDelete("set null"),
   foreignKey({ name: "equipment_readings_created_by_id_fkey", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+  foreignKey({ name: "equipment_readings_job_id_fkey", columns: [t.jobId], foreignColumns: [shopJobs.id] }).onDelete("set null"),
 ]);
 
 export const equipmentServiceTasks = pgTable("equipment_service_tasks", {
@@ -2385,6 +2389,7 @@ export const equipmentServiceRecords = pgTable("equipment_service_records", {
   foreignKey({ name: "equipment_service_records_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
   foreignKey({ name: "equipment_service_records_task_id_fkey", columns: [t.taskId], foreignColumns: [equipmentServiceTasks.id] }).onDelete("cascade"),
   foreignKey({ name: "equipment_service_records_created_by_id_fkey", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+  foreignKey({ name: "equipment_service_records_job_id_fkey", columns: [t.jobId], foreignColumns: [shopJobs.id] }).onDelete("set null"),
 ]);
 
 // One row per company. The auto policy expiration stays on the linked company document.
@@ -2403,6 +2408,92 @@ export const equipmentSettings = pgTable("equipment_settings", {
   foreignKey({ name: "equipment_settings_auto_policy_document_id_fkey", columns: [t.autoPolicyDocumentId], foreignColumns: [companyDocuments.id] }).onDelete("set null"),
 ]);
 
+// ==================== EQ2: SHOP JOBS ====================
+// Shop jobs are separate from customer tickets.
+
+export const shopJobs = pgTable("shop_jobs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  jobNumber: integer("job_number").notNull(), equipmentId: varchar("equipment_id").notNull(),
+  kind: text("kind").notNull().$type<JobKind>(), title: text("title").notNull(),
+  status: text("status").notNull().$type<JobStatus>(), system: text("system").$type<JobSystem>(),
+  note: text("note").notNull().default(""), reportedByName: text("reported_by_name"),
+  openedOn: date("opened_on").notNull(), startedOn: date("started_on"), finishedOn: date("finished_on"), downFrom: date("down_from"),
+  hours: numeric("hours", { precision: 6, scale: 2, mode: "number" }),
+  // Snapshot of the shop rate, taken at finish.
+  laborRateCents: integer("labor_rate_cents"),
+  vendorName: text("vendor_name"), vendorCostCents: integer("vendor_cost_cents"),
+  // Only for totals carried over from old equipment tickets.
+  otherCostCents: integer("other_cost_cents"),
+  foundInJobId: varchar("found_in_job_id"), legacyEquipmentTicketId: varchar("legacy_equipment_ticket_id"),
+  createdById: varchar("created_by_id"), finishedById: varchar("finished_by_id"),
+  createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => [
+  unique("shop_jobs_company_job_number_key").on(t.companyId, t.jobNumber),
+  unique("shop_jobs_legacy_equipment_ticket_id_key").on(t.legacyEquipmentTicketId),
+  uniqueIndex("shop_jobs_open_service_key").on(t.equipmentId).where(sql`${t.kind} = 'service' AND ${t.status} NOT IN ('done','canceled')`),
+  index("shop_jobs_company_status_idx").on(t.companyId, t.status),
+  index("shop_jobs_equipment_idx").on(t.equipmentId),
+  foreignKey({ name: "shop_jobs_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  // NO ACTION: a unit with history cannot be deleted, a whole company still can.
+  foreignKey({ name: "shop_jobs_equipment_id_fkey", columns: [t.equipmentId], foreignColumns: [equipment.id] }).onDelete("no action"),
+  foreignKey({ name: "shop_jobs_found_in_job_id_fkey", columns: [t.foundInJobId], foreignColumns: [t.id] }).onDelete("set null"),
+  foreignKey({ name: "shop_jobs_created_by_id_fkey", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+  foreignKey({ name: "shop_jobs_finished_by_id_fkey", columns: [t.finishedById], foreignColumns: [users.id] }).onDelete("set null"),
+  check("shop_jobs_kind_check", sql`${t.kind} IN ('service','repair')`),
+  check("shop_jobs_status_check", sql`${t.status} IN ('next','in_shop','waiting_parts','done','canceled')`),
+  check("shop_jobs_system_check", sql`${t.system} IS NULL OR ${t.system} IN ('engine','cooling','transmission','brakes','electrical','drivetrain','hydraulics','steering_suspension','tires','deck','body','other')`),
+  check("shop_jobs_hours_check", sql`${t.hours} IS NULL OR ${t.hours} >= 0`),
+  check("shop_jobs_labor_rate_check", sql`${t.laborRateCents} IS NULL OR ${t.laborRateCents} >= 0`),
+  check("shop_jobs_vendor_cost_check", sql`${t.vendorCostCents} IS NULL OR ${t.vendorCostCents} >= 0`),
+  check("shop_jobs_other_cost_check", sql`${t.otherCostCents} IS NULL OR ${t.otherCostCents} >= 0`),
+]);
+
+export const shopJobItems = pgTable("shop_job_items", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  jobId: varchar("job_id").notNull(), kind: text("kind").notNull().$type<JobItemKind>(),
+  taskId: varchar("task_id"),
+  // Snapshot of the task or look-over name when the job was created.
+  label: text("label").notNull(),
+  position: integer("position").notNull().default(0), result: text("result").$type<JobItemResult>(),
+}, (t) => [
+  index("shop_job_items_job_idx").on(t.jobId),
+  foreignKey({ name: "shop_job_items_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "shop_job_items_job_id_fkey", columns: [t.jobId], foreignColumns: [shopJobs.id] }).onDelete("cascade"),
+  foreignKey({ name: "shop_job_items_task_id_fkey", columns: [t.taskId], foreignColumns: [equipmentServiceTasks.id] }).onDelete("set null"),
+  check("shop_job_items_kind_check", sql`${t.kind} IN ('service','check')`),
+  check("shop_job_items_result_check", sql`${t.result} IS NULL OR (${t.kind} = 'service' AND ${t.result} IN ('done','skipped')) OR (${t.kind} = 'check' AND ${t.result} IN ('good','needs_work'))`),
+]);
+
+export const shopJobParts = pgTable("shop_job_parts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  jobId: varchar("job_id").notNull(), name: text("name").notNull(),
+  quantity: numeric("quantity", { precision: 8, scale: 2, mode: "number" }).notNull(),
+  unitCostCents: integer("unit_cost_cents"), state: text("state").notNull().$type<PartState>(),
+  position: integer("position").notNull().default(0),
+}, (t) => [
+  index("shop_job_parts_job_idx").on(t.jobId),
+  foreignKey({ name: "shop_job_parts_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "shop_job_parts_job_id_fkey", columns: [t.jobId], foreignColumns: [shopJobs.id] }).onDelete("cascade"),
+  check("shop_job_parts_quantity_check", sql`${t.quantity} > 0`),
+  check("shop_job_parts_unit_cost_check", sql`${t.unitCostCents} IS NULL OR ${t.unitCostCents} >= 0`),
+  check("shop_job_parts_state_check", sql`${t.state} IN ('need','ordered','here')`),
+]);
+
+export const shopJobEvents = pgTable("shop_job_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`), companyId: varchar("company_id").notNull(),
+  jobId: varchar("job_id").notNull(),
+  fromStatus: text("from_status").$type<JobStatus>(), toStatus: text("to_status").notNull().$type<JobStatus>(),
+  byId: varchar("by_id"), note: text("note"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => [
+  index("shop_job_events_job_idx").on(t.jobId),
+  foreignKey({ name: "shop_job_events_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "shop_job_events_job_id_fkey", columns: [t.jobId], foreignColumns: [shopJobs.id] }).onDelete("cascade"),
+  foreignKey({ name: "shop_job_events_by_id_fkey", columns: [t.byId], foreignColumns: [users.id] }).onDelete("set null"),
+  check("shop_job_events_from_status_check", sql`${t.fromStatus} IS NULL OR ${t.fromStatus} IN ('next','in_shop','waiting_parts','done','canceled')`),
+  check("shop_job_events_to_status_check", sql`${t.toStatus} IN ('next','in_shop','waiting_parts','done','canceled')`),
+]);
+
 // Equipment Files - attachments like photos, manuals, registrations
 export const equipmentFiles = pgTable("equipment_files", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -2413,16 +2504,24 @@ export const equipmentFiles = pgTable("equipment_files", {
   fileSize: integer("file_size"),
   storagePath: text("storage_path").notNull(), // Object storage path
   uploadedById: varchar("uploaded_by_id").notNull(),
+  // Job photos and invoices are equipment files with a job.
+  jobId: varchar("job_id"),
+  documentKind: text("document_kind").$type<EquipmentDocumentKind>(),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 }, (table) => [
   foreignKey({ name: "equipment_files_company_id_fkey", columns: [table.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "equipment_files_equipment_id_fkey", columns: [table.equipmentId], foreignColumns: [equipment.id] }).onDelete("cascade"),
   foreignKey({ name: "equipment_files_uploaded_by_id_fkey", columns: [table.uploadedById], foreignColumns: [users.id] }),
+  foreignKey({ name: "equipment_files_job_id_fkey", columns: [table.jobId], foreignColumns: [shopJobs.id] }).onDelete("set null"),
+  check("equipment_files_document_kind_check", sql`${table.documentKind} IS NULL OR ${table.documentKind} IN ('registration','title','insurance','manual','photo','invoice','other')`),
 ]);
 
 export const insertEquipmentFileSchema = createInsertSchema(equipmentFiles).omit({
   id: true,
   createdAt: true,
+  // Not writable through the legacy equipment file route.
+  jobId: true,
+  documentKind: true,
 }).extend({
   fileSize: z.number().int().optional().nullable(),
 });

@@ -233,3 +233,72 @@ export function nextService(dues: TaskDue[], today: string): NextService | null 
     tasks: dated.filter(d => d.dueDate <= until),
   };
 }
+
+// ── Shop jobs (EQ2) ─────────────────────────────────────────────────────────
+export const JOB_KINDS = ["service", "repair"] as const;
+export type JobKind = typeof JOB_KINDS[number];
+export const OPEN_JOB_STATUSES = ["next", "in_shop", "waiting_parts"] as const;
+export const JOB_STATUSES = [...OPEN_JOB_STATUSES, "done", "canceled"] as const;
+export type JobStatus = typeof JOB_STATUSES[number];
+export const isOpenJobStatus = (status: string) => (OPEN_JOB_STATUSES as readonly string[]).includes(status);
+export const JOB_SYSTEMS = ["engine", "cooling", "transmission", "brakes", "electrical", "drivetrain", "hydraulics",
+  "steering_suspension", "tires", "deck", "body", "other"] as const;
+export type JobSystem = typeof JOB_SYSTEMS[number];
+export const JOB_ITEM_KINDS = ["service", "check"] as const;
+export type JobItemKind = typeof JOB_ITEM_KINDS[number];
+export const JOB_ITEM_RESULTS: Record<JobItemKind, readonly string[]> = { service: ["done", "skipped"], check: ["good", "needs_work"] };
+export type JobItemResult = "done" | "skipped" | "good" | "needs_work";
+export const PART_STATES = ["need", "ordered", "here"] as const;
+export type PartState = typeof PART_STATES[number];
+export const EQUIPMENT_DOCUMENT_KINDS = ["registration", "title", "insurance", "manual", "photo", "invoice", "other"] as const;
+export type EquipmentDocumentKind = typeof EQUIPMENT_DOCUMENT_KINDS[number];
+
+type LookOver = readonly (readonly [label: string, system: JobSystem])[];
+const vehicleLookOver: LookOver = [["Tires", "tires"], ["Brakes", "brakes"], ["Lights and signals", "electrical"],
+  ["Fluid leaks", "engine"], ["Belts and hoses", "engine"], ["Hitch", "body"]];
+/** Copied onto each service job. The system is where a follow-up repair starts. */
+export const LOOK_OVER_ITEMS: Record<ServiceEquipmentType, LookOver> = {
+  truck: vehicleLookOver,
+  other_vehicle: vehicleLookOver,
+  trailer: [["Tires", "tires"], ["Lights and signals", "electrical"], ["Coupler and chains", "body"], ["Deck and ramps", "body"]],
+  mower: [["Tires", "tires"], ["Deck and spindles", "deck"], ["Belts", "drivetrain"], ["Safety switches", "electrical"]],
+  skid_steer: [["Tires", "tires"], ["Hydraulic hoses", "hydraulics"], ["Lights", "electrical"], ["Seat bar and belt", "body"]],
+  atv_utv: [["Tires", "tires"], ["Brakes", "brakes"], ["Lights", "electrical"], ["Plow mount", "body"]],
+  specialty: [["Cutting edge", "body"], ["Hydraulic hoses", "hydraulics"], ["Wiring and lights", "electrical"], ["Mounts", "body"]],
+};
+
+/** The one rule for a unit's status after a job is finished or canceled. */
+export function unitStatusAfterJob<S extends string>(
+  current: S, otherOpenJobs: { status: string; downFrom: string | null }[],
+): S | "in_repair" | "active" {
+  if (current === "retired") return current;
+  if (otherOpenJobs.some(job => job.downFrom)) return current;
+  if (otherOpenJobs.some(job => job.status === "in_shop" || job.status === "waiting_parts")) return "in_repair";
+  return "active";
+}
+
+/** Only finished repairs that took the unit down count, and never less than a day. */
+export function daysDown(job: { kind: string; status: string; downFrom: string | null; finishedOn: string | null }): number | null {
+  if (job.kind !== "repair" || job.status !== "done" || !job.downFrom || !job.finishedOn) return null;
+  return Math.max(1, daysFrom(job.downFrom, job.finishedOn));
+}
+
+/**
+ * Parts + hours x rate + vendor + other. A finished job uses its rate snapshot,
+ * an open job the current shop rate, and a canceled job costs nothing.
+ */
+export function jobTotalCents(
+  job: { status: string; hours: number | null; laborRateCents: number | null; vendorCostCents: number | null; otherCostCents: number | null },
+  parts: { quantity: number; unitCostCents: number | null }[], shopRateCents: number,
+): number {
+  if (job.status === "canceled") return 0;
+  const rate = job.status === "done" ? job.laborRateCents ?? shopRateCents : shopRateCents;
+  return parts.reduce((sum, part) => sum + Math.round(part.quantity * (part.unitCostCents ?? 0)), 0)
+    + Math.round((job.hours ?? 0) * rate) + (job.vendorCostCents ?? 0) + (job.otherCostCents ?? 0);
+}
+
+/** Vehicle facts shown under a unit's name. */
+export function equipmentDescription(unit: { year?: number | null; make?: string | null; model?: string | null; licensePlate?: string | null }): string {
+  const vehicle = [unit.year, unit.make?.trim(), unit.model?.trim()].filter(v => v != null && v !== "").join(" ");
+  return [vehicle, unit.licensePlate?.trim()].filter(Boolean).join(" · ");
+}

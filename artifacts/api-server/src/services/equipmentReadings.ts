@@ -7,7 +7,8 @@ import { isCalendarDate } from "../../../../lib/db/src/schema/calendarDate";
 import { meterTypeOf, READING_JUMP_LIMIT, type ReadingSource } from "../../../../lib/db/src/equipmentService";
 
 export class ShopError extends Error {
-  constructor(public status: number, message: string, public code?: string, public equipmentId?: string) {
+  constructor(public status: number, message: string, public code?: string, public equipmentId?: string,
+    public details?: Record<string, unknown>) {
     super(message);
   }
 }

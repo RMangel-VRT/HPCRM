@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  addMonthsClamped, DEFAULT_SERVICE_TASKS, defaultMeterType, estimateReading, meterTypeOf, nextService, taskDue,
+  addMonthsClamped, daysDown, DEFAULT_SERVICE_TASKS, defaultMeterType, estimateReading, JOB_SYSTEMS, jobTotalCents,
+  LOOK_OVER_ITEMS, meterTypeOf, nextService, SERVICE_EQUIPMENT_TYPES, taskDue, unitStatusAfterJob,
   type MeterReading, type ServiceRecordInput,
 } from "../../../../lib/db/src/equipmentService";
 
@@ -107,5 +108,37 @@ describe("equipment service math", () => {
     const count = (type: string) => DEFAULT_SERVICE_TASKS.filter(t => t.equipmentType === type).length;
     expect(["truck", "other_vehicle", "trailer", "mower", "skid_steer", "atv_utv", "specialty"].map(count))
       .toEqual([4, 4, 2, 3, 3, 2, 1]);
+  });
+});
+
+describe("EQ2 shop job math", () => {
+  it("keeps the look-over list complete for every type", () => {
+    expect(Object.keys(LOOK_OVER_ITEMS).sort()).toEqual([...SERVICE_EQUIPMENT_TYPES].sort());
+    for (const items of Object.values(LOOK_OVER_ITEMS)) {
+      for (const [, system] of items) expect(JOB_SYSTEMS).toContain(system);
+    }
+  });
+  it("decides the unit status after a job closes", () => {
+    const job = (status: string, downFrom: string | null = null) => ({ status, downFrom });
+    expect(unitStatusAfterJob("retired", [])).toBe("retired");
+    expect(unitStatusAfterJob("out_of_service", [job("next", "2026-12-01")])).toBe("out_of_service");
+    expect(unitStatusAfterJob("out_of_service", [job("in_shop")])).toBe("in_repair");
+    expect(unitStatusAfterJob("in_repair", [job("waiting_parts")])).toBe("in_repair");
+    expect(unitStatusAfterJob("out_of_service", [job("next")])).toBe("active");
+  });
+  it("counts days down for finished repairs only", () => {
+    const repair = { kind: "repair", status: "done", downFrom: "2026-12-01", finishedOn: "2026-12-04" };
+    expect(daysDown(repair)).toBe(3);
+    expect(daysDown({ ...repair, finishedOn: "2026-12-01" })).toBe(1);
+    expect(daysDown({ ...repair, kind: "service" })).toBeNull();
+    expect(daysDown({ ...repair, status: "canceled" })).toBeNull();
+    expect(daysDown({ ...repair, downFrom: null })).toBeNull();
+  });
+  it("totals parts, time and outside cost with the right rate", () => {
+    const job = { status: "in_shop", hours: 1.5, laborRateCents: null, vendorCostCents: 100, otherCostCents: 7 };
+    const parts = [{ quantity: 2.5, unitCostCents: 333 }, { quantity: 4, unitCostCents: null }];
+    expect(jobTotalCents(job, parts, 4500)).toBe(833 + 6750 + 107);
+    expect(jobTotalCents({ ...job, status: "done", laborRateCents: 2000 }, parts, 4500)).toBe(833 + 3000 + 107);
+    expect(jobTotalCents({ ...job, status: "canceled" }, parts, 4500)).toBe(0);
   });
 });
