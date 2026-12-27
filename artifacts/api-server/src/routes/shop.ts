@@ -143,6 +143,7 @@ const historyQuery = z.object({
   kind: emptyToUndefined(z.enum(JOB_KINDS)),
   from: emptyToUndefined(date),
   to: emptyToUndefined(date),
+  q: emptyToUndefined(z.string().trim().max(100)),
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });

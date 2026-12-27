@@ -62,6 +62,8 @@ import { resolveChemLabelAttachment, BLOCK_PRODUCT_LABEL_FALLBACK, MISSING_LABEL
 import { resolveChemRecipientEmail } from '../services/chemRecipient';
 import { migrateRemoveChemicalEmailTemplates } from '../services/legacyChemEmailCleanup';
 import heicConvert from 'heic-convert';
+import { addJobFile, assertJobFile, JOB_FILE_KINDS } from "../services/shopJobs";
+import { ShopError } from "../services/equipmentReadings";
 import multer from 'multer';
 import { renderVisualScope, renderVisualScopeExport, type ExportType, type ExportPreset } from "../visualScopeRenderer";
 import { ROLLUP_SERVICE_LABELS, campaignToRollupServiceType } from "../shared/serviceCatalog";
@@ -8383,6 +8385,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Insufficient permissions");
     }
     
+    // A shop job's photo or invoice also names the job and what the file is.
+    const job = z.object({ jobId: z.string().min(1).optional(), documentKind: z.enum(JOB_FILE_KINDS).optional() })
+      .refine(value => !value.jobId === !value.documentKind, "Send jobId and documentKind together")
+      .safeParse(req.body);
+    if (!job.success) {
+      return res.status(400).json({ error: job.error.issues });
+    }
+    const { jobId, documentKind } = job.data;
+    const expectedCompany = req.get("X-Company-Id");
+    if (expectedCompany && expectedCompany !== user.activeCompanyId) {
+      return res.status(409).json({ message: "Active company changed. Reload and try again." });
+    }
+
     const parsed = insertEquipmentFileSchema.safeParse({
       ...req.body,
       equipmentId: req.params.equipmentId,
@@ -8395,6 +8410,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
     
     try {
+      if (jobId && documentKind) await assertJobFile(accessRole(user.activeRole), {
+        companyId: user.activeCompanyId, equipmentId: String(req.params.equipmentId), jobId, documentKind,
+      });
       // Set ACL for the file
       const objectStorageService = new ObjectStorageService();
       const objectFile = await objectStorageService.getObjectEntityFile(parsed.data.storagePath);
@@ -8410,9 +8428,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }],
       });
       
-      const file = await storage.createEquipmentFile(parsed.data);
+      const file = jobId && documentKind
+        ? await addJobFile(accessRole(user.activeRole), { ...parsed.data, jobId, documentKind })
+        : await storage.createEquipmentFile(parsed.data);
       res.status(201).json(file);
     } catch (error) {
+      if (error instanceof ShopError) return res.status(error.status).json({ message: error.message });
       console.error("Error creating equipment file:", error);
       res.status(500).send("Failed to create equipment file");
     }
@@ -8429,6 +8450,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return res.status(403).send("Insufficient permissions");
     }
     
+    const existing = await storage.getEquipmentFileById(req.params.fileId, user.activeCompanyId);
+    // Office cannot remove the shop's job photos.
+    if (existing?.jobId && existing.documentKind !== "invoice" && accessRole(user.activeRole) === "office") {
+      return res.status(403).send("Insufficient permissions");
+    }
+
     await storage.deleteEquipmentFile(req.params.fileId, user.activeCompanyId);
     res.json({ success: true });
   });

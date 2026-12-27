@@ -10,6 +10,7 @@ import {
 } from "@workspace/db";
 import { db, pool } from "../db";
 import { registerShopRoutes } from "./shop";
+import { addJobFile, assertJobFile } from "../services/shopJobs";
 import { snowTeamWarnings } from "../../../../lib/db/src/snowRosterContracts";
 
 const a = `eq2-${randomUUID()}`, b = `eq2-${randomUUID()}`, actor = `eq2-${randomUUID()}`;
@@ -33,6 +34,11 @@ const readingsOf = (id: string) => db.select().from(equipmentReadings).where(eq(
 const recordsOf = (id: string) => db.select().from(equipmentServiceRecords).where(eq(equipmentServiceRecords.equipmentId, id));
 const problem = async (equipmentId: string, canStillBeUsed: boolean, title = "Fixture problem") =>
   (await api().post("/api/shop/jobs").send({ equipmentId, title, canStillBeUsed }).expect(201)).body;
+const ownUnit = async (name: string) => {
+  const id = randomUUID();
+  await db.insert(equipment).values({ id, companyId: a, name, equipmentType: "trailer" });
+  return id;
+};
 const plans = async () => (await api().get("/api/shop/plans")).body as
   { id: string; equipmentType: string; defaultKey: string; name: string }[];
 const taskOf = async (type: string, key: string) =>
@@ -255,7 +261,9 @@ describe("EQ2 real database", { timeout: 30_000 }, () => {
     const counts = async () => (await api("office").get("/api/shop/counts").expect(200)).body;
     const board = (await api().get("/api/shop/board")).body;
     const openCount = board.next.length + board.inShop.length + board.waitingParts.length;
-    expect(await counts()).toEqual({ jobs: openCount + board.due.length, partsNotHere: 1, meterCheckDue: true });
+    expect(await counts()).toEqual({
+      jobs: openCount + board.due.length, partsNotHere: 1, meterCheckDue: true, meterUnits: expect.any(Number),
+    });
     expect(board.waitingParts).toMatchObject([{ partsHere: false, unit: { name: "Plow fixture", snowRole: null } }]);
     expect((await api().get("/api/shop/parts")).body).toMatchObject([{ name: "Pin", quantity: 1, unitName: "Plow fixture" }]);
     await api().patch(`/api/shop/jobs/${waiting.id}/parts/${withPart.body.parts[0].id}`).send({ state: "here" }).expect(200);
@@ -285,6 +293,39 @@ describe("EQ2 real database", { timeout: 30_000 }, () => {
     expect((await api(undefined, b).get("/api/shop/history")).body.total).toBe(0);
   });
 
+  it("attaches a job's files only to that unit and company, with office limited to invoices", async () => {
+    const unit = await ownUnit("Files fixture");
+    const job = await problem(unit, true, "Cracked plow mount");
+    const target = { companyId: a, equipmentId: unit, jobId: job.id, documentKind: "photo" as const };
+    await assertJobFile("shop_manager", target);
+    await expect(assertJobFile("shop_manager", { ...target, equipmentId: truck })).rejects.toMatchObject({ status: 404 });
+    await expect(assertJobFile("shop_manager", { ...target, companyId: b })).rejects.toMatchObject({ status: 404 });
+    await expect(assertJobFile("office", target)).rejects.toMatchObject({ status: 403 });
+    await assertJobFile("office", { ...target, documentKind: "invoice" });
+    const file = await addJobFile("office", {
+      ...target, documentKind: "invoice", fileName: "bill.pdf", fileType: "document",
+      storagePath: "/objects/uploads/fixture", uploadedById: actor,
+    });
+    expect((await api().get(`/api/shop/jobs/${job.id}`)).body).toMatchObject({
+      reading: null, files: [{ id: file.id, documentKind: "invoice" }],
+    });
+    await api().post(`/api/shop/jobs/${job.id}/cancel`).send({ reason: "Fixture" }).expect(200);
+    await expect(assertJobFile("admin", target)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("searches finished work by title, unit name and job number within the company", async () => {
+    const unit = await ownUnit("Winch carrier");
+    const job = await problem(unit, true, "Searchable 100% winch");
+    await api().post(`/api/shop/jobs/${job.id}/finish`).send({ system: "body" }).expect(200);
+    const found = async (q: string, company?: string) =>
+      (await api("office", company).get("/api/shop/history").query({ q }).expect(200)).body.jobs.map((j: any) => j.id);
+    expect(await found("100% winch")).toEqual([job.id]);
+    expect(await found("100_ winch")).toEqual([]);
+    expect(await found("winch carr")).toContain(job.id);
+    expect(await found(String(job.jobNumber))).toContain(job.id);
+    expect(await found("winch", b)).toEqual([]);
+  });
+
   it("protects unit history, keeps the file route closed and still removes a whole company", async () => {
     await expect(db.delete(equipment).where(eq(equipment.id, truck))).rejects.toMatchObject({
       cause: { constraint: "shop_jobs_equipment_id_fkey" },
@@ -300,4 +341,5 @@ describe("EQ2 real database", { timeout: 30_000 }, () => {
     expect(await db.select().from(shopJobs).where(eq(shopJobs.companyId, a))).toHaveLength(0);
     expect(await db.select().from(shopJobItems).where(eq(shopJobItems.companyId, a))).toHaveLength(0);
   });
+
 });

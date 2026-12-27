@@ -13,6 +13,7 @@ const SECTION_NAMES: Array<[prefix: string, labelKey: string]> = [
   ["/dashboard/tools/proposals", "topbar.proposalMaker"],
   ["/dashboard/tools", "nav.tools"],
   ["/dashboard/notifications", "nav.notifications"],
+  ["/dashboard/equipment", "nav.equipment"],
   ["/dashboard/equipment-tickets", "nav.equipment"],
   ["/dashboard/scheduler", "nav.schedule"],
   ["/dashboard/schedule", "nav.schedule"],

@@ -27,6 +27,7 @@ import { workPage } from "@/components/nav/workNav";
 import { isInvoicingPage, useInvoiceCenterFeature } from "@/lib/invoices";
 import { WorkPageLayout } from "@/components/nav/WorkPageLayout";
 import { snowRailKey } from "@/lib/snow";
+import { equipmentRailKey } from "@/lib/shop";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import HeaderSearch from "@/components/search/HeaderSearch";
 import AppBreadcrumb from "@/components/AppBreadcrumb";
@@ -75,6 +76,13 @@ const EquipmentList = lazy(() => import("@/pages/EquipmentList"));
 const EquipmentDetail = lazy(() => import("@/pages/EquipmentDetail"));
 const NewEquipment = lazy(() => import("@/pages/NewEquipment"));
 const EquipmentTicketDetail = lazy(() => import("@/pages/EquipmentTicketDetail"));
+const ShopBoard = lazy(() => import("@/pages/shop/ShopBoard"));
+const ShopJob = lazy(() => import("@/pages/shop/ShopJob"));
+const MeterCheck = lazy(() => import("@/pages/shop/MeterCheck"));
+const PartsToGet = lazy(() => import("@/pages/shop/PartsToGet"));
+const ServiceSchedule = lazy(() => import("@/pages/shop/ServiceSchedule"));
+const WorkHistory = lazy(() => import("@/pages/shop/WorkHistory"));
+const ServicePlans = lazy(() => import("@/pages/shop/ServicePlans"));
 const ContractCenterPage = lazy(() => import("@/pages/ContractCenterPage"));
 const NewContractPage = lazy(() => import("@/pages/NewContractPage"));
 const ContractPage = lazy(() => import("@/pages/ContractPage"));
@@ -185,7 +193,7 @@ function Router() {
   const [location] = useLocation();
   // Invoicing only drops the main padding once the Invoice Center rail actually renders (flag on).
   const invoiceFeature = useInvoiceCenterFeature(user?.activeCompanyId, user?.id, !!user && isInvoicingPage(location));
-  const isRailPage = !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location.startsWith("/dashboard/projects/") || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
+  const isRailPage = !!workPage(location) || location.startsWith("/dashboard/communications") || location === "/dashboard/flags" || location === "/dashboard/scheduling" || location === "/dashboard/routes" || location === "/dashboard/estimates" || location === "/dashboard/projects" || location.startsWith("/dashboard/projects/") || location === "/dashboard/bids" || location === "/dashboard/revenue" || snowRailKey(location) !== null || equipmentRailKey(location) !== null || isEstimatesHubPage(location) || (isInvoicingPage(location) && invoiceFeature.enabled);
   const isVisualScopeDraft = /^\/dashboard\/tools\/visual-scope\/[^/]+/.test(location);
   const isCustomerDetail =
     /^\/dashboard\/customers\/[^/]+(\/|$)/.test(location) &&
@@ -350,6 +358,14 @@ function Router() {
           <QueryPreservingRedirect to="/dashboard/routes" />
         </Route>
         <ProtectedRoute path="/dashboard/equipment/new" component={NewEquipment} allowedRoles={["admin", "office", "shop_manager"]} />
+        {/* Declared before /equipment/:id, which would read "shop" as a unit id. */}
+        <ProtectedRoute path="/dashboard/equipment/shop" component={ShopBoard} allowedRoles={["admin", "office", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/jobs/:id" component={ShopJob} allowedRoles={["admin", "office", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/meter-check" component={MeterCheck} allowedRoles={["admin", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/parts" component={PartsToGet} allowedRoles={["admin", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/schedule" component={ServiceSchedule} allowedRoles={["admin", "office", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/history" component={WorkHistory} allowedRoles={["admin", "office", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/service-plans" component={ServicePlans} allowedRoles={["admin", "office", "shop_manager"]} />
         <ProtectedRoute
           path="/dashboard/equipment/:id"
           component={EquipmentDetail}

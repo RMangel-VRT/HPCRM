@@ -7,6 +7,8 @@ import { plantRailKey } from "./estimatesRail";
 import { ProjectCenterRail } from "./projectCenterRail";
 import { SnowRail } from "@/components/snow/SnowRail";
 import { snowRailKey } from "@/lib/snow";
+import { EquipmentRail } from "@/components/equipment/EquipmentRail";
+import { equipmentRailKey } from "@/lib/shop";
 
 /** Route-family shell; details are deliberately excluded by workPage. */
 export function WorkPageLayout({ path, children }: { path: string; children: ReactNode }) {
@@ -18,6 +20,8 @@ export function WorkPageLayout({ path, children }: { path: string; children: Rea
   }
   const snowKey = snowRailKey(path);
   if (snowKey) return <SectionRailLayout rail={<SnowRail activeKey={snowKey} />}>{children}</SectionRailLayout>;
+  const equipmentKey = equipmentRailKey(path);
+  if (equipmentKey) return <SectionRailLayout rail={<EquipmentRail activeKey={equipmentKey} />}>{children}</SectionRailLayout>;
   const page = workPage(path);
   if (!page) return <>{children}</>;
   const items = workViewsFor(page.family, user?.activeRole).map(item => ({

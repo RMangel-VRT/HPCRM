@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ClipboardList, Leaf, PencilRuler, Snowflake, type LucideIcon } from "lucide-react";
+import { CalendarDays, ClipboardList, Gauge, History, Leaf, ListChecks, Package, PencilRuler, Snowflake, Wrench, type LucideIcon } from "lucide-react";
 import { getNavForUser, type NavUser } from "@/components/nav/navConfig";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 
@@ -17,6 +17,18 @@ const TOOLS: Array<{ href: string; labelKey: string; icon: LucideIcon; roles: st
   { href: "/dashboard/snow/new", labelKey: "headerBar.search.logSnow", icon: Snowflake, roles: OFFICE },
 ];
 
+const EQUIPMENT = [...OFFICE, "shop_manager"];
+const SHOP_WORK = ["admin", "shop_manager"];
+/** The Equipment section's pages; each role list mirrors its route in App.tsx. */
+const EQUIPMENT_PAGES: typeof TOOLS = [
+  { href: "/dashboard/equipment/shop", labelKey: "shop.rail.shop", icon: Wrench, roles: EQUIPMENT },
+  { href: "/dashboard/equipment/meter-check", labelKey: "shop.rail.meter", icon: Gauge, roles: SHOP_WORK },
+  { href: "/dashboard/equipment/parts", labelKey: "shop.rail.parts", icon: Package, roles: SHOP_WORK },
+  { href: "/dashboard/equipment/schedule", labelKey: "shop.rail.schedule", icon: CalendarDays, roles: EQUIPMENT },
+  { href: "/dashboard/equipment/history", labelKey: "shop.rail.history", icon: History, roles: EQUIPMENT },
+  { href: "/dashboard/equipment/service-plans", labelKey: "shop.rail.plans", icon: ListChecks, roles: EQUIPMENT },
+];
+
 export function useSearchPages(user: NavUser): { pages: SearchPage[]; tools: SearchPage[] } {
   const { t } = useTranslation();
   return useMemo(() => {
@@ -25,7 +37,12 @@ export function useSearchPages(user: NavUser): { pages: SearchPage[]; tools: Sea
       .map(tool => ({ href: tool.href, label: t(tool.labelKey), icon: tool.icon }));
     const nav = getNavForUser(user).flatMap(group => group.items)
       .map(item => ({ href: item.href, label: t(item.labelKey), icon: item.icon }));
-    return { tools, pages: [...nav, ...tools] };
+    // Only for people whose navigation has Equipment at all.
+    const equipment = nav.some(item => item.href === "/dashboard/equipment")
+      ? EQUIPMENT_PAGES.filter(page => page.roles.includes(role))
+        .map(page => ({ href: page.href, label: t(page.labelKey), icon: page.icon }))
+      : [];
+    return { tools, pages: [...nav, ...equipment, ...tools] };
   }, [user, t]);
 }
 

@@ -54,6 +54,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useRef } from "react";
+import { LogProblemDialog } from "@/components/equipment/LogProblemDialog";
+import { EQUIPMENT_FILE_ACCEPT, uploadEquipmentFile } from "@/lib/equipmentUpload";
 
 const newTicketFormSchema = z.object({
   category: z.enum(["preventative_maintenance", "repair", "inspection", "safety", "breakdown"]),
@@ -125,6 +127,7 @@ export default function EquipmentDetail() {
   const { toast } = useToast();
   const { user } = useAuth();
   const [isEditing, setIsEditing] = useState(false);
+  const [loggingProblem, setLoggingProblem] = useState(false);
 
   const TICKET_CATEGORIES = [
     { value: "preventative_maintenance", label: t("equipmentTicket.categories.preventative_maintenance") },
@@ -364,22 +367,7 @@ export default function EquipmentDetail() {
   const uploadFileMutation = useMutation({
     mutationFn: async (file: File) => {
       setIsUploading(true);
-      const uploadUrlRes = await apiRequest("POST", `/api/equipment/${id}/files/upload-url`);
-      const { uploadURL } = await uploadUrlRes.json();
-      
-      await fetch(uploadURL, {
-        method: "PUT",
-        body: file,
-        headers: { "Content-Type": file.type },
-      });
-      
-      const fileRes = await apiRequest("POST", `/api/equipment/${id}/files`, {
-        fileName: file.name,
-        fileType: file.type.startsWith("image/") ? "image" : "document",
-        fileSize: file.size,
-        storagePath: uploadURL,
-      });
-      return fileRes.json();
+      return uploadEquipmentFile(user?.activeCompanyId, id!, file);
     },
     onSuccess: () => {
       setIsUploading(false);
@@ -542,7 +530,7 @@ export default function EquipmentDetail() {
 
   if (isLoading) {
     return (
-      <div className="p-6 space-y-6">
+      <div className="space-y-6">
         <div className="flex items-center gap-4">
           <Skeleton className="h-10 w-24" />
           <Skeleton className="h-8 w-48" />
@@ -554,7 +542,7 @@ export default function EquipmentDetail() {
 
   if (!equipment) {
     return (
-      <div className="p-6">
+      <div>
         <div className="text-center py-12">
           <p className="text-muted-foreground">{t("equipment.equipmentNotFound")}</p>
           <Button asChild variant="outline" className="mt-4">
@@ -568,7 +556,7 @@ export default function EquipmentDetail() {
   const assignedUser = users?.find(u => u.id === equipment.assignedToId);
 
   return (
-    <div className="p-6 space-y-6" data-testid="equipment-detail-page">
+    <div className="space-y-6" data-testid="equipment-detail-page">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="flex items-center gap-4">
           <Button asChild variant="ghost" size="icon" data-testid="button-back">
@@ -585,10 +573,17 @@ export default function EquipmentDetail() {
           </div>
         </div>
         {canEdit && !isEditing && (
-          <Button onClick={startEditing} data-testid="button-edit">
-            <Edit2 className="w-4 h-4 mr-2" />
-            {t("common.edit")}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {equipment.status !== "retired" && (
+              <Button variant="outline" onClick={() => setLoggingProblem(true)} data-testid="button-log-problem">
+                {t("shop.problem.title")}
+              </Button>
+            )}
+            <Button onClick={startEditing} data-testid="button-edit">
+              <Edit2 className="w-4 h-4 mr-2" />
+              {t("common.edit")}
+            </Button>
+          </div>
         )}
         {isEditing && (
           <div className="flex gap-2">
@@ -604,8 +599,10 @@ export default function EquipmentDetail() {
         )}
       </div>
 
+      <LogProblemDialog open={loggingProblem} onOpenChange={setLoggingProblem} equipmentId={equipment.id} />
+
       <Tabs defaultValue="details">
-        <TabsList>
+        <TabsList className="h-auto max-w-full flex-wrap justify-start">
           <TabsTrigger value="details" data-testid="tab-details">{t("common.details")}</TabsTrigger>
           <TabsTrigger value="files" data-testid="tab-files">{t("equipment.files")}</TabsTrigger>
           <TabsTrigger value="tickets" data-testid="tab-tickets">{t("tickets.title")}</TabsTrigger>
@@ -1418,7 +1415,7 @@ export default function EquipmentDetail() {
                     ref={fileInputRef}
                     onChange={handleFileChange}
                     className="hidden"
-                    accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                    accept={EQUIPMENT_FILE_ACCEPT}
                     data-testid="input-file-upload"
                   />
                   <Button

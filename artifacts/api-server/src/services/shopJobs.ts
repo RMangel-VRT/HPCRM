@@ -1,6 +1,6 @@
-import { and, asc, count, desc, eq, gte, inArray, lte, max, ne } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, lte, max, ne, or } from "drizzle-orm";
 import {
-  equipment, equipmentFiles, equipmentMeterChecks, equipmentServiceRecords, equipmentServiceTasks,
+  equipment, equipmentFiles, equipmentReadings, equipmentServiceRecords, equipmentServiceTasks,
   shopJobEvents, shopJobItems, shopJobParts, shopJobs, users,
 } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
@@ -11,7 +11,7 @@ import {
   type JobItemResult, type JobKind, type JobStatus, type JobSystem, type PartState, type ServiceEquipmentType,
 } from "../../../../lib/db/src/equipmentService";
 import { lockShopCompany, recordReading, ShopError } from "./equipmentReadings";
-import { ensureServicePlans, readSchedule, readShopSettings } from "./equipmentShop";
+import { ensureServicePlans, readMeterCheck, readSchedule, readShopSettings } from "./equipmentShop";
 
 type Connection = typeof db | AppTransaction;
 type Job = typeof shopJobs.$inferSelect;
@@ -307,6 +307,30 @@ export const removePart = (companyId: string, jobId: string, partId: string) => 
   if (!part) throw new ShopError(404, "Part not found");
 });
 
+// ── Job photos and invoices ─────────────────────────────────────────────────
+export const JOB_FILE_KINDS = ["photo", "invoice", "other"] as const;
+
+interface JobFileTarget {
+  companyId: string; equipmentId: string; jobId: string; documentKind: typeof JOB_FILE_KINDS[number];
+}
+
+/** A job's files are equipment files. The job must belong to this unit and company. */
+export async function assertJobFile(role: string, target: JobFileTarget, connection: Connection = db) {
+  // Office only adds the outside shop's bill; the shop owns the work record.
+  if (role === "office" && target.documentKind !== "invoice") throw new ShopError(403, "Office can only attach an invoice");
+  const [job] = await connection.select().from(shopJobs).where(jobScope(target.companyId, target.jobId));
+  if (!job || job.equipmentId !== target.equipmentId) throw new ShopError(404, "Job not found for this unit");
+  assertNotCanceled(job);
+}
+
+export async function addJobFile(role: string, values: typeof equipmentFiles.$inferInsert & JobFileTarget) {
+  return shopWrite(values.companyId, async tx => {
+    await assertJobFile(role, values, tx);
+    const [file] = await tx.insert(equipmentFiles).values(values).returning();
+    return file;
+  });
+}
+
 // ── Reads ───────────────────────────────────────────────────────────────────
 const unitFields = {
   id: equipment.id, name: equipment.name, equipmentType: equipment.equipmentType, meterType: equipment.meterType,
@@ -340,7 +364,7 @@ async function presentJobs(connection: Connection, companyId: string, jobs: Job[
 export async function readJob(companyId: string, id: string) {
   const [job] = await db.select().from(shopJobs).where(jobScope(companyId, id));
   if (!job) throw new ShopError(404, "Job not found");
-  const [[presented], items, parts, events, files] = await Promise.all([
+  const [[presented], items, parts, events, files, [reading]] = await Promise.all([
     presentJobs(db, companyId, [job]),
     db.select().from(shopJobItems).where(and(eq(shopJobItems.jobId, id), eq(shopJobItems.companyId, companyId)))
       .orderBy(asc(shopJobItems.position)),
@@ -354,8 +378,11 @@ export async function readJob(companyId: string, id: string) {
       .orderBy(asc(shopJobEvents.createdAt)),
     db.select().from(equipmentFiles).where(and(eq(equipmentFiles.jobId, id), eq(equipmentFiles.companyId, companyId)))
       .orderBy(asc(equipmentFiles.createdAt)),
+    db.select({ value: equipmentReadings.value }).from(equipmentReadings)
+      .where(and(eq(equipmentReadings.jobId, id), eq(equipmentReadings.companyId, companyId))).limit(1),
   ]);
-  return { ...presented, items, parts, events, files };
+  // Read from the reading history, which alone owns it.
+  return { ...presented, items, parts, events, files, reading: reading?.value ?? null };
 }
 
 /** Units whose next service is overdue or within 14 days, with no open service job. */
@@ -405,14 +432,22 @@ export async function readParts(companyId: string) {
 }
 
 export async function readHistory(companyId: string, filter: {
-  equipmentId?: string; kind?: JobKind; from?: string; to?: string; page: number; pageSize: number;
+  equipmentId?: string; kind?: JobKind; from?: string; to?: string; q?: string; page: number; pageSize: number;
 }) {
+  const pattern = filter.q ? `%${filter.q.replace(/[\\%_]/g, "\\$&")}%` : null;
+  const jobNumber = filter.q && /^\d{1,9}$/.test(filter.q) ? Number(filter.q) : null;
   const where = and(
     eq(shopJobs.companyId, companyId), eq(shopJobs.status, "done"),
     filter.equipmentId ? eq(shopJobs.equipmentId, filter.equipmentId) : undefined,
     filter.kind ? eq(shopJobs.kind, filter.kind) : undefined,
     filter.from ? gte(shopJobs.finishedOn, filter.from) : undefined,
     filter.to ? lte(shopJobs.finishedOn, filter.to) : undefined,
+    pattern ? or(
+      ilike(shopJobs.title, pattern), ilike(shopJobs.vendorName, pattern),
+      jobNumber === null ? undefined : eq(shopJobs.jobNumber, jobNumber),
+      inArray(shopJobs.equipmentId, db.select({ id: equipment.id }).from(equipment)
+        .where(and(eq(equipment.companyId, companyId), ilike(equipment.name, pattern)))),
+    ) : undefined,
   );
   const [[{ total }], rows] = await Promise.all([
     db.select({ total: count() }).from(shopJobs).where(where),
@@ -423,19 +458,19 @@ export async function readHistory(companyId: string, filter: {
 }
 
 export async function readCounts(companyId: string, today = companyToday()) {
-  const [due, [{ open }], [{ parts }], [lastCheck], { meterCheckDays }] = await Promise.all([
+  const [due, [{ open }], [{ parts }], meter] = await Promise.all([
     readDue(companyId, today),
     db.select({ open: count() }).from(shopJobs)
       .where(and(eq(shopJobs.companyId, companyId), inArray(shopJobs.status, openStatuses))),
     db.select({ parts: count() }).from(shopJobParts).innerJoin(shopJobs, eq(shopJobs.id, shopJobParts.jobId))
       .where(and(openParts(companyId), ne(shopJobParts.state, "here"))),
-    db.select({ doneOn: equipmentMeterChecks.doneOn }).from(equipmentMeterChecks)
-      .where(eq(equipmentMeterChecks.companyId, companyId)).orderBy(desc(equipmentMeterChecks.doneOn)).limit(1),
-    readShopSettings(db, companyId),
+    readMeterCheck(companyId, today),
   ]);
-  // A company that has never done a check is due today.
-  const nextDueOn = lastCheck ? addCalendarDays(lastCheck.doneOn, meterCheckDays) : today;
-  return { jobs: open + due.length, partsNotHere: parts, meterCheckDue: nextDueOn <= addCalendarDays(today, 2) };
+  const meterCheckDue = meter.nextDueOn <= addCalendarDays(today, 2);
+  return {
+    jobs: open + due.length, partsNotHere: parts, meterCheckDue,
+    meterUnits: meterCheckDue ? meter.units.length : 0,
+  };
 }
 
 export async function readNextService(companyId: string, equipmentId: string) {

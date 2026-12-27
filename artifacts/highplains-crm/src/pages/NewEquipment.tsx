@@ -163,7 +163,7 @@ export default function NewEquipment() {
   const equipmentType = form.watch("equipmentType");
 
   return (
-    <div className="p-6 space-y-6" data-testid="new-equipment-page">
+    <div className="space-y-6" data-testid="new-equipment-page">
       <div className="flex items-center gap-4">
         <Button asChild variant="ghost" size="icon" data-testid="button-back">
           <Link href="/dashboard/equipment">
