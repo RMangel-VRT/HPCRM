@@ -263,6 +263,7 @@ describe("EQ2 real database", { timeout: 30_000 }, () => {
     const openCount = board.next.length + board.inShop.length + board.waitingParts.length;
     expect(await counts()).toEqual({
       jobs: openCount + board.due.length, partsNotHere: 1, meterCheckDue: true, meterUnits: expect.any(Number), renewalsDue: 0,
+      replacementsDue: 0,
     });
     expect(board.waitingParts).toMatchObject([{ partsHere: false, unit: { name: "Plow fixture", snowRole: null } }]);
     expect((await api().get("/api/shop/parts")).body).toMatchObject([{ name: "Pin", quantity: 1, unitName: "Plow fixture" }]);

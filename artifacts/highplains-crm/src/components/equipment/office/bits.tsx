@@ -43,26 +43,42 @@ export function Expiry({ date, empty, testId }: { date: string | null; empty?: s
   return <Dot tone="success" testId={testId}>{day(date)}</Dot>;
 }
 
+/** Where the stacks become a table: `xl` for tables too wide for a small laptop. */
+const TABLE_AT = {
+  md: {
+    head: "hidden gap-3 p-3 text-sm font-medium text-muted-foreground md:grid md:[grid-template-columns:var(--cols)]",
+    row: "grid gap-1.5 p-3 text-sm md:items-center md:gap-3 md:[grid-template-columns:var(--cols)]",
+    cell: "flex min-w-0 items-center justify-between gap-3 md:block",
+    label: "text-muted-foreground md:hidden",
+  },
+  xl: {
+    head: "hidden gap-3 p-3 text-sm font-medium text-muted-foreground xl:grid xl:[grid-template-columns:var(--cols)]",
+    row: "grid gap-1.5 p-3 text-sm xl:items-center xl:gap-3 xl:[grid-template-columns:var(--cols)]",
+    cell: "flex min-w-0 items-center justify-between gap-3 xl:block",
+    label: "text-muted-foreground xl:hidden",
+  },
+};
+
 /**
  * A table on wide screens and labelled stacks on a phone, so the page never
  * scrolls sideways.
  */
-export function Rows({ columns, template, rows, empty }: {
-  columns: string[]; template: string; empty: string;
+export function Rows({ columns, template, rows, empty, tableAt = "md" }: {
+  columns: string[]; template: string; empty: string; tableAt?: keyof typeof TABLE_AT;
   rows: { key: string; testId?: string; cells: ReactNode[] }[];
 }) {
   const style = { "--cols": template } as CSSProperties;
+  const layout = TABLE_AT[tableAt];
   return (
     <Card className="divide-y" style={style}>
-      <div className="hidden gap-3 p-3 text-sm font-medium text-muted-foreground md:grid md:[grid-template-columns:var(--cols)]">
+      <div className={layout.head}>
         {columns.map((column, i) => <div key={i}>{column}</div>)}
       </div>
       {rows.map(row => (
-        <div key={row.key} data-testid={row.testId}
-          className="grid gap-1.5 p-3 text-sm md:items-center md:gap-3 md:[grid-template-columns:var(--cols)]">
+        <div key={row.key} data-testid={row.testId} className={layout.row}>
           {row.cells.map((cell, i) => (
-            <div key={i} className={i === 0 || !columns[i] ? "min-w-0" : "flex min-w-0 items-center justify-between gap-3 md:block"}>
-              {i > 0 && columns[i] && <span className="text-muted-foreground md:hidden">{columns[i]}</span>}
+            <div key={i} className={i === 0 || !columns[i] ? "min-w-0" : layout.cell}>
+              {i > 0 && columns[i] && <span className={layout.label}>{columns[i]}</span>}
               <div className="min-w-0 break-words">{cell}</div>
             </div>
           ))}

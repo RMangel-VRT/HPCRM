@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  lastTwelveMonths, missingDetails, replacementSuggestion, unitFigures, type CostJob, type UnitFigures,
+  costRange, lastTwelveMonths, missingDetails, replacementSuggestion, unitFigures, type CostJob, type UnitFigures,
 } from "../../../../lib/db/src/equipmentReports";
 import { registrationCandidate, registrationFlagPlan } from "./equipmentRegistrationFlags";
 
@@ -21,6 +21,13 @@ describe("unit figures", () => {
   const range = lastTwelveMonths(today);
 
   it("covers the last 365 days ending today", () => expect(range).toEqual({ from: "2025-12-27", to: today }));
+
+  it("turns each range choice into Colorado calendar days", () => {
+    expect(costRange("12m", today)).toEqual(range);
+    expect(costRange("year", today)).toEqual({ from: "2026-01-01", to: today });
+    expect(costRange("last_year", today)).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+    expect(costRange("all", today)).toEqual({ from: "0001-01-01", to: today });
+  });
 
   it("splits cost by shop and kind, counting only finished jobs in range", () => {
     const result = unitFigures(truck, [

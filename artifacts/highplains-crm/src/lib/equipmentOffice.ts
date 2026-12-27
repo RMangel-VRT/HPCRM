@@ -4,10 +4,10 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { companyHeaders } from "@/lib/snow";
-import { shopFailure, useRefreshShop, useShopText } from "@/lib/shop";
+import { shopFailure, today, useRefreshShop, useShopText } from "@/lib/shop";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import type { MeterEstimate, MeterType, NextService, ShopOpinion, TaskDue } from "../../../../lib/db/src/equipmentService";
-import type { MissingDetail, ReplacementReason, ReplacementSuggestion, UnitFigures } from "../../../../lib/db/src/equipmentReports";
+import type { CostRange, MissingDetail, ReplacementReason, ReplacementSuggestion, UnitFigures } from "../../../../lib/db/src/equipmentReports";
 
 /** Admin (and account manager) or office. The server enforces the same rule. */
 export const isOffice = (role: string | null | undefined) => ["admin", "office"].includes(accessRole(role ?? ""));
@@ -42,6 +42,18 @@ export interface Overview {
   down: { unit: UnitBrief; job: { id: string; title: string; status: "next" | "in_shop" | "waiting_parts"; partsHere: boolean } | null }[];
   pulse: { openJobs: number; finished30: number; lastMeterCheck: string | null; nextMeterCheck: string };
 }
+export interface CostRow extends Pick<UnitFigures,
+  "totalCents" | "ourShopCents" | "outsideCents" | "repairCents" | "serviceCents" | "daysDown" | "costPerUseCents"> {
+  unit: UnitBrief; meterType: MeterType;
+}
+export interface Costs {
+  range: { key: CostRange; from: string; to: string }; shopRateCents: number; units: CostRow[];
+}
+export interface ReplacementRow {
+  unit: UnitBrief; suggestion: ReplacementSuggestion; repairCents: number; currentValueCents: number | null;
+  shopOpinion: ShopOpinion | null; decision: ShopOpinion | null; decidedOn: string | null;
+}
+export interface ReplacementPlan { units: ReplacementRow[] }
 export interface UnitSummary {
   meterType: MeterType; estimate: MeterEstimate | null; nextService: NextService | null;
   tasks: {
@@ -103,4 +115,26 @@ export function useReasonText() {
       case "system": return t("eqo.reason.system", { system: t(`shop.systems.${reason.system}`), count: reason.count });
     }
   };
+}
+
+export const VERDICT_TONE = { replace: "danger", watch: "warning", keep: "success", new: "info" } as const;
+
+/** Why a unit has its suggestion, one line each. */
+export function useSuggestionLines() {
+  const { t } = useTranslation();
+  const reason = useReasonText();
+  return (suggestion: ReplacementSuggestion) =>
+    suggestion.verdict === "new" ? [t("eqo.replacement.noHistory")]
+      : suggestion.reasons.length ? suggestion.reasons.map(reason) : [t("eqo.replacement.low")];
+}
+
+/**
+ * The office's decision in words. "Replace" names the year after it was
+ * decided (`decidedOn`, a Colorado day), or next year while it is a choice.
+ */
+export function useDecisionText() {
+  const { t } = useTranslation();
+  return (decision: ShopOpinion | null, decidedOn?: string | null) =>
+    decision ? t(`eqo.decision.${decision}`, { year: Number((decidedOn ?? today()).slice(0, 4)) + 1 })
+      : t("eqo.replacement.notDecided");
 }

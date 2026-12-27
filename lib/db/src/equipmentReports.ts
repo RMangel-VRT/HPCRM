@@ -10,6 +10,18 @@ import {
 /** The default range: the last 365 days, ending today. */
 export const lastTwelveMonths = (today: string) => ({ from: shiftDays(today, -364), to: today });
 
+export const COST_RANGES = ["12m", "year", "last_year", "all"] as const;
+export type CostRange = typeof COST_RANGES[number];
+
+/** The days a range choice covers, from the Colorado `today`. */
+export function costRange(key: CostRange, today: string): { from: string; to: string } {
+  const year = Number(today.slice(0, 4));
+  if (key === "year") return { from: `${year}-01-01`, to: today };
+  if (key === "last_year") return { from: `${year - 1}-01-01`, to: `${year - 1}-12-31` };
+  if (key === "all") return { from: "0001-01-01", to: today };
+  return lastTwelveMonths(today);
+}
+
 export interface CostJob {
   kind: string; status: string; system: string | null; downFrom: string | null; finishedOn: string | null;
   hours: number | null; laborRateCents: number | null; vendorCostCents: number | null; otherCostCents: number | null;

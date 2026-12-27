@@ -5,13 +5,14 @@ import {
   equipmentServiceTasks, equipmentTickets, seasons, shopJobParts, shopJobs, snowTeamEquipment, snowTeams, tickets, users,
 } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
-import { addCalendarDays, calendarDaysBetween, companyToday } from "../lib/companyDay";
+import { addCalendarDays, calendarDaysBetween, companyDateString, companyToday } from "../lib/companyDay";
 import {
   equipmentDescription, estimateReading, meterTypeOf, nextService, OPEN_JOB_STATUSES, taskDue,
   type MeterReading,
 } from "../../../../lib/db/src/equipmentService";
 import {
-  isPlated, lastTwelveMonths, missingDetails, replacementSuggestion, unitFigures, type CostJob,
+  costRange, isPlated, lastTwelveMonths, missingDetails, replacementSuggestion, unitFigures, type CostJob, type CostRange,
+  type ReplacementSuggestion,
 } from "../../../../lib/db/src/equipmentReports";
 import { lockShopCompany, ShopError } from "./equipmentReadings";
 import { ensureServicePlans, readSchedule, readShopSettings } from "./equipmentShop";
@@ -64,6 +65,55 @@ export async function readFigures(
     return { figures, estimate, suggestion: replacementSuggestion(unit, figures, estimate?.value ?? null, today) };
   }
   return new Map(units.map(unit => [unit.id, figuresFor(unit)]));
+}
+
+// ── Reports (EQ6) ───────────────────────────────────────────────────────────
+const byName = (a: { unit: { name: string } }, b: { unit: { name: string } }) => a.unit.name.localeCompare(b.unit.name);
+
+/** Every unit, retired ones too, with cost or downtime in the range. */
+export async function readCosts(companyId: string, key: CostRange, today = companyToday()) {
+  const range = costRange(key, today);
+  const [units, settings] = await Promise.all([allUnits(companyId), readShopSettings(db, companyId)]);
+  const figures = await readFigures(companyId, units, range, today);
+  return {
+    range: { key, ...range },
+    shopRateCents: settings.shopRateCents,
+    units: units.flatMap(u => {
+      const { totalCents, ourShopCents, outsideCents, repairCents, serviceCents, daysDown, costPerUseCents } =
+        figures.get(u.id)!.figures;
+      return totalCents || daysDown ? [{
+        unit: brief(u), meterType: meterTypeOf(u),
+        totalCents, ourShopCents, outsideCents, repairCents, serviceCents, daysDown, costPerUseCents,
+      }] : [];
+    }).sort((a, b) => b.totalCents - a.totalCents || byName(a, b)),
+  };
+}
+
+const VERDICT_ORDER: Record<ReplacementSuggestion["verdict"], number> = { replace: 0, watch: 1, new: 2, keep: 3 };
+
+/** The fleet's suggestions, always on the last 365 days. The decision never changes them. */
+export async function readReplacementPlan(companyId: string, today = companyToday()) {
+  const units = (await allUnits(companyId)).filter(u => u.status !== "retired");
+  const figures = await readFigures(companyId, units, lastTwelveMonths(today), today);
+  return {
+    units: units.map(u => {
+      const { figures: totals, suggestion } = figures.get(u.id)!;
+      return {
+        unit: brief(u), suggestion, repairCents: totals.repairCents, currentValueCents: u.currentValueCents,
+        shopOpinion: u.shopOpinion, decision: u.replacementDecision,
+        decidedOn: u.replacementDecisionAt ? companyDateString(u.replacementDecisionAt) : null,
+      };
+    }).sort((a, b) => VERDICT_ORDER[a.suggestion.verdict] - VERDICT_ORDER[b.suggestion.verdict]
+      || b.suggestion.points - a.suggestion.points || byName(a, b)),
+  };
+}
+
+/** Suggested Replace with no decision: the rail badge and the Overview items. */
+const undecidedReplace = (row: { suggestion: ReplacementSuggestion; decision: string | null }) =>
+  row.suggestion.verdict === "replace" && !row.decision;
+
+export async function countReplacementsDue(companyId: string) {
+  return (await readReplacementPlan(companyId)).units.filter(undecidedReplace).length;
 }
 
 // ── Policy, renewals and the toll account ───────────────────────────────────
@@ -161,7 +211,7 @@ export async function readOverview(companyId: string, today = companyToday()) {
       }),
       replacements: fleet.flatMap(u => {
         const suggestion = figures.get(u.id)!.suggestion;
-        return suggestion.verdict === "replace" && !u.replacementDecision
+        return undecidedReplace({ suggestion, decision: u.replacementDecision })
           ? [{ unit: brief(u), suggestion, shopOpinion: u.shopOpinion }] : [];
       }),
     },

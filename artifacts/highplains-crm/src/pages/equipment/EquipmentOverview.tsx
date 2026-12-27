@@ -64,8 +64,7 @@ export default function EquipmentOverview() {
           <Stat testId="stat-fleet" label={t("eqo.overview.fleet")} value={data.totals.fleet} href={SHOP_PATHS.list} />
           <Stat testId="stat-down" label={t("eqo.overview.down")} value={data.totals.down} href={SHOP_PATHS.shop} />
           <Stat testId="stat-overdue" label={t("eqo.overview.overdue")} value={data.totals.overdue} href={SHOP_PATHS.schedule} />
-          {/* No page to open until the Costs and downtime page exists (EQ6). */}
-          <Stat testId="stat-spent" label={t("eqo.overview.spent")} value={money(data.totals.spentCents)} />
+          <Stat testId="stat-spent" label={t("eqo.overview.spent")} value={money(data.totals.spentCents)} href={SHOP_PATHS.costs} />
         </div>
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <FactCard title={`${t("eqo.overview.needs")} (${count})`} testId="overview-needs">
@@ -99,7 +98,7 @@ export default function EquipmentOverview() {
                   title={t("eqo.overview.replace", { name: unit.name })}
                   detail={[...suggestion.reasons.map(reason),
                     shopOpinion && `${t("eqo.opinion.shopSays")}: ${t(`eqo.opinion.${shopOpinion}`)}`].filter(Boolean).join(" · ")}
-                  action={<Button asChild size="sm" variant="outline"><Link href={SHOP_PATHS.unit(unit.id)}>{t("eqo.overview.viewUnit")}</Link></Button>} />
+                  action={<Button asChild size="sm" variant="outline"><Link href={SHOP_PATHS.replacement}>{t("eqo.overview.decide")}</Link></Button>} />
               ))}
               {!count && <p className="text-sm text-muted-foreground">{t("eqo.overview.nothing")}</p>}
             </div>

@@ -80,6 +80,8 @@ const ShopBoard = lazy(() => import("@/pages/shop/ShopBoard"));
 const EquipmentOverview = lazy(() => import("@/pages/equipment/EquipmentOverview"));
 const EquipmentRenewals = lazy(() => import("@/pages/equipment/EquipmentRenewals"));
 const EquipmentAccounts = lazy(() => import("@/pages/equipment/EquipmentAccounts"));
+const EquipmentReplacement = lazy(() => import("@/pages/equipment/EquipmentReplacement"));
+const EquipmentCosts = lazy(() => import("@/pages/equipment/EquipmentCosts"));
 const ShopJob = lazy(() => import("@/pages/shop/ShopJob"));
 const MeterCheck = lazy(() => import("@/pages/shop/MeterCheck"));
 const PartsToGet = lazy(() => import("@/pages/shop/PartsToGet"));
@@ -365,6 +367,8 @@ function Router() {
         <ProtectedRoute path="/dashboard/equipment/overview" component={EquipmentOverview} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/equipment/renewals" component={EquipmentRenewals} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/equipment/accounts" component={EquipmentAccounts} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/equipment/replacement" component={EquipmentReplacement} allowedRoles={["admin", "office", "shop_manager"]} />
+        <ProtectedRoute path="/dashboard/equipment/costs" component={EquipmentCosts} allowedRoles={["admin", "office", "shop_manager"]} />
         <ProtectedRoute path="/dashboard/equipment/shop" component={ShopBoard} allowedRoles={["admin", "office", "shop_manager"]} />
         <ProtectedRoute path="/dashboard/equipment/jobs/:id" component={ShopJob} allowedRoles={["admin", "office", "shop_manager"]} />
         <ProtectedRoute path="/dashboard/equipment/meter-check" component={MeterCheck} allowedRoles={["admin", "shop_manager"]} />

@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { CalendarDays, ClipboardList, FileCheck, Gauge, History, Landmark, LayoutDashboard, Leaf, ListChecks, Package, PencilRuler, Snowflake, Truck, Wrench, type LucideIcon } from "lucide-react";
+import { CalendarDays, ChartColumn, ClipboardList, FileCheck, Gauge, History, Landmark, LayoutDashboard, Leaf, ListChecks, Package, PencilRuler, Snowflake, TrendingUp, Truck, Wrench, type LucideIcon } from "lucide-react";
 import { getNavForUser, type NavUser } from "@/components/nav/navConfig";
 import { accessRole } from "../../../../../lib/db/src/accessRole";
 
@@ -24,6 +24,8 @@ const EQUIPMENT_PAGES: typeof TOOLS = [
   { href: "/dashboard/equipment/overview", labelKey: "shop.rail.overview", icon: LayoutDashboard, roles: OFFICE },
   { href: "/dashboard/equipment/renewals", labelKey: "shop.rail.renewals", icon: FileCheck, roles: OFFICE },
   { href: "/dashboard/equipment/accounts", labelKey: "shop.rail.accounts", icon: Landmark, roles: OFFICE },
+  { href: "/dashboard/equipment/replacement", labelKey: "shop.rail.replacement", icon: TrendingUp, roles: EQUIPMENT },
+  { href: "/dashboard/equipment/costs", labelKey: "shop.rail.costs", icon: ChartColumn, roles: EQUIPMENT },
   { href: "/dashboard/equipment", labelKey: "shop.rail.list", icon: Truck, roles: EQUIPMENT },
   { href: "/dashboard/equipment/shop", labelKey: "shop.rail.shop", icon: Wrench, roles: EQUIPMENT },
   { href: "/dashboard/equipment/meter-check", labelKey: "shop.rail.meter", icon: Gauge, roles: SHOP_WORK },

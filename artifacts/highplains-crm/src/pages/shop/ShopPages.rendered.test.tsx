@@ -196,10 +196,10 @@ describe("the board", () => {
 describe("Equipment navigation", () => {
   const keys = (who: string) => equipmentRailSections(t, who).flatMap(s => s.items.map(i => i.key));
   it("orders the rail by role", () => {
-    expect(keys("shop_manager")).toEqual(["shop", "meter", "parts", "schedule", "history", "list", "plans"]);
-    expect(keys("admin")).toEqual(["overview", "list", "renewals", "accounts", "shop", "meter", "parts", "schedule", "history", "plans"]);
+    expect(keys("shop_manager")).toEqual(["shop", "meter", "parts", "schedule", "history", "list", "replacement", "costs", "plans"]);
+    expect(keys("admin")).toEqual(["overview", "list", "renewals", "accounts", "replacement", "costs", "shop", "meter", "parts", "schedule", "history", "plans"]);
     expect(keys("account_manager")).toEqual(keys("admin"));
-    expect(keys("office")).toEqual(["overview", "list", "renewals", "accounts", "shop", "schedule", "history", "plans"]);
+    expect(keys("office")).toEqual(["overview", "list", "renewals", "accounts", "replacement", "costs", "shop", "schedule", "history", "plans"]);
   });
 
   it.each(["admin", "office", "shop_manager"])("links each %s rail item to its own page", who => {
@@ -213,6 +213,7 @@ describe("Equipment navigation", () => {
   it.each([
     ["shop", "shop", all], ["jobs/:id", "shop", all], ["meter-check", "meter", work], ["parts", "parts", work],
     ["schedule", "schedule", all], ["history", "history", all], ["service-plans", "plans", all],
+    ["replacement", "replacement", all], ["costs", "costs", all],
   ])("routes /%s before the unit page, for the right roles", (suffix, key, roles) => {
     const path = `/dashboard/equipment/${suffix}`;
     expect(route(path)).toContain(`allowedRoles={${roles}}`);
@@ -228,7 +229,7 @@ describe("Equipment navigation", () => {
     expect(app).toContain("equipmentRailKey(location) !== null");
   });
   it.each([
-    ["shop_manager", 6], ["admin", 9], ["office", 7], ["field_manager", 0],
+    ["shop_manager", 8], ["admin", 11], ["office", 9], ["field_manager", 0],
   ])("offers %s its Equipment pages in search", (who, count) => {
     const user = { activeRole: who } as never;
     const { result } = renderHook(() => useSearchPages(user));

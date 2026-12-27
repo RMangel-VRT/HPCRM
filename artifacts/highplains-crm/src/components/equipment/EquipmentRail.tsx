@@ -1,4 +1,4 @@
-import { CalendarDays, FileCheck, Gauge, History, Landmark, LayoutDashboard, ListChecks, Package, Truck, Wrench } from "lucide-react";
+import { CalendarDays, ChartColumn, FileCheck, Gauge, History, Landmark, LayoutDashboard, ListChecks, Package, TrendingUp, Truck, Wrench } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SectionRail, type RailItem, type RailSection } from "@/components/nav/SectionRail";
 import { useAuth } from "@/hooks/use-auth";
@@ -28,8 +28,12 @@ export function equipmentRailSections(t: (key: string) => string, role: string, 
       item("accounts", SHOP_PATHS.accounts, Landmark),
     ] : []),
   ] };
+  const reports: RailSection = { label: t("shop.rail.reportsSection"), items: [
+    item("replacement", SHOP_PATHS.replacement, TrendingUp, counts?.replacementsDue),
+    item("costs", SHOP_PATHS.costs, ChartColumn),
+  ] };
   const setup: RailSection = { label: t("shop.rail.setupSection"), items: [item("plans", SHOP_PATHS.plans, ListChecks)] };
-  return accessRole(role) === "shop_manager" ? [shop, fleet, setup] : [fleet, shop, setup];
+  return accessRole(role) === "shop_manager" ? [shop, fleet, reports, setup] : [fleet, reports, shop, setup];
 }
 
 export function EquipmentRail({ activeKey }: { activeKey: EquipmentRailKey }) {

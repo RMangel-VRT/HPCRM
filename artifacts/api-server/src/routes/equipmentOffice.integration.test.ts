@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { and, eq, inArray, like } from "drizzle-orm";
 import {
-  companies, companyDocuments, companyUsers, equipment, equipmentFiles, equipmentSettings, flags, seasons, shopJobs,
+  companies, companyDocuments, companyUsers, equipment, equipmentFiles, equipmentSettings, equipmentTickets, flags,
+  seasons, shopJobs,
   snowPeople, snowTeamEquipment, snowTeams, users, pool as schemaPool,
 } from "@workspace/db";
 import { db, pool } from "../db";
@@ -13,6 +14,7 @@ import { registerEquipmentOfficeRoutes } from "./equipmentOffice";
 import { registerShopRoutes } from "./shop";
 import { listSnowTeams } from "../services/snowTeams";
 import { equipmentExport } from "../services/equipmentOffice";
+import { copyLegacyEquipmentTickets } from "../services/legacyEquipmentCopy";
 import { reconcileEquipmentRegistrationFlags } from "../lib/equipmentRegistrationFlags";
 
 const a = `eq5-${randomUUID()}`, b = `eq5-${randomUUID()}`, actor = `eq5-${randomUUID()}`;
@@ -222,6 +224,77 @@ describe("EQ5 real database", { timeout: 60_000 }, () => {
     expect(restored.body).toMatchObject({ status: "active", retiredOn: null, salePriceCents: null });
     await reconcileEquipmentRegistrationFlags(a);
     expect(await openFlags()).toHaveLength(1);
+  });
+
+  it("shows the same costs on both reports and the overview, and keeps the decision to the office", async () => {
+    const [overview, costs] = await Promise.all(["/api/equipment-overview", "/api/equipment-costs"]
+      .map(path => api().get(path).expect(200).then(res => res.body)));
+    const sum = costs.units.reduce((total: number, row: any) => total + row.totalCents, 0);
+    expect(costs.range).toEqual({ key: "12m", from: "2025-12-27", to: "2026-12-26" });
+    expect(sum).toBe(40_000);
+    expect(overview.totals.spentCents).toBe(sum);
+    expect(costs.shopRateCents).toBe(4500);
+    const worn = costs.units[0].unit.id;
+    expect(costs.units[0]).toMatchObject({ ourShopCents: 40_000, outsideCents: 0, repairCents: 40_000, daysDown: 14 });
+
+    // A retired unit with cost stays on Costs, marked, and leaves the plan.
+    await api().post(`/api/equipment/${worn}/retire`).send({ date: "2026-12-26" }).expect(200);
+    expect((await api().get("/api/equipment-costs").expect(200)).body.units[0].unit.status).toBe("retired");
+    expect((await api().get("/api/equipment-replacement").expect(200)).body.units.map((r: any) => r.unit.id)).not.toContain(worn);
+    await api().post(`/api/equipment/${worn}/restore`).expect(200);
+
+    await api().patch(`/api/equipment/${worn}`).send({ replacementDecision: "" }).expect(200);
+    const read = async (role: string) => (await api(role).get("/api/equipment-replacement").expect(200)).body.units[0];
+    const counts = async (role: string) => (await api(role).get("/api/shop/counts").expect(200)).body;
+    const before = await read("shop_manager");
+    expect(before).toMatchObject({ unit: { id: worn }, decision: null, suggestion: { verdict: "replace" } });
+    expect((await counts("shop_manager")).replacementsDue).toBe(1);
+
+    await api("shop_manager").patch(`/api/equipment/${worn}`).send({ replacementDecision: "keep" }).expect(403);
+    await api("office").patch(`/api/equipment/${worn}`).send({ replacementDecision: "keep" }).expect(200);
+    const after = await read("shop_manager");
+    expect(after).toMatchObject({ decision: "keep", decidedOn: "2026-12-26" });
+    expect(after.suggestion).toEqual(before.suggestion);
+    expect((await counts("office")).replacementsDue).toBe(0);
+
+    await api("shop_manager").get("/api/equipment-costs").expect(200);
+    await api().get("/api/equipment-costs?range=decade").expect(400);
+    for (const path of ["/api/equipment-costs", "/api/equipment-replacement"]) {
+      await api("field").get(path).expect(403);
+      await api().get(path).set("X-Company-Id", b).expect(409);
+      await request(app("admin", a, false)).get(path).expect(401);
+    }
+  });
+
+  it("dates a late-evening finish by the Colorado day and year", async () => {
+    const trailer = randomUUID();
+    await db.insert(equipment).values({ id: trailer, companyId: b, name: "Late trailer", equipmentType: "trailer" });
+    const job = (await api("admin", b).post("/api/shop/jobs")
+      .send({ equipmentId: trailer, title: "Axle", canStillBeUsed: true }).expect(201)).body;
+    // 10:30 pm on December 31 in Denver is already January in UTC.
+    vi.setSystemTime(new Date("2027-01-01T05:30:00Z"));
+    await api("admin", b).patch(`/api/shop/jobs/${job.id}`).send({ vendorCostCents: 7_000 }).expect(200);
+    await api("admin", b).post(`/api/shop/jobs/${job.id}/finish`).send({ system: "body" }).expect(200);
+    const [saved] = await db.select().from(shopJobs).where(eq(shopJobs.id, job.id));
+    expect(saved.finishedOn).toBe("2026-12-31");
+    const total = async (range: string) => (await api("admin", b).get(`/api/equipment-costs?range=${range}`).expect(200)).body
+      .units.reduce((sum: number, row: any) => sum + row.outsideCents, 0);
+    expect(await total("year")).toBe(7_000);
+    vi.setSystemTime(new Date("2027-01-02T19:00:00Z"));
+    expect(await total("year")).toBe(0);
+    expect(await total("last_year")).toBe(7_000);
+    vi.setSystemTime(new Date("2026-12-26T19:00:00Z"));
+  });
+
+  it("counts a copied old ticket's total once", async () => {
+    const mower = randomUUID();
+    await db.insert(equipment).values({ id: mower, companyId: b, name: "Old mower", equipmentType: "mower" });
+    await db.insert(equipmentTickets).values({ companyId: b, equipmentId: mower, reportedById: actor, category: "repair",
+      status: "completed", title: "Deck", description: "Bent", laborTime: 3, totalCost: 41_250, completedAt: new Date("2026-09-01T18:00:00Z") });
+    await copyLegacyEquipmentTickets([b]);
+    await copyLegacyEquipmentTickets([b]);
+    const costs = (await api("admin", b).get("/api/equipment-costs?range=all").expect(200)).body;
+    expect(costs.units.find((row: any) => row.unit.id === mower)).toMatchObject({ totalCents: 41_250, ourShopCents: 41_250 });
   });
 
   it("deletes only a record with no history", async () => {

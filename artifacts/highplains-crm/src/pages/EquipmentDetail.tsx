@@ -21,7 +21,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { isOffice, patchUnit, useEquipmentQuery, useEquipmentWrite, useReasonText, type UnitSummary } from "@/lib/equipmentOffice";
+import {
+  isOffice, patchUnit, useDecisionText, useEquipmentQuery, useEquipmentWrite, useSuggestionLines, VERDICT_TONE, type UnitSummary,
+} from "@/lib/equipmentOffice";
 import { equipmentDateInput, equipmentDescription } from "@/lib/equipmentPresentation";
 import { EQUIPMENT_FILE_ACCEPT, uploadEquipmentFile } from "@/lib/equipmentUpload";
 import { apiRequest } from "@/lib/queryClient";
@@ -53,7 +55,8 @@ export default function EquipmentDetail() {
   const { toast } = useToast();
   const { user } = useAuth();
   const { num, money, day, name: taskName, unit: meterUnit } = useShopText();
-  const reason = useReasonText();
+  const suggestionLines = useSuggestionLines();
+  const decisionText = useDecisionText();
   const office = isOffice(user?.activeRole);
   const admin = accessRole(user?.activeRole ?? "") === "admin";
   const shop = worksShop(user?.activeRole);
@@ -288,21 +291,18 @@ export default function EquipmentDetail() {
               </FactCard>
               {!retired && (
                 <FactCard title={t("eqo.replacement.title")} testId="card-replacement"
-                  action={suggestion && <Dot testId="text-verdict" tone={suggestion.verdict === "replace" ? "danger"
-                    : suggestion.verdict === "watch" ? "warning" : suggestion.verdict === "keep" ? "success" : "info"}>
+                  action={suggestion && <Dot testId="text-verdict" tone={VERDICT_TONE[suggestion.verdict]}>
                     {t(`eqo.replacement.${suggestion.verdict}`)}</Dot>}>
                   {!suggestion ? (summary.isError ? <LoadFailed /> : <Skeleton className="h-10 w-full" />) : (
                     <ul className="space-y-1 text-sm">
-                      {suggestion.verdict === "new" ? <li>{t("eqo.replacement.noHistory")}</li>
-                        : suggestion.reasons.length ? suggestion.reasons.map((r, i) => <li key={i}>{reason(r)}</li>)
-                          : <li>{t("eqo.replacement.low")}</li>}
+                      {suggestionLines(suggestion).map((line, i) => <li key={i}>{line}</li>)}
                       {suggestion.missing.map(key => (
                         <li key={key}><button type="button" className="text-left text-primary underline" onClick={() => setTab("paperwork")}>
                           {t(`eqo.replacement.add_${key}`)}
                         </button></li>
                       ))}
-                      <li className="text-muted-foreground">{t("eqo.replacement.decision")}: {unit.replacementDecision
-                        ? t(`eqo.opinion.${unit.replacementDecision}`) : t("eqo.replacement.notDecided")}</li>
+                      <li className="text-muted-foreground">{t("eqo.replacement.decision")}: {decisionText(unit.replacementDecision,
+                        unit.replacementDecisionAt && new Date(unit.replacementDecisionAt).toLocaleDateString("en-CA", { timeZone: "America/Denver" }))}</li>
                     </ul>
                   )}
                 </FactCard>

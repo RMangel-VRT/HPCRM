@@ -30,6 +30,8 @@ vi.mock("@/lib/queryClient", async () => {
 import EquipmentOverview from "./EquipmentOverview";
 import EquipmentRenewals from "./EquipmentRenewals";
 import EquipmentAccounts from "./EquipmentAccounts";
+import EquipmentCosts from "./EquipmentCosts";
+import EquipmentReplacement from "./EquipmentReplacement";
 import EquipmentList from "@/pages/EquipmentList";
 import EquipmentDetail from "@/pages/EquipmentDetail";
 import { queryClient } from "@/lib/queryClient";
@@ -44,7 +46,29 @@ const policy = { carrier: "Carrier", number: "P-1", expiresOn: "2099-01-01", day
   document: { id: "d", name: "Policy", expiresOn: "2099-01-01" } };
 const suggestion = { verdict: "replace", points: 3, reasons: [{ code: "down", days: 12 }], missing: [] };
 const registration = { unit: truck, expiresOn: "2020-01-01", daysLeft: -100 };
+const costRow = (unit: typeof truck | typeof sold, over: Record<string, unknown>) => ({
+  unit, meterType: "miles", totalCents: 0, ourShopCents: 0, outsideCents: 0, repairCents: 0, serviceCents: 0, daysDown: 0,
+  costPerUseCents: null, ...over,
+});
+const planRow = (unit: typeof truck, over: Record<string, unknown>) => ({
+  unit, suggestion, repairCents: 123_00, currentValueCents: 500_000, shopOpinion: "replace", decision: null, decidedOn: null,
+  ...over,
+});
 const answers: Record<string, unknown> = {
+  "/api/equipment-costs": {
+    range: { key: "12m", from: "2025-12-27", to: "2026-12-26" }, shopRateCents: 4500,
+    units: [
+      costRow(truck, { totalCents: 30_000, ourShopCents: 20_000, outsideCents: 10_000, repairCents: 30_000, daysDown: 12,
+        costPerUseCents: 42 }),
+      costRow(sold, { totalCents: 10_000, ourShopCents: 10_000, serviceCents: 10_000, daysDown: 1 }),
+    ],
+  },
+  "/api/equipment-replacement": {
+    units: [planRow(truck, {}), planRow({ ...truck, id: "bare", name: "Truck 9" }, {
+      suggestion: { verdict: "new", points: 0, reasons: [], missing: ["value", "year"] }, currentValueCents: null,
+      shopOpinion: null, decision: "replace", decidedOn: "2026-03-01",
+    })],
+  },
   "/api/equipment-overview": {
     totals: { fleet: 1, down: 0, overdue: 0, spentCents: 12_300 },
     needs: { registrations: [registration], policy: null, tollGaps: [{ unit: sold, stillOn: true }],
@@ -84,6 +108,19 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); queryClient.clear(); vi.clearAllMocks(); });
 
+/** The text of the next file handed to the browser. */
+function captureCsv() {
+  let blob: Blob | undefined;
+  URL.createObjectURL = vi.fn((value: Blob | MediaSource) => { blob = value as Blob; return "blob:csv"; });
+  URL.revokeObjectURL = vi.fn();
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  return () => new Promise<string>(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsText(blob!);
+  });
+}
+
 const openTab = (name: string) => {
   fireEvent.mouseDown(screen.getByTestId(`tab-${name}`), { button: 0 });
 };
@@ -98,7 +135,9 @@ describe.each(["en", "es"])("equipment office pages in %s", lang => {
     await within(needs).findByTestId("need-registration-truck");
     expect([...needs.querySelectorAll("[data-testid^='need-']")].map(n => n.getAttribute("data-testid")))
       .toEqual(["need-registration-truck", "need-toll-sold", "need-missing-truck", "need-replace-truck"]);
-    expect(screen.getByTestId("stat-spent").closest("a")).toBeNull();
+    expect(screen.getByTestId("stat-spent").closest("a")?.getAttribute("href")).toBe("/dashboard/equipment/costs");
+    expect(within(screen.getByTestId("need-replace-truck")).getByRole("link").getAttribute("href"))
+      .toBe("/dashboard/equipment/replacement");
     expect(screen.getByTestId("stat-fleet").closest("a")).toBeTruthy();
     expect(screen.getByTestId("text-page-title").textContent).toBe(copy.eqo.overview.title);
     expect(missing).toEqual([]);
@@ -111,6 +150,48 @@ describe.each(["en", "es"])("equipment office pages in %s", lang => {
     cleanup();
     show(<EquipmentAccounts />, "/dashboard/equipment/accounts");
     expect(await screen.findByTestId("row-account-truck")).toBeTruthy();
+    expect(missing).toEqual([]);
+  });
+
+  it("totals the costs, marks retired units and downloads them", async () => {
+    const csv = captureCsv();
+    show(<EquipmentCosts />, "/dashboard/equipment/costs");
+    await screen.findByTestId("cost-truck");
+    expect(screen.getByTestId("text-page-title").textContent)
+      .toBe(copy.eqo.costs.headline["12m"].replace("{{amount}}", "$400.00"));
+    expect(screen.getByText(/Truck 4 .*75%/)).toBeTruthy();
+    expect(screen.getByTestId("bar-sold").textContent).toContain(copy.equipment.statusLabels.retired);
+    expect(screen.getByTestId("cost-truck").textContent).toContain("$0.42 / ");
+    expect(screen.getByTestId("cost-sold").textContent).toContain(copy.eqo.costs.noData);
+    expect(screen.getByTestId("text-shop-rate").textContent).toContain("$45.00");
+    fireEvent.click(screen.getByTestId("button-csv"));
+    const lines = (await csv()).split("\r\n");
+    expect(lines).toHaveLength(3);
+    expect(lines[1]).toContain("Truck 4");
+    expect(lines[1]).toContain("300.00,200.00,100.00,300.00,0.00,12,0.42");
+    expect(missing).toEqual([]);
+  });
+
+  it("explains each suggestion, and lets only the office decide", async () => {
+    const csv = captureCsv();
+    show(<EquipmentReplacement />, "/dashboard/equipment/replacement");
+    const row = await screen.findByTestId("replace-truck");
+    expect(screen.getByTestId("text-page-title").textContent).toBe(copy.eqo.plan.ready_one.replace("{{count}}", "1"));
+    expect(row.textContent).toContain(copy.eqo.reason.down.replace("{{days}}", "12"));
+    expect(row.textContent).toContain(copy.eqo.opinion.replace);
+    expect(within(screen.getByTestId("replace-bare")).getByRole("link", { name: copy.eqo.replacement.add_value })
+      .getAttribute("href")).toBe("/dashboard/equipment/bare?tab=paperwork");
+    expect(screen.getByTestId("select-decision-bare").textContent).toBe(copy.eqo.decision.replace.replace("{{year}}", "2027"));
+    expect(screen.getByTestId("expected-mower").textContent).toContain("3,000");
+    fireEvent.click(screen.getByTestId("button-csv"));
+    const text = await csv();
+    for (const part of [copy.eqo.reason.down.replace("{{days}}", "12"), copy.eqo.opinion.replace,
+      copy.eqo.replacement.notDecided, copy.eqo.replacement.add_year]) expect(text).toContain(part);
+    cleanup(); queryClient.clear(); role = "shop_manager";
+    show(<EquipmentReplacement />, "/dashboard/equipment/replacement");
+    await screen.findByTestId("replace-truck");
+    expect(screen.queryByTestId("select-decision-truck")).toBeNull();
+    expect(screen.getByTestId("replace-bare").textContent).toContain(copy.eqo.decision.replace.replace("{{year}}", "2027"));
     expect(missing).toEqual([]);
   });
 

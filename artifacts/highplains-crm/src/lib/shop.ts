@@ -17,6 +17,8 @@ export const SHOP_PATHS = {
   overview: `${BASE}/overview`,
   renewals: `${BASE}/renewals`,
   accounts: `${BASE}/accounts`,
+  replacement: `${BASE}/replacement`,
+  costs: `${BASE}/costs`,
   shop: `${BASE}/shop`,
   meter: `${BASE}/meter-check`,
   parts: `${BASE}/parts`,
@@ -27,7 +29,7 @@ export const SHOP_PATHS = {
   unit: (id: string) => `${BASE}/${id}`,
 };
 export type EquipmentRailKey = "shop" | "meter" | "parts" | "schedule" | "history" | "list" | "plans"
-  | "overview" | "renewals" | "accounts";
+  | "overview" | "renewals" | "accounts" | "replacement" | "costs";
 
 /** The rail item for a path, or null when the path is outside the Equipment section. */
 export function equipmentRailKey(path: string): EquipmentRailKey | null {
@@ -36,6 +38,7 @@ export function equipmentRailKey(path: string): EquipmentRailKey | null {
   const fixed: Record<string, EquipmentRailKey> = {
     shop: "shop", jobs: "shop", "meter-check": "meter", parts: "parts", schedule: "schedule",
     history: "history", "service-plans": "plans", overview: "overview", renewals: "renewals", accounts: "accounts",
+    replacement: "replacement", costs: "costs",
   };
   return fixed[match[1] ?? ""] ?? "list";
 }
@@ -74,6 +77,8 @@ export interface ShopCounts {
   jobs: number; partsNotHere: number; meterCheckDue: boolean; meterUnits: number;
   /** Sent to the office only. */
   renewalsDue?: number;
+  /** Units suggested Replace with no decision. */
+  replacementsDue?: number;
 }
 export interface OpenPart extends ShopPart {
   jobId: string; jobNumber: number; jobTitle: string; jobStatus: JobStatus; equipmentId: string; unitName: string;

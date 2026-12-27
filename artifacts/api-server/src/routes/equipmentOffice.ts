@@ -16,10 +16,12 @@ import { ObjectStorageService } from "../objectStorage";
 import { ObjectAccessGroupType, ObjectPermission, setObjectAclPolicy } from "../objectAcl";
 import { accessRole } from "../../../../lib/db/src/accessRole";
 import { isCalendarDate } from "../../../../lib/db/src/schema/calendarDate";
+import { COST_RANGES } from "../../../../lib/db/src/equipmentReports";
 import { SERVICE_EQUIPMENT_TYPES, SHOP_OPINIONS } from "../../../../lib/db/src/equipmentService";
 import { lockShopCompany, ShopError } from "../services/equipmentReadings";
 import {
-  deleteUnit, readAccounts, readOverview, readRenewals, readUnitSummary, restoreUnit, retireUnit,
+  deleteUnit, readAccounts, readCosts, readOverview, readRenewals, readReplacementPlan, readUnitSummary, restoreUnit,
+  retireUnit,
 } from "../services/equipmentOffice";
 
 const ALL = ["admin", "office", "shop_manager"];
@@ -232,6 +234,12 @@ export function registerEquipmentOfficeRoutes(app: Express, dependencies: Equipm
     res.json(await readUnitSummary(companyId, id(req)));
   }));
   // Outside /api/equipment/, so the unit route never catches them.
+  app.get("/api/equipment-costs", only(ALL), action(async (req, res, companyId) => {
+    res.json(await readCosts(companyId, z.enum(COST_RANGES).default("12m").parse(req.query.range)));
+  }));
+  app.get("/api/equipment-replacement", only(ALL), action(async (_req, res, companyId) => {
+    res.json(await readReplacementPlan(companyId));
+  }));
   app.get("/api/equipment-overview", only(OFFICE), action(async (_req, res, companyId) => {
     res.json(await readOverview(companyId));
   }));
