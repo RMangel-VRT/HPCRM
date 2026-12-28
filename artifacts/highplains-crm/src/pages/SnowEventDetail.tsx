@@ -56,6 +56,7 @@ import { MethodChip, teamColor } from "@/components/snow/teamBits";
 import { ReviewSend } from "@/components/invoices/monthlySend/ReviewSend";
 import { useCompanyGuard } from "@/lib/invoices";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { unrecordedServices } from "../../../../lib/db/src/snowRunContracts";
 import { snowBillingSettingsKey, stormInvoicesKey, type SnowBillingSettings } from "@/lib/snowRun";
 
 function getStatusVariant(status: string): "default" | "secondary" | "destructive" | "outline" {
@@ -320,6 +321,13 @@ export default function SnowEventDetail() {
   const allStops = useMemo(() => (sheets?.teams ?? []).flatMap(tm => tm.stops), [sheets]);
   const doneStops = useMemo(() => allStops.filter(s => s.status === "done"), [allStops]);
   const servicedPropertyCount = useMemo(() => new Set(doneStops.map(s => s.customerId)).size, [doneStops]);
+
+  // Log mode: a waiting property would be left off the bill, so it blocks finishing.
+  const waitingNames = isLogMode
+    ? [...new Set(allStops.filter(s => s.status === "waiting").map(s => s.customerName))] : [];
+  const unfinishedStops = doneStops
+    .map(s => ({ stop: s, missing: unrecordedServices(s) }))
+    .filter(x => x.missing.length > 0);
 
   const populatedLanes = useMemo(
     () => (sheets?.teams ?? []).filter(tm => tm.stops.length > 0),
@@ -880,8 +888,10 @@ export default function SnowEventDetail() {
           )}
 
           <div className="flex items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 flex-wrap">
-            <span className="text-sm text-muted-foreground">
-              {doneStops.length === 0 && !isLocked
+            <span className="text-sm text-muted-foreground" data-testid="text-step2-bar">
+              {waitingNames.length > 0 && !isLocked
+                ? t("snow.services.addOrRemove", { names: waitingNames.join(", ") })
+                : doneStops.length === 0 && !isLocked
                 ? t("snow.steps.doneServicingNeedsStop")
                 : t("snow.steps.step2BarNote")}
             </span>
@@ -896,7 +906,7 @@ export default function SnowEventDetail() {
               ) : (
                 <Button
                   onClick={() => setShowLockConfirm(true)}
-                  disabled={!canEditRuns || doneStops.length === 0}
+                  disabled={!canEditRuns || doneStops.length === 0 || waitingNames.length > 0}
                   data-testid="button-done-servicing"
                 >
                   <Lock className="h-4 w-4 mr-1" />
@@ -964,6 +974,7 @@ export default function SnowEventDetail() {
           onOpenChange={setShowOneOff}
           eventId={eventId}
           companyId={companyId}
+          seasonId={sheets.event.seasonId}
           teams={sheets.teams}
           logMode={isLogMode}
           onAdded={tid => {
@@ -1032,6 +1043,16 @@ export default function SnowEventDetail() {
               {t("snow.steps.lockDialogDesc")}
             </DialogDescription>
           </DialogHeader>
+          {unfinishedStops.length > 0 && (
+            <div className="text-sm" data-testid="lock-unrecorded-list">
+              <p>{t("snow.services.finishOnReview")}</p>
+              <ul className="list-disc pl-5 mt-1 max-h-48 overflow-y-auto">
+                {unfinishedStops.map(({ stop, missing }) => (
+                  <li key={stop.id}>{stop.customerName}: {missing.map(m => t(`snow.methods.long.${m}`)).join(", ")}</li>
+                ))}
+              </ul>
+            </div>
+          )}
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowLockConfirm(false)}>{t("common.cancel")}</Button>
             <Button onClick={() => lockEventMutation.mutate()} disabled={lockEventMutation.isPending} data-testid="button-confirm-lock">

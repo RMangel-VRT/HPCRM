@@ -51,7 +51,8 @@ import { invoiceLineAmount } from "./invoiceMath";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
 import { mutateDraft } from "./invoices";
 import { activePostingKeySet } from "./qboItems";
-import { appendStormLog, eventScope, requireStorm, stormSeason } from "./snowRuns";
+import { appendStormLog, eventScope, requireStorm, stormSeason, syncImpactsFromRunSheet } from "./snowRuns";
+import { computeSuggestedHours, isServiceRecorded, unrecordedServices } from "../../../../lib/db/src/snowRunContracts";
 import { regenerateCustomerStormSummaryTx } from "./snowStormWeather";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
@@ -91,6 +92,16 @@ export interface SnowBillingCustomerGroup {
   primaryStopId: string | null;
   lines: SnowBillingLineDto[];
   subtotalCents: number;
+  missingServices: SnowMissingService[];
+}
+
+export interface SnowMissingService {
+  stopId: string;
+  method: typeof snowStopWork.$inferSelect["method"];
+  stopWorkId: string | null;
+  suggestedHours: number | null;
+  /** The stop's last service cannot be dropped: a stop must keep at least one. */
+  onlyService: boolean;
 }
 
 export interface SnowBillingReviewPayload {
@@ -124,6 +135,7 @@ export interface SnowBillingReviewPayload {
     missingRateCount: number;
     unparsedMinimumCount: number;
     holidayApplied: boolean;
+    missingServiceCount: number;
   };
 }
 
@@ -392,6 +404,29 @@ function formatTeamSummary(
   const teamPart = names.join(" / ");
   if (maxPeople == null) return teamPart;
   return `${teamPart}, ${maxPeople} ${maxPeople === 1 ? "person" : "people"}`;
+}
+
+/** The one list behind both Review and the invoice block. Callers pass done stops only.
+ *  Flat-rate and uncontracted customers bill no work; a live invoice settles a customer. */
+function missingSnowServices(
+  customerId: string,
+  term: ReturnType<typeof findGoverningSnowTerm>,
+  hasLiveInvoice: boolean,
+  doneStops: Array<typeof snowRunStops.$inferSelect>,
+  workRows: Array<typeof snowStopWork.$inferSelect>,
+): SnowMissingService[] {
+  if (!term || term.snowPricing === "flat_rate" || hasLiveInvoice) return [];
+  return doneStops.filter(s => s.customerId === customerId).flatMap(stop => {
+    const work = workRows.filter(w => w.stopId === stop.id);
+    const methods = stop.methods as SnowMissingService["method"][];
+    return unrecordedServices({ methods, work, iceMeltLbs: stop.iceMeltLbs }).map(method => ({
+      stopId: stop.id,
+      method,
+      stopWorkId: work.find(w => w.method === method)?.id ?? null,
+      suggestedHours: computeSuggestedHours(stop.arrivedAt, stop.leftAt, work.length),
+      onlyService: methods.length === 1,
+    }));
+  });
 }
 
 /** Build or rebuild computed billing lines under caller-held company + event locks. */
@@ -812,6 +847,8 @@ export async function readStormBillingReview(
       primaryStopId: customerStops[0]?.id ?? null,
       lines: customerLines,
       subtotalCents,
+      missingServices: missingSnowServices(customerId, term,
+        lines.some(l => l.customerId === customerId && liveMap.has(l.id)), doneStops, workRows),
     };
   }).sort((a, b) => a.customerName.localeCompare(b.customerName));
 
@@ -868,6 +905,7 @@ export async function readStormBillingReview(
       missingRateCount,
       unparsedMinimumCount,
       holidayApplied,
+      missingServiceCount: customerGroups.reduce((sum, g) => sum + g.missingServices.length, 0),
     },
   };
 }
@@ -1419,6 +1457,70 @@ export async function addStormReviewWork(
   });
 }
 
+/** Review drops a service nobody performed. Recorded work is never removed this way. */
+export async function dropStormReviewService(
+  companyId: string,
+  eventId: string,
+  userId: string,
+  stopId: string,
+  method: string,
+): Promise<SnowBillingReviewPayload> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+
+    const [stop] = await tx
+      .select()
+      .from(snowRunStops)
+      .where(and(
+        eq(snowRunStops.companyId, companyId),
+        eq(snowRunStops.snowEventId, event.id),
+        eq(snowRunStops.id, stopId),
+      ))
+      .for("update");
+    if (!stop || stop.status !== "done") {
+      throw new SnowError(404, "Completed stop not found on this storm");
+    }
+
+    await assertCustomerHasNoLiveInvoiceTx(tx, companyId, event.id, stop.customerId);
+
+    if (!stop.methods.includes(method)) throw new SnowError(404, "That service is not on this stop");
+    const workScope = and(eq(snowStopWork.companyId, companyId), eq(snowStopWork.stopId, stop.id));
+    const work = await tx.select().from(snowStopWork).where(workScope).for("update");
+    if (isServiceRecorded({ work, iceMeltLbs: stop.iceMeltLbs }, method)) {
+      throw new SnowError(409, "This service has hours or pounds recorded and cannot be dropped");
+    }
+    if (stop.methods.length === 1) {
+      throw new SnowError(409, "This is the only service on the stop. Enter its hours instead.");
+    }
+
+    const now = new Date();
+    await tx
+      .update(snowRunStops)
+      .set({ methods: stop.methods.filter(m => m !== method), updatedAt: now })
+      .where(and(eq(snowRunStops.companyId, companyId), eq(snowRunStops.id, stop.id)));
+    const row = work.find(w => w.method === method);
+    if (row) await tx.delete(snowStopWork).where(and(workScope, eq(snowStopWork.id, row.id)));
+
+    const [[cust], actor] = await Promise.all([
+      tx.select({ name: customers.name }).from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, stop.customerId))),
+      resolveActorShortName(tx, userId),
+    ]);
+    await appendStormLog(
+      tx,
+      companyId,
+      event.id,
+      userId,
+      `Review: ${cust?.name ?? stop.customerId} removed ${REVIEW_METHOD_LOG_LABELS[method] ?? method} (${actor})`,
+    );
+
+    await syncImpactsFromRunSheet(tx, companyId, event.id);
+    await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
+    await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    return readStormBillingReview(companyId, event.id, tx);
+  });
+}
+
 export async function addStormBillingLine(
   companyId: string,
   eventId: string,
@@ -1541,6 +1643,11 @@ export async function createStormInvoices(
     }
 
     const liveMap = await loadLiveSnowInvoiceMap(tx, companyId, lines.map(l => l.id));
+    const review = await readStormBillingReview(companyId, event.id, tx);
+    const hoursMissing = review.customers.filter(g => g.missingServices.length > 0).map(g => g.customerName);
+    if (hoursMissing.length > 0) {
+      throw new SnowError(409, `Cannot create invoices: hours missing for ${hoursMissing.join(", ")}. Fix them on Review first.`);
+    }
     const uninvoiced = included.filter(l => !liveMap.has(l.id));
     if (!uninvoiced.length) {
       return { created: 0, appended: 0, invoiceIds: [] };

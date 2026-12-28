@@ -10,7 +10,16 @@ export const OUR_CREW_TEAM_ID = "our_crew";
 export const stormDepth = z.number().finite().min(0).max(999.9).multipleOf(0.1);
 export const stormTiming = z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(STORM_TIMINGS).optional());
 export const stormEntryMode = z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(STORM_ENTRY_MODES).optional());
+const unique = (values: string[]) => new Set(values).size === values.length;
+/** One ticked service when adding a stop. People defaults to 1 in the writer. */
+export const stopServiceInput = z.object({
+  method: z.enum(SNOW_METHODS),
+  people: z.number().int().min(1).max(99).optional(),
+  hours: z.number().finite().min(0).max(99).optional(),
+}).strict();
 export const runStopAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("services"), methods: z.array(z.enum(SNOW_METHODS)).min(1).max(6).refine(unique, "Services cannot repeat") }).strict(),
+  z.object({ action: z.literal("remove") }).strict(),
   z.object({ action: z.literal("arrive") }).strict(),
   z.object({ action: z.literal("leave") }).strict(),
   z.object({ action: z.literal("times"), arrivedAt: z.iso.datetime({ offset: true }), leftAt: z.iso.datetime({ offset: true }) }).strict()
@@ -27,13 +36,33 @@ export const oneOffStopInput = z.object({
   method: z.preprocess(v => v === "" || v === null ? undefined : v, z.enum(SNOW_METHODS).optional()),
   reason: z.preprocess(v => typeof v === "string" && !v.trim() ? undefined : v, z.string().trim().min(1).max(2000).optional()),
   addAnyway: z.boolean().optional(),
-}).strict().refine(v => v.addAnyway || v.method, "A method is required");
+  services: z.array(stopServiceInput).min(1).max(6).refine(v => unique(v.map(s => s.method)), "Services cannot repeat").optional(),
+  iceMeltLbs: z.number().finite().min(0).max(100000).optional(),
+}).strict()
+  .refine(v => v.addAnyway || v.method || v.services, "A method is required")
+  .refine(v => !(v.method && v.services), "Send either method or services")
+  .refine(v => !v.addAnyway || (!v.services && v.iceMeltLbs === undefined), "Add anyway takes no services or pounds")
+  .refine(v => v.iceMeltLbs === undefined || !!v.services?.some(s => s.method === "ice_melt"), "Pounds require the ice melt service");
 export const METHOD_SERVICES: Record<SnowMethod, string> = {
   hand: "Hand Shovel", snowblower: "Snowblower", atv: "ATV", plow: "Plow", skid: "Skid Loader", ice_melt: "Ice Melt",
 };
 const METHOD_SHORT: Record<SnowMethod, string> = {
   hand: "Hand", snowblower: "Snowblower", atv: "ATV", plow: "Plow", skid: "Skid", ice_melt: "Ice melt",
 };
+export interface ServiceRecordStop {
+  methods: readonly string[];
+  work?: readonly { method: string; hours: number | string }[];
+  iceMeltLbs?: number | string | null;
+}
+/** A service is recorded once it has hours; ice melt is also recorded by pounds alone. */
+export function isServiceRecorded(stop: Omit<ServiceRecordStop, "methods">, method: string) {
+  if (stop.work?.some(w => w.method === method && Number(w.hours) > 0)) return true;
+  return method === "ice_melt" && Number(stop.iceMeltLbs ?? 0) > 0;
+}
+/** Services that would silently drop off the bill. Shared by server and client. */
+export function unrecordedServices<T extends ServiceRecordStop>(stop: T): T["methods"][number][] {
+  return stop.methods.filter(m => !isServiceRecorded(stop, m));
+}
 export function computeSuggestedHours(arrivedAt: Date | string | null, leftAt: Date | string | null, workCount: number): number | null {
   if (workCount > 0 || !arrivedAt || !leftAt) return null;
   const raw = Math.max(0, (+new Date(leftAt) - +new Date(arrivedAt)) / 3600000);

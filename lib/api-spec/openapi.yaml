@@ -291,6 +291,27 @@ paths:
       operationId: deleteSnowStormBillingLine
       responses:
         "204": { description: Deleted added billing line }
+  /snow-events/{id}/billing/stops/{stopId}/services/{method}:
+    parameters:
+      - *stormId
+      - in: path
+        name: stopId
+        required: true
+        schema: { type: string }
+      - in: path
+        name: method
+        required: true
+        schema: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+    delete:
+      operationId: dropSnowStormReviewService
+      responses:
+        "200":
+          description: Unrecorded service removed and the customer's lines rebuilt
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingReview" }
+        "404": { description: Stop or service not found }
+        "409": { description: "Service is recorded, is the only one, or the customer is on a live invoice" }
   /snow-events/{id}/invoices:
     parameters: [*stormId]
     get:
@@ -310,7 +331,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CreateStormInvoicesResult" }
         "409":
-          description: One or more included lines have no rate
+          description: One or more included lines have no rate, or a billable service is missing hours
   /snow-events/{id}/photos:
     parameters: [*stormId]
     get:
@@ -3213,7 +3234,7 @@ components:
         dismissFlag: { type: string, enum: [storm_date_changed] }
     SnowBillingCustomerGroup:
       type: object
-      required: [customerId, customerName, billingBasis, serviced, lines, subtotalCents]
+      required: [customerId, customerName, billingBasis, serviced, lines, subtotalCents, missingServices]
       properties:
         customerId: { type: string }
         customerName: { type: string }
@@ -3226,6 +3247,17 @@ components:
         primaryStopId: { type: [string, "null"] }
         lines: { type: array, items: { $ref: "#/components/schemas/SnowBillingLine" } }
         subtotalCents: { type: integer }
+        missingServices:
+          type: array
+          items:
+            type: object
+            required: [stopId, method, stopWorkId, suggestedHours, onlyService]
+            properties:
+              stopId: { type: string }
+              method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+              stopWorkId: { type: [string, "null"] }
+              suggestedHours: { type: [number, "null"] }
+              onlyService: { type: boolean }
     SnowStormWeatherRefreshStatus:
       type: object
       required: [weatherStatus, weatherStatusAt]
@@ -3277,7 +3309,7 @@ components:
                   customerName: { type: string }
         summary:
           type: object
-          required: [includedTotalCents, servicedTotalCents, checksTotalCents, includedChecksCount, totalChecksCount, invoiceableCustomerCount, missingRateCount, unparsedMinimumCount, holidayApplied]
+          required: [includedTotalCents, servicedTotalCents, checksTotalCents, includedChecksCount, totalChecksCount, invoiceableCustomerCount, missingRateCount, unparsedMinimumCount, holidayApplied, missingServiceCount]
           properties:
             includedTotalCents: { type: integer }
             servicedTotalCents: { type: integer }
@@ -3291,6 +3323,7 @@ components:
             missingRateCount: { type: integer }
             unparsedMinimumCount: { type: integer }
             holidayApplied: { type: boolean }
+            missingServiceCount: { type: integer }
     SnowBillingSettings:
       type: object
       required: [companyId, accumulationCheckCents, accumulationCheckDetail, accumulationCheckMemo, updatedById, updatedAt]
@@ -3347,12 +3380,32 @@ components:
         method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
         addAnyway: { type: boolean }
         reason: { type: [string, "null"], maxLength: 2000 }
+        services:
+          type: array
+          minItems: 1
+          maxItems: 6
+          description: No repeated method. Cannot be combined with method or addAnyway.
+          items:
+            type: object
+            required: [method]
+            additionalProperties: false
+            properties:
+              method: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
+              people: { type: integer, minimum: 1, maximum: 99, description: Defaults to 1. }
+              hours: { type: number, minimum: 0, maximum: 99 }
+        iceMeltLbs: { type: number, minimum: 0, maximum: 100000, description: Only when services includes ice_melt. }
     SnowRunStopAction:
       type: object
       required: [action]
-      description: Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.
+      description: Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours, services requires methods (office only), remove deletes a hand-added stop (office only).
       properties:
-        action: { type: string, enum: [arrive, leave, times, skip, move, up, ice, work] }
+        action: { type: string, enum: [arrive, leave, times, skip, move, up, ice, work, services, remove] }
+        methods:
+          type: array
+          minItems: 1
+          maxItems: 6
+          uniqueItems: true
+          items: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt] }
         arrivedAt: { type: string, format: date-time }
         leftAt: { type: string, format: date-time }
         reason: { type: string, minLength: 1 }

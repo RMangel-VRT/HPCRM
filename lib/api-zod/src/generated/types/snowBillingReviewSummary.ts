@@ -19,4 +19,5 @@ export type SnowBillingReviewSummary = {
   missingRateCount: number;
   unparsedMinimumCount: number;
   holidayApplied: boolean;
+  missingServiceCount: number;
 };

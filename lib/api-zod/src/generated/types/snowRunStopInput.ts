@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SnowRunStopInputMethod } from "./snowRunStopInputMethod";
+import type { SnowRunStopInputServicesItem } from "./snowRunStopInputServicesItem";
 
 export interface SnowRunStopInput {
   /** @minLength 1 */
@@ -22,4 +23,16 @@ export interface SnowRunStopInput {
    * @nullable
    */
   reason?: string | null;
+  /**
+   * No repeated method. Cannot be combined with method or addAnyway.
+   * @minItems 1
+   * @maxItems 6
+   */
+  services?: SnowRunStopInputServicesItem[];
+  /**
+   * Only when services includes ice_melt.
+   * @minimum 0
+   * @maximum 100000
+   */
+  iceMeltLbs?: number;
 }

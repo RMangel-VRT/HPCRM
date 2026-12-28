@@ -19,6 +19,10 @@ import {
   type RunSheetsEnvelope, type RunTeam, type StormLogEntry,
 } from "@/lib/snowRun";
 import type { Customer } from "@shared/schema";
+import { useAuth } from "@/hooks/use-auth";
+import { canViewBilling } from "@/lib/billing";
+import { snowPlanKey, type SnowPlanResponse } from "@/lib/snowPlan";
+import { SNOW_QUERY_OPTIONS } from "@/lib/snow";
 
 export function PriorityTag({ tag }: { tag: string | null | undefined }) {
   const { t } = useTranslation();
@@ -158,9 +162,19 @@ export function StormLogCard({ eventId, companyId }: { eventId: string; companyI
 }
 
 /** One-off stop: this storm only. In log mode, allows "Our crew" (null team) and optional reason. */
-export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, defaultTeamId, logMode = false, onAdded }: {
+type ServiceEntry = { people?: string; hours?: string; lbs?: string };
+type ServiceDraft = { ticks?: TeamMethod[]; iceUnticked?: boolean; entries: Partial<Record<TeamMethod, ServiceEntry>> };
+const EMPTY_DRAFT: ServiceDraft = { entries: {} };
+/** Blank stays unset; anything outside the limits is NaN and holds the Add button. */
+function optionalNumber(raw: string | undefined, min: number, max: number, integer = false) {
+  if (!raw?.trim()) return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= min && n <= max && (!integer || Number.isInteger(n)) ? n : NaN;
+}
+
+export function OneOffDialog({ open, onOpenChange, eventId, companyId, seasonId, teams, defaultTeamId, logMode = false, onAdded }: {
   open: boolean; onOpenChange: (o: boolean) => void; eventId: string; companyId: string | null;
-  teams: RunTeam[]; defaultTeamId?: string; logMode?: boolean; onAdded?: (teamId: string | null) => void;
+  seasonId: string | null | undefined; teams: RunTeam[]; defaultTeamId?: string; logMode?: boolean; onAdded?: (teamId: string | null) => void;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -168,7 +182,10 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
   const initialTeam = defaultTeamId ?? (logMode ? OUR_CREW_TEAM_ID : "");
   const [customerId, setCustomerId] = useState("");
   const [teamId, setTeamId] = useState(initialTeam);
-  const [method, setMethod] = useState<TeamMethod | "">("");
+  // Keyed by property and team, so hand-made ticks are never overwritten by the plan.
+  const [drafts, setDrafts] = useState<Record<string, ServiceDraft>>({});
+  const { user } = useAuth();
+  const canBill = canViewBilling(user);
   const [reason, setReason] = useState("");
   // Any active property of this company; the server validates ownership. No snow-coverage gate for one-offs.
   const [search, setSearch] = useState("");
@@ -184,16 +201,56 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
   const customers = (results.data ?? []).filter(c => c.active === "true").slice(0, 30);
   const isOurCrew = logMode && teamId === OUR_CREW_TEAM_ID;
   const team = seasonTeams.find(x => x.id === teamId);
-  const methods = isOurCrew
+  const methods: TeamMethod[] = isOurCrew
     ? [...TEAM_METHODS]
-    : team ? TEAM_METHODS.filter(m => teamAvailableMethods(team).includes(m)) : [];
+    : team ? TEAM_METHODS.filter(m => m === "ice_melt" || teamAvailableMethods(team).includes(m)) : [];
 
-  const reset = () => { setCustomerId(""); setPicked(null); setSearch(""); setQ(""); setTeamId(initialTeam); setMethod(""); setReason(""); };
+  const planQ = useQuery<SnowPlanResponse>({
+    queryKey: snowPlanKey(companyId, seasonId),
+    queryFn: () => snowJson<SnowPlanResponse>("GET", `/api/snow/plan?season=${encodeURIComponent(seasonId!)}`, companyId),
+    enabled: open && !!companyId && !!seasonId, ...SNOW_QUERY_OPTIONS,
+  });
+  const needs = planQ.data?.properties?.find(p => p.id === customerId)?.needs ?? [];
+  const planNeeds = new Set<TeamMethod>(needs.map(n => n.method));
+  const ready = Boolean(customerId && (team || isOurCrew));
+  const draftKey = `${customerId}|${teamId}`;
+  const draft = drafts[draftKey] ?? EMPTY_DRAFT;
+  const selected = ready ? methods.filter(m => (draft.ticks ?? [...planNeeds]).includes(m)) : [];
+  const editDraft = (change: Partial<ServiceDraft>) =>
+    setDrafts(all => ({ ...all, [draftKey]: { ...(all[draftKey] ?? EMPTY_DRAFT), ...change } }));
+  const toggle = (m: TeamMethod, on: boolean) => {
+    const ticks = new Set(selected);
+    if (on) ticks.add(m); else ticks.delete(m);
+    // Shovel brings ice melt, unless the plan says this property gets none.
+    const planSkipsIce = planNeeds.size > 0 && !planNeeds.has("ice_melt");
+    if (m === "hand" && on && !planSkipsIce && !draft.iceUnticked) ticks.add("ice_melt");
+    editDraft({ ticks: [...ticks], ...(m === "ice_melt" ? { iceUnticked: !on } : {}) });
+  };
+  const entry = (m: TeamMethod) => draft.entries[m] ?? {};
+  const setEntry = (m: TeamMethod, change: ServiceEntry) => editDraft({ entries: { ...draft.entries, [m]: { ...entry(m), ...change } } });
+  const values = selected.map(method => ({
+    method,
+    people: logMode && method === "hand" ? optionalNumber(entry(method).people, 1, 99, true) : undefined,
+    hours: logMode ? optionalNumber(entry(method).hours, 0, 99) : undefined,
+  }));
+  const lbs = logMode && selected.includes("ice_melt") ? optionalNumber(entry("ice_melt").lbs, 0, 100000) : undefined;
+  const numbersOk = ![lbs, ...values.flatMap(v => [v.people, v.hours])].some(n => Number.isNaN(n));
+
+  // A blank ice melt row lists both lines; once either number is typed, only what it bills.
+  const iceHours = values.find(v => v.method === "ice_melt")?.hours;
+  const iceBlank = !iceHours && !lbs;
+  const billingLines = selected.flatMap(m => m !== "ice_melt" ? [t(`snow.methods.long.${m}`)] : [
+    ...(iceBlank || iceHours ? [t("snow.services.iceApplication")] : []),
+    ...(iceBlank || lbs ? [t("snow.services.icePounds")] : []),
+  ]);
+
+  const reset = () => { setCustomerId(""); setPicked(null); setSearch(""); setQ(""); setTeamId(initialTeam); setDrafts({}); setReason(""); };
   const add = useMutation({
     mutationFn: () => snowJson("POST", `/api/snow-events/${eventId}/run-stops`, companyId, {
       customerId,
       teamId: isOurCrew ? null : teamId,
-      method,
+      services: values,
+      ...(lbs !== undefined ? { iceMeltLbs: lbs } : {}),
       ...(reason.trim() ? { reason: reason.trim() } : {}),
     }),
     onSuccess: () => {
@@ -203,11 +260,20 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
     },
     onError: (e: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(e), variant: "destructive" }),
   });
-  const ok = Boolean(customerId && teamId && method && (logMode || reason.trim()));
+  const ok = Boolean(ready && selected.length && numbersOk && (logMode || reason.trim()));
+  const numberField = (m: TeamMethod, field: keyof ServiceEntry, label: string, step: number) => (
+    <div>
+      <Label className="text-[11px] text-muted-foreground" htmlFor={`one-off-${field}-${m}`}>{label}</Label>
+      <Input id={`one-off-${field}-${m}`} type="number" min={field === "people" ? 1 : 0} step={step}
+        max={field === "lbs" ? 100000 : 99} placeholder={field === "people" ? "1" : ""} className="h-8 text-sm tabular-nums"
+        value={entry(m)[field] ?? ""} onChange={e => setEntry(m, { [field]: e.target.value })}
+        data-testid={`input-one-off-${field}-${m}`} />
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={o => { if (o) setTeamId(defaultTeamId ?? (logMode ? OUR_CREW_TEAM_ID : teamId)); onOpenChange(o); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{logMode ? t("snow.steps.addServicedProperty") : t("snow.run.oneOffTitle")}</DialogTitle>
           <DialogDescription>{logMode ? t("snow.steps.addServicedDesc") : t("snow.run.oneOffDesc")}</DialogDescription>
@@ -242,7 +308,7 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
           </div>
           <div>
             <Label>{logMode ? t("snow.steps.doneBy") : t("snow.run.team")}</Label>
-            <Select value={teamId} onValueChange={v => { setTeamId(v); setMethod(""); }}>
+            <Select value={teamId} onValueChange={setTeamId}>
               <SelectTrigger data-testid="select-one-off-team"><SelectValue placeholder={t("snow.run.pickTeam")} /></SelectTrigger>
               <SelectContent>
                 {logMode && <SelectItem value={OUR_CREW_TEAM_ID}>{t("snow.steps.ourCrew")}</SelectItem>}
@@ -250,13 +316,35 @@ export function OneOffDialog({ open, onOpenChange, eventId, companyId, teams, de
               </SelectContent>
             </Select>
           </div>
-          <div>
-            <Label>{t("snow.run.service")}</Label>
-            <Select value={method} onValueChange={v => setMethod(v as TeamMethod)}>
-              <SelectTrigger data-testid="select-one-off-method"><SelectValue placeholder={t("snow.run.pickService")} /></SelectTrigger>
-              <SelectContent>{methods.map(m => <SelectItem key={m} value={m}>{t(`snow.methods.long.${m}`)}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
+          <fieldset data-testid="one-off-services">
+            <legend className="text-sm font-medium">{t("snow.services.label")}</legend>
+            {!ready ? <p className="text-xs text-muted-foreground mt-1">{t("snow.services.pickFirst")}</p> : (
+              <>
+                <div className="flex flex-wrap gap-x-4 gap-y-2 mt-1.5">
+                  {methods.map(m => (
+                    <label key={m} className="flex items-center gap-2 text-sm cursor-pointer">
+                      <input type="checkbox" checked={selected.includes(m)} onChange={e => toggle(m, e.target.checked)}
+                        data-testid={`checkbox-one-off-${m}`} />
+                      {t(`snow.methods.long.${m}`)}
+                    </label>
+                  ))}
+                </div>
+                {logMode && selected.map(m => (
+                  <div key={m} className="mt-2 grid grid-cols-3 gap-2 items-end" data-testid={`row-one-off-${m}`}>
+                    <div className="pb-1.5"><MethodChip method={m} /></div>
+                    {m === "hand" && numberField(m, "people", t("snow.steps.people"), 1)}
+                    {numberField(m, "hours", t(m === "ice_melt" ? "snow.services.appHours" : "snow.steps.hoursOnSite"), 0.25)}
+                    {m === "ice_melt" && numberField(m, "lbs", t("snow.services.pounds"), 10)}
+                  </div>
+                ))}
+                {logMode && canBill && billingLines.length > 0 && (
+                  <p className="text-xs text-muted-foreground mt-2" data-testid="text-one-off-billing-lines">
+                    {t("snow.services.willCreate", { count: billingLines.length, names: billingLines.join(", ") })}
+                  </p>
+                )}
+              </>
+            )}
+          </fieldset>
           <div>
             <Label>{logMode ? t("snow.steps.reasonOptional") : t("snow.run.reason")}</Label>
             <Input

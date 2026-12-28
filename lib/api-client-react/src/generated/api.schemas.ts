@@ -542,6 +542,28 @@ export const SnowBillingCustomerGroupBillingBasis = {
   no_contract: "no_contract",
 } as const;
 
+export type SnowBillingCustomerGroupMissingServicesItemMethod =
+  (typeof SnowBillingCustomerGroupMissingServicesItemMethod)[keyof typeof SnowBillingCustomerGroupMissingServicesItemMethod];
+
+export const SnowBillingCustomerGroupMissingServicesItemMethod = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export type SnowBillingCustomerGroupMissingServicesItem = {
+  stopId: string;
+  method: SnowBillingCustomerGroupMissingServicesItemMethod;
+  /** @nullable */
+  stopWorkId: string | null;
+  /** @nullable */
+  suggestedHours: number | null;
+  onlyService: boolean;
+};
+
 export interface SnowBillingCustomerGroup {
   customerId: string;
   customerName: string;
@@ -559,6 +581,7 @@ export interface SnowBillingCustomerGroup {
   primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
+  missingServices: SnowBillingCustomerGroupMissingServicesItem[];
 }
 
 export type SnowStormWeatherRefreshStatusWeatherStatus =
@@ -633,6 +656,7 @@ export type SnowBillingReviewSummary = {
   missingRateCount: number;
   unparsedMinimumCount: number;
   holidayApplied: boolean;
+  missingServiceCount: number;
 };
 
 export interface SnowBillingReview {
@@ -743,6 +767,33 @@ export const SnowRunStopInputMethod = {
   ice_melt: "ice_melt",
 } as const;
 
+export type SnowRunStopInputServicesItemMethod =
+  (typeof SnowRunStopInputServicesItemMethod)[keyof typeof SnowRunStopInputServicesItemMethod];
+
+export const SnowRunStopInputServicesItemMethod = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+} as const;
+
+export type SnowRunStopInputServicesItem = {
+  method: SnowRunStopInputServicesItemMethod;
+  /**
+   * Defaults to 1.
+   * @minimum 1
+   * @maximum 99
+   */
+  people?: number;
+  /**
+   * @minimum 0
+   * @maximum 99
+   */
+  hours?: number;
+};
+
 export interface SnowRunStopInput {
   /** @minLength 1 */
   customerId: string;
@@ -758,6 +809,18 @@ export interface SnowRunStopInput {
    * @nullable
    */
   reason?: string | null;
+  /**
+   * No repeated method. Cannot be combined with method or addAnyway.
+   * @minItems 1
+   * @maxItems 6
+   */
+  services?: SnowRunStopInputServicesItem[];
+  /**
+   * Only when services includes ice_melt.
+   * @minimum 0
+   * @maximum 100000
+   */
+  iceMeltLbs?: number;
 }
 
 export type SnowRunStopActionAction =
@@ -772,6 +835,20 @@ export const SnowRunStopActionAction = {
   up: "up",
   ice: "ice",
   work: "work",
+  services: "services",
+  remove: "remove",
+} as const;
+
+export type SnowRunStopActionMethodsItem =
+  (typeof SnowRunStopActionMethodsItem)[keyof typeof SnowRunStopActionMethodsItem];
+
+export const SnowRunStopActionMethodsItem = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
 } as const;
 
 export type SnowRunStopActionMethod =
@@ -787,10 +864,15 @@ export const SnowRunStopActionMethod = {
 } as const;
 
 /**
- * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.
+ * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours, services requires methods (office only), remove deletes a hand-added stop (office only).
  */
 export interface SnowRunStopAction {
   action: SnowRunStopActionAction;
+  /**
+   * @minItems 1
+   * @maxItems 6
+   */
+  methods?: SnowRunStopActionMethodsItem[];
   arrivedAt?: string;
   leftAt?: string;
   /** @minLength 1 */

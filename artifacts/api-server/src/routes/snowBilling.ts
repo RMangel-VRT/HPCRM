@@ -35,6 +35,7 @@ import {
   addStormReviewWork,
   createStormInvoices,
   deleteStormBillingLine,
+  dropStormReviewService,
   patchStormBillingLine,
   patchStormReviewIce,
   patchStormReviewWork,
@@ -179,6 +180,11 @@ export function registerSnowBillingRoutes(app: Express, photoDeps?: SnowStormPho
     const userId = (req.user as UserWithContext).id;
     const input = snowReviewWorkCreateInput.parse(req.body);
     res.status(201).json(await addStormReviewWork(companyId, String(req.params.id), userId, input));
+  }));
+
+  app.delete("/api/snow-events/:id/billing/stops/:stopId/services/:method", snowBillingGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    res.json(await dropStormReviewService(companyId, String(req.params.id), userId, String(req.params.stopId), String(req.params.method)));
   }));
 
   app.post("/api/snow-events/:id/billing/lines", snowBillingGate, snowAction(async (req, res, companyId) => {

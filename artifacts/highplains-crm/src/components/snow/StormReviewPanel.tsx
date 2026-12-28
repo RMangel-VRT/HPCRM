@@ -25,6 +25,7 @@ import {
   type CreateStormInvoicesResult,
   type SnowBillingLine,
   type SnowBillingReview,
+  type SnowMissingService,
   type SnowStormPhoto,
 } from "@/lib/snowRun";
 import { INVOICES_API } from "@/lib/invoices";
@@ -453,6 +454,77 @@ function EditableLineRow({
   );
 }
 
+function MissingServiceRow({
+  entry, savedPeople, disabled, onSave, onDrop,
+}: {
+  entry: SnowMissingService; savedPeople: number | null | undefined; disabled: boolean;
+  onSave: (values: { people?: number; hours?: number; lbs?: number }) => void; onDrop: () => void;
+}) {
+  const { t } = useTranslation();
+  const suggestion = entry.suggestedHours ? String(entry.suggestedHours) : "";
+  const [people, setPeople] = useState("");
+  // Null until typed: the suggestion is shown, and only Save can store it.
+  const [hoursDraft, setHoursDraft] = useState<string | null>(null);
+  const [lbs, setLbs] = useState("");
+  const key = `${entry.stopId}-${entry.method}`;
+  const isIce = entry.method === "ice_melt";
+  // With pounds typed, an untouched suggestion is not saved as application hours.
+  const hoursRaw = (hoursDraft ?? (lbs.trim() ? "" : suggestion)).trim();
+  const hours = hoursRaw ? Number(hoursRaw) : undefined;
+  const pounds = lbs.trim() ? Number(lbs) : undefined;
+  const count = people.trim() ? Number(people) : undefined;
+  const valid = (hours !== undefined || pounds !== undefined)
+    && (hours === undefined || (hours > 0 && hours <= 99 && Number.isInteger(hours * 4)))
+    && (pounds === undefined || (pounds > 0 && pounds <= 999999))
+    && (count === undefined || (Number.isInteger(count) && count >= 1 && count <= 99));
+  const inputClass = "h-8 w-16 text-right tabular-nums text-sm";
+  return (
+    <tr className="border-t bg-amber-50/40 dark:bg-amber-950/10" data-testid={`missing-service-${key}`}>
+      <td className="px-3 py-2.5">
+        <div className="font-medium text-sm">{t(`snow.methods.long.${entry.method}`)}</div>
+        <Badge variant="outline" className="mt-1 border-amber-400 bg-amber-50 text-amber-800 dark:bg-amber-950/40 dark:text-amber-300 text-[11px]">
+          <AlertTriangle className="h-3 w-3 mr-1" />{t("snow.services.needsHours")}
+        </Badge>
+      </td>
+      <td colSpan={3} className="px-3 py-2.5">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="inline-flex items-center gap-1">
+          {entry.method === "hand" && (
+            <>
+              <Input aria-label={t("snow.review.peopleLabel")} value={people} placeholder={String(savedPeople ?? 1)}
+                onChange={e => setPeople(e.target.value)} disabled={disabled} inputMode="numeric" className={inputClass}
+                data-testid={`input-missing-people-${key}`} />
+              <span className="text-xs text-muted-foreground">&times;</span>
+            </>
+          )}
+          <Input aria-label={t(isIce ? "snow.services.appHours" : "snow.review.hoursLabel")} value={hoursDraft ?? suggestion}
+            onChange={e => setHoursDraft(e.target.value)} disabled={disabled} inputMode="decimal" className={inputClass}
+            data-testid={`input-missing-hours-${key}`} />
+          <span className="text-xs text-muted-foreground">{t("snow.review.hoursLabel")}</span>
+          {isIce && (
+            <>
+              <Input aria-label={t("snow.services.pounds")} value={lbs} onChange={e => setLbs(e.target.value)}
+                disabled={disabled} inputMode="decimal" className={inputClass} data-testid={`input-missing-lbs-${key}`} />
+              <span className="text-xs text-muted-foreground">LB</span>
+            </>
+          )}
+        </div>
+          <Button type="button" size="sm" className="h-7 px-2.5 text-xs" disabled={disabled || !valid}
+            onClick={() => onSave({ people: count, hours, lbs: pounds })} data-testid={`button-save-missing-${key}`}>
+            {t("common.save")}
+          </Button>
+          {!entry.onlyService && (
+            <button type="button" className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline disabled:opacity-50"
+              disabled={disabled} onClick={onDrop} data-testid={`button-drop-service-${key}`}>
+              {t("snow.services.didntDo")}
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
 export function StormReviewPanel({
   eventId,
   companyId,
@@ -604,6 +676,34 @@ export function StormReviewPanel({
     },
     onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
   });
+  const dropServiceMutation = useMutation({
+    mutationFn: ({ stopId, method }: { stopId: string; method: string }) =>
+      snowJson<SnowBillingReview>("DELETE", `/api/snow-events/${eventId}/billing/stops/${stopId}/services/${method}`, companyId),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+      void queryClient.invalidateQueries({ queryKey: weatherKey });
+    },
+    onError: (err: Error) => toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" }),
+  });
+
+  const saveMissing = async (entry: SnowMissingService, savedPeople: number | null | undefined,
+    values: { people?: number; hours?: number; lbs?: number }) => {
+    try {
+      if (values.hours !== undefined) {
+        if (entry.stopWorkId) {
+          await patchWorkMutation.mutateAsync({ stopWorkId: entry.stopWorkId,
+            body: { hours: values.hours, ...(values.people !== undefined ? { people: values.people } : {}) } });
+        } else {
+          await addWorkMutation.mutateAsync({ stopId: entry.stopId, method: entry.method,
+            people: values.people ?? savedPeople ?? 1, hours: values.hours });
+        }
+      }
+      if (values.lbs !== undefined) await patchIceMutation.mutateAsync({ stopId: entry.stopId, body: { lbs: values.lbs } });
+    } catch {
+      // Each mutation reports its own error.
+    }
+  };
+
   const photosQ = useQuery<SnowStormPhoto[]>({
     queryKey: stormPhotosKey(companyId, eventId),
     queryFn: () => snowJson<SnowStormPhoto[]>("GET", `/api/snow-events/${eventId}/photos`, companyId),
@@ -880,7 +980,8 @@ export function StormReviewPanel({
                     const isAdding = addingCustomerId === group.customerId;
                     const isAddingWork = addingWorkCustomerId === group.customerId;
                     const extraRows = (isAdding ? 1 : 0) + (isAddingWork ? 1 : 0) + 1;
-                    const rowSpan = Math.max(1, group.lines.length) + extraRows;
+                    const missing = group.missingServices ?? [];
+                    const rowSpan = Math.max(1, group.lines.length) + missing.length + extraRows;
                     const customerHasInvoicedLine = group.lines.some(l => l.invoiced);
 
                     const propertyCell = (
@@ -958,6 +1059,20 @@ export function StormReviewPanel({
                             />
                           ))
                         )}
+                        {missing.map(entry => {
+                          const savedPeople = group.lines.find(l => entry.stopWorkId && l.stopWorkId === entry.stopWorkId)?.workPeople;
+                          return (
+                            <MissingServiceRow
+                              key={`${entry.stopId}-${entry.method}`}
+                              entry={entry}
+                              savedPeople={savedPeople}
+                              disabled={isBusy || patchWorkMutation.isPending || patchIceMutation.isPending
+                                || addWorkMutation.isPending || dropServiceMutation.isPending}
+                              onSave={values => void saveMissing(entry, savedPeople, values)}
+                              onDrop={() => dropServiceMutation.mutate({ stopId: entry.stopId, method: entry.method })}
+                            />
+                          );
+                        })}
                         {isAdding && (
                           <tr className="border-t bg-muted/20" data-testid={`add-line-form-${group.customerId}`}>
                             <td className="px-3 py-2">
@@ -1281,6 +1396,12 @@ export function StormReviewPanel({
                       </>
                     )}
                   </span>
+                  {(validReview.summary.missingServiceCount ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" data-testid="review-missing-hours-status">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {t("snow.services.needHoursCount", { count: validReview.summary.missingServiceCount })}
+                    </span>
+                  )}
                   {validReview.summary.unparsedMinimumCount > 0 && (
                     <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" data-testid="review-minimums-status">
                       <AlertTriangle className="h-3.5 w-3.5" />
@@ -1315,7 +1436,7 @@ export function StormReviewPanel({
             const onlyViewExisting = uninvoiced === 0 && liveCount > 0;
             return (
               <Button
-                disabled={isBusy || (!onlyViewExisting && uninvoiced === 0)}
+                disabled={isBusy || (!onlyViewExisting && (uninvoiced === 0 || (validReview?.summary.missingServiceCount ?? 0) > 0))}
                 onClick={() => {
                   if (onlyViewExisting) onCreatedInvoices?.();
                    else if (weatherWarnings.length > 0) setShowWeatherWarning(true);

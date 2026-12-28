@@ -183,6 +183,7 @@ export async function updateRunStop(companyId: string, userId: string, id: strin
       throw new SnowError(403, "This stop is not on your team's sheet");
     if (!office && action.action === "times") throw new SnowError(403, "Only the office can enter times");
     if (!office && action.action === "work") throw new SnowError(403, "Only the office can enter work");
+    if (!office && (action.action === "services" || action.action === "remove")) throw new SnowError(403, "Only the office can change services");
     const scope = stopScope(companyId, event.id);
     const sheet = await tx.select().from(snowRunStops).where(scope).orderBy(snowRunStops.sortOrder, snowRunStops.id);
     const now = new Date();
@@ -236,7 +237,28 @@ export async function updateRunStop(companyId: string, userId: string, id: strin
       await update(id, { sortOrder: previous.sortOrder }); await update(previous.id, { sortOrder: stop.sortOrder });
     } else if (action.action === "ice") {
       if (!office && event.entryMode !== "log" && !stop.methods.includes("ice_melt")) throw new SnowError(422, "Stop has no ice melt service");
-      await update(id, { iceMeltLbs: String(action.lbs) }); detail += ` · ${action.lbs} lbs`;
+      const completes = office && action.lbs > 0 && stop.status === "waiting" && event.entryMode === "log";
+      await update(id, { iceMeltLbs: String(action.lbs),
+        ...(completes ? { status: "done", enteredByOffice: true, skipReason: null } : {}) });
+      detail += ` · ${action.lbs} lbs`;
+    } else if (action.action === "services") {
+      const workScope = and(eq(snowStopWork.companyId, companyId), eq(snowStopWork.stopId, stop.id));
+      const work = await tx.select({ method: snowStopWork.method }).from(snowStopWork).where(workScope);
+      const current: typeof SNOW_METHODS[number][] = [...new Set([...stop.methods as typeof SNOW_METHODS[number][],
+        ...work.map(w => w.method), ...(Number(stop.iceMeltLbs ?? 0) > 0 ? ["ice_melt" as const] : [])])];
+      const added = action.methods.filter(m => !current.includes(m) && m !== "ice_melt");
+      if (stop.teamId && added.length) {
+        const [team] = await tx.select().from(snowTeams).where(and(eq(snowTeams.companyId, companyId), eq(snowTeams.id, stop.teamId)));
+        if (!team || added.some(m => !team.methods.includes(m))) throw new SnowError(422, "Team cannot run this method");
+      }
+      const removed = current.filter(m => !action.methods.includes(m));
+      if (removed.length) await tx.delete(snowStopWork).where(and(workScope, inArray(snowStopWork.method, removed)));
+      await update(id, { methods: action.methods, ...(removed.includes("ice_melt") ? { iceMeltLbs: null } : {}) });
+      detail += ` · ${action.methods.join(", ")}`;
+    } else if (action.action === "remove") {
+      if (!stop.oneOff) throw new SnowError(400, "Planned stops are skipped, not removed");
+      // Work rows cascade with the stop.
+      await tx.delete(snowRunStops).where(and(scope, eq(snowRunStops.id, stop.id)));
     } else if (action.action === "work") {
       const hrs = Math.round(action.hours * 100) / 100;
       if (hrs === 0 && action.people === 1) {
@@ -275,6 +297,7 @@ export async function addRunStop(companyId: string, eventId: string, userId: str
     if (!reason) throw new SnowError(400, "A reason is required");
     const [customer] = await tx.select({ id: customers.id }).from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, input.customerId)));
     if (!customer) throw new SnowError(422, "Property not found in this company");
+    const chosen = input.services?.map(s => s.method) ?? (input.method ? [input.method] : []);
     let candidate: RunCandidate;
     let teamName = "Our crew";
     if (teamId) {
@@ -288,19 +311,27 @@ export async function addRunStop(companyId: string, eventId: string, userId: str
         if (!below) throw new SnowError(422, "Property is not below trigger for this team");
         candidate = below;
       } else {
-        if (!input.method || !team.methods.includes(input.method)) throw new SnowError(422, "Team cannot run this method");
-        candidate = { customerId: customer.id, methods: [input.method], unclearTrigger: false, scopeNotes: {}, priorityTag: null, siteNotes: null };
+        // Ice melt rides with any team (canMoveRunStop); the legacy single method stays strict.
+        const allowed = input.services ? canMoveRunStop(chosen, team.methods) : !!input.method && team.methods.includes(input.method);
+        if (!allowed) throw new SnowError(422, "Team cannot run this method");
+        candidate = { customerId: customer.id, methods: chosen, unclearTrigger: false, scopeNotes: {}, priorityTag: null, siteNotes: null };
       }
     } else {
       if (input.addAnyway) throw new SnowError(422, "Choose a team to add a below-trigger stop");
-      if (!input.method) throw new SnowError(400, "A method is required");
-      candidate = { customerId: customer.id, methods: [input.method], unclearTrigger: false, scopeNotes: {}, priorityTag: null, siteNotes: null };
+      if (!chosen.length) throw new SnowError(400, "A method is required");
+      candidate = { customerId: customer.id, methods: chosen, unclearTrigger: false, scopeNotes: {}, priorityTag: null, siteNotes: null };
     }
     const rows = await tx.select().from(snowRunStops).where(stopScope(companyId, eventId));
     if (rows.some(s => s.teamId === teamId && s.customerId === customer.id)) throw new SnowError(409, "Property already exists on sheet");
+    const work = (input.services ?? []).map(s => ({ method: s.method, people: s.people ?? 1, hours: Math.round((s.hours ?? 0) * 100) / 100 }))
+      .filter(s => s.hours > 0);
+    const lbs = input.iceMeltLbs ?? 0;
     const [stop] = await tx.insert(snowRunStops).values({ ...candidate, companyId, snowEventId: eventId, teamId,
       sortOrder: Math.max(-1, ...rows.filter(s => s.teamId === teamId).map(s => s.sortOrder)) + 1,
-      oneOff: true, oneOffReason: reason }).returning();
+      oneOff: true, oneOffReason: reason,
+      ...(input.iceMeltLbs !== undefined ? { iceMeltLbs: String(input.iceMeltLbs) } : {}),
+      ...(work.length || lbs > 0 ? { status: "done" as const, enteredByOffice: true } : {}) }).returning();
+    if (work.length) await tx.insert(snowStopWork).values(work.map(w => ({ ...w, companyId, stopId: stop.id, createdById: userId })));
     await appendStormLog(tx, companyId, eventId, userId, `${input.addAnyway ? "Below-trigger addition" : "One-off stop"} · ${customer.id} · ${teamName} · ${candidate.methods.join(", ")} · ${reason}`);
     await syncImpactsFromRunSheet(tx, companyId, eventId);
     return stop;

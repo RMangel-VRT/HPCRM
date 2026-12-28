@@ -181,6 +181,8 @@ describe("SB1 Storm four-step flow & log mode", () => {
             enteredByOffice: true,
             work: [{ id: "w1", method: body.method, people: body.people, hours: body.hours }],
           };
+        } else if (body?.action === "services") {
+          stopState = { ...stopState, methods: body.methods };
         } else if (body?.action === "ice") {
           stopState = { ...stopState, iceMeltLbs: String(body.lbs) };
         }
@@ -220,7 +222,9 @@ describe("SB1 Storm four-step flow & log mode", () => {
     // Enter 8 people, 6 hours, 400 lb ice melt
     const peopleInput = screen.getByTestId("input-work-people-stop-aspen-hand");
     const hoursInput = screen.getByTestId("input-work-hours-stop-aspen-hand");
-    const iceInput = screen.getByTestId("input-stop-ice-stop-aspen");
+    // Pounds live on the ice melt row, so add that service first
+    fireEvent.click(screen.getByTestId("button-add-service-stop-aspen-ice_melt"));
+    const iceInput = await screen.findByTestId("input-stop-ice-stop-aspen");
 
     fireEvent.change(peopleInput, { target: { value: "8" } });
     fireEvent.change(hoursInput, { target: { value: "6" } });
@@ -233,6 +237,7 @@ describe("SB1 Storm four-step flow & log mode", () => {
       { headers: { "X-Company-Id": "co1" } },
     ]);
 
+    await waitFor(() => expect((iceInput as HTMLInputElement).disabled).toBe(false));
     fireEvent.change(iceInput, { target: { value: "400" } });
     fireEvent.blur(iceInput);
     await waitFor(() => expect(calls("PATCH").some(c => (c[2] as { action?: string })?.action === "ice")).toBe(true));

@@ -86,6 +86,11 @@ export interface SnowBillingCustomerGroup {
   primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
+  missingServices?: SnowMissingService[];
+}
+export interface SnowMissingService {
+  stopId: string; method: TeamMethod; stopWorkId: string | null;
+  suggestedHours: number | null; onlyService: boolean;
 }
 
 export interface SnowBillingReview {
@@ -119,6 +124,7 @@ export interface SnowBillingReview {
     missingRateCount: number;
     unparsedMinimumCount: number;
     holidayApplied: boolean;
+    missingServiceCount?: number;
   };
 }
 export interface StopWorkRow {
@@ -182,7 +188,9 @@ export type RunStopAction =
   | { action: "skip"; reason: string }
   | { action: "move"; toTeamId: string | null }
   | { action: "ice"; lbs: number }
-  | { action: "work"; method: TeamMethod; people: number; hours: number };
+  | { action: "work"; method: TeamMethod; people: number; hours: number }
+  | { action: "services"; methods: TeamMethod[] }
+  | { action: "remove" };
 
 export const runSheetsKey = (companyId: string | null | undefined, eventId: string | null | undefined) =>
   ["/api/snow-events", eventId ?? null, "run-sheets", companyId ?? null] as const;
@@ -218,8 +226,10 @@ export const previewKey = (companyId: string | null | undefined, json: string) =
 
 /** Every run-sheet write touches event, impacts, sheets, log, the list and the Running card. */
 export function invalidateStorm(qc: Pick<QueryClient, "invalidateQueries">) {
-  void qc.invalidateQueries({ queryKey: ["/api/snow-events"] });
-  void qc.invalidateQueries({ queryKey: ["/api/snow/running"] });
+  return Promise.all([
+    qc.invalidateQueries({ queryKey: ["/api/snow-events"] }),
+    qc.invalidateQueries({ queryKey: ["/api/snow/running"] }),
+  ]);
 }
 
 /** "" -> null, "3.5" -> 3.5, "abc" -> NaN */

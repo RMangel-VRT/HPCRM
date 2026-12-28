@@ -424,7 +424,7 @@ export default function SnowRunSheet() {
 
       <OneOffDialog
         open={dlg?.kind === "oneOff"} onOpenChange={o => setDlg(o ? { kind: "oneOff" } : null)}
-        eventId={eventId} companyId={companyId} teams={sheets.teams} defaultTeamId={team.id}
+        eventId={eventId} companyId={companyId} seasonId={sheets.event.seasonId} teams={sheets.teams} defaultTeamId={team.id}
         onAdded={tid => { if (tid !== team.id) navigate(withSeason(`/dashboard/snow/${eventId}/teams/${tid}`, season)); }}
       />
     </div>

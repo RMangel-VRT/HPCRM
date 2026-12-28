@@ -1694,6 +1694,113 @@ export const useDeleteSnowStormBillingLine = <
   return useMutation(getDeleteSnowStormBillingLineMutationOptions(options));
 };
 
+export const getDropSnowStormReviewServiceUrl = (
+  id: string,
+  stopId: string,
+  method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt",
+) => {
+  return `/api/snow-events/${id}/billing/stops/${stopId}/services/${method}`;
+};
+
+export const dropSnowStormReviewService = async (
+  id: string,
+  stopId: string,
+  method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt",
+  options?: RequestInit,
+): Promise<SnowBillingReview> => {
+  return customFetch<SnowBillingReview>(
+    getDropSnowStormReviewServiceUrl(id, stopId, method),
+    {
+      ...options,
+      method: "DELETE",
+    },
+  );
+};
+
+export const getDropSnowStormReviewServiceMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof dropSnowStormReviewService>>,
+    TError,
+    {
+      id: string;
+      stopId: string;
+      method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt";
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof dropSnowStormReviewService>>,
+  TError,
+  {
+    id: string;
+    stopId: string;
+    method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt";
+  },
+  TContext
+> => {
+  const mutationKey = ["dropSnowStormReviewService"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof dropSnowStormReviewService>>,
+    {
+      id: string;
+      stopId: string;
+      method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt";
+    }
+  > = (props) => {
+    const { id, stopId, method } = props ?? {};
+
+    return dropSnowStormReviewService(id, stopId, method, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DropSnowStormReviewServiceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof dropSnowStormReviewService>>
+>;
+
+export type DropSnowStormReviewServiceMutationError = ErrorType<void>;
+
+export const useDropSnowStormReviewService = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof dropSnowStormReviewService>>,
+    TError,
+    {
+      id: string;
+      stopId: string;
+      method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt";
+    },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof dropSnowStormReviewService>>,
+  TError,
+  {
+    id: string;
+    stopId: string;
+    method: "hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt";
+  },
+  TContext
+> => {
+  return useMutation(getDropSnowStormReviewServiceMutationOptions(options));
+};
+
 export const getGetSnowStormInvoicesUrl = (id: string) => {
   return `/api/snow-events/${id}/invoices`;
 };

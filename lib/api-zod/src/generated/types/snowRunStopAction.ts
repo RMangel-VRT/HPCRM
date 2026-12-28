@@ -7,12 +7,18 @@
  */
 import type { SnowRunStopActionAction } from "./snowRunStopActionAction";
 import type { SnowRunStopActionMethod } from "./snowRunStopActionMethod";
+import type { SnowRunStopActionMethodsItem } from "./snowRunStopActionMethodsItem";
 
 /**
- * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.
+ * Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours, services requires methods (office only), remove deletes a hand-added stop (office only).
  */
 export interface SnowRunStopAction {
   action: SnowRunStopActionAction;
+  /**
+   * @minItems 1
+   * @maxItems 6
+   */
+  methods?: SnowRunStopActionMethodsItem[];
   arrivedAt?: Date;
   leftAt?: Date;
   /** @minLength 1 */

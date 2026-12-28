@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { SnowBillingCustomerGroupBillingBasis } from "./snowBillingCustomerGroupBillingBasis";
+import type { SnowBillingCustomerGroupMissingServicesItem } from "./snowBillingCustomerGroupMissingServicesItem";
 import type { SnowBillingLine } from "./snowBillingLine";
 
 export interface SnowBillingCustomerGroup {
@@ -25,4 +26,5 @@ export interface SnowBillingCustomerGroup {
   primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
+  missingServices: SnowBillingCustomerGroupMissingServicesItem[];
 }

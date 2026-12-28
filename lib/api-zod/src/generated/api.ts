@@ -649,6 +649,16 @@ export const AddSnowRunStopParams = zod.object({
 
 export const addSnowRunStopBodyReasonMax = 2000;
 
+export const addSnowRunStopBodyServicesItemPeopleMax = 99;
+
+export const addSnowRunStopBodyServicesItemHoursMin = 0;
+export const addSnowRunStopBodyServicesItemHoursMax = 99;
+
+export const addSnowRunStopBodyServicesMax = 6;
+
+export const addSnowRunStopBodyIceMeltLbsMin = 0;
+export const addSnowRunStopBodyIceMeltLbsMax = 100000;
+
 export const AddSnowRunStopBody = zod.object({
   customerId: zod.string().min(1),
   teamId: zod.string().min(1).nullish(),
@@ -657,6 +667,42 @@ export const AddSnowRunStopBody = zod.object({
     .optional(),
   addAnyway: zod.boolean().optional(),
   reason: zod.string().max(addSnowRunStopBodyReasonMax).nullish(),
+  services: zod
+    .array(
+      zod.object({
+        method: zod.enum([
+          "hand",
+          "snowblower",
+          "atv",
+          "plow",
+          "skid",
+          "ice_melt",
+        ]),
+        people: zod
+          .number()
+          .min(1)
+          .max(addSnowRunStopBodyServicesItemPeopleMax)
+          .optional()
+          .describe("Defaults to 1."),
+        hours: zod
+          .number()
+          .min(addSnowRunStopBodyServicesItemHoursMin)
+          .max(addSnowRunStopBodyServicesItemHoursMax)
+          .optional(),
+      }),
+    )
+    .min(1)
+    .max(addSnowRunStopBodyServicesMax)
+    .optional()
+    .describe(
+      "No repeated method. Cannot be combined with method or addAnyway.",
+    ),
+  iceMeltLbs: zod
+    .number()
+    .min(addSnowRunStopBodyIceMeltLbsMin)
+    .max(addSnowRunStopBodyIceMeltLbsMax)
+    .optional()
+    .describe("Only when services includes ice_melt."),
 });
 
 export const GetSnowStormLogParams = zod.object({
@@ -803,6 +849,22 @@ export const UpdateSnowStormDatesResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      missingServices: zod.array(
+        zod.object({
+          stopId: zod.string(),
+          method: zod.enum([
+            "hand",
+            "snowblower",
+            "atv",
+            "plow",
+            "skid",
+            "ice_melt",
+          ]),
+          stopWorkId: zod.string().nullable(),
+          suggestedHours: zod.number().nullable(),
+          onlyService: zod.boolean(),
+        }),
+      ),
     }),
   ),
   checks: zod.array(
@@ -860,6 +922,7 @@ export const UpdateSnowStormDatesResponse = zod.object({
     missingRateCount: zod.number(),
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
+    missingServiceCount: zod.number(),
   }),
 });
 
@@ -995,6 +1058,22 @@ export const GetSnowStormBillingResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      missingServices: zod.array(
+        zod.object({
+          stopId: zod.string(),
+          method: zod.enum([
+            "hand",
+            "snowblower",
+            "atv",
+            "plow",
+            "skid",
+            "ice_melt",
+          ]),
+          stopWorkId: zod.string().nullable(),
+          suggestedHours: zod.number().nullable(),
+          onlyService: zod.boolean(),
+        }),
+      ),
     }),
   ),
   checks: zod.array(
@@ -1052,6 +1131,7 @@ export const GetSnowStormBillingResponse = zod.object({
     missingRateCount: zod.number(),
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
+    missingServiceCount: zod.number(),
   }),
 });
 
@@ -1130,6 +1210,22 @@ export const BuildSnowStormBillingResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      missingServices: zod.array(
+        zod.object({
+          stopId: zod.string(),
+          method: zod.enum([
+            "hand",
+            "snowblower",
+            "atv",
+            "plow",
+            "skid",
+            "ice_melt",
+          ]),
+          stopWorkId: zod.string().nullable(),
+          suggestedHours: zod.number().nullable(),
+          onlyService: zod.boolean(),
+        }),
+      ),
     }),
   ),
   checks: zod.array(
@@ -1187,6 +1283,7 @@ export const BuildSnowStormBillingResponse = zod.object({
     missingRateCount: zod.number(),
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
+    missingServiceCount: zod.number(),
   }),
 });
 
@@ -1288,6 +1385,160 @@ export const UpdateSnowStormBillingLineResponse = zod.object({
 export const DeleteSnowStormBillingLineParams = zod.object({
   id: zod.coerce.string(),
   lineId: zod.coerce.string(),
+});
+
+export const DropSnowStormReviewServiceParams = zod.object({
+  id: zod.coerce.string(),
+  stopId: zod.coerce.string(),
+  method: zod.enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"]),
+});
+
+export const DropSnowStormReviewServiceResponse = zod.object({
+  eventId: zod.string(),
+  stormDate: zod.string(),
+  eventStartDateTime: zod.coerce.date(),
+  eventEndDateTime: zod.coerce.date().nullable(),
+  weatherStatus: zod.enum(["idle", "running", "done", "failed"]),
+  weatherStatusAt: zod.coerce.date().nullable(),
+  holiday: zod.object({
+    isHoliday: zod.boolean(),
+    name: zod.string().nullable(),
+  }),
+  accumulationCheck: zod.object({
+    enabled: zod.boolean(),
+    cents: zod.number(),
+    scope: zod.enum(["unserviced", "all"]),
+    defaultCents: zod.number().optional(),
+    defaultDetail: zod.string().optional(),
+    memo: zod.string().optional(),
+  }),
+  customers: zod.array(
+    zod.object({
+      customerId: zod.string(),
+      customerName: zod.string(),
+      termId: zod.string().nullish(),
+      seasonLabel: zod.string().nullish(),
+      termStatus: zod.string().nullish(),
+      billingBasis: zod.enum([
+        "time_and_materials",
+        "flat_rate",
+        "no_contract",
+      ]),
+      serviced: zod.boolean(),
+      teamSummary: zod.string().nullish(),
+      primaryStopId: zod.string().nullish(),
+      lines: zod.array(
+        zod.object({
+          id: zod.string(),
+          companyId: zod.string(),
+          snowEventId: zod.string(),
+          customerId: zod.string(),
+          termId: zod.string().nullish(),
+          kind: zod.enum(["service", "ice_melt", "check", "added"]),
+          stopWorkId: zod.string().nullish(),
+          stopId: zod.string().nullish(),
+          method: zod
+            .union([
+              zod.literal("hand"),
+              zod.literal("snowblower"),
+              zod.literal("atv"),
+              zod.literal("plow"),
+              zod.literal("skid"),
+              zod.literal("ice_melt"),
+              zod.literal(null),
+            ])
+            .nullish(),
+          rateKey: zod.string().nullish(),
+          description: zod.string(),
+          detail: zod.string().nullish(),
+          quantity: zod.string(),
+          unit: zod.string(),
+          rateCents: zod.number().nullish(),
+          computedQuantity: zod.string().nullish(),
+          computedRateCents: zod.number().nullish(),
+          edited: zod.boolean(),
+          included: zod.boolean(),
+          flags: zod.array(zod.string()),
+          sortOrder: zod.number(),
+          amountCents: zod.number().nullish(),
+        }),
+      ),
+      subtotalCents: zod.number(),
+      missingServices: zod.array(
+        zod.object({
+          stopId: zod.string(),
+          method: zod.enum([
+            "hand",
+            "snowblower",
+            "atv",
+            "plow",
+            "skid",
+            "ice_melt",
+          ]),
+          stopWorkId: zod.string().nullable(),
+          suggestedHours: zod.number().nullable(),
+          onlyService: zod.boolean(),
+        }),
+      ),
+    }),
+  ),
+  checks: zod.array(
+    zod
+      .object({
+        id: zod.string(),
+        companyId: zod.string(),
+        snowEventId: zod.string(),
+        customerId: zod.string(),
+        termId: zod.string().nullish(),
+        kind: zod.enum(["service", "ice_melt", "check", "added"]),
+        stopWorkId: zod.string().nullish(),
+        stopId: zod.string().nullish(),
+        method: zod
+          .union([
+            zod.literal("hand"),
+            zod.literal("snowblower"),
+            zod.literal("atv"),
+            zod.literal("plow"),
+            zod.literal("skid"),
+            zod.literal("ice_melt"),
+            zod.literal(null),
+          ])
+          .nullish(),
+        rateKey: zod.string().nullish(),
+        description: zod.string(),
+        detail: zod.string().nullish(),
+        quantity: zod.string(),
+        unit: zod.string(),
+        rateCents: zod.number().nullish(),
+        computedQuantity: zod.string().nullish(),
+        computedRateCents: zod.number().nullish(),
+        edited: zod.boolean(),
+        included: zod.boolean(),
+        flags: zod.array(zod.string()),
+        sortOrder: zod.number(),
+        amountCents: zod.number().nullish(),
+      })
+      .and(
+        zod.object({
+          customerName: zod.string(),
+        }),
+      ),
+  ),
+  summary: zod.object({
+    includedTotalCents: zod.number(),
+    servicedTotalCents: zod.number(),
+    checksTotalCents: zod.number(),
+    includedChecksCount: zod.number(),
+    totalChecksCount: zod.number(),
+    invoiceableCustomerCount: zod.number(),
+    uninvoicedCustomerCount: zod.number().optional(),
+    liveInvoiceCount: zod.number().optional(),
+    billed: zod.boolean().optional(),
+    missingRateCount: zod.number(),
+    unparsedMinimumCount: zod.number(),
+    holidayApplied: zod.boolean(),
+    missingServiceCount: zod.number(),
+  }),
 });
 
 export const GetSnowStormInvoicesParams = zod.object({
@@ -1493,6 +1744,8 @@ export const UpdateSnowRunStopParams = zod.object({
   id: zod.coerce.string(),
 });
 
+export const updateSnowRunStopBodyMethodsMax = 6;
+
 export const updateSnowRunStopBodyLbsMin = 0;
 export const updateSnowRunStopBodyLbsMax = 100000;
 
@@ -1512,7 +1765,16 @@ export const UpdateSnowRunStopBody = zod
       "up",
       "ice",
       "work",
+      "services",
+      "remove",
     ]),
+    methods: zod
+      .array(
+        zod.enum(["hand", "snowblower", "atv", "plow", "skid", "ice_melt"]),
+      )
+      .min(1)
+      .max(updateSnowRunStopBodyMethodsMax)
+      .optional(),
     arrivedAt: zod.coerce.date().optional(),
     leftAt: zod.coerce.date().optional(),
     reason: zod.string().min(1).optional(),
@@ -1533,7 +1795,7 @@ export const UpdateSnowRunStopBody = zod
       .optional(),
   })
   .describe(
-    "Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours.",
+    "Exactly one action; times requires both instants, skip requires reason, move requires toTeamId (or null for Our crew), ice requires lbs, work requires method, people and hours, services requires methods (office only), remove deletes a hand-added stop (office only).",
   );
 
 export const UpdateSnowRunStopResponse = zod.object({
