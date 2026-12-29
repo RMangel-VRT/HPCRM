@@ -225,9 +225,12 @@ export type SnowGuideSaveInput = z.infer<typeof snowGuideSaveInput>;
 export type SnowGuideBillingBasis = "time_and_materials" | "flat_rate" | "no_contract";
 export type SnowGuideStatus = "approved" | "draft" | "not_set";
 export interface SnowGuideSeasonRef { id: string; name: string }
+/** Why the customer sheet (SG4) can't be made; null when it can. */
+export type SnowSheetBlock = "no_contract" | "flat_rate" | "not_approved" | "no_price";
 export interface SnowGuideListRow {
   customerId: string; name: string; storms: number; billingBasis: SnowGuideBillingBasis; status: SnowGuideStatus;
   enoughHistory: boolean; changeSuggested: boolean; fullPrices: Record<SnowfallBand, SnowGuidePrice>;
+  sheetBlock: SnowSheetBlock | null;
 }
 export interface SnowGuideListDto { season: SnowGuideSeasonRef; asOf: string; tolerancePct: number; properties: SnowGuideListRow[] }
 export interface SnowGuideDetailDto {
@@ -241,6 +244,7 @@ export interface SnowGuideDetailDto {
   guide: { lightMaxHandHours: number | null; approvedAt: string | null; approvedByName: string | null; standards: SnowGuideStandard[] } | null;
   /** The latest earlier season's approved guide. */
   previous: { season: SnowGuideSeasonRef; lightMaxHandHours: number | null; standards: SnowGuideStandard[] } | null;
+  sheetBlock: SnowSheetBlock | null;
 }
 
 /* ---------------- SG3: bills checked against the guide ---------------- */

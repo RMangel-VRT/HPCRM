@@ -8,7 +8,7 @@ import { snowHolidayName } from "../../../../lib/db/src/snowBillingPricing";
 import {
   SNOWFALL_BANDS, SNOW_SERVICE_LEVELS, analyzeGuideHistory, cellQuantities, changedMeasures, guideCellKey,
   guideValueKey, hasGuide, priceGuide, type SnowGuideBillingBasis, type SnowGuideDetailDto, type SnowGuideListDto,
-  type SnowGuidePrice, type SnowGuideSaveInput, type SnowGuideStandard, type SnowHistoryRow, type SnowfallBand,
+  type SnowGuidePrice, type SnowGuideSaveInput, type SnowSheetBlock, type SnowGuideStandard, type SnowHistoryRow, type SnowfallBand,
 } from "../../../../lib/db/src/snowGuideContracts";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
@@ -55,6 +55,16 @@ type Term = ReturnType<ReturnType<typeof termFinder>>;
 const basisOf = (term: Term): SnowGuideBillingBasis =>
   !term ? "no_contract" : term.snowPricing === "flat_rate" ? "flat_rate" : "time_and_materials";
 const ratesOf = (term: Term) => basisOf(term) === "time_and_materials" ? term!.rates : null;
+
+/** The one rule for whether the customer sheet can be made, from the saved guide and current rates. */
+function sheetBlockOf(term: Term, guide: SavedGuide | null | undefined, date: string): SnowSheetBlock | null {
+  const basis = basisOf(term);
+  if (basis !== "time_and_materials") return basis;
+  if (!guide?.approvedAt) return "not_approved";
+  const rates = ratesOf(term);
+  return SNOW_SERVICE_LEVELS.some(level => SNOWFALL_BANDS.some(band =>
+    priceGuide(cellQuantities(guide.standards, level, band), rates, date).cents != null)) ? null : "no_price";
+}
 
 interface SavedGuide {
   seasonId: string; seasonName: string; seasonStart: string | null; customerId: string;
@@ -117,7 +127,7 @@ export async function readSnowGuideList(companyId: string, seasonId: string, dat
       customerId: customer.id, name: customer.name, storms: analysis.storms.length, billingBasis: basisOf(term),
       status: !guide ? "not_set" as const : guide.approvedAt ? "approved" as const : "draft" as const,
       enoughHistory: Object.values(analysis.cells).some(c => c.suggestion !== null),
-      changeSuggested, fullPrices,
+      changeSuggested, fullPrices, sheetBlock: sheetBlockOf(term, guide, asOf),
     }];
   }).sort((a, b) => a.name.localeCompare(b.name) || a.customerId.localeCompare(b.customerId));
 
@@ -142,9 +152,11 @@ export async function readSnowGuide(companyId: string, seasonId: string, custome
   const term = termFinder(inputs, season, date)(customerId);
   const guide = guides.find(g => g.seasonId === season.id);
   const previous = previousGuide(guides, season);
+  const asOf = date ?? nonHoliday(seasonDay(season, companyToday()));
   return {
     season: { id: season.id, name: season.name },
-    asOf: date ?? nonHoliday(seasonDay(season, companyToday())),
+    asOf,
+    sheetBlock: sheetBlockOf(term, guide, asOf),
     customer,
     billingBasis: basisOf(term),
     contract: term ? { agreementId: term.agreementId, termId: term.termId, label: term.label } : null,

@@ -75,6 +75,7 @@ import type {
   GetRevenueContractsByCustomerParams,
   GetRevenueIncomeParams,
   GetRevenueIncomeYearsParams,
+  GetSnowCustomerSheetParams,
   GetSnowGuideListParams,
   GetWorkCompletedEmailRule200,
   HealthStatus,
@@ -3139,6 +3140,120 @@ export const useSaveSnowGuide = <
 > => {
   return useMutation(getSaveSnowGuideMutationOptions(options));
 };
+
+/**
+ * One-page customer PDF of typical storm costs, made fresh from the approved guide and current rates. Admin or office with billing access.
+ */
+export const getGetSnowCustomerSheetUrl = (
+  customerId: string,
+  params: GetSnowCustomerSheetParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/guide/${customerId}/customer-sheet?${stringifiedParams}`
+    : `/api/snow/guide/${customerId}/customer-sheet`;
+};
+
+export const getSnowCustomerSheet = async (
+  customerId: string,
+  params: GetSnowCustomerSheetParams,
+  options?: RequestInit,
+): Promise<Blob> => {
+  return customFetch<Blob>(getGetSnowCustomerSheetUrl(customerId, params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowCustomerSheetQueryKey = (
+  customerId: string,
+  params?: GetSnowCustomerSheetParams,
+) => {
+  return [
+    `/api/snow/guide/${customerId}/customer-sheet`,
+    ...(params ? [params] : []),
+  ] as const;
+};
+
+export const getGetSnowCustomerSheetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowCustomerSheet>>,
+  TError = ErrorType<void>,
+>(
+  customerId: string,
+  params: GetSnowCustomerSheetParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowCustomerSheet>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ??
+    getGetSnowCustomerSheetQueryKey(customerId, params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSnowCustomerSheet>>
+  > = ({ signal }) =>
+    getSnowCustomerSheet(customerId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!customerId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowCustomerSheet>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowCustomerSheetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowCustomerSheet>>
+>;
+export type GetSnowCustomerSheetQueryError = ErrorType<void>;
+
+export function useGetSnowCustomerSheet<
+  TData = Awaited<ReturnType<typeof getSnowCustomerSheet>>,
+  TError = ErrorType<void>,
+>(
+  customerId: string,
+  params: GetSnowCustomerSheetParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowCustomerSheet>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowCustomerSheetQueryOptions(
+    customerId,
+    params,
+    options,
+  );
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
 
 /**
  * Winter totals, latest import status, storms, unlinked QuickBooks customers and unrecognized lines. Admin or office.

@@ -4013,6 +4013,17 @@ const en = {
       editWarning: "Saving these changes clears the approval until the guide is approved again.",
       confirmTitle: "Clear the approval?", confirmBody: "This guide is approved. Saving your changes clears the approval until it is approved again.",
       confirmSave: "Save and clear approval", cancel: "Cancel", saved: "Guide saved.", approvedToast: "Guide approved.",
+      sheet: {
+        title: "Customer sheet", preview: "Preview", download: "Download", downloadFor: "Download customer sheet for {{name}}",
+        description: "What to expect this winter, made from the saved, approved guide and current contract rates.",
+        frame: "Customer sheet for {{name}}", failed: "Couldn't download the customer sheet.",
+        blocked: {
+          no_contract: "Not available: this property has no snow contract in this season.",
+          flat_rate: "Not available: the snow contract is flat rate, not time and materials.",
+          not_approved: "Not available until this season's guide is approved.",
+          no_price: "Not available: no part of the guide has a price. Check the contract's rates.",
+        },
+      },
     },
     billed: "Billed",
     shell: {

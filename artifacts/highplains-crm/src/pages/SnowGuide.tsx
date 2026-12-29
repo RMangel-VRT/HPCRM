@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { SnowCustomerSheet } from "@/components/snow/SnowCustomerSheet";
 import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
@@ -144,6 +145,10 @@ export default function SnowGuide() {
                           </Badge>
                           {row.changeSuggested && <Badge variant="outline">{t("snow.guide.changeSuggested")}</Badge>}
                         </div>
+                        {row.status === "approved" && (
+                          <SnowCustomerSheet key={`${companyId}|${seasonId}|${row.customerId}`} companyId={companyId} seasonId={seasonId!}
+                            seasonName={q.data.season.name} customerId={row.customerId} name={row.name} block={row.sheetBlock} />
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}</TableBody>

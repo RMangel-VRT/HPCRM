@@ -4015,6 +4015,17 @@ const es = {
       editWarning: "Guardar estos cambios quita la aprobación hasta que la guía se apruebe de nuevo.",
       confirmTitle: "¿Quitar la aprobación?", confirmBody: "Esta guía está aprobada. Guardar sus cambios quita la aprobación hasta que se apruebe de nuevo.",
       confirmSave: "Guardar y quitar aprobación", cancel: "Cancelar", saved: "Guía guardada.", approvedToast: "Guía aprobada.",
+      sheet: {
+        title: "Hoja para el cliente", preview: "Vista previa", download: "Descargar", downloadFor: "Descargar la hoja para el cliente de {{name}}",
+        description: "Qué esperar este invierno, a partir de la guía aprobada y guardada y las tarifas actuales del contrato.",
+        frame: "Hoja para el cliente de {{name}}", failed: "No se pudo descargar la hoja para el cliente.",
+        blocked: {
+          no_contract: "No disponible: esta propiedad no tiene contrato de nieve en esta temporada.",
+          flat_rate: "No disponible: el contrato de nieve es de tarifa fija, no por tiempo y materiales.",
+          not_approved: "No disponible hasta que se apruebe la guía de esta temporada.",
+          no_price: "No disponible: ninguna parte de la guía tiene precio. Revise las tarifas del contrato.",
+        },
+      },
     },
     billed: "Facturada",
     shell: {

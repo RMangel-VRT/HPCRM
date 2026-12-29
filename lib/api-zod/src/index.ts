@@ -17,3 +17,5 @@ export {
 } from "./generated/api";
 export type { UpdateSeasonSnowTeamParams as UpdateSnowTeamSeasonQuery } from "./generated/types/updateSeasonSnowTeamParams";
 export type { DeleteSeasonSnowTeamParams as DeleteSnowTeamSeasonQuery } from "./generated/types/deleteSeasonSnowTeamParams";
+export { GetSnowCustomerSheetParams } from "./generated/api";
+export type { GetSnowCustomerSheetParams as SnowCustomerSheetQuery } from "./generated/types/getSnowCustomerSheetParams";

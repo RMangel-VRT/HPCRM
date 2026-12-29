@@ -26,7 +26,7 @@ const detail = (over: Partial<SnowGuideDetailDto> = {}): SnowGuideDetailDto => (
   season, asOf: "2026-12-01", customer: { id: "c1", name: "Aspen" }, billingBasis: "time_and_materials",
   contract: { agreementId: "a1", termId: "t1", label: "2026-27 Snow" },
   rates: [{ rateKey: "rate_hand_shovel", label: "Hand", priceCents: 7500 }],
-  storms: [storm(1, 40), storm(2, 44), storm(3, 52)], guide: null, previous: null, ...over,
+  storms: [storm(1, 40), storm(2, 44), storm(3, 52)], guide: null, previous: null, sheetBlock: "not_approved", ...over,
 });
 const approved = (hand: number) => ({
   lightMaxHandHours: null, approvedAt: "2026-11-01T00:00:00Z", approvedByName: "Randy",
@@ -49,11 +49,12 @@ const puts = () => fx.api.mock.calls.filter(c => c[0] === "PUT");
 beforeEach(() => { fx.role = "admin"; fx.api.mockReset(); });
 afterEach(() => cleanup());
 
-describe("SG2 storm guide pages", () => {
-  const row = (customerId: string, status: SnowGuideListRow["status"], enoughHistory: boolean): SnowGuideListRow => ({
-    customerId, name: customerId, storms: enoughHistory ? 3 : 0, billingBasis: "time_and_materials", status, enoughHistory, changeSuggested: false,
-    fullPrices: { under_2: { cents: null, missingRate: false }, "2_4": { cents: 12300, missingRate: false }, "4_6": { cents: null, missingRate: true }, "6_plus": { cents: null, missingRate: false } },
-  });
+const row = (customerId: string, status: SnowGuideListRow["status"], enoughHistory: boolean): SnowGuideListRow => ({
+  customerId, name: customerId, storms: enoughHistory ? 3 : 0, billingBasis: "time_and_materials", status, enoughHistory, changeSuggested: false, sheetBlock: status === "approved" ? null : "not_approved",
+  fullPrices: { under_2: { cents: null, missingRate: false }, "2_4": { cents: 12300, missingRate: false }, "4_6": { cents: null, missingRate: true }, "6_plus": { cents: null, missingRate: false } },
+});
+
+describe("SG2 and SG4 storm guide pages", () => {
   const list: SnowGuideListDto = { season, asOf: "2026-12-01", tolerancePct: 20,
     properties: [row("done", "approved", true), row("half", "draft", true), row("new", "not_set", false)] };
 
@@ -116,5 +117,42 @@ describe("SG2 storm guide pages", () => {
     expect((screen.getByTestId("input-cutoff") as HTMLInputElement).value).toBe("12");
     expect(screen.queryByTestId("price-full-2_4")).toBeNull();
     expect(screen.queryByTestId("guide-chart")).toBeNull();
+  });
+
+  it("previews and downloads the customer sheet, or says why it can't", async () => {
+    serve(detail());
+    property();
+    expect((await screen.findByTestId("sheet-reason-c1")).textContent).toBe("Not available until this season's guide is approved.");
+    expect((screen.getByTestId("button-sheet-preview") as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByTestId("button-sheet-download-c1") as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+
+    const url = "/api/snow/guide/c1/customer-sheet?season=s1";
+    serve(detail({ guide: approved(44), sheetBlock: null }));
+    const json = fx.api.getMockImplementation()!;
+    fx.api.mockImplementation(async (method: string, path: string) => path.includes("customer-sheet")
+      ? new Response("%PDF", { headers: { "Content-Type": "application/pdf" } }) : json(method, path));
+    URL.createObjectURL = vi.fn(() => "blob:sheet"); URL.revokeObjectURL = vi.fn();
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    property();
+    fireEvent.click(await screen.findByTestId("button-sheet-preview"));
+    expect((await screen.findByTestId("frame-pdf")).getAttribute("src")).toBe("blob:sheet");
+    expect(fx.api.mock.calls.find(c => c[1] === url)?.[3]).toMatchObject({ headers: { "X-Company-Id": "co1" } });
+    fireEvent.click(screen.getByTestId("button-pdf-close"));
+    fireEvent.click(screen.getByTestId("button-sheet-download-c1"));
+    await waitFor(() => expect(clicked).toHaveBeenCalled());
+    expect(fx.api.mock.calls.some(c => c[1] === `${url}&download=1`)).toBe(true);
+    clicked.mockRestore();
+  });
+
+  it("offers Download on the list for approved properties only", async () => {
+    serve({ season, asOf: "2026-12-01", tolerancePct: 20,
+      properties: [row("done", "approved", true), { ...row("unpriced", "approved", true), sheetBlock: "no_price" }, row("half", "draft", true)] });
+    show("/dashboard/snow/guide", <SnowGuide />);
+    expect((await screen.findByTestId("button-sheet-download-done") as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByTestId("button-sheet-download-unpriced") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("sheet-reason-unpriced").textContent).toContain("no part of the guide has a price");
+    expect(screen.queryByTestId("button-sheet-download-half")).toBeNull();
+    expect(screen.queryByTestId("button-sheet-preview")).toBeNull();
   });
 });

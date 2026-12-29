@@ -11,6 +11,7 @@ import type { SnowGuideDetailCustomer } from "./snowGuideDetailCustomer";
 import type { SnowGuideDetailGuide } from "./snowGuideDetailGuide";
 import type { SnowGuideDetailPrevious } from "./snowGuideDetailPrevious";
 import type { SnowGuideDetailRatesItem } from "./snowGuideDetailRatesItem";
+import type { SnowGuideDetailSheetBlock } from "./snowGuideDetailSheetBlock";
 import type { SnowGuideDetailStormsItem } from "./snowGuideDetailStormsItem";
 import type { SnowGuideSeasonRef } from "./snowGuideSeasonRef";
 
@@ -28,4 +29,6 @@ export interface SnowGuideDetail {
   guide: SnowGuideDetailGuide;
   /** @nullable */
   previous: SnowGuideDetailPrevious;
+  /** @nullable */
+  sheetBlock: SnowGuideDetailSheetBlock;
 }

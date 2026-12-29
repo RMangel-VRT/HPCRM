@@ -7,6 +7,7 @@
  */
 import type { SnowGuideListRowBillingBasis } from "./snowGuideListRowBillingBasis";
 import type { SnowGuideListRowFullPrices } from "./snowGuideListRowFullPrices";
+import type { SnowGuideListRowSheetBlock } from "./snowGuideListRowSheetBlock";
 import type { SnowGuideListRowStatus } from "./snowGuideListRowStatus";
 
 export interface SnowGuideListRow {
@@ -19,4 +20,6 @@ export interface SnowGuideListRow {
   changeSuggested: boolean;
   /** Keyed by snowfall band */
   fullPrices: SnowGuideListRowFullPrices;
+  /** @nullable */
+  sheetBlock: SnowGuideListRowSheetBlock;
 }

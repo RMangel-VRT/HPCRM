@@ -2450,6 +2450,15 @@ export const GetSnowGuideListResponse = zod.object({
           }),
         )
         .describe("Keyed by snowfall band"),
+      sheetBlock: zod
+        .union([
+          zod.literal("no_contract"),
+          zod.literal("flat_rate"),
+          zod.literal("not_approved"),
+          zod.literal("no_price"),
+          zod.literal(null),
+        ])
+        .nullable(),
     }),
   ),
 });
@@ -2474,6 +2483,15 @@ export const GetSnowGuideResponse = zod.object({
   storms: zod.array(zod.record(zod.string(), zod.unknown())),
   guide: zod.record(zod.string(), zod.unknown()).nullable(),
   previous: zod.record(zod.string(), zod.unknown()).nullable(),
+  sheetBlock: zod
+    .union([
+      zod.literal("no_contract"),
+      zod.literal("flat_rate"),
+      zod.literal("not_approved"),
+      zod.literal("no_price"),
+      zod.literal(null),
+    ])
+    .nullable(),
 });
 
 /**
@@ -2528,6 +2546,31 @@ export const SaveSnowGuideResponse = zod.object({
   storms: zod.array(zod.record(zod.string(), zod.unknown())),
   guide: zod.record(zod.string(), zod.unknown()).nullable(),
   previous: zod.record(zod.string(), zod.unknown()).nullable(),
+  sheetBlock: zod
+    .union([
+      zod.literal("no_contract"),
+      zod.literal("flat_rate"),
+      zod.literal("not_approved"),
+      zod.literal("no_price"),
+      zod.literal(null),
+    ])
+    .nullable(),
+});
+
+/**
+ * One-page customer PDF of typical storm costs, made fresh from the approved guide and current rates. Admin or office with billing access.
+ */
+export const GetSnowCustomerSheetParams = zod.object({
+  customerId: zod.coerce.string(),
+});
+
+export const GetSnowCustomerSheetQueryParams = zod.object({
+  season: zod.coerce.string(),
+  download: zod.enum(["0", "1"]).optional(),
+});
+
+export const GetSnowCustomerSheetHeader = zod.object({
+  "X-Company-Id": zod.string().optional(),
 });
 
 /**

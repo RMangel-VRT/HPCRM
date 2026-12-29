@@ -1050,6 +1050,20 @@ export const SnowGuideListRowStatus = {
  */
 export type SnowGuideListRowFullPrices = { [key: string]: SnowGuidePrice };
 
+/**
+ * @nullable
+ */
+export type SnowGuideListRowSheetBlock =
+  | (typeof SnowGuideListRowSheetBlock)[keyof typeof SnowGuideListRowSheetBlock]
+  | null;
+
+export const SnowGuideListRowSheetBlock = {
+  no_contract: "no_contract",
+  flat_rate: "flat_rate",
+  not_approved: "not_approved",
+  no_price: "no_price",
+} as const;
+
 export interface SnowGuideListRow {
   customerId: string;
   name: string;
@@ -1060,6 +1074,8 @@ export interface SnowGuideListRow {
   changeSuggested: boolean;
   /** Keyed by snowfall band */
   fullPrices: SnowGuideListRowFullPrices;
+  /** @nullable */
+  sheetBlock: SnowGuideListRowSheetBlock;
 }
 
 export interface SnowGuideList {
@@ -1099,6 +1115,20 @@ export type SnowGuideDetailGuide = { [key: string]: unknown } | null;
  */
 export type SnowGuideDetailPrevious = { [key: string]: unknown } | null;
 
+/**
+ * @nullable
+ */
+export type SnowGuideDetailSheetBlock =
+  | (typeof SnowGuideDetailSheetBlock)[keyof typeof SnowGuideDetailSheetBlock]
+  | null;
+
+export const SnowGuideDetailSheetBlock = {
+  no_contract: "no_contract",
+  flat_rate: "flat_rate",
+  not_approved: "not_approved",
+  no_price: "no_price",
+} as const;
+
 export interface SnowGuideDetail {
   season: SnowGuideSeasonRef;
   asOf: string;
@@ -1113,6 +1143,8 @@ export interface SnowGuideDetail {
   guide: SnowGuideDetailGuide;
   /** @nullable */
   previous: SnowGuideDetailPrevious;
+  /** @nullable */
+  sheetBlock: SnowGuideDetailSheetBlock;
 }
 
 export interface CreateStormInvoicesResult {
@@ -4450,6 +4482,19 @@ export type ListSnowStormsParams = {
 export type GetSnowGuideListParams = {
   season: string;
 };
+
+export type GetSnowCustomerSheetParams = {
+  season: string;
+  download?: GetSnowCustomerSheetDownload;
+};
+
+export type GetSnowCustomerSheetDownload =
+  (typeof GetSnowCustomerSheetDownload)[keyof typeof GetSnowCustomerSheetDownload];
+
+export const GetSnowCustomerSheetDownload = {
+  NUMBER_0: "0",
+  NUMBER_1: "1",
+} as const;
 
 export type ListSnowHistoryInvoicesParams = {
   /**

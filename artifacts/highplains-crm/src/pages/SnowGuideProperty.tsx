@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { SnowCustomerSheet } from "@/components/snow/SnowCustomerSheet";
 import { GuideChart, type GuideDot } from "@/components/snow/GuideChart";
 import { SnowSeasonPicker } from "@/components/snow/SnowSeasonPicker";
 import { useToast } from "@/hooks/use-toast";
@@ -180,6 +181,14 @@ function GuideEditor({ data, companyId, seasonId }: { data: SnowGuideDetailDto; 
           </div>
         )}
       </div>
+
+      <Card>
+        <CardHeader><CardTitle className="text-base">{t("snow.guide.sheet.title")}</CardTitle></CardHeader>
+        <CardContent>
+          <SnowCustomerSheet companyId={companyId} seasonId={seasonId} seasonName={data.season.name}
+            customerId={data.customer.id} name={data.customer.name} block={data.sheetBlock} preview />
+        </CardContent>
+      </Card>
 
       {changes.length > 0 && (
         <div className="rounded-md border p-3 text-sm" role="status" data-testid="guide-change-banner">
