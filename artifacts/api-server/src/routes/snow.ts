@@ -13,6 +13,7 @@ import type { CompanyDocumentObjects } from "../services/companyDocumentObjects"
 import { registerSnowPlanRoutes } from "./snowPlan";
 import { registerSnowRunRoutes } from "./snowRuns";
 import { registerSnowHistoryRoutes } from "./snowHistory";
+import { registerSnowGuideRoutes } from "./snowGuide";
 import type { SnowHistoryDeps } from "../services/snowHistoryImport";
 
 const gate: RequestHandler = (req, res, next) => {
@@ -39,6 +40,7 @@ export function defaultSnowSeason(rows: Season[], today = companyToday()): Seaso
 export function registerSnowRoutes(app: Express, dependencies: { insuranceObjects?: CompanyDocumentObjects; history?: SnowHistoryDeps } = {}): void {
   registerSnowRunRoutes(app, gate);
   registerSnowHistoryRoutes(app, dependencies.history);
+  registerSnowGuideRoutes(app);
   const router = Router();
   router.use(gate);
   registerSnowRosterRoutes(router);

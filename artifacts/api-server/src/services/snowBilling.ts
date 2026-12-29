@@ -46,13 +46,14 @@ import type {
 } from "@workspace/db";
 import { db, type AppTransaction } from "../db";
 import { companyToday } from "../lib/companyDay";
-import { customerContractProjector, loadCustomerContractInputs } from "../lib/customerContractSummary";
+import { customerContractProjector, findGoverningSnowTerm, loadCustomerContractInputs } from "../lib/customerContractSummary";
 import { invoiceLineAmount } from "./invoiceMath";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
 import { mutateDraft } from "./invoices";
 import { activePostingKeySet } from "./qboItems";
 import { appendStormLog, eventScope, requireStorm, stormSeason, syncImpactsFromRunSheet } from "./snowRuns";
 import { computeSuggestedHours, isServiceRecorded, unrecordedServices } from "../../../../lib/db/src/snowRunContracts";
+import { SNOW_GUIDE_TOLERANCE } from "../../../../lib/db/src/snowGuideContracts";
 import { regenerateCustomerStormSummaryTx } from "./snowStormWeather";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
@@ -66,6 +67,7 @@ export interface SnowBillingSettingsDto {
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
   accumulationCheckMemo: string;
+  guideTolerancePct: number;
   updatedById: string | null;
   updatedAt: string | null;
 }
@@ -159,6 +161,7 @@ export async function readSnowBillingSettings(
       accumulationCheckCents: DEFAULT_ACCUMULATION_CHECK_CENTS,
       accumulationCheckDetail: DEFAULT_ACCUMULATION_CHECK_DETAIL,
       accumulationCheckMemo: DEFAULT_ACCUMULATION_CHECK_MEMO,
+      guideTolerancePct: SNOW_GUIDE_TOLERANCE.default,
       updatedById: null,
       updatedAt: null,
     };
@@ -168,6 +171,7 @@ export async function readSnowBillingSettings(
     accumulationCheckCents: row.accumulationCheckCents,
     accumulationCheckDetail: row.accumulationCheckDetail,
     accumulationCheckMemo: row.accumulationCheckMemo,
+    guideTolerancePct: row.guideTolerancePct,
     updatedById: row.updatedById,
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -184,6 +188,7 @@ export async function updateSnowBillingSettings(
     const nextCents = input.accumulationCheckCents ?? current.accumulationCheckCents;
     const nextDetail = input.accumulationCheckDetail ?? current.accumulationCheckDetail;
     const nextMemo = input.accumulationCheckMemo ?? current.accumulationCheckMemo;
+    const nextTolerance = input.guideTolerancePct ?? current.guideTolerancePct;
     const now = new Date();
     const [saved] = await tx
       .insert(snowBillingSettings)
@@ -192,6 +197,7 @@ export async function updateSnowBillingSettings(
         accumulationCheckCents: nextCents,
         accumulationCheckDetail: nextDetail,
         accumulationCheckMemo: nextMemo,
+        guideTolerancePct: nextTolerance,
         updatedById: userId,
         updatedAt: now,
       })
@@ -201,6 +207,7 @@ export async function updateSnowBillingSettings(
           accumulationCheckCents: nextCents,
           accumulationCheckDetail: nextDetail,
           accumulationCheckMemo: nextMemo,
+          guideTolerancePct: nextTolerance,
           updatedById: userId,
           updatedAt: now,
         },
@@ -282,6 +289,7 @@ export async function updateSnowBillingSettings(
       accumulationCheckCents: saved.accumulationCheckCents,
       accumulationCheckDetail: saved.accumulationCheckDetail,
       accumulationCheckMemo: saved.accumulationCheckMemo,
+      guideTolerancePct: saved.guideTolerancePct,
       updatedById: saved.updatedById,
       updatedAt: saved.updatedAt.toISOString(),
     };
@@ -383,13 +391,6 @@ function toLineDto(line: SnowBillingLine, liveRef?: LiveSnowInvoiceRef): SnowBil
     invoiceId: liveRef?.invoiceId ?? null,
     invoiceNumber: liveRef?.invoiceNumber ?? null,
   };
-}
-
-function findGoverningSnowTerm(summary: ReturnType<ReturnType<typeof customerContractProjector>>) {
-  if (!summary) return null;
-  return summary.current.find(t => t.line === "snow")
-    ?? summary.current.find(t => t.line === "both")
-    ?? null;
 }
 
 function formatTeamSummary(

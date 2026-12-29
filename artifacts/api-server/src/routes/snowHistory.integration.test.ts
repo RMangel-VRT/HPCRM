@@ -279,7 +279,7 @@ describe("SG1 snow history", () => {
     // Cedar's only November invoice was an accumulation check.
     expect(rows.filter(r => r.customerId === cedar).map(r => r.stormDate)).toEqual(["2024-01-20"]);
     expect(rows.filter(r => r.source === "crm")).toEqual([{
-      customerId: aspen, source: "crm", stormDate: "2026-12-02", snowfallIn: 3.4,
+      customerId: aspen, source: "crm", eventId: sent.id, stormDate: "2026-12-02", snowfallIn: 3.4,
       quantities: { hand: 28, ice_melt_lbs: 400 }, amountCents: 210000 + 50000, invoiceNumbers: [expect.stringContaining("900100")],
     }]);
     await db.delete(snowStormWeather).where(eq(snowStormWeather.companyId, company));

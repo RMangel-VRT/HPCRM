@@ -1689,6 +1689,9 @@ export const DeleteSnowStormPhotoParams = zod.object({
 
 export const getSnowBillingSettingsResponseAccumulationCheckCentsMin = 0;
 
+export const getSnowBillingSettingsResponseGuideTolerancePctMin = 5;
+export const getSnowBillingSettingsResponseGuideTolerancePctMax = 50;
+
 export const GetSnowBillingSettingsResponse = zod.object({
   companyId: zod.string(),
   accumulationCheckCents: zod
@@ -1696,6 +1699,10 @@ export const GetSnowBillingSettingsResponse = zod.object({
     .min(getSnowBillingSettingsResponseAccumulationCheckCentsMin),
   accumulationCheckDetail: zod.string(),
   accumulationCheckMemo: zod.string(),
+  guideTolerancePct: zod
+    .number()
+    .min(getSnowBillingSettingsResponseGuideTolerancePctMin)
+    .max(getSnowBillingSettingsResponseGuideTolerancePctMax),
   updatedById: zod.string().nullable(),
   updatedAt: zod.coerce.date().nullable(),
 });
@@ -1705,6 +1712,9 @@ export const updateSnowBillingSettingsBodyAccumulationCheckCentsMin = 0;
 export const updateSnowBillingSettingsBodyAccumulationCheckDetailMax = 1000;
 
 export const updateSnowBillingSettingsBodyAccumulationCheckMemoMax = 2000;
+
+export const updateSnowBillingSettingsBodyGuideTolerancePctMin = 5;
+export const updateSnowBillingSettingsBodyGuideTolerancePctMax = 50;
 
 export const UpdateSnowBillingSettingsBody = zod.object({
   accumulationCheckCents: zod
@@ -1722,9 +1732,17 @@ export const UpdateSnowBillingSettingsBody = zod.object({
     .max(updateSnowBillingSettingsBodyAccumulationCheckMemoMax)
     .optional(),
   snowEventId: zod.string().min(1).optional(),
+  guideTolerancePct: zod
+    .number()
+    .min(updateSnowBillingSettingsBodyGuideTolerancePctMin)
+    .max(updateSnowBillingSettingsBodyGuideTolerancePctMax)
+    .optional(),
 });
 
 export const updateSnowBillingSettingsResponseAccumulationCheckCentsMin = 0;
+
+export const updateSnowBillingSettingsResponseGuideTolerancePctMin = 5;
+export const updateSnowBillingSettingsResponseGuideTolerancePctMax = 50;
 
 export const UpdateSnowBillingSettingsResponse = zod.object({
   companyId: zod.string(),
@@ -1733,6 +1751,10 @@ export const UpdateSnowBillingSettingsResponse = zod.object({
     .min(updateSnowBillingSettingsResponseAccumulationCheckCentsMin),
   accumulationCheckDetail: zod.string(),
   accumulationCheckMemo: zod.string(),
+  guideTolerancePct: zod
+    .number()
+    .min(updateSnowBillingSettingsResponseGuideTolerancePctMin)
+    .max(updateSnowBillingSettingsResponseGuideTolerancePctMax),
   updatedById: zod.string().nullable(),
   updatedAt: zod.coerce.date().nullable(),
 });
@@ -1963,6 +1985,122 @@ export const GetMySnowRunSheetResponse = zod.union([
   }),
   zod.null(),
 ]);
+
+/**
+ * Every property covered by a snow contract in the season, with guide status and computed full-service prices. Admin or office.
+ */
+export const GetSnowGuideListQueryParams = zod.object({
+  season: zod.coerce.string(),
+});
+
+export const GetSnowGuideListResponse = zod.object({
+  season: zod.object({
+    id: zod.string(),
+    name: zod.string(),
+  }),
+  asOf: zod.coerce.date(),
+  tolerancePct: zod.number(),
+  properties: zod.array(
+    zod.object({
+      customerId: zod.string(),
+      name: zod.string(),
+      storms: zod.number(),
+      billingBasis: zod.enum([
+        "time_and_materials",
+        "flat_rate",
+        "no_contract",
+      ]),
+      status: zod.enum(["approved", "draft", "not_set"]),
+      enoughHistory: zod.boolean(),
+      changeSuggested: zod.boolean(),
+      fullPrices: zod
+        .record(
+          zod.string(),
+          zod.object({
+            cents: zod.number().nullable(),
+            missingRate: zod.boolean(),
+          }),
+        )
+        .describe("Keyed by snowfall band"),
+    }),
+  ),
+});
+
+/**
+ * One property's past storms, saved guide, last approved guide and contract rates. Requires ?season=. Admin or office.
+ */
+export const GetSnowGuideParams = zod.object({
+  customerId: zod.coerce.string(),
+});
+
+export const GetSnowGuideResponse = zod.object({
+  season: zod.object({
+    id: zod.string(),
+    name: zod.string(),
+  }),
+  asOf: zod.coerce.date(),
+  customer: zod.record(zod.string(), zod.unknown()),
+  billingBasis: zod.enum(["time_and_materials", "flat_rate", "no_contract"]),
+  contract: zod.record(zod.string(), zod.unknown()).nullable(),
+  rates: zod.array(zod.record(zod.string(), zod.unknown())).nullable(),
+  storms: zod.array(zod.record(zod.string(), zod.unknown())),
+  guide: zod.record(zod.string(), zod.unknown()).nullable(),
+  previous: zod.record(zod.string(), zod.unknown()).nullable(),
+});
+
+/**
+ * Saves standards and cutoff. Requires ?season=. Approves only with approve true; any other change clears approval.
+ */
+export const SaveSnowGuideParams = zod.object({
+  customerId: zod.coerce.string(),
+});
+
+export const saveSnowGuideBodyLightMaxHandHoursMin = 0;
+
+export const saveSnowGuideBodyStandardsItemQuantityMin = 0;
+export const saveSnowGuideBodyStandardsItemQuantityMax = 999999;
+
+export const SaveSnowGuideBody = zod.object({
+  lightMaxHandHours: zod
+    .number()
+    .min(saveSnowGuideBodyLightMaxHandHoursMin)
+    .nullish(),
+  standards: zod.array(
+    zod.object({
+      level: zod.enum(["light", "full"]),
+      band: zod.enum(["under_2", "2_4", "4_6", "6_plus"]),
+      measure: zod.enum([
+        "hand",
+        "snowblower",
+        "atv",
+        "plow",
+        "skid",
+        "ice_melt",
+        "ice_melt_lbs",
+      ]),
+      quantity: zod
+        .number()
+        .min(saveSnowGuideBodyStandardsItemQuantityMin)
+        .max(saveSnowGuideBodyStandardsItemQuantityMax),
+    }),
+  ),
+  approve: zod.boolean().optional(),
+});
+
+export const SaveSnowGuideResponse = zod.object({
+  season: zod.object({
+    id: zod.string(),
+    name: zod.string(),
+  }),
+  asOf: zod.coerce.date(),
+  customer: zod.record(zod.string(), zod.unknown()),
+  billingBasis: zod.enum(["time_and_materials", "flat_rate", "no_contract"]),
+  contract: zod.record(zod.string(), zod.unknown()).nullable(),
+  rates: zod.array(zod.record(zod.string(), zod.unknown())).nullable(),
+  storms: zod.array(zod.record(zod.string(), zod.unknown())),
+  guide: zod.record(zod.string(), zod.unknown()).nullable(),
+  previous: zod.record(zod.string(), zod.unknown()).nullable(),
+});
 
 /**
  * Winter totals, latest import status, storms, unlinked QuickBooks customers and unrecognized lines. Admin or office.

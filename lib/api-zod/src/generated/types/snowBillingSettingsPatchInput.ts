@@ -21,4 +21,9 @@ export interface SnowBillingSettingsPatchInput {
   accumulationCheckMemo?: string;
   /** @minLength 1 */
   snowEventId?: string;
+  /**
+   * @minimum 5
+   * @maximum 50
+   */
+  guideTolerancePct?: number;
 }

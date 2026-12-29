@@ -75,6 +75,7 @@ import type {
   GetRevenueContractsByCustomerParams,
   GetRevenueIncomeParams,
   GetRevenueIncomeYearsParams,
+  GetSnowGuideListParams,
   GetWorkCompletedEmailRule200,
   HealthStatus,
   InvoiceChangeOrder,
@@ -160,6 +161,9 @@ import type {
   SnowBillingSettings,
   SnowBillingSettingsPatchInput,
   SnowEventDatesUpdate,
+  SnowGuideDetail,
+  SnowGuideList,
+  SnowGuideSaveInput,
   SnowHistoryCustomerLink,
   SnowHistoryImport,
   SnowHistoryImportInput,
@@ -2782,6 +2786,267 @@ export function useGetMySnowRunSheet<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Every property covered by a snow contract in the season, with guide status and computed full-service prices. Admin or office.
+ */
+export const getGetSnowGuideListUrl = (params: GetSnowGuideListParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/guide?${stringifiedParams}`
+    : `/api/snow/guide`;
+};
+
+export const getSnowGuideList = async (
+  params: GetSnowGuideListParams,
+  options?: RequestInit,
+): Promise<SnowGuideList> => {
+  return customFetch<SnowGuideList>(getGetSnowGuideListUrl(params), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowGuideListQueryKey = (
+  params?: GetSnowGuideListParams,
+) => {
+  return [`/api/snow/guide`, ...(params ? [params] : [])] as const;
+};
+
+export const getGetSnowGuideListQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowGuideList>>,
+  TError = ErrorType<void>,
+>(
+  params: GetSnowGuideListParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowGuideList>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSnowGuideListQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getSnowGuideList>>
+  > = ({ signal }) => getSnowGuideList(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowGuideList>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowGuideListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowGuideList>>
+>;
+export type GetSnowGuideListQueryError = ErrorType<void>;
+
+export function useGetSnowGuideList<
+  TData = Awaited<ReturnType<typeof getSnowGuideList>>,
+  TError = ErrorType<void>,
+>(
+  params: GetSnowGuideListParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowGuideList>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowGuideListQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * One property's past storms, saved guide, last approved guide and contract rates. Requires ?season=. Admin or office.
+ */
+export const getGetSnowGuideUrl = (customerId: string) => {
+  return `/api/snow/guide/${customerId}`;
+};
+
+export const getSnowGuide = async (
+  customerId: string,
+  options?: RequestInit,
+): Promise<SnowGuideDetail> => {
+  return customFetch<SnowGuideDetail>(getGetSnowGuideUrl(customerId), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowGuideQueryKey = (customerId: string) => {
+  return [`/api/snow/guide/${customerId}`] as const;
+};
+
+export const getGetSnowGuideQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowGuide>>,
+  TError = ErrorType<void>,
+>(
+  customerId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowGuide>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetSnowGuideQueryKey(customerId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSnowGuide>>> = ({
+    signal,
+  }) => getSnowGuide(customerId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: !!customerId,
+    ...queryOptions,
+  } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowGuide>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowGuideQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowGuide>>
+>;
+export type GetSnowGuideQueryError = ErrorType<void>;
+
+export function useGetSnowGuide<
+  TData = Awaited<ReturnType<typeof getSnowGuide>>,
+  TError = ErrorType<void>,
+>(
+  customerId: string,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof getSnowGuide>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowGuideQueryOptions(customerId, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Saves standards and cutoff. Requires ?season=. Approves only with approve true; any other change clears approval.
+ */
+export const getSaveSnowGuideUrl = (customerId: string) => {
+  return `/api/snow/guide/${customerId}`;
+};
+
+export const saveSnowGuide = async (
+  customerId: string,
+  snowGuideSaveInput: SnowGuideSaveInput,
+  options?: RequestInit,
+): Promise<SnowGuideDetail> => {
+  return customFetch<SnowGuideDetail>(getSaveSnowGuideUrl(customerId), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowGuideSaveInput),
+  });
+};
+
+export const getSaveSnowGuideMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSnowGuide>>,
+    TError,
+    { customerId: string; data: BodyType<SnowGuideSaveInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveSnowGuide>>,
+  TError,
+  { customerId: string; data: BodyType<SnowGuideSaveInput> },
+  TContext
+> => {
+  const mutationKey = ["saveSnowGuide"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveSnowGuide>>,
+    { customerId: string; data: BodyType<SnowGuideSaveInput> }
+  > = (props) => {
+    const { customerId, data } = props ?? {};
+
+    return saveSnowGuide(customerId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveSnowGuideMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveSnowGuide>>
+>;
+export type SaveSnowGuideMutationBody = BodyType<SnowGuideSaveInput>;
+export type SaveSnowGuideMutationError = ErrorType<void>;
+
+export const useSaveSnowGuide = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSnowGuide>>,
+    TError,
+    { customerId: string; data: BodyType<SnowGuideSaveInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof saveSnowGuide>>,
+  TError,
+  { customerId: string; data: BodyType<SnowGuideSaveInput> },
+  TContext
+> => {
+  return useMutation(getSaveSnowGuideMutationOptions(options));
+};
 
 /**
  * Winter totals, latest import status, storms, unlinked QuickBooks customers and unrecognized lines. Admin or office.

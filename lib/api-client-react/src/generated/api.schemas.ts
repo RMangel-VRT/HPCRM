@@ -797,6 +797,11 @@ export interface SnowBillingSettings {
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
   accumulationCheckMemo: string;
+  /**
+   * @minimum 5
+   * @maximum 50
+   */
+  guideTolerancePct: number;
   /** @nullable */
   updatedById: string | null;
   /** @nullable */
@@ -818,6 +823,162 @@ export interface SnowBillingSettingsPatchInput {
   accumulationCheckMemo?: string;
   /** @minLength 1 */
   snowEventId?: string;
+  /**
+   * @minimum 5
+   * @maximum 50
+   */
+  guideTolerancePct?: number;
+}
+
+export type SnowGuideValueLevel =
+  (typeof SnowGuideValueLevel)[keyof typeof SnowGuideValueLevel];
+
+export const SnowGuideValueLevel = {
+  light: "light",
+  full: "full",
+} as const;
+
+export type SnowGuideValueBand =
+  (typeof SnowGuideValueBand)[keyof typeof SnowGuideValueBand];
+
+export const SnowGuideValueBand = {
+  under_2: "under_2",
+  "2_4": "2_4",
+  "4_6": "4_6",
+  "6_plus": "6_plus",
+} as const;
+
+export type SnowGuideValueMeasure =
+  (typeof SnowGuideValueMeasure)[keyof typeof SnowGuideValueMeasure];
+
+export const SnowGuideValueMeasure = {
+  hand: "hand",
+  snowblower: "snowblower",
+  atv: "atv",
+  plow: "plow",
+  skid: "skid",
+  ice_melt: "ice_melt",
+  ice_melt_lbs: "ice_melt_lbs",
+} as const;
+
+export interface SnowGuideValue {
+  level: SnowGuideValueLevel;
+  band: SnowGuideValueBand;
+  measure: SnowGuideValueMeasure;
+  /**
+   * @minimum 0
+   * @maximum 999999
+   */
+  quantity: number;
+}
+
+export interface SnowGuideSaveInput {
+  /**
+   * @minimum 0
+   * @nullable
+   */
+  lightMaxHandHours?: number | null;
+  standards: SnowGuideValue[];
+  approve?: boolean;
+}
+
+export interface SnowGuideSeasonRef {
+  id: string;
+  name: string;
+}
+
+export interface SnowGuidePrice {
+  /** @nullable */
+  cents: number | null;
+  missingRate: boolean;
+}
+
+export type SnowGuideListRowBillingBasis =
+  (typeof SnowGuideListRowBillingBasis)[keyof typeof SnowGuideListRowBillingBasis];
+
+export const SnowGuideListRowBillingBasis = {
+  time_and_materials: "time_and_materials",
+  flat_rate: "flat_rate",
+  no_contract: "no_contract",
+} as const;
+
+export type SnowGuideListRowStatus =
+  (typeof SnowGuideListRowStatus)[keyof typeof SnowGuideListRowStatus];
+
+export const SnowGuideListRowStatus = {
+  approved: "approved",
+  draft: "draft",
+  not_set: "not_set",
+} as const;
+
+/**
+ * Keyed by snowfall band
+ */
+export type SnowGuideListRowFullPrices = { [key: string]: SnowGuidePrice };
+
+export interface SnowGuideListRow {
+  customerId: string;
+  name: string;
+  storms: number;
+  billingBasis: SnowGuideListRowBillingBasis;
+  status: SnowGuideListRowStatus;
+  enoughHistory: boolean;
+  changeSuggested: boolean;
+  /** Keyed by snowfall band */
+  fullPrices: SnowGuideListRowFullPrices;
+}
+
+export interface SnowGuideList {
+  season: SnowGuideSeasonRef;
+  asOf: string;
+  tolerancePct: number;
+  properties: SnowGuideListRow[];
+}
+
+export type SnowGuideDetailCustomer = { [key: string]: unknown };
+
+export type SnowGuideDetailBillingBasis =
+  (typeof SnowGuideDetailBillingBasis)[keyof typeof SnowGuideDetailBillingBasis];
+
+export const SnowGuideDetailBillingBasis = {
+  time_and_materials: "time_and_materials",
+  flat_rate: "flat_rate",
+  no_contract: "no_contract",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowGuideDetailContract = { [key: string]: unknown } | null;
+
+export type SnowGuideDetailRatesItem = { [key: string]: unknown };
+
+export type SnowGuideDetailStormsItem = { [key: string]: unknown };
+
+/**
+ * @nullable
+ */
+export type SnowGuideDetailGuide = { [key: string]: unknown } | null;
+
+/**
+ * @nullable
+ */
+export type SnowGuideDetailPrevious = { [key: string]: unknown } | null;
+
+export interface SnowGuideDetail {
+  season: SnowGuideSeasonRef;
+  asOf: string;
+  customer: SnowGuideDetailCustomer;
+  billingBasis: SnowGuideDetailBillingBasis;
+  /** @nullable */
+  contract: SnowGuideDetailContract;
+  /** @nullable */
+  rates: SnowGuideDetailRatesItem[] | null;
+  storms: SnowGuideDetailStormsItem[];
+  /** @nullable */
+  guide: SnowGuideDetailGuide;
+  /** @nullable */
+  previous: SnowGuideDetailPrevious;
 }
 
 export interface CreateStormInvoicesResult {
@@ -4150,6 +4311,10 @@ export type ListSnowStormsParams = {
    * JSON containing eventStartDateTime, reportedTotalInches and timing; uses the shared builder without writes.
    */
   preview?: string;
+};
+
+export type GetSnowGuideListParams = {
+  season: string;
 };
 
 export type ListSnowHistoryInvoicesParams = {

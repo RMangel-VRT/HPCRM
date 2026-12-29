@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { ACCUMULATION_CHECK_SCOPES } from "./snowBillingPricing";
+import { SNOW_GUIDE_TOLERANCE } from "./snowGuideContracts";
 
 const SNOW_REVIEW_WORK_METHODS = ["hand", "snowblower", "atv", "plow", "skid", "ice_melt"] as const;
 
@@ -61,11 +62,16 @@ export const snowBillingSettingsPatchInput = z.object({
   accumulationCheckDetail: z.string().trim().min(1).max(1000).optional(),
   accumulationCheckMemo: z.string().trim().min(1).max(2000).optional(),
   snowEventId: z.string().trim().min(1).optional(),
+  guideTolerancePct: z.preprocess(
+    v => v === "" || v === null ? undefined : v,
+    z.number().int().min(SNOW_GUIDE_TOLERANCE.min).max(SNOW_GUIDE_TOLERANCE.max).optional(),
+  ),
 }).strict().refine(
   v =>
     v.accumulationCheckCents !== undefined ||
     v.accumulationCheckDetail !== undefined ||
-    v.accumulationCheckMemo !== undefined,
+    v.accumulationCheckMemo !== undefined ||
+    v.guideTolerancePct !== undefined,
   "At least one setting field is required",
 );
 

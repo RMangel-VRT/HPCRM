@@ -95,6 +95,13 @@ export function customerContractProjector(data: CustomerContractInputs, today = 
 }
 
 export type CustomerContractSummary = NonNullable<ReturnType<ReturnType<typeof customerContractProjector>>>;
+/** The snow term that bills a property: a snow-only term before a combined one. Shared by billing and the storm guide. */
+export function findGoverningSnowTerm(summary: CustomerContractSummary | null) {
+  if (!summary) return null;
+  return summary.current.find(t => t.line === "snow")
+    ?? summary.current.find(t => t.line === "both")
+    ?? null;
+}
 /** Explicit allowlist: no historical/future/nested commercial data for field readers. */
 export function projectContractSummary(summary: CustomerContractSummary, commercial: boolean) {
   if (commercial) return summary;

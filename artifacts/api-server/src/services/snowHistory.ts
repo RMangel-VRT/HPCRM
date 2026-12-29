@@ -91,7 +91,7 @@ export async function loadSnowHistory(companyId: string, customerIds?: string[])
     const snowfallIn = measured ?? event.triggerInches;
     if (snowfallIn == null) continue;
     add(`c|${line.customerId}|${event.id}`,
-      { customerId: line.customerId, source: "crm", stormDate: companyDateString(event.eventStartDateTime), snowfallIn },
+      { customerId: line.customerId, source: "crm", eventId: event.id, stormDate: companyDateString(event.eventStartDateTime), snowfallIn },
       line.kind === "ice_melt" ? "ice_melt_lbs" : line.method, Number(line.quantity),
       computeLineAmountCents(line.quantity, line.rateCents) ?? 0, formatInvoiceNumber(prefix, seq));
   }

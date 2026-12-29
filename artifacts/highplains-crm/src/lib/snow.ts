@@ -87,8 +87,8 @@ export function useSnowSeason() {
   return { ...q, param, companyId };
 }
 
-export type SnowRailKey = "events" | "plan" | "teams" | "people" | "equipment" | "history";
-export const SNOW_FIXED = ["plan", "teams", "people", "equipment", "history"] as const;
+export type SnowRailKey = "events" | "plan" | "teams" | "people" | "equipment" | "history" | "guide";
+export const SNOW_FIXED = ["plan", "teams", "people", "equipment", "history", "guide"] as const;
 export function snowRailKey(path: string): SnowRailKey | null {
   const m = path.split(/[?#]/)[0].match(/^\/dashboard\/snow(?:\/(.*))?$/);
   if (!m) return null;

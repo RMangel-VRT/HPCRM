@@ -13,7 +13,7 @@ import { snowAction } from "./snowRoster";
 
 const roleOf = (req: Parameters<RequestHandler>[0]) => accessRole((req.user as UserWithContext).activeRole);
 /** Admin and office only; a billing tag alone does not open history. Runs after snowBillingGate. */
-const officeOnly: RequestHandler = (req, res, next) => {
+export const officeOnly: RequestHandler = (req, res, next) => {
   if (!["admin", "office"].includes(roleOf(req))) { res.status(403).send("Insufficient permissions"); return; }
   next();
 };

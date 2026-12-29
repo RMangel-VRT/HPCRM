@@ -12,6 +12,11 @@ export interface SnowBillingSettings {
   accumulationCheckCents: number;
   accumulationCheckDetail: string;
   accumulationCheckMemo: string;
+  /**
+   * @minimum 5
+   * @maximum 50
+   */
+  guideTolerancePct: number;
   /** @nullable */
   updatedById: string | null;
   /** @nullable */

@@ -461,6 +461,47 @@ paths:
             application/json:
               schema:
                 oneOf: [{ $ref: "#/components/schemas/SnowRunSheets" }, { type: "null" }]
+  /snow/guide:
+    get:
+      operationId: getSnowGuideList
+      description: Every property covered by a snow contract in the season, with guide status and computed full-service prices. Admin or office.
+      parameters:
+        - { name: season, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: Storm guide list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowGuideList" }
+        "404": { description: Season is not a dated season of this company }
+  /snow/guide/{customerId}:
+    parameters:
+      - { name: customerId, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getSnowGuide
+      description: "One property's past storms, saved guide, last approved guide and contract rates. Requires ?season=. Admin or office."
+      responses:
+        "200":
+          description: Storm guide for the property
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowGuideDetail" }
+        "404": { description: Season or property not found in this company }
+    put:
+      operationId: saveSnowGuide
+      description: "Saves standards and cutoff. Requires ?season=. Approves only with approve true; any other change clears approval."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowGuideSaveInput" }
+      responses:
+        "200":
+          description: Saved guide
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowGuideDetail" }
+        "422": { description: Nothing above 0 to approve }
   /snow/history:
     get:
       operationId: getSnowHistory
@@ -3486,12 +3527,13 @@ components:
             missingServiceCount: { type: integer }
     SnowBillingSettings:
       type: object
-      required: [companyId, accumulationCheckCents, accumulationCheckDetail, accumulationCheckMemo, updatedById, updatedAt]
+      required: [companyId, accumulationCheckCents, accumulationCheckDetail, accumulationCheckMemo, guideTolerancePct, updatedById, updatedAt]
       properties:
         companyId: { type: string }
         accumulationCheckCents: { type: integer, minimum: 0 }
         accumulationCheckDetail: { type: string }
         accumulationCheckMemo: { type: string }
+        guideTolerancePct: { type: integer, minimum: 5, maximum: 50 }
         updatedById: { type: [string, "null"] }
         updatedAt: { type: [string, "null"], format: date-time }
     SnowBillingSettingsPatchInput:
@@ -3502,6 +3544,72 @@ components:
         accumulationCheckDetail: { type: string, minLength: 1, maxLength: 1000 }
         accumulationCheckMemo: { type: string, minLength: 1, maxLength: 2000 }
         snowEventId: { type: string, minLength: 1 }
+        guideTolerancePct: { type: integer, minimum: 5, maximum: 50 }
+    SnowGuideValue:
+      type: object
+      additionalProperties: false
+      required: [level, band, measure, quantity]
+      properties:
+        level: { type: string, enum: [light, full] }
+        band: { type: string, enum: [under_2, "2_4", "4_6", "6_plus"] }
+        measure: { type: string, enum: [hand, snowblower, atv, plow, skid, ice_melt, ice_melt_lbs] }
+        quantity: { type: number, minimum: 0, maximum: 999999 }
+    SnowGuideSaveInput:
+      type: object
+      additionalProperties: false
+      required: [standards]
+      properties:
+        lightMaxHandHours: { type: [number, "null"], minimum: 0 }
+        standards: { type: array, items: { $ref: "#/components/schemas/SnowGuideValue" } }
+        approve: { type: boolean }
+    SnowGuideSeasonRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string }
+        name: { type: string }
+    SnowGuidePrice:
+      type: object
+      required: [cents, missingRate]
+      properties:
+        cents: { type: [integer, "null"] }
+        missingRate: { type: boolean }
+    SnowGuideListRow:
+      type: object
+      required: [customerId, name, storms, billingBasis, status, enoughHistory, changeSuggested, fullPrices]
+      properties:
+        customerId: { type: string }
+        name: { type: string }
+        storms: { type: integer }
+        billingBasis: { type: string, enum: [time_and_materials, flat_rate, no_contract] }
+        status: { type: string, enum: [approved, draft, not_set] }
+        enoughHistory: { type: boolean }
+        changeSuggested: { type: boolean }
+        fullPrices:
+          type: object
+          description: Keyed by snowfall band
+          additionalProperties: { $ref: "#/components/schemas/SnowGuidePrice" }
+    SnowGuideList:
+      type: object
+      required: [season, asOf, tolerancePct, properties]
+      properties:
+        season: { $ref: "#/components/schemas/SnowGuideSeasonRef" }
+        asOf: { type: string, format: date }
+        tolerancePct: { type: integer }
+        properties: { type: array, items: { $ref: "#/components/schemas/SnowGuideListRow" } }
+    SnowGuideDetail:
+      type: object
+      required: [season, asOf, customer, billingBasis, contract, rates, storms, guide, previous]
+      properties:
+        season: { $ref: "#/components/schemas/SnowGuideSeasonRef" }
+        asOf: { type: string, format: date }
+        customer: { type: object, additionalProperties: true }
+        billingBasis: { type: string, enum: [time_and_materials, flat_rate, no_contract] }
+        contract: { type: [object, "null"], additionalProperties: true }
+        rates: { type: [array, "null"], items: { type: object, additionalProperties: true } }
+        storms: { type: array, items: { type: object, additionalProperties: true } }
+        guide: { type: [object, "null"], additionalProperties: true }
+        previous: { type: [object, "null"], additionalProperties: true }
     CreateStormInvoicesResult:
       type: object
       required: [created, appended, invoiceIds]

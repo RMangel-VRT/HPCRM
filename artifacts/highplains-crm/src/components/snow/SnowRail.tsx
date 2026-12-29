@@ -10,6 +10,7 @@ export const SNOW_RAIL_ITEMS: { key: SnowRailKey; labelKey: string; href: string
   { key: "people", labelKey: "snow.shell.people", href: "/dashboard/snow/people" },
   { key: "equipment", labelKey: "snow.shell.equipment", href: "/dashboard/snow/equipment" },
   { key: "history", labelKey: "snow.shell.history", href: "/dashboard/snow/history", officeOnly: true },
+  { key: "guide", labelKey: "snow.shell.guide", href: "/dashboard/snow/guide", officeOnly: true },
 ];
 
 export function SnowRail({ activeKey }: { activeKey: SnowRailKey }) {

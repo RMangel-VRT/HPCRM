@@ -2828,9 +2828,11 @@ export const snowBillingSettings = pgTable("snow_billing_settings", {
   accumulationCheckCents: integer("accumulation_check_cents").notNull().default(7500),
   accumulationCheckDetail: text("accumulation_check_detail").notNull().default("Storm near the trigger depth; property checked and measured, no service needed"),
   accumulationCheckMemo: text("accumulation_check_memo").notNull().default("Accumulation check: our crew visited and measured the property during this storm. Snow depth was not confirmed to meet your contract's trigger at the time of the visit, so no plowing or shoveling was performed."),
+  guideTolerancePct: integer("guide_tolerance_pct").notNull().default(20),
   updatedById: varchar("updated_by_id"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
+  check("snow_billing_settings_guide_tolerance_check", sql`${t.guideTolerancePct} BETWEEN 5 AND 50`),
   check("snow_billing_settings_cents_check", sql`${t.accumulationCheckCents} >= 0`),
   foreignKey({ name: "snow_billing_settings_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "snow_billing_settings_updated_by_fk", columns: [t.updatedById], foreignColumns: [users.id] }).onDelete("set null"),
@@ -5834,4 +5836,42 @@ export const snowHistoryImports = pgTable("snow_history_imports", {
   check("snow_history_imports_status_check", sql`${t.status} IN ('running','done','failed')`),
   foreignKey({ name: "snow_history_imports_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "snow_history_imports_started_by_fk", columns: [t.startedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+
+/** SG2: standard work per property per season. Prices and rates are never stored here. */
+export const snowGuides = pgTable("snow_guides", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  seasonId: varchar("season_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  lightMaxHandHours: numeric("light_max_hand_hours", { precision: 8, scale: 2, mode: "number" }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  approvedById: varchar("approved_by_id"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  unique("snow_guides_company_season_customer_key").on(t.companyId, t.seasonId, t.customerId),
+  unique("snow_guides_company_id_key").on(t.companyId, t.id),
+  foreignKey({ name: "snow_guides_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_guides_season_fk", columns: [t.companyId, t.seasonId], foreignColumns: [seasons.companyId, seasons.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_guides_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_guides_approved_by_fk", columns: [t.approvedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+export const snowGuideStandards = pgTable("snow_guide_standards", {
+  companyId: varchar("company_id").notNull(),
+  guideId: varchar("guide_id").notNull(),
+  level: text("level").notNull().$type<"light" | "full">(),
+  band: text("band").notNull().$type<"under_2" | "2_4" | "4_6" | "6_plus">(),
+  measure: text("measure").notNull().$type<"hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt" | "ice_melt_lbs">(),
+  quantity: numeric("quantity", { precision: 12, scale: 2, mode: "number" }).notNull(),
+  source: text("source").notNull().$type<"history" | "manual">(),
+  stormsUsed: integer("storms_used"),
+}, t => [
+  primaryKey({ columns: [t.guideId, t.level, t.band, t.measure], name: "snow_guide_standards_pkey" }),
+  check("snow_guide_standards_level_check", sql`${t.level} IN ('light','full')`),
+  check("snow_guide_standards_band_check", sql`${t.band} IN ('under_2','2_4','4_6','6_plus')`),
+  check("snow_guide_standards_measure_check", sql`${t.measure} IN ('hand','snowblower','atv','plow','skid','ice_melt','ice_melt_lbs')`),
+  check("snow_guide_standards_quantity_check", sql`${t.quantity} >= 0`),
+  check("snow_guide_standards_source_check", sql`${t.source} IN ('history','manual')`),
+  foreignKey({ name: "snow_guide_standards_guide_fk", columns: [t.companyId, t.guideId], foreignColumns: [snowGuides.companyId, snowGuides.id] }).onDelete("cascade"),
 ]);

@@ -125,6 +125,7 @@
 | **Past storms before the CRM** | `snow_history_storms` (SG1), rebuilt from NOAA snowfall | None | None | Keyed by company and start date; a storm with invoices is never deleted |
 | **Old QuickBooks customer to property, for snow history only** | `snow_history_customer_links` (SG1) | None | None | Never written to `customers.qbo_customer_id`, which owns real links |
 | **Snow history load status** | `snow_history_imports` (SG1) | None | None | One running load per company; a stopped heartbeat reads as failed |
+| **Standard work per property** (storm guide) | `snow_guides`, `snow_guide_standards` (SG2), one guide per company, season and property | Suggestions and guide prices are computed on read from `loadSnowHistory` and Contract Center term rates; never stored | None | A guide never sets a bill. It changes only when a person saves; saving a change clears the approval. |
 | **CRM storms and their billing, as history** | `snow_events`, `snow_billing_lines`, `snow_storm_weather` | Read live by `loadSnowHistory`; never copied into history tables | None | From the CRM's first storm on, `loadSnowHistory` uses only the CRM's issued and sent snow invoices |
 
 **Reviewed and kept separate on purpose** (audit areas D, G–J, L, M): rates vs term snapshots, template families, message history vs mailbox import, notes and photos by source, seasons vs term dates, documents. To revisit later; not contradictions today.

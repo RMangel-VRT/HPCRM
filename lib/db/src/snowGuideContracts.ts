@@ -3,6 +3,7 @@
  * Browser-safe: no database imports.
  */
 import { z } from "zod/v4";
+import { computeLineAmountCents, priceIceMeltLine, priceServiceWorkLine, type PricingTermRate } from "./snowBillingPricing";
 
 /** Measured inches only; never derived from snow_events.snow_range. */
 export const SNOWFALL_BANDS = ["under_2", "2_4", "4_6", "6_plus"] as const;
@@ -98,4 +99,146 @@ export interface SnowHistoryInvoicePage { items: SnowHistoryInvoiceDto[]; total:
 export interface SnowHistoryRow {
   customerId: string; source: "quickbooks" | "crm"; stormDate: string; snowfallIn: number;
   quantities: Partial<Record<SnowWorkMeasure, number>>; amountCents: number; invoiceNumbers: string[];
+  /** The CRM storm, for source "crm" only. */
+  eventId?: string;
+}
+
+/* ---------------- SG2: storm guide ---------------- */
+
+/** A cell (level + band) needs this many storms before anything is suggested. */
+export const SNOW_GUIDE_MIN_STORMS = 3;
+/** Default light/full cutoff: this share of the 75th percentile of hand person-hours. */
+export const SNOW_GUIDE_LIGHT_SHARE = 0.4;
+/** An approved value further than this from today's suggestion is flagged. */
+export const SNOW_GUIDE_CHANGE_SHARE = 0.1;
+export const SNOW_GUIDE_TOLERANCE = { min: 5, max: 50, default: 20 } as const;
+export const SNOW_GUIDE_SOURCES = ["history", "manual"] as const;
+export type SnowGuideSource = typeof SNOW_GUIDE_SOURCES[number];
+
+export type SnowQuantities = Partial<Record<SnowWorkMeasure, number>>;
+export interface SnowGuideValue { level: SnowServiceLevel; band: SnowfallBand; measure: SnowWorkMeasure; quantity: number }
+export interface SnowGuideStandard extends SnowGuideValue { source: SnowGuideSource; stormsUsed: number | null }
+
+export const guideCellKey = (level: SnowServiceLevel, band: SnowfallBand) => `${level}|${band}` as const;
+export const guideValueKey = (v: Pick<SnowGuideValue, "level" | "band" | "measure">) => `${v.level}|${v.band}|${v.measure}` as const;
+
+export function cellQuantities(values: readonly SnowGuideValue[], level: SnowServiceLevel, band: SnowfallBand): SnowQuantities {
+  return Object.fromEntries(values.filter(v => v.level === level && v.band === band).map(v => [v.measure, v.quantity]));
+}
+/** A cell has a guide only when it has at least one standard above 0. */
+export const hasGuide = (quantities: SnowQuantities) => Object.values(quantities).some(q => (q ?? 0) > 0);
+
+/** Linear interpolation between the two nearest storms (PostgreSQL percentile_cont). */
+function percentile(values: number[], share: number): number {
+  if (!values.length) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const at = (sorted.length - 1) * share, low = Math.floor(at), high = Math.ceil(at);
+  return sorted[low] + (sorted[high] - sorted[low]) * (at - low);
+}
+const roundTo = (value: number, step: number) => Math.round(value / step) * step;
+
+export interface SnowGuideCellHistory {
+  storms: number;
+  /** Null with fewer than SNOW_GUIDE_MIN_STORMS storms. Only measures above 0 are listed. */
+  suggestion: SnowQuantities | null;
+}
+
+/** Everything the guide derives from past storms. Computed on read; never stored. */
+export function analyzeGuideHistory<T extends Pick<SnowHistoryRow, "snowfallIn" | "quantities">>(rows: readonly T[], customCutoff: number | null) {
+  const hand = rows.map(r => r.quantities.hand ?? 0);
+  const hasShoveling = hand.some(h => h > 0);
+  const defaultCutoff = hasShoveling ? Math.round(percentile(hand, 0.75) * SNOW_GUIDE_LIGHT_SHARE * 100) / 100 : null;
+  const cutoff = hasShoveling ? customCutoff ?? defaultCutoff : null;
+  const storms = rows.map(row => ({
+    ...row,
+    level: (cutoff != null && (row.quantities.hand ?? 0) < cutoff ? "light" : "full") as SnowServiceLevel,
+    band: snowfallBand(row.snowfallIn),
+  }));
+  const cells = {} as Record<`${SnowServiceLevel}|${SnowfallBand}`, SnowGuideCellHistory>;
+  for (const level of SNOW_SERVICE_LEVELS) for (const band of SNOWFALL_BANDS) {
+    const mine = storms.filter(s => s.level === level && s.band === band);
+    let suggestion: SnowQuantities | null = null;
+    if (mine.length >= SNOW_GUIDE_MIN_STORMS) {
+      suggestion = {};
+      for (const measure of SNOW_WORK_MEASURES) {
+        const median = percentile(mine.map(s => s.quantities[measure] ?? 0), 0.5);
+        const rounded = roundTo(median, measure === "ice_melt_lbs" ? 25 : 0.5);
+        if (rounded > 0) suggestion[measure] = rounded;
+      }
+    }
+    cells[guideCellKey(level, band)] = { storms: mine.length, suggestion };
+  }
+  return { hasShoveling, defaultCutoff, cutoff, storms, cells };
+}
+
+/** Measures where the suggestion is more than 10% away from the approved value (no suggestion, no change). */
+export function changedMeasures(approved: SnowQuantities, suggestion: SnowQuantities | null): SnowWorkMeasure[] {
+  if (!suggestion) return [];
+  return SNOW_WORK_MEASURES.filter(measure => {
+    const was = approved[measure] ?? 0, now = suggestion[measure] ?? 0;
+    return was === 0 ? now > 0 : Math.abs(now - was) > was * SNOW_GUIDE_CHANGE_SHARE + 1e-9;
+  });
+}
+
+export interface SnowGuidePrice {
+  /** Null when there is nothing to price, a rate is missing, or the property is not billed by the hour. */
+  cents: number | null;
+  missingRate: boolean;
+}
+
+/** One measure priced exactly as a bill would price it (hand is one person for the person-hours). */
+export function priceGuideMeasure(measure: SnowWorkMeasure, quantity: number, rates: readonly PricingTermRate[], date: string) {
+  return measure === "ice_melt_lbs"
+    ? priceIceMeltLine({ pounds: quantity.toFixed(2), rates })
+    : priceServiceWorkLine({ method: measure, people: 1, hours: quantity.toFixed(2), rates, stormDate: date });
+}
+
+/** Standard work times current contract rates. Never stored. */
+export function priceGuide(quantities: SnowQuantities, rates: readonly PricingTermRate[] | null, date: string): SnowGuidePrice {
+  if (!rates || !hasGuide(quantities)) return { cents: null, missingRate: false };
+  let cents = 0;
+  for (const measure of SNOW_WORK_MEASURES) {
+    const quantity = quantities[measure] ?? 0;
+    if (quantity <= 0) continue;
+    const line = priceGuideMeasure(measure, quantity, rates, date);
+    const amount = computeLineAmountCents(line.quantity, line.rateCents);
+    if (amount == null) return { cents: null, missingRate: true };
+    cents += amount;
+  }
+  return { cents, missingRate: false };
+}
+
+export const snowGuideSaveInput = z.object({
+  /** Left out keeps the saved cutoff; null or blank returns to the default. */
+  lightMaxHandHours: z.preprocess(v => (v === "" ? null : v), z.number().min(0).max(999999).nullable().optional()),
+  standards: z.array(z.object({
+    level: z.enum(SNOW_SERVICE_LEVELS),
+    band: z.enum(SNOWFALL_BANDS),
+    measure: z.enum(SNOW_WORK_MEASURES),
+    quantity: z.number().min(0).max(999999),
+  }).strict()).max(SNOW_SERVICE_LEVELS.length * SNOWFALL_BANDS.length * SNOW_WORK_MEASURES.length)
+    .refine(list => new Set(list.map(guideValueKey)).size === list.length, "Each standard may be listed once"),
+  approve: z.boolean().optional(),
+}).strict();
+export type SnowGuideSaveInput = z.infer<typeof snowGuideSaveInput>;
+
+export type SnowGuideBillingBasis = "time_and_materials" | "flat_rate" | "no_contract";
+export type SnowGuideStatus = "approved" | "draft" | "not_set";
+export interface SnowGuideSeasonRef { id: string; name: string }
+export interface SnowGuideListRow {
+  customerId: string; name: string; storms: number; billingBasis: SnowGuideBillingBasis; status: SnowGuideStatus;
+  enoughHistory: boolean; changeSuggested: boolean; fullPrices: Record<SnowfallBand, SnowGuidePrice>;
+}
+export interface SnowGuideListDto { season: SnowGuideSeasonRef; asOf: string; tolerancePct: number; properties: SnowGuideListRow[] }
+export interface SnowGuideDetailDto {
+  season: SnowGuideSeasonRef; asOf: string;
+  customer: { id: string; name: string };
+  billingBasis: SnowGuideBillingBasis;
+  contract: { agreementId: string; termId: string; label: string } | null;
+  /** Null unless billed by the hour. */
+  rates: PricingTermRate[] | null;
+  storms: SnowHistoryRow[];
+  guide: { lightMaxHandHours: number | null; approvedAt: string | null; approvedByName: string | null; standards: SnowGuideStandard[] } | null;
+  /** The latest earlier season's approved guide. */
+  previous: { season: SnowGuideSeasonRef; lightMaxHandHours: number | null; standards: SnowGuideStandard[] } | null;
 }

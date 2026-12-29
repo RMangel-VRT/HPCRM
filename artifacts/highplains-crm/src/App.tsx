@@ -99,6 +99,8 @@ const NewSnowEvent = lazy(() => import("@/pages/NewSnowEvent"));
 const SnowRunSheet = lazy(() => import("@/pages/SnowRunSheet"));
 const SnowEquipment = lazy(() => import("@/pages/SnowEquipment"));
 const SnowHistory = lazy(() => import("@/pages/SnowHistory"));
+const SnowGuide = lazy(() => import("@/pages/SnowGuide"));
+const SnowGuideProperty = lazy(() => import("@/pages/SnowGuideProperty"));
 const SnowPlanPage = lazy(() => import("@/pages/SnowPlan"));
 const SnowTeamsPage = lazy(() => import("@/pages/SnowTeams"));
 const SnowPeoplePage = lazy(() => import("@/pages/SnowPeople"));
@@ -420,6 +422,8 @@ function Router() {
         <ProtectedRoute path="/dashboard/snow/people" component={SnowPeoplePage} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute path="/dashboard/snow/equipment" component={SnowEquipment} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute path="/dashboard/snow/history" component={SnowHistory} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/snow/guide" component={SnowGuide} allowedRoles={["admin", "office"]} />
+        <ProtectedRoute path="/dashboard/snow/guide/:customerId" component={SnowGuideProperty} allowedRoles={["admin", "office"]} />
         <ProtectedRoute path="/dashboard/snow/:eventId/teams/:teamId" component={SnowRunSheet} allowedRoles={["admin", "office", "field_manager"]} />
         <ProtectedRoute
           path="/dashboard/snow/:id"
