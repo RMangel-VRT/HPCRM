@@ -461,6 +461,88 @@ paths:
             application/json:
               schema:
                 oneOf: [{ $ref: "#/components/schemas/SnowRunSheets" }, { type: "null" }]
+  /snow/history:
+    get:
+      operationId: getSnowHistory
+      description: Winter totals, latest import status, storms, unlinked QuickBooks customers and unrecognized lines. Admin or office.
+      responses:
+        "200":
+          description: Snow billing history summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowHistorySummary" }
+  /snow/history/invoices:
+    get:
+      operationId: listSnowHistoryInvoices
+      parameters:
+        - { in: query, name: page, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 200 } }
+        - { in: query, name: customerId, schema: { type: string } }
+        - { in: query, name: winter, schema: { type: integer, minimum: 2015 } }
+        - { in: query, name: status, schema: { $ref: "#/components/schemas/SnowHistoryMatchStatus" } }
+      responses:
+        "200":
+          description: Paged history invoices
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowHistoryInvoicePage" }
+  /snow/history/import:
+    post:
+      operationId: importSnowHistory
+      description: Admin only. Reads QuickBooks (GET only) and NOAA in the background.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowHistoryImportInput" }
+      responses:
+        "202":
+          description: Import started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowHistoryImport" }
+        "409": { description: "An import is already running, or QuickBooks is not connected" }
+        "422": { description: Winter range outside 2015 to the current winter }
+  /snow/history/invoices/{id}:
+    patch:
+      operationId: updateSnowHistoryInvoice
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowHistoryInvoicePatch" }
+      responses:
+        "200": { description: Storm and status saved }
+        "404": { description: History invoice not found }
+        "422": { description: Confirming needs a storm from this company }
+  /snow/history/confirm-suggested:
+    post:
+      operationId: confirmSnowHistorySuggestions
+      responses:
+        "200":
+          description: Number of suggested matches confirmed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [confirmed]
+                properties:
+                  confirmed: { type: integer }
+  /snow/history/customer-links/{qboCustomerId}:
+    put:
+      operationId: setSnowHistoryCustomerLink
+      parameters:
+        - { in: path, name: qboCustomerId, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowHistoryCustomerLink" }
+      responses:
+        "200": { description: History-only link set or cleared }
+        "409": { description: Already linked to a property through QuickBooks }
   /snow/running:
     get:
       operationId: getRunningSnowStorm
@@ -2936,6 +3018,84 @@ components:
       scheme: bearer
       bearerFormat: opaque
   schemas:
+    SnowHistoryMatchStatus:
+      type: string
+      enum: [auto, confirmed, needs_review, excluded]
+    SnowHistoryCustomerLink:
+      type: object
+      additionalProperties: false
+      required: [customerId]
+      properties:
+        customerId: { type: ["string", "null"] }
+    SnowHistoryImportInput:
+      type: object
+      additionalProperties: false
+      properties:
+        fromWinter: { type: integer, minimum: 2015 }
+        toWinter: { type: integer, minimum: 2015 }
+    SnowHistoryInvoicePatch:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [confirmed, excluded, needs_review] }
+        stormId: { type: string }
+    SnowHistoryImport:
+      type: object
+      required: [id, status, fromWinter, toWinter, startedAt]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [running, done, failed] }
+        fromWinter: { type: integer }
+        toWinter: { type: integer }
+        counts:
+          type: ["object", "null"]
+          additionalProperties: { type: integer }
+        failedPart: { type: ["string", "null"] }
+        error: { type: ["string", "null"] }
+        startedAt: { type: string }
+        finishedAt: { type: ["string", "null"] }
+    SnowHistoryStorm:
+      type: object
+      required: [id, startDate, endDate, snowfallIn, lowIn, highIn, observerCount]
+      properties:
+        id: { type: string }
+        startDate: { type: string }
+        endDate: { type: string }
+        snowfallIn: { type: number }
+        lowIn: { type: number }
+        highIn: { type: number }
+        observerCount: { type: integer }
+    SnowHistorySummary:
+      type: object
+      required: [canImport, winters, storms, properties, unlinked, otherLines, needsReview, suggested]
+      properties:
+        latestImport: { oneOf: [{ $ref: "#/components/schemas/SnowHistoryImport" }, { type: "null" }] }
+        lastDone: { oneOf: [{ $ref: "#/components/schemas/SnowHistoryImport" }, { type: "null" }] }
+        lastLoadedAt: { type: ["string", "null"] }
+        canImport: { type: boolean }
+        minWinter: { type: integer }
+        currentWinter: { type: integer }
+        defaults:
+          type: object
+          properties:
+            fromWinter: { type: integer }
+            toWinter: { type: integer }
+        winters: { type: array, items: { type: object, additionalProperties: true } }
+        needsReview: { type: integer }
+        suggested: { type: integer }
+        storms: { type: array, items: { $ref: "#/components/schemas/SnowHistoryStorm" } }
+        properties: { type: array, items: { type: object, additionalProperties: true } }
+        unlinked: { type: array, items: { type: object, additionalProperties: true } }
+        otherLines: { type: array, items: { type: object, additionalProperties: true } }
+    SnowHistoryInvoicePage:
+      type: object
+      required: [items, total, page, pageSize]
+      properties:
+        items: { type: array, items: { type: object, additionalProperties: true } }
+        total: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
     SnowStormWeatherUpdate:
       type: object
       additionalProperties: false

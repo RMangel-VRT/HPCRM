@@ -5,6 +5,122 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+export type SnowHistoryMatchStatus =
+  (typeof SnowHistoryMatchStatus)[keyof typeof SnowHistoryMatchStatus];
+
+export const SnowHistoryMatchStatus = {
+  auto: "auto",
+  confirmed: "confirmed",
+  needs_review: "needs_review",
+  excluded: "excluded",
+} as const;
+
+export interface SnowHistoryCustomerLink {
+  /** @nullable */
+  customerId: string | null;
+}
+
+export interface SnowHistoryImportInput {
+  /** @minimum 2015 */
+  fromWinter?: number;
+  /** @minimum 2015 */
+  toWinter?: number;
+}
+
+export type SnowHistoryInvoicePatchStatus =
+  (typeof SnowHistoryInvoicePatchStatus)[keyof typeof SnowHistoryInvoicePatchStatus];
+
+export const SnowHistoryInvoicePatchStatus = {
+  confirmed: "confirmed",
+  excluded: "excluded",
+  needs_review: "needs_review",
+} as const;
+
+export interface SnowHistoryInvoicePatch {
+  status: SnowHistoryInvoicePatchStatus;
+  stormId?: string;
+}
+
+export type SnowHistoryImportStatus =
+  (typeof SnowHistoryImportStatus)[keyof typeof SnowHistoryImportStatus];
+
+export const SnowHistoryImportStatus = {
+  running: "running",
+  done: "done",
+  failed: "failed",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowHistoryImportCounts = { [key: string]: number } | null;
+
+export interface SnowHistoryImport {
+  id: string;
+  status: SnowHistoryImportStatus;
+  fromWinter: number;
+  toWinter: number;
+  /** @nullable */
+  counts?: SnowHistoryImportCounts;
+  /** @nullable */
+  failedPart?: string | null;
+  /** @nullable */
+  error?: string | null;
+  startedAt: string;
+  /** @nullable */
+  finishedAt?: string | null;
+}
+
+export interface SnowHistoryStorm {
+  id: string;
+  startDate: string;
+  endDate: string;
+  snowfallIn: number;
+  lowIn: number;
+  highIn: number;
+  observerCount: number;
+}
+
+export type SnowHistorySummaryDefaults = {
+  fromWinter?: number;
+  toWinter?: number;
+};
+
+export type SnowHistorySummaryWintersItem = { [key: string]: unknown };
+
+export type SnowHistorySummaryPropertiesItem = { [key: string]: unknown };
+
+export type SnowHistorySummaryUnlinkedItem = { [key: string]: unknown };
+
+export type SnowHistorySummaryOtherLinesItem = { [key: string]: unknown };
+
+export interface SnowHistorySummary {
+  latestImport?: SnowHistoryImport | null;
+  lastDone?: SnowHistoryImport | null;
+  /** @nullable */
+  lastLoadedAt?: string | null;
+  canImport: boolean;
+  minWinter?: number;
+  currentWinter?: number;
+  defaults?: SnowHistorySummaryDefaults;
+  winters: SnowHistorySummaryWintersItem[];
+  needsReview: number;
+  suggested: number;
+  storms: SnowHistoryStorm[];
+  properties: SnowHistorySummaryPropertiesItem[];
+  unlinked: SnowHistorySummaryUnlinkedItem[];
+  otherLines: SnowHistorySummaryOtherLinesItem[];
+}
+
+export type SnowHistoryInvoicePageItemsItem = { [key: string]: unknown };
+
+export interface SnowHistoryInvoicePage {
+  items: SnowHistoryInvoicePageItemsItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export interface SnowStormWeatherUpdate {
   /** @maxLength 2000 */
   summaryText?: string;
@@ -4034,6 +4150,28 @@ export type ListSnowStormsParams = {
    * JSON containing eventStartDateTime, reportedTotalInches and timing; uses the shared builder without writes.
    */
   preview?: string;
+};
+
+export type ListSnowHistoryInvoicesParams = {
+  /**
+   * @minimum 1
+   */
+  page?: number;
+  /**
+   * @minimum 1
+   * @maximum 200
+   */
+  pageSize?: number;
+  customerId?: string;
+  /**
+   * @minimum 2015
+   */
+  winter?: number;
+  status?: SnowHistoryMatchStatus;
+};
+
+export type ConfirmSnowHistorySuggestions200 = {
+  confirmed: number;
 };
 
 export type ListSnowPeopleParams = {

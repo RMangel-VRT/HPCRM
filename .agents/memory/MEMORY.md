@@ -101,3 +101,4 @@
 - [Context publish loops](context-publish-loops.md) — publishers must not subscribe to what they publish; #185 naming Radix refs can be an effect→context loop.
 - [Header bar direction](header-bar-direction.md) — slices 1–2 built; order (crews, then weather) and field-role rules approved; do not start slice 3 unasked.
 - [Snow integration tests](snow-integration-test-parallelism.md) — run serially; setup DDL deadlocks with parallel files and slow cases pass the default timeout.
+- [API spec codegen pitfalls](orval-inline-body-collision.md) — name request-body schemas; quote comma descriptions; a failed codegen leaves generated files deleted.

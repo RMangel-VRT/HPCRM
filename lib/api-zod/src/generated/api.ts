@@ -1964,6 +1964,132 @@ export const GetMySnowRunSheetResponse = zod.union([
   zod.null(),
 ]);
 
+/**
+ * Winter totals, latest import status, storms, unlinked QuickBooks customers and unrecognized lines. Admin or office.
+ */
+export const GetSnowHistoryResponse = zod.object({
+  latestImport: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        status: zod.enum(["running", "done", "failed"]),
+        fromWinter: zod.number(),
+        toWinter: zod.number(),
+        counts: zod.record(zod.string(), zod.number()).nullish(),
+        failedPart: zod.string().nullish(),
+        error: zod.string().nullish(),
+        startedAt: zod.string(),
+        finishedAt: zod.string().nullish(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  lastDone: zod
+    .union([
+      zod.object({
+        id: zod.string(),
+        status: zod.enum(["running", "done", "failed"]),
+        fromWinter: zod.number(),
+        toWinter: zod.number(),
+        counts: zod.record(zod.string(), zod.number()).nullish(),
+        failedPart: zod.string().nullish(),
+        error: zod.string().nullish(),
+        startedAt: zod.string(),
+        finishedAt: zod.string().nullish(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  lastLoadedAt: zod.string().nullish(),
+  canImport: zod.boolean(),
+  minWinter: zod.number().optional(),
+  currentWinter: zod.number().optional(),
+  defaults: zod
+    .object({
+      fromWinter: zod.number().optional(),
+      toWinter: zod.number().optional(),
+    })
+    .optional(),
+  winters: zod.array(zod.record(zod.string(), zod.unknown())),
+  needsReview: zod.number(),
+  suggested: zod.number(),
+  storms: zod.array(
+    zod.object({
+      id: zod.string(),
+      startDate: zod.string(),
+      endDate: zod.string(),
+      snowfallIn: zod.number(),
+      lowIn: zod.number(),
+      highIn: zod.number(),
+      observerCount: zod.number(),
+    }),
+  ),
+  properties: zod.array(zod.record(zod.string(), zod.unknown())),
+  unlinked: zod.array(zod.record(zod.string(), zod.unknown())),
+  otherLines: zod.array(zod.record(zod.string(), zod.unknown())),
+});
+
+export const listSnowHistoryInvoicesQueryPageSizeMax = 200;
+
+export const listSnowHistoryInvoicesQueryWinterMin = 2015;
+
+export const ListSnowHistoryInvoicesQueryParams = zod.object({
+  page: zod.coerce.number().min(1).optional(),
+  pageSize: zod.coerce
+    .number()
+    .min(1)
+    .max(listSnowHistoryInvoicesQueryPageSizeMax)
+    .optional(),
+  customerId: zod.coerce.string().optional(),
+  winter: zod.coerce
+    .number()
+    .min(listSnowHistoryInvoicesQueryWinterMin)
+    .optional(),
+  status: zod
+    .enum(["auto", "confirmed", "needs_review", "excluded"])
+    .optional(),
+});
+
+export const ListSnowHistoryInvoicesResponse = zod.object({
+  items: zod.array(zod.record(zod.string(), zod.unknown())),
+  total: zod.number(),
+  page: zod.number(),
+  pageSize: zod.number(),
+});
+
+/**
+ * Admin only. Reads QuickBooks (GET only) and NOAA in the background.
+ */
+export const importSnowHistoryBodyFromWinterMin = 2015;
+
+export const importSnowHistoryBodyToWinterMin = 2015;
+
+export const ImportSnowHistoryBody = zod.object({
+  fromWinter: zod.number().min(importSnowHistoryBodyFromWinterMin).optional(),
+  toWinter: zod.number().min(importSnowHistoryBodyToWinterMin).optional(),
+});
+
+export const UpdateSnowHistoryInvoiceParams = zod.object({
+  id: zod.coerce.string(),
+});
+
+export const UpdateSnowHistoryInvoiceBody = zod.object({
+  status: zod.enum(["confirmed", "excluded", "needs_review"]),
+  stormId: zod.string().optional(),
+});
+
+export const ConfirmSnowHistorySuggestionsResponse = zod.object({
+  confirmed: zod.number(),
+});
+
+export const SetSnowHistoryCustomerLinkParams = zod.object({
+  qboCustomerId: zod.coerce.string(),
+});
+
+export const SetSnowHistoryCustomerLinkBody = zod.object({
+  customerId: zod.string().nullable(),
+});
+
 export const GetRunningSnowStormResponse = zod.object({
   event: zod.union([
     zod.object({

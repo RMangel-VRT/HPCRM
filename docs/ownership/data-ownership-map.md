@@ -121,6 +121,11 @@
 | **Job photos and invoices** | `equipment_files` rows with `job_id` | None; there is no second file store | None | EQ2 adds `job_id` and `document_kind`; closed to the legacy file route |
 | **Equipment costs, days down, replacement suggestion and registration reminders** | Finished `shop_jobs`, their parts, `equipment_readings` and unit fields | **Calculated on read** (`lib/db/src/equipmentReports.ts`); registration flags are derived alerts keyed by unit, date and stage | None | EQ5; no totals or verdicts are stored. EQ6 reuses the same calculations. |
 | **Dead tables** | — | — | `contract_masters`, `scope_presets`, `scope_preset_lines` (empty; nothing reads them) | Drop after confirming at a publish |
+| **Snow billed before the CRM** | `snow_history_invoices`, `snow_history_lines` (SG1), written by the history import | **Read-only import** from QuickBooks; the property is resolved on every read (`customers.qbo_customer_id` first, then `snow_history_customer_links`), never stored | None | Reference only, never billable. CRM-created and zero-total invoices are skipped; confirmed and left-out choices survive re-imports. No QuickBooks writes. |
+| **Past storms before the CRM** | `snow_history_storms` (SG1), rebuilt from NOAA snowfall | None | None | Keyed by company and start date; a storm with invoices is never deleted |
+| **Old QuickBooks customer to property, for snow history only** | `snow_history_customer_links` (SG1) | None | None | Never written to `customers.qbo_customer_id`, which owns real links |
+| **Snow history load status** | `snow_history_imports` (SG1) | None | None | One running load per company; a stopped heartbeat reads as failed |
+| **CRM storms and their billing, as history** | `snow_events`, `snow_billing_lines`, `snow_storm_weather` | Read live by `loadSnowHistory`; never copied into history tables | None | From the CRM's first storm on, `loadSnowHistory` uses only the CRM's issued and sent snow invoices |
 
 **Reviewed and kept separate on purpose** (audit areas D, G–J, L, M): rates vs term snapshots, template families, message history vs mailbox import, notes and photos by source, seasons vs term dates, documents. To revisit later; not contradictions today.
 

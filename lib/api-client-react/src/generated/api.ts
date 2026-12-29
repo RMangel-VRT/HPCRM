@@ -34,6 +34,7 @@ import type {
   CompanyDocumentMailInput,
   ComposeDraftSendInput,
   ComposePreviewInput,
+  ConfirmSnowHistorySuggestions200,
   ContractedServicesTargets,
   ConversationDetail,
   ConversationPage,
@@ -85,6 +86,7 @@ import type {
   LegacyMailboxSummary,
   ListConversationsParams,
   ListSeasonSnowTeamsParams,
+  ListSnowHistoryInvoicesParams,
   ListSnowPeopleParams,
   ListSnowStormsParams,
   ListVisitsParams,
@@ -158,6 +160,12 @@ import type {
   SnowBillingSettings,
   SnowBillingSettingsPatchInput,
   SnowEventDatesUpdate,
+  SnowHistoryCustomerLink,
+  SnowHistoryImport,
+  SnowHistoryImportInput,
+  SnowHistoryInvoicePage,
+  SnowHistoryInvoicePatch,
+  SnowHistorySummary,
   SnowInsuranceAcceptance,
   SnowInsuranceUpload,
   SnowInsuranceUploadInput,
@@ -2774,6 +2782,498 @@ export function useGetMySnowRunSheet<
 
   return { ...query, queryKey: queryOptions.queryKey };
 }
+
+/**
+ * Winter totals, latest import status, storms, unlinked QuickBooks customers and unrecognized lines. Admin or office.
+ */
+export const getGetSnowHistoryUrl = () => {
+  return `/api/snow/history`;
+};
+
+export const getSnowHistory = async (
+  options?: RequestInit,
+): Promise<SnowHistorySummary> => {
+  return customFetch<SnowHistorySummary>(getGetSnowHistoryUrl(), {
+    ...options,
+    method: "GET",
+  });
+};
+
+export const getGetSnowHistoryQueryKey = () => {
+  return [`/api/snow/history`] as const;
+};
+
+export const getGetSnowHistoryQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSnowHistory>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowHistory>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSnowHistoryQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSnowHistory>>> = ({
+    signal,
+  }) => getSnowHistory({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowHistory>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type GetSnowHistoryQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getSnowHistory>>
+>;
+export type GetSnowHistoryQueryError = ErrorType<unknown>;
+
+export function useGetSnowHistory<
+  TData = Awaited<ReturnType<typeof getSnowHistory>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: UseQueryOptions<
+    Awaited<ReturnType<typeof getSnowHistory>>,
+    TError,
+    TData
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getGetSnowHistoryQueryOptions(options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+export const getListSnowHistoryInvoicesUrl = (
+  params?: ListSnowHistoryInvoicesParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? "null" : value.toString());
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/snow/history/invoices?${stringifiedParams}`
+    : `/api/snow/history/invoices`;
+};
+
+export const listSnowHistoryInvoices = async (
+  params?: ListSnowHistoryInvoicesParams,
+  options?: RequestInit,
+): Promise<SnowHistoryInvoicePage> => {
+  return customFetch<SnowHistoryInvoicePage>(
+    getListSnowHistoryInvoicesUrl(params),
+    {
+      ...options,
+      method: "GET",
+    },
+  );
+};
+
+export const getListSnowHistoryInvoicesQueryKey = (
+  params?: ListSnowHistoryInvoicesParams,
+) => {
+  return [`/api/snow/history/invoices`, ...(params ? [params] : [])] as const;
+};
+
+export const getListSnowHistoryInvoicesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listSnowHistoryInvoices>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListSnowHistoryInvoicesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSnowHistoryInvoices>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getListSnowHistoryInvoicesQueryKey(params);
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof listSnowHistoryInvoices>>
+  > = ({ signal }) =>
+    listSnowHistoryInvoices(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listSnowHistoryInvoices>>,
+    TError,
+    TData
+  > & { queryKey: QueryKey };
+};
+
+export type ListSnowHistoryInvoicesQueryResult = NonNullable<
+  Awaited<ReturnType<typeof listSnowHistoryInvoices>>
+>;
+export type ListSnowHistoryInvoicesQueryError = ErrorType<unknown>;
+
+export function useListSnowHistoryInvoices<
+  TData = Awaited<ReturnType<typeof listSnowHistoryInvoices>>,
+  TError = ErrorType<unknown>,
+>(
+  params?: ListSnowHistoryInvoicesParams,
+  options?: {
+    query?: UseQueryOptions<
+      Awaited<ReturnType<typeof listSnowHistoryInvoices>>,
+      TError,
+      TData
+    >;
+    request?: SecondParameter<typeof customFetch>;
+  },
+): UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+  const queryOptions = getListSnowHistoryInvoicesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions) as UseQueryResult<TData, TError> & {
+    queryKey: QueryKey;
+  };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+/**
+ * Admin only. Reads QuickBooks (GET only) and NOAA in the background.
+ */
+export const getImportSnowHistoryUrl = () => {
+  return `/api/snow/history/import`;
+};
+
+export const importSnowHistory = async (
+  snowHistoryImportInput: SnowHistoryImportInput,
+  options?: RequestInit,
+): Promise<SnowHistoryImport> => {
+  return customFetch<SnowHistoryImport>(getImportSnowHistoryUrl(), {
+    ...options,
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowHistoryImportInput),
+  });
+};
+
+export const getImportSnowHistoryMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importSnowHistory>>,
+    TError,
+    { data: BodyType<SnowHistoryImportInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importSnowHistory>>,
+  TError,
+  { data: BodyType<SnowHistoryImportInput> },
+  TContext
+> => {
+  const mutationKey = ["importSnowHistory"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importSnowHistory>>,
+    { data: BodyType<SnowHistoryImportInput> }
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return importSnowHistory(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportSnowHistoryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof importSnowHistory>>
+>;
+export type ImportSnowHistoryMutationBody = BodyType<SnowHistoryImportInput>;
+export type ImportSnowHistoryMutationError = ErrorType<void>;
+
+export const useImportSnowHistory = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importSnowHistory>>,
+    TError,
+    { data: BodyType<SnowHistoryImportInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof importSnowHistory>>,
+  TError,
+  { data: BodyType<SnowHistoryImportInput> },
+  TContext
+> => {
+  return useMutation(getImportSnowHistoryMutationOptions(options));
+};
+
+export const getUpdateSnowHistoryInvoiceUrl = (id: string) => {
+  return `/api/snow/history/invoices/${id}`;
+};
+
+export const updateSnowHistoryInvoice = async (
+  id: string,
+  snowHistoryInvoicePatch: SnowHistoryInvoicePatch,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getUpdateSnowHistoryInvoiceUrl(id), {
+    ...options,
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowHistoryInvoicePatch),
+  });
+};
+
+export const getUpdateSnowHistoryInvoiceMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowHistoryInvoice>>,
+    TError,
+    { id: string; data: BodyType<SnowHistoryInvoicePatch> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateSnowHistoryInvoice>>,
+  TError,
+  { id: string; data: BodyType<SnowHistoryInvoicePatch> },
+  TContext
+> => {
+  const mutationKey = ["updateSnowHistoryInvoice"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateSnowHistoryInvoice>>,
+    { id: string; data: BodyType<SnowHistoryInvoicePatch> }
+  > = (props) => {
+    const { id, data } = props ?? {};
+
+    return updateSnowHistoryInvoice(id, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateSnowHistoryInvoiceMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateSnowHistoryInvoice>>
+>;
+export type UpdateSnowHistoryInvoiceMutationBody =
+  BodyType<SnowHistoryInvoicePatch>;
+export type UpdateSnowHistoryInvoiceMutationError = ErrorType<void>;
+
+export const useUpdateSnowHistoryInvoice = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateSnowHistoryInvoice>>,
+    TError,
+    { id: string; data: BodyType<SnowHistoryInvoicePatch> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof updateSnowHistoryInvoice>>,
+  TError,
+  { id: string; data: BodyType<SnowHistoryInvoicePatch> },
+  TContext
+> => {
+  return useMutation(getUpdateSnowHistoryInvoiceMutationOptions(options));
+};
+
+export const getConfirmSnowHistorySuggestionsUrl = () => {
+  return `/api/snow/history/confirm-suggested`;
+};
+
+export const confirmSnowHistorySuggestions = async (
+  options?: RequestInit,
+): Promise<ConfirmSnowHistorySuggestions200> => {
+  return customFetch<ConfirmSnowHistorySuggestions200>(
+    getConfirmSnowHistorySuggestionsUrl(),
+    {
+      ...options,
+      method: "POST",
+    },
+  );
+};
+
+export const getConfirmSnowHistorySuggestionsMutationOptions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof confirmSnowHistorySuggestions>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof confirmSnowHistorySuggestions>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = ["confirmSnowHistorySuggestions"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof confirmSnowHistorySuggestions>>,
+    void
+  > = () => {
+    return confirmSnowHistorySuggestions(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ConfirmSnowHistorySuggestionsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof confirmSnowHistorySuggestions>>
+>;
+
+export type ConfirmSnowHistorySuggestionsMutationError = ErrorType<unknown>;
+
+export const useConfirmSnowHistorySuggestions = <
+  TError = ErrorType<unknown>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof confirmSnowHistorySuggestions>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof confirmSnowHistorySuggestions>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getConfirmSnowHistorySuggestionsMutationOptions(options));
+};
+
+export const getSetSnowHistoryCustomerLinkUrl = (qboCustomerId: string) => {
+  return `/api/snow/history/customer-links/${qboCustomerId}`;
+};
+
+export const setSnowHistoryCustomerLink = async (
+  qboCustomerId: string,
+  snowHistoryCustomerLink: SnowHistoryCustomerLink,
+  options?: RequestInit,
+): Promise<void> => {
+  return customFetch<void>(getSetSnowHistoryCustomerLinkUrl(qboCustomerId), {
+    ...options,
+    method: "PUT",
+    headers: { "Content-Type": "application/json", ...options?.headers },
+    body: JSON.stringify(snowHistoryCustomerLink),
+  });
+};
+
+export const getSetSnowHistoryCustomerLinkMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setSnowHistoryCustomerLink>>,
+    TError,
+    { qboCustomerId: string; data: BodyType<SnowHistoryCustomerLink> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setSnowHistoryCustomerLink>>,
+  TError,
+  { qboCustomerId: string; data: BodyType<SnowHistoryCustomerLink> },
+  TContext
+> => {
+  const mutationKey = ["setSnowHistoryCustomerLink"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setSnowHistoryCustomerLink>>,
+    { qboCustomerId: string; data: BodyType<SnowHistoryCustomerLink> }
+  > = (props) => {
+    const { qboCustomerId, data } = props ?? {};
+
+    return setSnowHistoryCustomerLink(qboCustomerId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetSnowHistoryCustomerLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setSnowHistoryCustomerLink>>
+>;
+export type SetSnowHistoryCustomerLinkMutationBody =
+  BodyType<SnowHistoryCustomerLink>;
+export type SetSnowHistoryCustomerLinkMutationError = ErrorType<void>;
+
+export const useSetSnowHistoryCustomerLink = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setSnowHistoryCustomerLink>>,
+    TError,
+    { qboCustomerId: string; data: BodyType<SnowHistoryCustomerLink> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof setSnowHistoryCustomerLink>>,
+  TError,
+  { qboCustomerId: string; data: BodyType<SnowHistoryCustomerLink> },
+  TContext
+> => {
+  return useMutation(getSetSnowHistoryCustomerLinkMutationOptions(options));
+};
 
 export const getGetRunningSnowStormUrl = () => {
   return `/api/snow/running`;

@@ -5732,3 +5732,106 @@ export const insertQboConnectionSchema = createInsertSchema(qboConnections).omit
 
 export type InsertQboConnection = z.infer<typeof insertQboConnectionSchema>;
 export type QboConnection = typeof qboConnections.$inferSelect;
+
+// ── SG1: snow billing history from QuickBooks (reference only, never billable) ──
+const instant = (name: string) => timestamp(name, { withTimezone: true });
+const inches = (name: string) => numeric(name, { precision: 5, scale: 1, mode: "number" }).notNull();
+
+export const snowHistoryStorms = pgTable("snow_history_storms", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  snowfallIn: inches("snowfall_in"),
+  snowfallLowIn: inches("snowfall_low_in"),
+  snowfallHighIn: inches("snowfall_high_in"),
+  observerCount: integer("observer_count").notNull(),
+  createdAt: instant("created_at").notNull().defaultNow(),
+  updatedAt: instant("updated_at").notNull().defaultNow(),
+}, t => [
+  unique("snow_history_storms_company_start_key").on(t.companyId, t.startDate),
+  unique("snow_history_storms_company_id_key").on(t.companyId, t.id),
+  check("snow_history_storms_dates_check", sql`${t.endDate} >= ${t.startDate}`),
+  foreignKey({ name: "snow_history_storms_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+]);
+
+export const snowHistoryInvoices = pgTable("snow_history_invoices", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  qboInvoiceId: text("qbo_invoice_id").notNull(),
+  docNumber: text("doc_number").notNull(),
+  invoiceDate: date("invoice_date").notNull(),
+  qboCustomerId: text("qbo_customer_id").notNull(),
+  qboCustomerName: text("qbo_customer_name").notNull(),
+  stormId: varchar("storm_id"),
+  matchStatus: text("match_status").notNull().$type<"auto" | "confirmed" | "needs_review" | "excluded">(),
+  matchedById: varchar("matched_by_id"),
+  matchedAt: instant("matched_at"),
+  importedAt: instant("imported_at").notNull().defaultNow(),
+}, t => [
+  unique("snow_history_invoices_company_qbo_key").on(t.companyId, t.qboInvoiceId),
+  unique("snow_history_invoices_company_id_key").on(t.companyId, t.id),
+  index("snow_history_invoices_company_status_idx").on(t.companyId, t.matchStatus),
+  check("snow_history_invoices_status_check", sql`${t.matchStatus} IN ('auto','confirmed','needs_review','excluded')`),
+  check("snow_history_invoices_storm_required_check", sql`${t.matchStatus} NOT IN ('auto','confirmed') OR ${t.stormId} IS NOT NULL`),
+  foreignKey({ name: "snow_history_invoices_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_history_invoices_storm_fk", columns: [t.companyId, t.stormId], foreignColumns: [snowHistoryStorms.companyId, snowHistoryStorms.id] }),
+  foreignKey({ name: "snow_history_invoices_matched_by_fk", columns: [t.matchedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+
+export const snowHistoryLines = pgTable("snow_history_lines", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  historyInvoiceId: varchar("history_invoice_id").notNull(),
+  qboLineId: text("qbo_line_id").notNull(),
+  itemName: text("item_name").notNull(),
+  description: text("description").notNull(),
+  measure: text("measure").$type<"hand" | "snowblower" | "atv" | "plow" | "skid" | "ice_melt" | "ice_melt_lbs">(),
+  kind: text("kind").notNull().$type<"work" | "check" | "other">(),
+  quantity: numeric("quantity", { precision: 12, scale: 2 }),
+  rateCents: integer("rate_cents"),
+  amountCents: integer("amount_cents").notNull(),
+  sortOrder: integer("sort_order").notNull(),
+}, t => [
+  unique("snow_history_lines_invoice_line_key").on(t.historyInvoiceId, t.qboLineId),
+  check("snow_history_lines_kind_check", sql`${t.kind} IN ('work','check','other')`),
+  check("snow_history_lines_measure_check", sql`${t.measure} IS NULL OR ${t.measure} IN ('hand','snowblower','atv','plow','skid','ice_melt','ice_melt_lbs')`),
+  check("snow_history_lines_measure_kind_check", sql`(${t.kind} = 'work' AND ${t.measure} IS NOT NULL) OR (${t.kind} <> 'work' AND ${t.measure} IS NULL)`),
+  foreignKey({ name: "snow_history_lines_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_history_lines_invoice_fk", columns: [t.companyId, t.historyInvoiceId], foreignColumns: [snowHistoryInvoices.companyId, snowHistoryInvoices.id] }).onDelete("cascade"),
+]);
+
+/** Only for old QuickBooks customers. customers.qbo_customer_id stays the owner of real links. */
+export const snowHistoryCustomerLinks = pgTable("snow_history_customer_links", {
+  companyId: varchar("company_id").notNull(),
+  qboCustomerId: text("qbo_customer_id").notNull(),
+  customerId: varchar("customer_id").notNull(),
+  createdById: varchar("created_by_id"),
+  createdAt: instant("created_at").notNull().defaultNow(),
+}, t => [
+  primaryKey({ columns: [t.companyId, t.qboCustomerId], name: "snow_history_customer_links_pkey" }),
+  foreignKey({ name: "snow_history_customer_links_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_history_customer_links_customer_fk", columns: [t.companyId, t.customerId], foreignColumns: [customers.companyId, customers.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_history_customer_links_created_by_fk", columns: [t.createdById], foreignColumns: [users.id] }).onDelete("set null"),
+]);
+
+export const snowHistoryImports = pgTable("snow_history_imports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  companyId: varchar("company_id").notNull(),
+  status: text("status").notNull().$type<"running" | "done" | "failed">(),
+  fromWinter: integer("from_winter").notNull(),
+  toWinter: integer("to_winter").notNull(),
+  counts: jsonb("counts"),
+  failedPart: text("failed_part").$type<"quickbooks" | "noaa" | "locations" | "save" | "restart">(),
+  error: text("error"),
+  startedById: varchar("started_by_id"),
+  startedAt: instant("started_at").notNull().defaultNow(),
+  heartbeatAt: instant("heartbeat_at").notNull().defaultNow(),
+  finishedAt: instant("finished_at"),
+}, t => [
+  uniqueIndex("snow_history_imports_one_running_idx").on(t.companyId).where(sql`${t.status} = 'running'`),
+  index("snow_history_imports_company_started_idx").on(t.companyId, t.startedAt),
+  check("snow_history_imports_status_check", sql`${t.status} IN ('running','done','failed')`),
+  foreignKey({ name: "snow_history_imports_company_fk", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
+  foreignKey({ name: "snow_history_imports_started_by_fk", columns: [t.startedById], foreignColumns: [users.id] }).onDelete("set null"),
+]);

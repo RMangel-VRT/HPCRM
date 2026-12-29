@@ -12,6 +12,8 @@ import { lockSnowCompany } from "../services/snowTeams";
 import type { CompanyDocumentObjects } from "../services/companyDocumentObjects";
 import { registerSnowPlanRoutes } from "./snowPlan";
 import { registerSnowRunRoutes } from "./snowRuns";
+import { registerSnowHistoryRoutes } from "./snowHistory";
+import type { SnowHistoryDeps } from "../services/snowHistoryImport";
 
 const gate: RequestHandler = (req, res, next) => {
   if (!req.isAuthenticated?.()) { res.status(401).send("Not authenticated"); return; }
@@ -34,8 +36,9 @@ export function defaultSnowSeason(rows: Season[], today = companyToday()): Seaso
   return rows.filter(row => row.startDate && row.endDate && row.startDate <= today && row.endDate >= today)
     .sort((a, b) => b.startDate!.localeCompare(a.startDate!) || a.id.localeCompare(b.id))[0] ?? null;
 }
-export function registerSnowRoutes(app: Express, dependencies: { insuranceObjects?: CompanyDocumentObjects } = {}): void {
+export function registerSnowRoutes(app: Express, dependencies: { insuranceObjects?: CompanyDocumentObjects; history?: SnowHistoryDeps } = {}): void {
   registerSnowRunRoutes(app, gate);
+  registerSnowHistoryRoutes(app, dependencies.history);
   const router = Router();
   router.use(gate);
   registerSnowRosterRoutes(router);
