@@ -5,6 +5,18 @@ import { buildStatementInput, statementSendInput } from "@workspace/db/statement
 const fixture = (extra: Partial<BranchInput> = {}): BranchInput => ({ prefix: "MA", totalCents: 10000,
   workLocation: "", branchCustomerName: "", lines: [{ description: "FB58 - maintenance", amountCents: 10000 }], ...extra });
 describe("statement display-only branch projection", () => {
+  it.each(["FB02", "FB1B", "FB0E", "FB2F", "FB4A", "fb58"])("reads the two-character code %s", code => {
+    expect(branchCode(`PNC - ${code} - Branch`)).toBe(code.toUpperCase());
+    expect(branchCode(`${code} grounds`, true)).toBe(code.toUpperCase());
+  });
+  it.each(["FB58A", "FB5", "FB100", "FBAB", "FB1G"])("rejects %s", code => {
+    expect(branchCode(`PNC ${code} site`)).toBeNull();
+  });
+  it("uses the PR customer name only when the work location has no code", () => {
+    const pr = (workLocation: string) => statementBranches([fixture({ prefix: "PR", workLocation, branchCustomerName: "PNC - FB1B - Branch" })]).branches[0].code;
+    expect(pr("North lot")).toBe("FB1B");
+    expect(pr("PNC FB60")).toBe("FB60");
+  });
   it("matches only a leading MA code", () => {
     const result = statementBranches([fixture({ lines: [{ description: "Grounds FB58", amountCents: 10000 }] })]);
     expect(result.unassignedCount).toBe(1); expect(result.branches[0].code).toBe("unassigned");

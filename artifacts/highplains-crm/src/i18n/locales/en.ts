@@ -1650,6 +1650,7 @@ const en = {
     details: {
       title: "Invoice details", billTo: "Bill to", changeCustomer: "Change customer",
       billToHint: "The billing name and address are frozen when you push.",
+      billsThrough: "Bills through {{name}} in QuickBooks",
       workLocation: "Work location", workLocationLabel: "Location name", workLocationDetails: "Location details",
       workLocationFallback: "Blank shows {{address}}",
       invoiceDate: "Invoice date", dateHint: "Empty = set at push", po: "PO number",
@@ -1703,7 +1704,7 @@ const en = {
       CUSTOMER_NOT_SYNCED: "Customer's QuickBooks sync needs review",
       NO_BILLING_EMAIL: "No billing email on the QuickBooks customer — sending will be blocked",
       DISCOUNT_CAPPED: "A discount was reduced to the amount it applies to",
-      ok: { lines: "Has lines", priced: "Every line is priced", linked: "Customer is linked to QuickBooks", total: "Total is above $0" },
+      ok: { lines: "Has lines", priced: "Every line is priced", linked: "Customer is linked to QuickBooks", linkedThroughParent: "Customer is linked to QuickBooks through {{name}}", total: "Total is above $0" },
     },
     activity: { title: "Activity", empty: "Nothing yet.", error: "Activity couldn't be loaded." },
     event: {

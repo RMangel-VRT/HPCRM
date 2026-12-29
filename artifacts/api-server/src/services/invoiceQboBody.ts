@@ -92,7 +92,7 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
     centsDollars(d.fuelSurchargeCents), d.fuelSurchargeCents));
   return { CustomerRef: { value: customerId }, DocNumber: d.number, TxnDate: d.txnDate ?? today, Line,
     ApplyTaxAfterDiscount: true,
-    CustomerMemo: { value: qboCustomerMemo([d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n")) },
+    CustomerMemo: { value: qboCustomerMemo([d.billsThrough ? `Branch: ${d.customerName}` : null, d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n")) },
     // Ownership marker distinguishes our timed-out writes from unrelated number collisions.
     PrivateNote: `CRM invoice ${d.id} revision ${d.revision}`,
     EmailStatus: "NotSet" };

@@ -7,6 +7,7 @@ import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { monthBounds, readExternalInvoices } from "./statementSources";
 import { statementBranches, branchCode, sumCents, type BranchInput } from "./statementBranches";
 import { propertyAddress } from "./invoiceReads";
+import { billsThroughParent } from "./customerBilling";
 
 export const statementScope = (companyId: string, id: string) => and(eq(statements.companyId, companyId), eq(statements.id, id));
 export async function lockStatement(tx: AppTransaction, companyId: string, id: string) {
@@ -40,6 +41,13 @@ export async function buildStatement(companyId: string, body: unknown) {
   });
   return readStatement(companyId, id);
 }
+/** The statement customer plus its direct branches whose invoices bill through it. */
+async function statementAccounts(tx: AppTransaction, companyId: string, customer: typeof customers.$inferSelect) {
+  const children = await tx.select().from(customers)
+    .where(and(eq(customers.companyId, companyId), eq(customers.parentCustomerId, customer.id)));
+  const accounts = [customer, ...children.filter(child => billsThroughParent(child, customer))];
+  return { children, ids: accounts.map(a => a.id), names: new Map(accounts.map(a => [a.id, a.name])) };
+}
 async function appendStatementMonth(tx: AppTransaction, statement: Statement) {
   const { companyId, customerId, periodMonth, id } = statement;
   const customer = await statementCustomer(tx, companyId, customerId);
@@ -47,7 +55,8 @@ async function appendStatementMonth(tx: AppTransaction, statement: Statement) {
   const remote = await readExternalInvoices(companyId, customer.qboCustomerId, periodMonth, tx, undefined,
     { realmId: statement.qboRealmId, environment: statement.qboEnvironment });
   const bounds = monthBounds(periodMonth);
-  const crm = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId), eq(invoices.customerId, customerId),
+  const accounts = await statementAccounts(tx, companyId, customer);
+  const crm = await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId), inArray(invoices.customerId, accounts.ids),
     eq(invoices.status, "issued"), gte(invoices.txnDate, bounds.start), lt(invoices.txnDate, bounds.end)))
     .orderBy(asc(invoices.txnDate), asc(invoices.invoicePrefix), asc(invoices.invoiceSeq), asc(invoices.id));
   const old = await tx.select().from(statementItems).where(and(eq(statementItems.companyId, companyId), eq(statementItems.statementId, id)));
@@ -91,15 +100,14 @@ export async function statementContext(tx: AppTransaction, companyId: string, st
   const items = await tx.select().from(statementItems).where(and(eq(statementItems.companyId, companyId),
     eq(statementItems.statementId, statement.id))).orderBy(asc(statementItems.sortOrder), asc(statementItems.id));
   const ids = items.flatMap(i => i.invoiceId ? [i.invoiceId] : []);
+  const accounts = await statementAccounts(tx, companyId, customer);
   const crm = ids.length ? await tx.select().from(invoices).where(and(eq(invoices.companyId, companyId),
-    eq(invoices.customerId, customer.id), inArray(invoices.id, ids))) : [];
+    inArray(invoices.customerId, accounts.ids), inArray(invoices.id, ids))) : [];
   const lines = ids.length ? await tx.select().from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId),
     inArray(invoiceLines.invoiceId, ids))).orderBy(asc(invoiceLines.displayOrder), asc(invoiceLines.id)) : [];
-  const children = await tx.select({ name: customers.name, number: customers.customerNumber }).from(customers)
-    .where(and(eq(customers.companyId, companyId), eq(customers.parentCustomerId, customer.id)));
   const branchNames = new Map<string, string>();
-  for (const child of children) {
-    const code = branchCode(`${child.number ?? ""} ${child.name}`);
+  for (const child of accounts.children) {
+    const code = branchCode(`${child.customerNumber ?? ""} ${child.name}`);
     if (code) branchNames.set(code, child.name);
   }
   for (const invoice of remote.invoices) {
@@ -117,7 +125,7 @@ export async function statementContext(tx: AppTransaction, companyId: string, st
       const work = invoice?.workLocationSnapshot as { name?: string; address?: string } | null;
       branchInputs.push({ prefix: invoice?.invoicePrefix ?? "external", totalCents: amountCents,
         workLocation: work ? `${work.name ?? ""} ${work.address ?? ""}` : "",
-        branchCustomerName: external?.customerName ?? "",
+        branchCustomerName: (invoice ? accounts.names.get(invoice.customerId) : external?.customerName) ?? "",
         lines: invoice ? lines.filter(l => l.invoiceId === invoice.id).map(l => ({ description: l.description, amountCents: l.amountCents ?? 0 }))
           : external!.lines });
     }
@@ -131,7 +139,7 @@ export async function statementContext(tx: AppTransaction, companyId: string, st
   const po = [...new Set(crm.filter(i => rows.some(r => r.invoiceId === i.id && r.included)).map(i => i.poNumber).filter(Boolean))].join(", ") || null;
   const bounds = monthBounds(statement.periodMonth);
   const contractInvoices = await tx.select({ status: invoices.status, qboId: invoices.qboInvoiceId }).from(invoices).where(and(
-    eq(invoices.companyId, companyId), eq(invoices.customerId, customer.id), inArray(invoices.invoicePrefix, ["MA", "SN"]),
+    eq(invoices.companyId, companyId), inArray(invoices.customerId, accounts.ids), inArray(invoices.invoicePrefix, ["MA", "SN"]),
     inArray(invoices.status, ["draft", "issued"]), gte(invoices.txnDate, bounds.start), lt(invoices.txnDate, bounds.end)));
   const detail: StatementDetail = {
     id: statement.id, companyId, customerId: customer.id, customerName: customer.name, customerAddress: propertyAddress(customer),

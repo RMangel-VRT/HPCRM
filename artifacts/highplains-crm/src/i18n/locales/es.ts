@@ -1651,6 +1651,7 @@ const es = {
     details: {
       title: "Detalles de la factura", billTo: "Facturar a", changeCustomer: "Cambiar cliente",
       billToHint: "El nombre y la dirección de facturación se guardan al enviar.",
+      billsThrough: "Se factura a través de {{name}} en QuickBooks",
       workLocation: "Lugar del trabajo", workLocationLabel: "Nombre del lugar", workLocationDetails: "Detalles del lugar",
       workLocationFallback: "En blanco muestra {{address}}",
       invoiceDate: "Fecha de factura", dateHint: "Vacía = se fija al enviar", po: "Número de PO",
@@ -1704,7 +1705,7 @@ const es = {
       CUSTOMER_NOT_SYNCED: "Hay que revisar la sincronización del cliente con QuickBooks",
       NO_BILLING_EMAIL: "El cliente de QuickBooks no tiene correo de facturación — el envío quedará bloqueado",
       DISCOUNT_CAPPED: "Un descuento se redujo al monto al que se aplica",
-      ok: { lines: "Tiene líneas", priced: "Todas las líneas tienen precio", linked: "Cliente vinculado a QuickBooks", total: "El total es mayor que $0" },
+      ok: { lines: "Tiene líneas", priced: "Todas las líneas tienen precio", linked: "Cliente vinculado a QuickBooks", linkedThroughParent: "Cliente vinculado a QuickBooks a través de {{name}}", total: "El total es mayor que $0" },
     },
     activity: { title: "Actividad", empty: "Nada todavía.", error: "No se pudo cargar la actividad." },
     event: {

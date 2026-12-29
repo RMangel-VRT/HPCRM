@@ -1,7 +1,7 @@
 import type { StatementBranch } from "@workspace/db/statement-contracts";
 
 export const branchCode = (text: string, atStart = false) =>
-  (atStart ? /^\s*(FB\d+)\b/i : /\b(FB\d+)\b/i).exec(text)?.[1].toUpperCase() ?? null;
+  (atStart ? /^\s*(FB\d[0-9A-F])\b/i : /\b(FB\d[0-9A-F])\b/i).exec(text)?.[1].toUpperCase() ?? null;
 export interface BranchInput {
   prefix: string; totalCents: number; workLocation: string; branchCustomerName: string;
   lines: { description: string; amountCents: number }[];
@@ -19,7 +19,7 @@ export function statementBranches(invoices: BranchInput[], branchNames: Map<stri
   };
   for (const invoice of invoices) {
     if (invoice.prefix === "SN") continue; // Never invent a PNC snow allocation.
-    if (invoice.prefix === "PR") { add(branchCode(invoice.workLocation), "projectsCents", invoice.totalCents); continue; }
+    if (invoice.prefix === "PR") { add(branchCode(invoice.workLocation) ?? branchCode(invoice.branchCustomerName), "projectsCents", invoice.totalCents); continue; }
     const kind = invoice.prefix === "MA" ? "maintenanceCents" : "irrigationCents";
     for (const line of invoice.lines) {
       add(branchCode(line.description, invoice.prefix === "MA") ??

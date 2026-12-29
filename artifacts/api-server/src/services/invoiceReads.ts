@@ -1,4 +1,5 @@
 import { and, eq, desc, asc, or, ilike, sql, inArray } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { invoices, invoiceLines, invoiceEvents, invoiceQboPushes, invoiceSends, customers, estimates, type Invoice } from "@workspace/db";
 import { formatInvoiceNumber, type InvoiceListQuery, type InvoiceDetailDto, type InvoiceListItemDto, type InvoiceEventDto, type InvoiceProgressBadgeDto } from "@workspace/db/invoice-contracts";
 import { db, type AppTransaction } from "../db";
@@ -12,6 +13,7 @@ import { invoiceRevisionDiff } from "./invoiceRevisionDiff";
 import { invoiceGoodsTotalCents } from "@workspace/db/invoice-contracts";
 import { invoiceSurchargeSetting } from "./invoiceSurcharge";
 import { loadInvoiceRecipients } from "./invoiceRecipients";
+import { qboOwner } from "./qboCustomerOwner";
 
 type Reader = AppTransaction | typeof db;
 /** Shared by every current-invoice projection, including monthly run totals.
@@ -29,7 +31,7 @@ export function currentInvoiceRow() {
 /** One consistent JSON boundary for direct service callers and HTTP responses. */
 function json<T>(value: unknown): T { return JSON.parse(JSON.stringify(value)) as T; }
 export async function invoicePayload(tx: Reader, companyId: string, invoice: Invoice): Promise<InvoiceDetailDto> {
-  const customer = requireInvoice((await tx.select({ name: customers.name, qboCustomerId: customers.qboCustomerId,
+  const customer = requireInvoice((await tx.select({ name: customers.name,
     street: customers.street, city: customers.city, state: customers.state, zip: customers.zip })
     .from(customers).where(and(eq(customers.companyId, companyId), eq(customers.id, invoice.customerId))))[0]);
   const lines = await tx.select().from(invoiceLines)
@@ -60,7 +62,7 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     if (old && ids) revisionChanges = invoiceRevisionDiff(before, lines, ids, old.preTaxTotalCents, invoice.preTaxTotalCents);
   }
   const readiness = extendInvoiceReadiness(pushReadiness({ ...computeInvoiceTotals(lines, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines,
-    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: customer.qboCustomerId }), lines.map(l => l.category), context, invoice.fuelSurchargeCents, frozenItems);
+    preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: context.owner?.qboCustomerId ?? null }), lines.map(l => l.category), context, invoice.fuelSurchargeCents, frozenItems);
   const mismatch = invoice.supplementsInvoiceId || invoice.billingStage != null || lines.some(l => l.sourceType === "estimate_line")
     ? await estimateTotalProblem(tx, companyId, invoice.id, invoiceGoodsTotalCents(invoice)) : null;
   if (mismatch) { readiness.problems.unshift(mismatch); readiness.ready = false; }
@@ -120,6 +122,8 @@ export async function invoicePayload(tx: Reader, companyId: string, invoice: Inv
     lastSentAt: lastSent?.sentAt ?? null, lastSentTo: lastSent?.to ?? [],
     markedSent,
     customerName: customer.name, lines, lineCount: lines.length,
+    billsThrough: context.owner && context.owner.id !== invoice.customerId
+      ? { customerId: context.owner.id, name: context.owner.name } : null,
     propertyAddress: propertyAddress(customer),
     unpricedCount: lines.filter(l => l.amountCents === null).length,
     lastPushError: lastPush?.errorCode ? { code: lastPush.errorCode, message: lastPush.errorMessage ?? "QuickBooks operation failed" } : null,
@@ -149,7 +153,8 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
   if (input.customerId) filters.push(eq(invoices.customerId, input.customerId));
   if (input.prefix) filters.push(eq(invoices.invoicePrefix, input.prefix));
   if (input.search) filters.push(invoiceSearchCondition(input.search));
-  const rows = await db.select({ invoice: invoices, customerName: customers.name, qboCustomerId: customers.qboCustomerId,
+  const parent = alias(customers, "invoice_list_parent");
+  const rows = await db.select({ invoice: invoices, customerName: customers.name, customer: customers, parent,
     sourceTotalProblem: sql<{ expectedCents: number; actualCents: number } | null>`(
       SELECT jsonb_build_object('expectedCents', (e.detail->'acceptedEstimate'->>'totalCents')::integer,
         'actualCents', (invoices.pre_tax_total_cents - invoices.fuel_surcharge_cents))
@@ -167,6 +172,7 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
       AND s.revision = invoices.revision AND s.status = 'sent' ORDER BY s.sent_at DESC LIMIT 1)`,
   }).from(invoices)
     .innerJoin(customers, and(eq(customers.id, invoices.customerId), eq(customers.companyId, companyId)))
+    .leftJoin(parent, and(eq(parent.id, customers.parentCustomerId), eq(parent.companyId, companyId)))
     .where(and(...filters)).orderBy(desc(invoices.updatedAt), asc(invoices.id));
   const lines = rows.length ? await db.select().from(invoiceLines).where(and(eq(invoiceLines.companyId, companyId),
     inArray(invoiceLines.invoiceId, rows.map(r => r.invoice.id)))) : [];
@@ -208,10 +214,10 @@ export async function listInvoices(companyId: string, input: InvoiceListQuery): 
       progressOrdinalByInvoiceId.set(s.id, next);
     }
   }
-  return Promise.all(rows.map(async ({ invoice, customerName, qboCustomerId, lastSent, sourceTotalProblem }) => {
+  return Promise.all(rows.map(async ({ invoice, customerName, customer, parent, lastSent, sourceTotalProblem }) => {
     const members = byInvoice.get(invoice.id) ?? [];
     const readiness = pushReadiness({ ...computeInvoiceTotals(members, versionDiscounts(invoice), invoiceSurchargeSetting(invoice)), lines: members,
-      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId });
+      preTaxTotalCents: invoice.preTaxTotalCents, qboCustomerId: qboOwner(customer, parent).qboCustomerId });
     const mismatch = invoice.supplementsInvoiceId || invoice.billingStage != null
       ? await estimateTotalProblem(db, companyId, invoice.id, invoiceGoodsTotalCents(invoice))
       : sourceTotalProblem ? { code: "ESTIMATE_TOTAL_MISMATCH" as const, ...sourceTotalProblem } : null;

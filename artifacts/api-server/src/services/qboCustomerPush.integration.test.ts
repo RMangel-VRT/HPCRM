@@ -9,10 +9,11 @@ import { db, pool } from "../db";
 const remote = vi.hoisted(() => vi.fn());
 const enabled = vi.hoisted(() => vi.fn());
 vi.mock("./qboClient", () => ({ qboRequest: remote, isQboWriteEnabled: enabled }));
-import { pushCustomer, customerFields, retryPendingCustomerPushes, qboCustomerRefFor } from "./qboCustomerPush";
+import { pushCustomer, customerFields, retryPendingCustomerPushes } from "./qboCustomerPush";
 import { ingestQboCustomers, raiseCustomerReview, withCustomerSyncLock, sweepQboCustomers } from "./qboCustomerSync";
 import { resolveCustomerReview } from "./qboCustomerReviews";
 import { normalize, qboToFields, toQboPayload } from "./qboCustomerMap";
+import { resolveQboCustomer } from "./qboCustomerOwner";
 import { writeCustomer } from "./qboCustomerWrites";
 import { storage } from "../storage";
 import { bindCustomer } from "./qboCustomerBinding";
@@ -200,7 +201,7 @@ describe("serialized customer outbound writes with mocked QuickBooks", () => {
     const parent = await customer({ isParent: "true", branchBillingMode: "master", qboCustomerId: "parent" });
     const c = await customer({ parentCustomerId: parent.id });
     expect((await pushCustomer(a, c.id, { reason: "activation" })).state).toBe("via_parent");
-    expect(await qboCustomerRefFor(c)).toBe("parent"); expect(remote).not.toHaveBeenCalled();
+    expect((await resolveQboCustomer(db, a, c.id)).owner.qboCustomerId).toBe("parent"); expect(remote).not.toHaveBeenCalled();
   });
   it("creates the separate parent before the branch with ParentRef and no parent billing", async () => {
     const parent = await customer({ name: "Parent", isParent: "true", branchBillingMode: "separate", qboSyncState: "not_linked" });

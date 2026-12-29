@@ -177,6 +177,8 @@ export interface InvoiceListItemDto extends InvoiceDto {
   progressBadge?: InvoiceProgressBadgeDto | null;
 }
 export interface InvoiceDetailDto extends InvoiceListItemDto {
+  /** The QuickBooks owner, only when it is not the invoice's own customer. */
+  billsThrough?: { customerId: string; name: string } | null;
   supplementalContext?: { original: InvoiceSourceLinkDto; estimateId: string; estimateNumber: string; version: number };
   supplementalInvoices?: InvoiceSourceLinkDto[];
   revisions?: Array<{ id: string; revision: number; status: InvoiceStatus; issuedAt: string | null; pdfObjectKey: string | null }>;

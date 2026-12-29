@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 import express from "express";
 import request from "supertest";
@@ -175,6 +175,45 @@ describe("statement month build and live sources", () => {
     remote = [{ ...remoteInvoice("zero"), TotalAmt: "0", Balance: "0", Line: [] }];
     const a = await buildStatement(companyId, { customerId, month });
     expect(a.amountDueCents).toBe(0); expect(a.displayStatus).not.toBe("paid");
+  });
+});
+describe("master-billed branch invoices on the parent statement", () => {
+  const branches: string[] = [];
+  const branch = async (name: string, parent = customerId) => {
+    const [row] = await db.insert(customers).values({ companyId, name, parentCustomerId: parent,
+      street: "2 Branch St", city: "Denver", state: "CO", zip: "80202" }).returning();
+    branches.push(row.id);
+    return row.id;
+  };
+  afterEach(async () => {
+    await db.update(customers).set({ branchBillingMode: "separate" }).where(eq(customers.id, customerId));
+    await db.delete(statementItems).where(eq(statementItems.companyId, companyId));
+    await db.delete(invoiceLines).where(eq(invoiceLines.companyId, companyId));
+    await db.delete(invoices).where(eq(invoices.companyId, companyId));
+    for (const id of branches.splice(0)) await db.delete(customers).where(eq(customers.id, id));
+  });
+  it("lists branch PR invoices once, unticked, under the right code, and checks branch contract drafts", async () => {
+    await db.update(customers).set({ branchBillingMode: "master" }).where(eq(customers.id, customerId));
+    const located = await crm("PR", { customerId: await branch("PNC - FB02 - 136th"), workLocationSnapshot: { name: "PNC FB1B", address: "" } });
+    const named = await crm("PR", { customerId: await branch("PNC - FB4A - Arvada"), workLocationSnapshot: { name: "North lot", address: "" } });
+    await crm("MA", { customerId: branches[0], status: "draft", qboInvoiceId: null });
+    remote.push({ ...remoteInvoice(located.qboInvoiceId!, "parent0"), DocNumber: "CRM-owned" });
+    const built = await buildStatement(companyId, { customerId, month });
+    const rows = built.invoices.filter(i => i.source === "crm");
+    expect(rows.map(i => i.invoiceId).sort()).toEqual([located.id, named.id].sort());
+    expect(rows.every(i => !i.included && !i.missing)).toBe(true);
+    expect(built.invoices).toHaveLength(4);
+    expect(built.checks.contractInvoicesInQuickBooks).toBe(false);
+    for (const row of rows) await selectStatementInvoice(companyId, built.id, row.id, { included: true });
+    const detail = await refreshStatement(companyId, built.id);
+    expect(detail.invoices).toHaveLength(4);
+    expect(detail.branches.find(b => b.code === "FB1B")?.projectsCents).toBe(10000);
+    expect(detail.branches.find(b => b.code === "FB4A")).toMatchObject({ projectsCents: 10000, name: "PNC - FB4A - Arvada" });
+  });
+  it("leaves out branches that bill separately", async () => {
+    await crm("PR", { customerId: await branch("PNC - FB02 - 136th") });
+    const built = await buildStatement(companyId, { customerId, month });
+    expect(built.invoices.filter(i => i.source === "crm")).toEqual([]);
   });
 });
 describe("real PostgreSQL statement constraints", () => {

@@ -67,6 +67,9 @@ export function InvoiceDetailsCard({ invoice, editable, companyId, userId, onPat
               {canChangeCustomer && <button type="button" onClick={() => setChangingCustomer(true)} className="text-xs font-medium text-[hsl(var(--rail-heading))] hover:underline" data-testid="button-change-customer">{t("invoiceCenter.details.changeCustomer")}</button>}
             </div>
           )}
+          {invoice.billsThrough && !changingCustomer && (
+            <p className="mt-0.5 text-xs text-muted-foreground" data-testid="text-bills-through">{t("invoiceCenter.details.billsThrough", { name: invoice.billsThrough.name })}</p>
+          )}
           <p className="mt-0.5 text-xs text-muted-foreground">{t("invoiceCenter.details.billToHint")}</p>
         </div>
         {invoice.sourceJob ? (

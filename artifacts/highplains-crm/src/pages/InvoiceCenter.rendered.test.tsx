@@ -357,6 +357,17 @@ describe("Draft editor", () => {
     fireEvent.click(card.getByTestId("button-readiness-unpriced"));
   });
 
+  it.each([
+    ["en", "Bills through PNC in QuickBooks", "Customer is linked to QuickBooks through PNC"],
+    ["es", "Se factura a través de PNC en QuickBooks", "Cliente vinculado a QuickBooks a través de PNC"],
+  ])("names the parent that bills in QuickBooks (%s)", async (language, under, check) => {
+    await i18n.changeLanguage(language);
+    editorRoutes({}, inv({ billsThrough: { customerId: "p1", name: "PNC" } }));
+    mountEditor();
+    expect((await screen.findByTestId("text-bills-through")).textContent).toBe(under);
+    expect(within(screen.getByTestId("card-readiness")).getByText(check)).toBeTruthy();
+  });
+
   it("removes a line from its menu and never offers Remove on a source line", async () => {
     const d = inv({ lines: [line("a", { displayOrder: 0 }), line("b", { displayOrder: 1 }), line("t", { displayOrder: 2, sourceType: "ticket", sourceId: "tk1", sourceLabel: "Job #44" })] });
     editorRoutes({ "DELETE /api/invoices/i1/lines/b": inv() }, d);

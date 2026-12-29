@@ -30,7 +30,7 @@ export function readinessItems(invoice: InvoiceDetailDto, t: (k: string, o?: Rec
       : t("invoiceCenter.ready.ok.priced") },
     { key: "CUSTOMER_NOT_LINKED", ok: !has("CUSTOMER_NOT_LINKED"), text: has("CUSTOMER_NOT_LINKED")
       ? <Link href={QBO_CUSTOMERS_PATH} className="underline decoration-dotted underline-offset-2 hover:decoration-solid" data-testid="link-readiness-qbo-customer">{t("invoiceCenter.ready.CUSTOMER_NOT_LINKED")}</Link>
-      : t("invoiceCenter.ready.ok.linked") },
+      : invoice.billsThrough ? t("invoiceCenter.ready.ok.linkedThroughParent", { name: invoice.billsThrough.name }) : t("invoiceCenter.ready.ok.linked") },
     { key: "ZERO_TOTAL", ok: !has("ZERO_TOTAL"), text: has("ZERO_TOTAL") ? t("invoiceCenter.ready.ZERO_TOTAL") : t("invoiceCenter.ready.ok.total") },
   ];
   // QuickBooks blockers only appear when present, so a clean draft keeps the short checklist.

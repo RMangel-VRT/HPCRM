@@ -19,6 +19,7 @@ import { paymentMirrors } from "./invoicePaymentState";
 import { acknowledgeInvoiceDriftSchema } from "@workspace/db/invoice-contracts";
 import { lockVisitCompany } from "../lib/visitLocks";
 import { assertNoOpenRevision } from "./invoicePushGuard";
+import { invoiceWorkLocation } from "./invoiceWorkLocation";
 
 const where = (companyId: string, id: string) => and(eq(invoices.companyId, companyId), eq(invoices.id, id));
 const attemptWhere = (key: string) => eq(invoiceQboPushes.idempotencyKey, key);
@@ -147,11 +148,12 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
     if (detail.pushReadiness.warnings.length && !acknowledgeWarnings) throw new InvoiceError(409, "WARNINGS_NOT_ACKNOWLEDGED");
     const context = await invoiceQboContext(tx, companyId, invoice.customerId);
     const conn = await connection(tx, companyId);
-    const body = buildInvoiceQboBody(detail, context.customer.qboCustomerId!, context.items, coloradoDate(new Date()));
+    const qboCustomerId = context.owner?.qboCustomerId;
+    if (!qboCustomerId) throw new InvoiceError(409, "CUSTOMER_NOT_LINKED");
+    const body = buildInvoiceQboBody(detail, qboCustomerId, context.items, coloradoDate(new Date()));
     // RC2: the claim records the exact items this create posts to; issuance freezes them.
     const snapshot: Snapshot = { body, itemMap: usedQboItemMap(invoiceQboKeys(detail), context.items), billTo: await invoiceBillTo(tx, companyId, context.customer),
-      workLocation: { name: detail.workLocationLabel?.trim() || "",
-        address: detail.workLocationDescription?.trim() || (!detail.workLocationLabel?.trim() ? propertyAddress(context.customer) : "") } };
+      workLocation: invoiceWorkLocation(detail, detail.billsThrough ? detail.customerName : null, propertyAddress(context.customer)) };
     const values = { companyId, invoiceId: id, revision: invoice.revision, operation: "create", idempotencyKey: key,
       status: "pending", errorCode: null, errorMessage: null, requestSnapshot: snapshot, qboRealmId: conn.realmId, qboEnvironment: conn.environment, updatedAt: new Date() };
     const [attempt] = await tx.insert(invoiceQboPushes).values(values).onConflictDoUpdate({
@@ -278,7 +280,9 @@ export async function updateQboInvoice(companyId: string, actorId: string | null
       qboRealmId: issued.qboRealmId, qboEnvironment: issued.qboEnvironment,
       errorCode: null, errorMessage: null, updatedAt: new Date(),
       requestSnapshot: { body, retry: 0, itemMap, billTo: invoice.billToSnapshot,
-        workLocation: revision ? { name: detail.workLocationLabel?.trim() || "", address: detail.workLocationDescription?.trim() || "" }
+        // Only branch revisions fall back to the property address.
+        workLocation: revision ? invoiceWorkLocation(detail, detail.billsThrough ? detail.customerName : null,
+          detail.billsThrough ? propertyAddress(context.customer) : "")
           : invoice.workLocationSnapshot } };
     const attempt = (await tx.insert(invoiceQboPushes).values(values).onConflictDoUpdate({
       target: invoiceQboPushes.idempotencyKey, set: values }).returning())[0];

@@ -211,11 +211,3 @@ export async function retryPendingCustomerPushes(companyId: string) {
   // Enqueue the complete batch before yielding; never create a second push loop.
   await Promise.all(pending.map(c => enqueueCustomerPush(companyId, c.id)));
 }
-/** Export for future Invoice Center use only; this slice does not change invoice consumers. */
-export async function qboCustomerRefFor(customer: Customer): Promise<string | null> {
-  if (!customer.parentCustomerId) return customer.qboCustomerId;
-  const [parent] = await db.select().from(customers).where(whereCustomer(customer.companyId, customer.parentCustomerId));
-  if (!parent || parent.parentCustomerId || parent.isParent !== "true")
-    throw new CustomerSyncError(409, "Invalid parent customer");
-  return billsThroughParent(customer, parent) ? parent.qboCustomerId : customer.qboCustomerId;
-}

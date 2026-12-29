@@ -121,3 +121,18 @@ describe("exact shared invoice QuickBooks body", () => {
     expect(() => categoryLabel("not_a_real_key")).toThrow("INVALID_DOCUMENT_CATEGORY");
   });
 });
+
+describe("branch memo line", () => {
+  const items = { landscape_labor: "1", irrigation_labor: "2", plants: "3" };
+  const memo = (over: object) => buildInvoiceQboBody(detail({ customerName: "PNC - FB02", ...over }), "c", items, "2026-11-25").CustomerMemo.value;
+  it("is added first only when the invoice bills through a parent", () => {
+    const billsThrough = { customerId: "p", name: "PNC" };
+    expect(memo({ billsThrough })).toBe("Branch: PNC - FB02\nProperty work\nUse west gate\nPO TEST-1");
+    expect(memo({ billsThrough: null })).toBe("Property work\nUse west gate\nPO TEST-1");
+  });
+  it("stays within the memo cap", () => {
+    const value = memo({ billsThrough: { customerId: "p", name: "PNC" }, memo: "x".repeat(2000) });
+    expect(value).toHaveLength(1000);
+    expect(value.startsWith("Branch: PNC - FB02\n")).toBe(true);
+  });
+});

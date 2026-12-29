@@ -2,6 +2,7 @@ import { invoiceSurchargeLabel } from "./invoiceSurcharge";
 import { and, eq } from "drizzle-orm";
 import { customers, invoices, settings } from "@workspace/db";
 import { invoiceBillTo } from "./invoiceBillTo";
+import { invoiceWorkLocation } from "./invoiceWorkLocation";
 import type { InvoiceBillingStage, InvoiceDetailDto, InvoiceLineDto, ProjectLedgerDto, ProjectLedgerInvoiceDto, ProjectLedgerLineDto } from "@workspace/db/invoice-contracts";
 import { documentSettingsModel, type DocumentSettings } from "@workspace/db/document-contracts";
 import { db, type AppTransaction } from "../db";
@@ -231,6 +232,7 @@ export function buildInvoiceDocumentModel(
   const documentDate = detail.txnDate ?? today;
   const bill = !draft ? snapshot(detail.billToSnapshot) : null;
   const work = !draft ? snapshot(detail.workLocationSnapshot) : null;
+  const live = invoiceWorkLocation(detail, detail.billsThrough ? detail.customerName : null, display.workLocation ?? "");
   const progressCtx = detail.billingStage && ledger
     ? buildInvoiceProgress(detail, ledger, documentDate, today)
     : null;
@@ -261,7 +263,7 @@ export function buildInvoiceDocumentModel(
     companyName: display.companyName, companyDocument: documentSettingsModel(display.companyDocument),
     customerName: bill?.name ?? display.customerName, customerAddress: bill?.address ?? display.customerAddress,
     workLocation: work ? [work.name, work.address].filter(Boolean).join("\n")
-      : [detail.workLocationLabel?.trim(), detail.workLocationDescription?.trim()].filter(Boolean).join("\n") || display.workLocation || null,
+      : [live.name, live.address].filter(Boolean).join("\n") || null,
     number: detail.number, revision: detail.revision, draft, documentDate,
     dueDate: detail.dueDate, termsLabel: detail.termsLabel, poNumber: detail.poNumber, title: detail.title, memo: detail.memo,
     subtotalCents: detail.subtotalCents, preTaxTotalCents: detail.preTaxTotalCents ?? detail.subtotalCents,
