@@ -242,3 +242,63 @@ export interface SnowGuideDetailDto {
   /** The latest earlier season's approved guide. */
   previous: { season: SnowGuideSeasonRef; lightMaxHandHours: number | null; standards: SnowGuideStandard[] } | null;
 }
+
+/* ---------------- SG3: bills checked against the guide ---------------- */
+
+/** One list for both directions. `wording` is what the customer reads; null never prints. */
+export const SNOW_GUIDE_REASONS = [
+  { key: "drifting", label: "Heavy drifting", wording: "heavy drifting" },
+  { key: "more_snow", label: "Snow fell again after the first pass", wording: "snow continuing after the first pass" },
+  { key: "ice", label: "Ice or refreeze", wording: "ice and refreezing" },
+  { key: "parked_cars", label: "Parked cars blocked areas", wording: "parked cars blocking areas" },
+  { key: "extra_areas", label: "Customer asked for extra areas", wording: "additional areas you asked us to clear" },
+  { key: "less_work", label: "Less work or a faster crew", wording: null },
+  /** The note is the wording. */
+  { key: "other", label: "Other", wording: null },
+] as const;
+export type SnowGuideReason = typeof SNOW_GUIDE_REASONS[number]["key"];
+export const SNOW_GUIDE_REASON_KEYS = SNOW_GUIDE_REASONS.map(r => r.key) as [SnowGuideReason, ...SnowGuideReason[]];
+export const SNOW_GUIDE_NOTE_MAX = 200;
+export const SNOW_GUIDE_SENTENCE_START = "This storm ran above the usual range for your property because of ";
+
+/** The one sentence that can go on an invoice, or null when this reason has nothing to print. */
+export function snowGuideSentence(reason: SnowGuideReason | null, note: string | null): string | null {
+  const wording = reason === "other"
+    ? note?.replace(/\s+/g, " ").replace(/[\s.!?;,:]+$/, "").trim()
+    : SNOW_GUIDE_REASONS.find(r => r.key === reason)?.wording;
+  return wording ? `${SNOW_GUIDE_SENTENCE_START}${wording}.` : null;
+}
+
+export type SnowGuideCheckStatus = "in_range" | "above" | "below" | "no_guide" | "no_snowfall";
+export interface SnowBillingGuideDto {
+  /** True once invoiced: the values saved with the invoice, read-only. */
+  invoiced: boolean;
+  seasonId: string;
+  status: SnowGuideCheckStatus;
+  band: SnowfallBand | null;
+  level: SnowServiceLevel;
+  availableLevels: SnowServiceLevel[];
+  inches: number | null;
+  stormsUsed: number | null;
+  guideCents: number | null;
+  lowCents: number | null;
+  highCents: number | null;
+  billCents: number;
+  percentDiff: number | null;
+  reason: SnowGuideReason | null;
+  note: string | null;
+  printOnInvoice: boolean;
+  reasonNeeded: boolean;
+  /** The exact sentence that prints when "tell the customer" is on. */
+  sentence: string | null;
+}
+
+/** Left out keeps the saved value; "" or null clears it. */
+const clearable = <T extends z.ZodType>(schema: T) => z.preprocess(v => (v === "" ? null : v), schema.nullable().optional());
+export const snowGuideCheckInput = z.object({
+  level: clearable(z.enum(SNOW_SERVICE_LEVELS)),
+  reason: clearable(z.enum(SNOW_GUIDE_REASON_KEYS)),
+  note: clearable(z.string().trim().max(SNOW_GUIDE_NOTE_MAX)),
+  printOnInvoice: z.boolean().optional(),
+}).strict();
+export type SnowGuideCheckInput = z.infer<typeof snowGuideCheckInput>;

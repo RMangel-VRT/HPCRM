@@ -87,6 +87,19 @@ export interface SnowBillingCustomerGroup {
   lines: SnowBillingLine[];
   subtotalCents: number;
   missingServices?: SnowMissingService[];
+  guide?: SnowBillingGuide | null;
+}
+/* SG3: restates SnowBillingGuideDto in lib/db/src/snowGuideContracts.ts. */
+export type SnowGuideReason = "drifting" | "more_snow" | "ice" | "parked_cars" | "extra_areas" | "less_work" | "other";
+export interface SnowBillingGuide {
+  invoiced: boolean; seasonId: string; status: "in_range" | "above" | "below" | "no_guide" | "no_snowfall";
+  band: "under_2" | "2_4" | "4_6" | "6_plus" | null; level: "light" | "full"; availableLevels: ("light" | "full")[];
+  inches: number | null; stormsUsed: number | null; guideCents: number | null; lowCents: number | null;
+  highCents: number | null; billCents: number; percentDiff: number | null; reason: SnowGuideReason | null;
+  note: string | null; printOnInvoice: boolean; reasonNeeded: boolean; sentence: string | null;
+}
+export interface SnowGuideCheckInput {
+  level?: "light" | "full"; reason?: SnowGuideReason | ""; note?: string; printOnInvoice?: boolean;
 }
 export interface SnowMissingService {
   stopId: string; method: TeamMethod; stopWorkId: string | null;
@@ -125,6 +138,8 @@ export interface SnowBillingReview {
     unparsedMinimumCount: number;
     holidayApplied: boolean;
     missingServiceCount?: number;
+    guideReasonNeededCount?: number;
+    guideTotalCents?: number;
   };
 }
 export interface StopWorkRow {

@@ -312,6 +312,30 @@ paths:
               schema: { $ref: "#/components/schemas/SnowBillingReview" }
         "404": { description: Stop or service not found }
         "409": { description: "Service is recorded, is the only one, or the customer is on a live invoice" }
+  /snow-events/{id}/billing/guide-check/{customerId}:
+    parameters:
+      - *stormId
+      - in: path
+        name: customerId
+        required: true
+        schema: { type: string }
+    put:
+      operationId: saveSnowStormGuideCheck
+      description: "Office answer to a bill outside its storm guide. Never changes a billing line."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SnowGuideCheckInput" }
+      responses:
+        "200":
+          description: Refreshed billing review
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SnowBillingReview" }
+        "404": { description: Storm or property not found }
+        "409": { description: Property is on a live invoice }
+        "422": { description: No guide applies or the choice does not fit the comparison }
   /snow-events/{id}/invoices:
     parameters: [*stormId]
     get:
@@ -331,7 +355,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CreateStormInvoicesResult" }
         "409":
-          description: One or more included lines have no rate, or a billable service is missing hours
+          description: One or more included lines have no rate, a billable service is missing hours, or a storm guide reason is needed
   /snow-events/{id}/photos:
     parameters: [*stormId]
     get:
@@ -3435,7 +3459,7 @@ components:
         dismissFlag: { type: string, enum: [storm_date_changed] }
     SnowBillingCustomerGroup:
       type: object
-      required: [customerId, customerName, billingBasis, serviced, lines, subtotalCents, missingServices]
+      required: [customerId, customerName, billingBasis, serviced, lines, subtotalCents, missingServices, guide]
       properties:
         customerId: { type: string }
         customerName: { type: string }
@@ -3448,6 +3472,7 @@ components:
         primaryStopId: { type: [string, "null"] }
         lines: { type: array, items: { $ref: "#/components/schemas/SnowBillingLine" } }
         subtotalCents: { type: integer }
+        guide: { oneOf: [{ $ref: "#/components/schemas/SnowBillingGuide" }, { type: "null" }] }
         missingServices:
           type: array
           items:
@@ -3510,7 +3535,7 @@ components:
                   customerName: { type: string }
         summary:
           type: object
-          required: [includedTotalCents, servicedTotalCents, checksTotalCents, includedChecksCount, totalChecksCount, invoiceableCustomerCount, missingRateCount, unparsedMinimumCount, holidayApplied, missingServiceCount]
+          required: [includedTotalCents, servicedTotalCents, checksTotalCents, includedChecksCount, totalChecksCount, invoiceableCustomerCount, missingRateCount, unparsedMinimumCount, holidayApplied, missingServiceCount, guideReasonNeededCount, guideTotalCents]
           properties:
             includedTotalCents: { type: integer }
             servicedTotalCents: { type: integer }
@@ -3525,6 +3550,38 @@ components:
             unparsedMinimumCount: { type: integer }
             holidayApplied: { type: boolean }
             missingServiceCount: { type: integer }
+            guideReasonNeededCount: { type: integer }
+            guideTotalCents: { type: integer }
+    SnowBillingGuide:
+      type: object
+      required: [invoiced, seasonId, status, band, level, availableLevels, inches, stormsUsed, guideCents, lowCents, highCents, billCents, percentDiff, reason, note, printOnInvoice, reasonNeeded, sentence]
+      properties:
+        invoiced: { type: boolean }
+        seasonId: { type: string }
+        status: { type: string, enum: [in_range, above, below, no_guide, no_snowfall] }
+        band: { type: [string, "null"], enum: [under_2, "2_4", "4_6", "6_plus", null] }
+        level: { type: string, enum: [light, full] }
+        availableLevels: { type: array, items: { type: string, enum: [light, full] } }
+        inches: { type: [number, "null"] }
+        stormsUsed: { type: [integer, "null"] }
+        guideCents: { type: [integer, "null"] }
+        lowCents: { type: [integer, "null"] }
+        highCents: { type: [integer, "null"] }
+        billCents: { type: integer }
+        percentDiff: { type: [integer, "null"] }
+        reason: { type: [string, "null"], enum: [drifting, more_snow, ice, parked_cars, extra_areas, less_work, other, null] }
+        note: { type: [string, "null"] }
+        printOnInvoice: { type: boolean }
+        reasonNeeded: { type: boolean }
+        sentence: { type: [string, "null"] }
+    SnowGuideCheckInput:
+      type: object
+      additionalProperties: false
+      properties:
+        level: { type: [string, "null"], enum: [light, full, null] }
+        reason: { type: [string, "null"], enum: [drifting, more_snow, ice, parked_cars, extra_areas, less_work, other, null] }
+        note: { type: [string, "null"], maxLength: 200 }
+        printOnInvoice: { type: boolean }
     SnowBillingSettings:
       type: object
       required: [companyId, accumulationCheckCents, accumulationCheckDetail, accumulationCheckMemo, guideTolerancePct, updatedById, updatedAt]

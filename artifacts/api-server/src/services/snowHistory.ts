@@ -41,7 +41,8 @@ async function resolveCustomers(connection: Connection, companyId: string) {
  * One row per property per storm. From the CRM's first storm on, history comes
  * from the CRM's own issued and sent snow invoices.
  */
-export async function loadSnowHistory(companyId: string, customerIds?: string[]): Promise<SnowHistoryRow[]> {
+export async function loadSnowHistory(companyId: string, customerIds?: string[],
+  connection: typeof db | AppTransaction = db): Promise<SnowHistoryRow[]> {
   if (customerIds && !customerIds.length) return [];
   const wanted = customerIds ? new Set(customerIds) : null;
   const rows = new Map<string, SnowHistoryRow>();
@@ -54,12 +55,12 @@ export async function loadSnowHistory(companyId: string, customerIds?: string[])
     rows.set(key, row);
   };
 
-  const resolver = await resolveCustomers(db, companyId);
-  const [first] = await db.select({ start: snowEvents.eventStartDateTime }).from(snowEvents)
+  const resolver = await resolveCustomers(connection, companyId);
+  const [first] = await connection.select({ start: snowEvents.eventStartDateTime }).from(snowEvents)
     .where(eq(snowEvents.companyId, companyId)).orderBy(asc(snowEvents.eventStartDateTime)).limit(1);
   const crmFrom = first ? companyDateString(first.start) : null;
 
-  const history = await db.select({ invoice: snowHistoryInvoices, storm: snowHistoryStorms, line: snowHistoryLines })
+  const history = await connection.select({ invoice: snowHistoryInvoices, storm: snowHistoryStorms, line: snowHistoryLines })
     .from(snowHistoryInvoices)
     .innerJoin(snowHistoryStorms, and(eq(snowHistoryStorms.id, snowHistoryInvoices.stormId), eq(snowHistoryStorms.companyId, companyId)))
     .innerJoin(snowHistoryLines, and(eq(snowHistoryLines.historyInvoiceId, snowHistoryInvoices.id), eq(snowHistoryLines.companyId, companyId)))
@@ -73,7 +74,7 @@ export async function loadSnowHistory(companyId: string, customerIds?: string[])
       line.measure, Number(line.quantity ?? 0), line.amountCents, invoice.docNumber);
   }
 
-  const billed = await db.select({ line: snowBillingLines, event: snowEvents, measured: snowStormWeather.snowfallIn,
+  const billed = await connection.select({ line: snowBillingLines, event: snowEvents, measured: snowStormWeather.snowfallIn,
     prefix: invoices.invoicePrefix, seq: invoices.invoiceSeq })
     .from(snowBillingLines)
     .innerJoin(invoiceLines, and(eq(invoiceLines.companyId, companyId), eq(invoiceLines.sourceType, "snow_billing_line"),

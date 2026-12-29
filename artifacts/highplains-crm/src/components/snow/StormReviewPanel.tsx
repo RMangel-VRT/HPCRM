@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { SnowStormWeather } from "@workspace/api-client-react";
 import { StormSummaryBox } from "./StormSummaryBox";
+import { SnowGuideStrip } from "./SnowGuideStrip";
 import { SnowPropertyPhotoSlot } from "./SnowPropertyPhotoSlot";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
@@ -25,6 +26,7 @@ import {
   type CreateStormInvoicesResult,
   type SnowBillingLine,
   type SnowBillingReview,
+  type SnowGuideCheckInput,
   type SnowMissingService,
   type SnowStormPhoto,
 } from "@/lib/snowRun";
@@ -541,6 +543,8 @@ export function StormReviewPanel({
   const { toast } = useToast();
   const { user } = useAuth();
   const isAdmin = (user?.activeRole ?? user?.role) === "admin";
+  // The guide pages are admin and office only.
+  const canOpenGuide = ["admin", "office"].includes(user?.activeRole ?? user?.role ?? "");
   const [addingCustomerId, setAddingCustomerId] = useState<string | null>(null);
   const [addDesc, setAddDesc] = useState("");
   const [addQty, setAddQty] = useState("1");
@@ -802,6 +806,17 @@ export function StormReviewPanel({
     },
   });
 
+  const saveGuideMutation = useMutation({
+    mutationFn: ({ customerId, input }: { customerId: string; input: SnowGuideCheckInput }) =>
+      snowJson<SnowBillingReview>("PUT", `/api/snow-events/${eventId}/billing/guide-check/${encodeURIComponent(customerId)}`, companyId, input),
+    onSuccess: () => {
+      invalidateStorm(queryClient);
+    },
+    onError: (err: Error) => {
+      toast({ title: t("snow.run.error"), description: apiErrorText(err), variant: "destructive" });
+    },
+  });
+
   const createInvoicesMutation = useMutation({
     mutationFn: () =>
       snowJson<CreateStormInvoicesResult>("POST", `/api/snow-events/${eventId}/invoices`, companyId),
@@ -829,7 +844,7 @@ export function StormReviewPanel({
     addLineMutation.isPending ||
     deleteLineMutation.isPending ||
     rebuildMutation.isPending ||
-    createInvoicesMutation.isPending || saveSummary.isPending || refreshWeather.isPending;
+    createInvoicesMutation.isPending || saveSummary.isPending || refreshWeather.isPending || saveGuideMutation.isPending;
 
   const submitAddedLine = (customerId: string) => {
     const desc = addDesc.trim();
@@ -981,7 +996,7 @@ export function StormReviewPanel({
                     const isAddingWork = addingWorkCustomerId === group.customerId;
                     const extraRows = (isAdding ? 1 : 0) + (isAddingWork ? 1 : 0) + 1;
                     const missing = group.missingServices ?? [];
-                    const rowSpan = Math.max(1, group.lines.length) + missing.length + extraRows;
+                    const rowSpan = Math.max(1, group.lines.length) + missing.length + extraRows + (group.guide ? 1 : 0);
                     const customerHasInvoicedLine = group.lines.some(l => l.invoiced);
 
                     const propertyCell = (
@@ -1258,6 +1273,20 @@ export function StormReviewPanel({
                             </div>
                           </td>
                         </tr>
+                        {group.guide && (
+                          <tr className="border-t" data-testid={`guide-row-${group.customerId}`}>
+                            <td colSpan={4} className="px-3 py-2">
+                              <SnowGuideStrip
+                                customerId={group.customerId}
+                                customerName={group.customerName}
+                                guide={group.guide}
+                                disabled={isBusy}
+                                canOpenGuide={canOpenGuide}
+                                onSave={input => saveGuideMutation.mutate({ customerId: group.customerId, input })}
+                              />
+                            </td>
+                          </tr>
+                        )}
                       </ReactFragmentWithKey>
                     );
                   })}
@@ -1402,6 +1431,12 @@ export function StormReviewPanel({
                       {t("snow.services.needHoursCount", { count: validReview.summary.missingServiceCount })}
                     </span>
                   )}
+                  {(validReview.summary.guideReasonNeededCount ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" data-testid="review-guide-reason-status">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      {t("snow.review.guide.needReasonCount", { count: validReview.summary.guideReasonNeededCount })}
+                    </span>
+                  )}
                   {validReview.summary.unparsedMinimumCount > 0 && (
                     <span className="inline-flex items-center gap-1 text-amber-800 dark:text-amber-300" data-testid="review-minimums-status">
                       <AlertTriangle className="h-3.5 w-3.5" />
@@ -1417,6 +1452,11 @@ export function StormReviewPanel({
                 <div className="text-2xl font-bold tabular-nums text-emerald-900 dark:text-emerald-200" data-testid="text-review-total">
                   {formatCentsUsd(validReview.summary.includedTotalCents)}
                 </div>
+                {validReview.customers.some(g => g.guide?.guideCents != null) && (
+                  <div className="text-xs tabular-nums text-muted-foreground" data-testid="text-review-guide-total">
+                    {t("snow.review.guide.total", { amount: formatCentsUsd(validReview.summary.guideTotalCents) })}
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1436,7 +1476,8 @@ export function StormReviewPanel({
             const onlyViewExisting = uninvoiced === 0 && liveCount > 0;
             return (
               <Button
-                disabled={isBusy || (!onlyViewExisting && (uninvoiced === 0 || (validReview?.summary.missingServiceCount ?? 0) > 0))}
+                disabled={isBusy || (!onlyViewExisting && (uninvoiced === 0 || (validReview?.summary.missingServiceCount ?? 0) > 0
+                  || (validReview?.summary.guideReasonNeededCount ?? 0) > 0))}
                 onClick={() => {
                   if (onlyViewExisting) onCreatedInvoices?.();
                    else if (weatherWarnings.length > 0) setShowWeatherWarning(true);

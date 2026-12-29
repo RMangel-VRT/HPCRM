@@ -7,6 +7,7 @@
  */
 import type { SnowBillingCustomerGroupBillingBasis } from "./snowBillingCustomerGroupBillingBasis";
 import type { SnowBillingCustomerGroupMissingServicesItem } from "./snowBillingCustomerGroupMissingServicesItem";
+import type { SnowBillingGuide } from "./snowBillingGuide";
 import type { SnowBillingLine } from "./snowBillingLine";
 
 export interface SnowBillingCustomerGroup {
@@ -26,5 +27,6 @@ export interface SnowBillingCustomerGroup {
   primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
+  guide: SnowBillingGuide | null;
   missingServices: SnowBillingCustomerGroupMissingServicesItem[];
 }

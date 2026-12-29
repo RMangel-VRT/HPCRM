@@ -161,6 +161,7 @@ import type {
   SnowBillingSettings,
   SnowBillingSettingsPatchInput,
   SnowEventDatesUpdate,
+  SnowGuideCheckInput,
   SnowGuideDetail,
   SnowGuideList,
   SnowGuideSaveInput,
@@ -1811,6 +1812,97 @@ export const useDropSnowStormReviewService = <
   TContext
 > => {
   return useMutation(getDropSnowStormReviewServiceMutationOptions(options));
+};
+
+/**
+ * Office answer to a bill outside its storm guide. Never changes a billing line.
+ */
+export const getSaveSnowStormGuideCheckUrl = (
+  id: string,
+  customerId: string,
+) => {
+  return `/api/snow-events/${id}/billing/guide-check/${customerId}`;
+};
+
+export const saveSnowStormGuideCheck = async (
+  id: string,
+  customerId: string,
+  snowGuideCheckInput: SnowGuideCheckInput,
+  options?: RequestInit,
+): Promise<SnowBillingReview> => {
+  return customFetch<SnowBillingReview>(
+    getSaveSnowStormGuideCheckUrl(id, customerId),
+    {
+      ...options,
+      method: "PUT",
+      headers: { "Content-Type": "application/json", ...options?.headers },
+      body: JSON.stringify(snowGuideCheckInput),
+    },
+  );
+};
+
+export const getSaveSnowStormGuideCheckMutationOptions = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSnowStormGuideCheck>>,
+    TError,
+    { id: string; customerId: string; data: BodyType<SnowGuideCheckInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveSnowStormGuideCheck>>,
+  TError,
+  { id: string; customerId: string; data: BodyType<SnowGuideCheckInput> },
+  TContext
+> => {
+  const mutationKey = ["saveSnowStormGuideCheck"];
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation &&
+      "mutationKey" in options.mutation &&
+      options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveSnowStormGuideCheck>>,
+    { id: string; customerId: string; data: BodyType<SnowGuideCheckInput> }
+  > = (props) => {
+    const { id, customerId, data } = props ?? {};
+
+    return saveSnowStormGuideCheck(id, customerId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveSnowStormGuideCheckMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveSnowStormGuideCheck>>
+>;
+export type SaveSnowStormGuideCheckMutationBody = BodyType<SnowGuideCheckInput>;
+export type SaveSnowStormGuideCheckMutationError = ErrorType<void>;
+
+export const useSaveSnowStormGuideCheck = <
+  TError = ErrorType<void>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveSnowStormGuideCheck>>,
+    TError,
+    { id: string; customerId: string; data: BodyType<SnowGuideCheckInput> },
+    TContext
+  >;
+  request?: SecondParameter<typeof customFetch>;
+}): UseMutationResult<
+  Awaited<ReturnType<typeof saveSnowStormGuideCheck>>,
+  TError,
+  { id: string; customerId: string; data: BodyType<SnowGuideCheckInput> },
+  TContext
+> => {
+  return useMutation(getSaveSnowStormGuideCheckMutationOptions(options));
 };
 
 export const getGetSnowStormInvoicesUrl = (id: string) => {

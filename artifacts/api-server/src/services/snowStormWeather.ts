@@ -1,3 +1,4 @@
+import { SNOW_GUIDE_SENTENCE_START } from "../../../../lib/db/src/snowGuideContracts";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   customers,
@@ -1391,8 +1392,11 @@ export async function patchStormWeatherSummary(
           eq(invoices.id, id), eq(invoices.companyId, companyId),
           eq(invoices.customerId, customerId))).for("update");
         if (draft?.status !== "draft" || draft.invoicePrefix !== "SN") continue;
+        // SG3: the storm guide sentence already on the draft stays after the new summary.
+        const at = draft.memo?.lastIndexOf(SNOW_GUIDE_SENTENCE_START) ?? -1;
+        const memo = at < 0 ? saved.summaryText : [saved.summaryText, draft.memo!.slice(at)].filter(Boolean).join("\n\n");
         await mutateDraft(companyId, id, async ({ tx: invoiceTx }) => {
-          await invoiceTx.update(invoices).set({ memo: saved.summaryText, updatedAt: now })
+          await invoiceTx.update(invoices).set({ memo, updatedAt: now })
             .where(eq(invoices.id, id));
         }, tx);
       }

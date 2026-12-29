@@ -14,6 +14,7 @@ import {
 } from "@workspace/db";
 import type { UserWithContext } from "../auth";
 import { accessRole } from "../../../../lib/db/src/accessRole";
+import { snowGuideCheckInput } from "../../../../lib/db/src/snowGuideContracts";
 import { canSeeBilling } from "../lib/billing";
 import { snowAction } from "./snowRoster";
 import {
@@ -43,6 +44,7 @@ import {
   readStormBillingReview,
   readStormSendList,
   runStormBillingBuild,
+  saveStormGuideCheck,
   updateSnowBillingSettings,
   updateStormDates,
 } from "../services/snowBilling";
@@ -202,6 +204,12 @@ export function registerSnowBillingRoutes(app: Express, photoDeps?: SnowStormPho
     const userId = (req.user as UserWithContext).id;
     await deleteStormBillingLine(companyId, String(req.params.id), String(req.params.lineId), userId);
     res.sendStatus(204);
+  }));
+
+  app.put("/api/snow-events/:id/billing/guide-check/:customerId", snowBillingGate, snowAction(async (req, res, companyId) => {
+    const userId = (req.user as UserWithContext).id;
+    const input = snowGuideCheckInput.parse(req.body);
+    res.json(await saveStormGuideCheck(companyId, String(req.params.id), userId, String(req.params.customerId), input));
   }));
 
   app.post("/api/snow-events/:id/invoices", snowBillingGate, snowAction(async (req, res, companyId) => {

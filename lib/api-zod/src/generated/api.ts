@@ -849,6 +849,54 @@ export const UpdateSnowStormDatesResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      guide: zod.union([
+        zod.object({
+          invoiced: zod.boolean(),
+          seasonId: zod.string(),
+          status: zod.enum([
+            "in_range",
+            "above",
+            "below",
+            "no_guide",
+            "no_snowfall",
+          ]),
+          band: zod
+            .union([
+              zod.literal("under_2"),
+              zod.literal("2_4"),
+              zod.literal("4_6"),
+              zod.literal("6_plus"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          level: zod.enum(["light", "full"]),
+          availableLevels: zod.array(zod.enum(["light", "full"])),
+          inches: zod.number().nullable(),
+          stormsUsed: zod.number().nullable(),
+          guideCents: zod.number().nullable(),
+          lowCents: zod.number().nullable(),
+          highCents: zod.number().nullable(),
+          billCents: zod.number(),
+          percentDiff: zod.number().nullable(),
+          reason: zod
+            .union([
+              zod.literal("drifting"),
+              zod.literal("more_snow"),
+              zod.literal("ice"),
+              zod.literal("parked_cars"),
+              zod.literal("extra_areas"),
+              zod.literal("less_work"),
+              zod.literal("other"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          note: zod.string().nullable(),
+          printOnInvoice: zod.boolean(),
+          reasonNeeded: zod.boolean(),
+          sentence: zod.string().nullable(),
+        }),
+        zod.null(),
+      ]),
       missingServices: zod.array(
         zod.object({
           stopId: zod.string(),
@@ -923,6 +971,8 @@ export const UpdateSnowStormDatesResponse = zod.object({
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
     missingServiceCount: zod.number(),
+    guideReasonNeededCount: zod.number(),
+    guideTotalCents: zod.number(),
   }),
 });
 
@@ -1058,6 +1108,54 @@ export const GetSnowStormBillingResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      guide: zod.union([
+        zod.object({
+          invoiced: zod.boolean(),
+          seasonId: zod.string(),
+          status: zod.enum([
+            "in_range",
+            "above",
+            "below",
+            "no_guide",
+            "no_snowfall",
+          ]),
+          band: zod
+            .union([
+              zod.literal("under_2"),
+              zod.literal("2_4"),
+              zod.literal("4_6"),
+              zod.literal("6_plus"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          level: zod.enum(["light", "full"]),
+          availableLevels: zod.array(zod.enum(["light", "full"])),
+          inches: zod.number().nullable(),
+          stormsUsed: zod.number().nullable(),
+          guideCents: zod.number().nullable(),
+          lowCents: zod.number().nullable(),
+          highCents: zod.number().nullable(),
+          billCents: zod.number(),
+          percentDiff: zod.number().nullable(),
+          reason: zod
+            .union([
+              zod.literal("drifting"),
+              zod.literal("more_snow"),
+              zod.literal("ice"),
+              zod.literal("parked_cars"),
+              zod.literal("extra_areas"),
+              zod.literal("less_work"),
+              zod.literal("other"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          note: zod.string().nullable(),
+          printOnInvoice: zod.boolean(),
+          reasonNeeded: zod.boolean(),
+          sentence: zod.string().nullable(),
+        }),
+        zod.null(),
+      ]),
       missingServices: zod.array(
         zod.object({
           stopId: zod.string(),
@@ -1132,6 +1230,8 @@ export const GetSnowStormBillingResponse = zod.object({
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
     missingServiceCount: zod.number(),
+    guideReasonNeededCount: zod.number(),
+    guideTotalCents: zod.number(),
   }),
 });
 
@@ -1210,6 +1310,54 @@ export const BuildSnowStormBillingResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      guide: zod.union([
+        zod.object({
+          invoiced: zod.boolean(),
+          seasonId: zod.string(),
+          status: zod.enum([
+            "in_range",
+            "above",
+            "below",
+            "no_guide",
+            "no_snowfall",
+          ]),
+          band: zod
+            .union([
+              zod.literal("under_2"),
+              zod.literal("2_4"),
+              zod.literal("4_6"),
+              zod.literal("6_plus"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          level: zod.enum(["light", "full"]),
+          availableLevels: zod.array(zod.enum(["light", "full"])),
+          inches: zod.number().nullable(),
+          stormsUsed: zod.number().nullable(),
+          guideCents: zod.number().nullable(),
+          lowCents: zod.number().nullable(),
+          highCents: zod.number().nullable(),
+          billCents: zod.number(),
+          percentDiff: zod.number().nullable(),
+          reason: zod
+            .union([
+              zod.literal("drifting"),
+              zod.literal("more_snow"),
+              zod.literal("ice"),
+              zod.literal("parked_cars"),
+              zod.literal("extra_areas"),
+              zod.literal("less_work"),
+              zod.literal("other"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          note: zod.string().nullable(),
+          printOnInvoice: zod.boolean(),
+          reasonNeeded: zod.boolean(),
+          sentence: zod.string().nullable(),
+        }),
+        zod.null(),
+      ]),
       missingServices: zod.array(
         zod.object({
           stopId: zod.string(),
@@ -1284,6 +1432,8 @@ export const BuildSnowStormBillingResponse = zod.object({
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
     missingServiceCount: zod.number(),
+    guideReasonNeededCount: zod.number(),
+    guideTotalCents: zod.number(),
   }),
 });
 
@@ -1464,6 +1614,54 @@ export const DropSnowStormReviewServiceResponse = zod.object({
         }),
       ),
       subtotalCents: zod.number(),
+      guide: zod.union([
+        zod.object({
+          invoiced: zod.boolean(),
+          seasonId: zod.string(),
+          status: zod.enum([
+            "in_range",
+            "above",
+            "below",
+            "no_guide",
+            "no_snowfall",
+          ]),
+          band: zod
+            .union([
+              zod.literal("under_2"),
+              zod.literal("2_4"),
+              zod.literal("4_6"),
+              zod.literal("6_plus"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          level: zod.enum(["light", "full"]),
+          availableLevels: zod.array(zod.enum(["light", "full"])),
+          inches: zod.number().nullable(),
+          stormsUsed: zod.number().nullable(),
+          guideCents: zod.number().nullable(),
+          lowCents: zod.number().nullable(),
+          highCents: zod.number().nullable(),
+          billCents: zod.number(),
+          percentDiff: zod.number().nullable(),
+          reason: zod
+            .union([
+              zod.literal("drifting"),
+              zod.literal("more_snow"),
+              zod.literal("ice"),
+              zod.literal("parked_cars"),
+              zod.literal("extra_areas"),
+              zod.literal("less_work"),
+              zod.literal("other"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          note: zod.string().nullable(),
+          printOnInvoice: zod.boolean(),
+          reasonNeeded: zod.boolean(),
+          sentence: zod.string().nullable(),
+        }),
+        zod.null(),
+      ]),
       missingServices: zod.array(
         zod.object({
           stopId: zod.string(),
@@ -1538,6 +1736,236 @@ export const DropSnowStormReviewServiceResponse = zod.object({
     unparsedMinimumCount: zod.number(),
     holidayApplied: zod.boolean(),
     missingServiceCount: zod.number(),
+    guideReasonNeededCount: zod.number(),
+    guideTotalCents: zod.number(),
+  }),
+});
+
+/**
+ * Office answer to a bill outside its storm guide. Never changes a billing line.
+ */
+export const SaveSnowStormGuideCheckParams = zod.object({
+  id: zod.coerce.string(),
+  customerId: zod.coerce.string(),
+});
+
+export const saveSnowStormGuideCheckBodyNoteMax = 200;
+
+export const SaveSnowStormGuideCheckBody = zod.object({
+  level: zod
+    .union([zod.literal("light"), zod.literal("full"), zod.literal(null)])
+    .nullish(),
+  reason: zod
+    .union([
+      zod.literal("drifting"),
+      zod.literal("more_snow"),
+      zod.literal("ice"),
+      zod.literal("parked_cars"),
+      zod.literal("extra_areas"),
+      zod.literal("less_work"),
+      zod.literal("other"),
+      zod.literal(null),
+    ])
+    .nullish(),
+  note: zod.string().max(saveSnowStormGuideCheckBodyNoteMax).nullish(),
+  printOnInvoice: zod.boolean().optional(),
+});
+
+export const SaveSnowStormGuideCheckResponse = zod.object({
+  eventId: zod.string(),
+  stormDate: zod.string(),
+  eventStartDateTime: zod.coerce.date(),
+  eventEndDateTime: zod.coerce.date().nullable(),
+  weatherStatus: zod.enum(["idle", "running", "done", "failed"]),
+  weatherStatusAt: zod.coerce.date().nullable(),
+  holiday: zod.object({
+    isHoliday: zod.boolean(),
+    name: zod.string().nullable(),
+  }),
+  accumulationCheck: zod.object({
+    enabled: zod.boolean(),
+    cents: zod.number(),
+    scope: zod.enum(["unserviced", "all"]),
+    defaultCents: zod.number().optional(),
+    defaultDetail: zod.string().optional(),
+    memo: zod.string().optional(),
+  }),
+  customers: zod.array(
+    zod.object({
+      customerId: zod.string(),
+      customerName: zod.string(),
+      termId: zod.string().nullish(),
+      seasonLabel: zod.string().nullish(),
+      termStatus: zod.string().nullish(),
+      billingBasis: zod.enum([
+        "time_and_materials",
+        "flat_rate",
+        "no_contract",
+      ]),
+      serviced: zod.boolean(),
+      teamSummary: zod.string().nullish(),
+      primaryStopId: zod.string().nullish(),
+      lines: zod.array(
+        zod.object({
+          id: zod.string(),
+          companyId: zod.string(),
+          snowEventId: zod.string(),
+          customerId: zod.string(),
+          termId: zod.string().nullish(),
+          kind: zod.enum(["service", "ice_melt", "check", "added"]),
+          stopWorkId: zod.string().nullish(),
+          stopId: zod.string().nullish(),
+          method: zod
+            .union([
+              zod.literal("hand"),
+              zod.literal("snowblower"),
+              zod.literal("atv"),
+              zod.literal("plow"),
+              zod.literal("skid"),
+              zod.literal("ice_melt"),
+              zod.literal(null),
+            ])
+            .nullish(),
+          rateKey: zod.string().nullish(),
+          description: zod.string(),
+          detail: zod.string().nullish(),
+          quantity: zod.string(),
+          unit: zod.string(),
+          rateCents: zod.number().nullish(),
+          computedQuantity: zod.string().nullish(),
+          computedRateCents: zod.number().nullish(),
+          edited: zod.boolean(),
+          included: zod.boolean(),
+          flags: zod.array(zod.string()),
+          sortOrder: zod.number(),
+          amountCents: zod.number().nullish(),
+        }),
+      ),
+      subtotalCents: zod.number(),
+      guide: zod.union([
+        zod.object({
+          invoiced: zod.boolean(),
+          seasonId: zod.string(),
+          status: zod.enum([
+            "in_range",
+            "above",
+            "below",
+            "no_guide",
+            "no_snowfall",
+          ]),
+          band: zod
+            .union([
+              zod.literal("under_2"),
+              zod.literal("2_4"),
+              zod.literal("4_6"),
+              zod.literal("6_plus"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          level: zod.enum(["light", "full"]),
+          availableLevels: zod.array(zod.enum(["light", "full"])),
+          inches: zod.number().nullable(),
+          stormsUsed: zod.number().nullable(),
+          guideCents: zod.number().nullable(),
+          lowCents: zod.number().nullable(),
+          highCents: zod.number().nullable(),
+          billCents: zod.number(),
+          percentDiff: zod.number().nullable(),
+          reason: zod
+            .union([
+              zod.literal("drifting"),
+              zod.literal("more_snow"),
+              zod.literal("ice"),
+              zod.literal("parked_cars"),
+              zod.literal("extra_areas"),
+              zod.literal("less_work"),
+              zod.literal("other"),
+              zod.literal(null),
+            ])
+            .nullable(),
+          note: zod.string().nullable(),
+          printOnInvoice: zod.boolean(),
+          reasonNeeded: zod.boolean(),
+          sentence: zod.string().nullable(),
+        }),
+        zod.null(),
+      ]),
+      missingServices: zod.array(
+        zod.object({
+          stopId: zod.string(),
+          method: zod.enum([
+            "hand",
+            "snowblower",
+            "atv",
+            "plow",
+            "skid",
+            "ice_melt",
+          ]),
+          stopWorkId: zod.string().nullable(),
+          suggestedHours: zod.number().nullable(),
+          onlyService: zod.boolean(),
+        }),
+      ),
+    }),
+  ),
+  checks: zod.array(
+    zod
+      .object({
+        id: zod.string(),
+        companyId: zod.string(),
+        snowEventId: zod.string(),
+        customerId: zod.string(),
+        termId: zod.string().nullish(),
+        kind: zod.enum(["service", "ice_melt", "check", "added"]),
+        stopWorkId: zod.string().nullish(),
+        stopId: zod.string().nullish(),
+        method: zod
+          .union([
+            zod.literal("hand"),
+            zod.literal("snowblower"),
+            zod.literal("atv"),
+            zod.literal("plow"),
+            zod.literal("skid"),
+            zod.literal("ice_melt"),
+            zod.literal(null),
+          ])
+          .nullish(),
+        rateKey: zod.string().nullish(),
+        description: zod.string(),
+        detail: zod.string().nullish(),
+        quantity: zod.string(),
+        unit: zod.string(),
+        rateCents: zod.number().nullish(),
+        computedQuantity: zod.string().nullish(),
+        computedRateCents: zod.number().nullish(),
+        edited: zod.boolean(),
+        included: zod.boolean(),
+        flags: zod.array(zod.string()),
+        sortOrder: zod.number(),
+        amountCents: zod.number().nullish(),
+      })
+      .and(
+        zod.object({
+          customerName: zod.string(),
+        }),
+      ),
+  ),
+  summary: zod.object({
+    includedTotalCents: zod.number(),
+    servicedTotalCents: zod.number(),
+    checksTotalCents: zod.number(),
+    includedChecksCount: zod.number(),
+    totalChecksCount: zod.number(),
+    invoiceableCustomerCount: zod.number(),
+    uninvoicedCustomerCount: zod.number().optional(),
+    liveInvoiceCount: zod.number().optional(),
+    billed: zod.boolean().optional(),
+    missingRateCount: zod.number(),
+    unparsedMinimumCount: zod.number(),
+    holidayApplied: zod.boolean(),
+    missingServiceCount: zod.number(),
+    guideReasonNeededCount: zod.number(),
+    guideTotalCents: zod.number(),
   }),
 });
 

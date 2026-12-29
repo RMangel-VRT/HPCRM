@@ -680,6 +680,95 @@ export type SnowBillingCustomerGroupMissingServicesItem = {
   onlyService: boolean;
 };
 
+export type SnowBillingGuideStatus =
+  (typeof SnowBillingGuideStatus)[keyof typeof SnowBillingGuideStatus];
+
+export const SnowBillingGuideStatus = {
+  in_range: "in_range",
+  above: "above",
+  below: "below",
+  no_guide: "no_guide",
+  no_snowfall: "no_snowfall",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowBillingGuideBand =
+  | (typeof SnowBillingGuideBand)[keyof typeof SnowBillingGuideBand]
+  | null;
+
+export const SnowBillingGuideBand = {
+  under_2: "under_2",
+  "2_4": "2_4",
+  "4_6": "4_6",
+  "6_plus": "6_plus",
+} as const;
+
+export type SnowBillingGuideLevel =
+  (typeof SnowBillingGuideLevel)[keyof typeof SnowBillingGuideLevel];
+
+export const SnowBillingGuideLevel = {
+  light: "light",
+  full: "full",
+} as const;
+
+export type SnowBillingGuideAvailableLevelsItem =
+  (typeof SnowBillingGuideAvailableLevelsItem)[keyof typeof SnowBillingGuideAvailableLevelsItem];
+
+export const SnowBillingGuideAvailableLevelsItem = {
+  light: "light",
+  full: "full",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowBillingGuideReason =
+  | (typeof SnowBillingGuideReason)[keyof typeof SnowBillingGuideReason]
+  | null;
+
+export const SnowBillingGuideReason = {
+  drifting: "drifting",
+  more_snow: "more_snow",
+  ice: "ice",
+  parked_cars: "parked_cars",
+  extra_areas: "extra_areas",
+  less_work: "less_work",
+  other: "other",
+} as const;
+
+export interface SnowBillingGuide {
+  invoiced: boolean;
+  seasonId: string;
+  status: SnowBillingGuideStatus;
+  /** @nullable */
+  band: SnowBillingGuideBand;
+  level: SnowBillingGuideLevel;
+  availableLevels: SnowBillingGuideAvailableLevelsItem[];
+  /** @nullable */
+  inches: number | null;
+  /** @nullable */
+  stormsUsed: number | null;
+  /** @nullable */
+  guideCents: number | null;
+  /** @nullable */
+  lowCents: number | null;
+  /** @nullable */
+  highCents: number | null;
+  billCents: number;
+  /** @nullable */
+  percentDiff: number | null;
+  /** @nullable */
+  reason: SnowBillingGuideReason;
+  /** @nullable */
+  note: string | null;
+  printOnInvoice: boolean;
+  reasonNeeded: boolean;
+  /** @nullable */
+  sentence: string | null;
+}
+
 export interface SnowBillingCustomerGroup {
   customerId: string;
   customerName: string;
@@ -697,6 +786,7 @@ export interface SnowBillingCustomerGroup {
   primaryStopId?: string | null;
   lines: SnowBillingLine[];
   subtotalCents: number;
+  guide: SnowBillingGuide | null;
   missingServices: SnowBillingCustomerGroupMissingServicesItem[];
 }
 
@@ -773,6 +863,8 @@ export type SnowBillingReviewSummary = {
   unparsedMinimumCount: number;
   holidayApplied: boolean;
   missingServiceCount: number;
+  guideReasonNeededCount: number;
+  guideTotalCents: number;
 };
 
 export interface SnowBillingReview {
@@ -789,6 +881,48 @@ export interface SnowBillingReview {
   customers: SnowBillingCustomerGroup[];
   checks: SnowBillingReviewChecksItem[];
   summary: SnowBillingReviewSummary;
+}
+
+/**
+ * @nullable
+ */
+export type SnowGuideCheckInputLevel =
+  | (typeof SnowGuideCheckInputLevel)[keyof typeof SnowGuideCheckInputLevel]
+  | null;
+
+export const SnowGuideCheckInputLevel = {
+  light: "light",
+  full: "full",
+} as const;
+
+/**
+ * @nullable
+ */
+export type SnowGuideCheckInputReason =
+  | (typeof SnowGuideCheckInputReason)[keyof typeof SnowGuideCheckInputReason]
+  | null;
+
+export const SnowGuideCheckInputReason = {
+  drifting: "drifting",
+  more_snow: "more_snow",
+  ice: "ice",
+  parked_cars: "parked_cars",
+  extra_areas: "extra_areas",
+  less_work: "less_work",
+  other: "other",
+} as const;
+
+export interface SnowGuideCheckInput {
+  /** @nullable */
+  level?: SnowGuideCheckInputLevel;
+  /** @nullable */
+  reason?: SnowGuideCheckInputReason;
+  /**
+   * @maxLength 200
+   * @nullable
+   */
+  note?: string | null;
+  printOnInvoice?: boolean;
 }
 
 export interface SnowBillingSettings {

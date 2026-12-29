@@ -12,6 +12,7 @@ import {
   snowBillingSettings,
   snowEventLog,
   snowEvents,
+  snowGuideChecks,
   snowRunStops,
   snowStopWork,
   snowTeams,
@@ -53,7 +54,10 @@ import { mutateDraft } from "./invoices";
 import { activePostingKeySet } from "./qboItems";
 import { appendStormLog, eventScope, requireStorm, stormSeason, syncImpactsFromRunSheet } from "./snowRuns";
 import { computeSuggestedHours, isServiceRecorded, unrecordedServices } from "../../../../lib/db/src/snowRunContracts";
-import { SNOW_GUIDE_TOLERANCE } from "../../../../lib/db/src/snowGuideContracts";
+import {
+  SNOW_GUIDE_REASONS, SNOW_GUIDE_TOLERANCE, type SnowBillingGuideDto, type SnowGuideCheckInput,
+} from "../../../../lib/db/src/snowGuideContracts";
+import { readStormGuideChecks } from "./snowGuideCheck";
 import { regenerateCustomerStormSummaryTx } from "./snowStormWeather";
 import { lockSnowCompany, SnowError } from "./snowTeams";
 
@@ -95,6 +99,7 @@ export interface SnowBillingCustomerGroup {
   lines: SnowBillingLineDto[];
   subtotalCents: number;
   missingServices: SnowMissingService[];
+  guide: SnowBillingGuideDto | null;
 }
 
 export interface SnowMissingService {
@@ -138,6 +143,8 @@ export interface SnowBillingReviewPayload {
     unparsedMinimumCount: number;
     holidayApplied: boolean;
     missingServiceCount: number;
+    guideReasonNeededCount: number;
+    guideTotalCents: number;
   };
 }
 
@@ -823,7 +830,7 @@ export async function readStormBillingReview(
     ...nonCheckLines.map(l => l.customerId),
   ]);
 
-  const customerGroups: SnowBillingCustomerGroup[] = [...groupCustomerIds].map(customerId => {
+  const groups: Omit<SnowBillingCustomerGroup, "guide">[] = [...groupCustomerIds].map(customerId => {
     const term = findGoverningSnowTerm(project(customerId));
     const billingBasis: SnowBillingCustomerGroup["billingBasis"] = !term
       ? "no_contract"
@@ -852,6 +859,18 @@ export async function readStormBillingReview(
         lines.some(l => l.customerId === customerId && liveMap.has(l.id)), doneStops, workRows),
     };
   }).sort((a, b) => a.customerName.localeCompare(b.customerName));
+
+  const invoicedCustomerIds = new Set(lines.filter(l => liveMap.has(l.id)).map(l => l.customerId));
+  const guides = await readStormGuideChecks(connection, companyId, event, stormDate, settings.guideTolerancePct,
+    groups.map(g => ({
+      customerId: g.customerId,
+      rates: g.billingBasis === "time_and_materials" ? findGoverningSnowTerm(project(g.customerId))!.rates : null,
+      billCents: g.subtotalCents,
+      lines: g.lines,
+      hoursMissing: g.missingServices.length > 0,
+      invoiced: invoicedCustomerIds.has(g.customerId),
+    })));
+  const customerGroups: SnowBillingCustomerGroup[] = groups.map(g => ({ ...g, guide: guides.get(g.customerId) ?? null }));
 
   const servicedTotalCents = customerGroups.reduce((sum, g) => sum + g.subtotalCents, 0);
   const checksTotalCents = checkLines.reduce(
@@ -907,6 +926,8 @@ export async function readStormBillingReview(
       unparsedMinimumCount,
       holidayApplied,
       missingServiceCount: customerGroups.reduce((sum, g) => sum + g.missingServices.length, 0),
+      guideReasonNeededCount: customerGroups.filter(g => g.guide?.reasonNeeded).length,
+      guideTotalCents: customerGroups.reduce((sum, g) => sum + (g.guide?.guideCents ?? 0), 0),
     },
   };
 }
@@ -916,6 +937,7 @@ export async function runStormBillingBuild(companyId: string, eventId: string, u
     await lockSnowCompany(tx, companyId);
     const event = await requireStorm(tx, companyId, eventId, false);
     await buildStormBillingLines(tx, companyId, event);
+    await clearFlippedGuideReasonsTx(tx, companyId, event.id);
     await appendStormLog(tx, companyId, event.id, userId, "Billing lines built from snow contracts");
     return readStormBillingReview(companyId, event.id, tx);
   });
@@ -985,6 +1007,7 @@ export async function updateStormDates(
     );
 
     await buildStormBillingLines(tx, companyId, updatedEvent, { dateChanged: true });
+    await clearFlippedGuideReasonsTx(tx, companyId, event.id);
     return readStormBillingReview(companyId, event.id, tx);
   });
 }
@@ -1047,6 +1070,7 @@ export async function patchStormBillingLine(
       updatedAt: new Date(),
     }).where(scope).returning();
 
+    await clearFlippedGuideReasonsTx(tx, companyId, eventId);
     return toLineDto(updated);
   });
 }
@@ -1344,6 +1368,7 @@ export async function patchStormReviewWork(
 
     await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
     await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    await clearFlippedGuideReasonsTx(tx, companyId, event.id);
     return readStormBillingReview(companyId, event.id, tx);
   });
 }
@@ -1398,6 +1423,7 @@ export async function patchStormReviewIce(
 
     await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
     await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    await clearFlippedGuideReasonsTx(tx, companyId, event.id);
     return readStormBillingReview(companyId, event.id, tx);
   });
 }
@@ -1454,6 +1480,7 @@ export async function addStormReviewWork(
 
     await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
     await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    await clearFlippedGuideReasonsTx(tx, companyId, event.id);
     return readStormBillingReview(companyId, event.id, tx);
   });
 }
@@ -1518,6 +1545,7 @@ export async function dropStormReviewService(
     await syncImpactsFromRunSheet(tx, companyId, event.id);
     await rebuildCustomerComputedLinesTx(tx, companyId, event, stop.customerId, now);
     await regenerateCustomerStormSummaryTx(tx, companyId, event.id, stop.customerId, now);
+    await clearFlippedGuideReasonsTx(tx, companyId, event.id);
     return readStormBillingReview(companyId, event.id, tx);
   });
 }
@@ -1569,6 +1597,7 @@ export async function addStormBillingLine(
     }).returning();
 
     await appendStormLog(tx, companyId, eventId, userId, `${customer.name} \u00b7 added billing line "${input.description}"`);
+    await clearFlippedGuideReasonsTx(tx, companyId, eventId);
     return toLineDto(created);
   });
 }
@@ -1598,6 +1627,92 @@ export async function deleteStormBillingLine(
     }
     await tx.delete(snowBillingLines).where(scope);
     await appendStormLog(tx, companyId, eventId, userId, `Removed added billing line "${existing.description}"`);
+    await clearFlippedGuideReasonsTx(tx, companyId, eventId);
+  });
+}
+
+const NO_GUIDE_ANSWER = { reason: null, reasonNote: null, reasonDirection: null, printOnInvoice: false };
+
+/** A reason given for "above" never carries over to "below", or the other way. */
+async function clearFlippedGuideReasonsTx(tx: AppTransaction, companyId: string, eventId: string): Promise<void> {
+  const scope = and(eq(snowGuideChecks.companyId, companyId), eq(snowGuideChecks.snowEventId, eventId));
+  const rows = await tx.select().from(snowGuideChecks).where(scope);
+  if (!rows.some(r => r.reasonDirection)) return;
+  const review = await readStormBillingReview(companyId, eventId, tx);
+  for (const row of rows) {
+    const guide = review.customers.find(g => g.customerId === row.customerId)?.guide;
+    if (!row.reasonDirection || !guide || guide.invoiced) continue;
+    if ((guide.status === "above" || guide.status === "below") && guide.status !== row.reasonDirection) {
+      await tx.update(snowGuideChecks).set({ ...NO_GUIDE_ANSWER, updatedAt: new Date() })
+        .where(and(scope, eq(snowGuideChecks.customerId, row.customerId)));
+    }
+  }
+}
+
+/** SG3: the office's level, reason, note and print choice. Never touches a billing line. */
+export async function saveStormGuideCheck(
+  companyId: string,
+  eventId: string,
+  userId: string,
+  customerId: string,
+  input: SnowGuideCheckInput,
+): Promise<SnowBillingReviewPayload> {
+  return db.transaction(async tx => {
+    await lockSnowCompany(tx, companyId);
+    const event = await requireStorm(tx, companyId, eventId, false);
+    let review = await readStormBillingReview(companyId, event.id, tx);
+    let group = review.customers.find(g => g.customerId === customerId);
+    if (!group) throw new SnowError(404, "Property not found on this storm");
+    await assertCustomerHasNoLiveInvoiceTx(tx, companyId, event.id, customerId);
+    if (!group.guide) throw new SnowError(422, "No storm guide applies to this property");
+
+    const scope = and(eq(snowGuideChecks.companyId, companyId), eq(snowGuideChecks.snowEventId, event.id),
+      eq(snowGuideChecks.customerId, customerId));
+    const [row] = await tx.select().from(snowGuideChecks).where(scope).for("update");
+    const write = async (fields: Partial<typeof snowGuideChecks.$inferInsert>) => {
+      const values = { ...fields, updatedById: userId, updatedAt: new Date() };
+      await tx.insert(snowGuideChecks).values({ companyId, snowEventId: event.id, customerId, ...values })
+        .onConflictDoUpdate({ target: [snowGuideChecks.snowEventId, snowGuideChecks.customerId], set: values });
+    };
+    // The level changes what the bill is compared with, so it is saved and compared first.
+    if (input.level !== undefined) {
+      await write({ level: input.level });
+      review = await readStormBillingReview(companyId, event.id, tx);
+      group = review.customers.find(g => g.customerId === customerId)!;
+    }
+    const status = group.guide?.status;
+    const outside = status === "above" || status === "below" ? status : null;
+
+    const flipped = !!outside && !!row?.reasonDirection && row.reasonDirection !== outside;
+    const next = flipped || !row ? { ...NO_GUIDE_ANSWER } : {
+      reason: row.reason, reasonNote: row.reasonNote, reasonDirection: row.reasonDirection, printOnInvoice: row.printOnInvoice,
+    };
+    if ((input.reason || input.note) && !outside) {
+      throw new SnowError(422, "A reason is only needed when the bill is above or below the guide");
+    }
+    if (input.reason === "less_work" && outside !== "below") {
+      throw new SnowError(422, "Less work or a faster crew only applies when the bill is below the guide");
+    }
+    if (input.printOnInvoice && outside !== "above") {
+      throw new SnowError(422, "The customer can only be told when the bill is above the guide");
+    }
+    if (input.reason !== undefined) next.reason = input.reason;
+    if (input.note !== undefined) next.reasonNote = input.note || null;
+    if (input.reason || input.note) next.reasonDirection = outside;
+    if (input.printOnInvoice !== undefined) next.printOnInvoice = input.printOnInvoice;
+    if (input.reason === null) next.printOnInvoice = false;
+    await write(next);
+
+    const changes = [
+      input.level !== undefined ? `level ${input.level ?? "automatic"}` : null,
+      input.reason !== undefined ? `reason ${SNOW_GUIDE_REASONS.find(r => r.key === input.reason)?.label ?? "cleared"}` : null,
+      input.note !== undefined ? (input.note ? `note "${input.note}"` : "note cleared") : null,
+      input.printOnInvoice !== undefined ? `tell the customer ${input.printOnInvoice ? "on" : "off"}` : null,
+    ].filter(Boolean).join(", ");
+    const actor = await resolveActorShortName(tx, userId);
+    await appendStormLog(tx, companyId, event.id, userId,
+      `Storm guide: ${group.customerName} ${changes || "saved"} (${actor})`);
+    return readStormBillingReview(companyId, event.id, tx);
   });
 }
 
@@ -1652,6 +1767,13 @@ export async function createStormInvoices(
     const uninvoiced = included.filter(l => !liveMap.has(l.id));
     if (!uninvoiced.length) {
       return { created: 0, appended: 0, invoiceIds: [] };
+    }
+    const guideByCustomer = new Map(review.customers.map(g => [g.customerId, g.guide]));
+    const reasonMissing = review.customers
+      .filter(g => g.guide?.reasonNeeded && uninvoiced.some(l => l.customerId === g.customerId))
+      .map(g => g.customerName);
+    if (reasonMissing.length > 0) {
+      throw new SnowError(409, `Cannot create invoices: a storm guide reason is needed for ${reasonMissing.join(", ")}. Add it on Review first.`);
     }
 
     // Group uninvoiced lines by customer and sort deterministically by customer name.
@@ -1723,6 +1845,26 @@ export async function createStormInvoices(
         const title = onlyChecks
           ? `Accumulation check \u2013 ${dateLabel}`
           : `Snow service \u2013 ${dateLabel}`;
+        const guide = guideByCustomer.get(customer.id);
+        // A new draft freezes what the bill was compared with.
+        const priced = guide?.guideCents != null;
+        const frozen = {
+          frozenBand: priced ? guide.band : null,
+          frozenLevel: priced ? guide.level : null,
+          frozenPriceCents: priced ? guide.guideCents : null,
+          frozenLowCents: priced ? guide.lowCents : null,
+          frozenHighCents: priced ? guide.highCents : null,
+          frozenAt: priced ? new Date() : null,
+        };
+        if (priced) {
+          await tx.insert(snowGuideChecks)
+            .values({ companyId, snowEventId: event.id, customerId: customer.id, ...frozen, updatedById: userId })
+            .onConflictDoUpdate({ target: [snowGuideChecks.snowEventId, snowGuideChecks.customerId], set: frozen });
+        } else {
+          // Drop values frozen by an earlier, since voided, invoice.
+          await tx.update(snowGuideChecks).set(frozen).where(and(eq(snowGuideChecks.companyId, companyId),
+            eq(snowGuideChecks.snowEventId, event.id), eq(snowGuideChecks.customerId, customer.id)));
+        }
 
         const [counter] = await tx
           .insert(invoiceNumberSequences)
@@ -1742,9 +1884,12 @@ export async function createStormInvoices(
             invoiceSeq: counter.nextValue,
             kind: "standalone",
             title,
-            memo: onlyChecks
-              ? settings.accumulationCheckMemo
-              : (weather.find(w => w.customerId === customer.id)?.summaryText ?? null),
+            memo: [
+              onlyChecks
+                ? settings.accumulationCheckMemo
+                : weather.find(w => w.customerId === customer.id)?.summaryText,
+              guide?.printOnInvoice ? guide.sentence : null,
+            ].filter(Boolean).join("\n\n") || null,
             txnDate: stormDate,
             sourceSummary,
             createdById: userId,
