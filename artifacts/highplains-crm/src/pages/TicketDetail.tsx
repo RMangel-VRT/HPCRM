@@ -149,6 +149,7 @@ import type { ChangeTicketType200, ChangeTicketTypeBody } from "@workspace/api-c
 import { TICKET_CREATION_TYPE_KEYS, TICKET_EDIT_REASONS, type TicketEditAvailability, type TicketEditReason } from "../../../../lib/db/src/ticketEditContracts";
 
 import { AddTicketDocuments } from "@/components/tickets/AddTicketDocuments";
+import "@/components/tickets/ticketIdentityHeader.css";
 
 type TaskWork = "contract" | "extra_work";
 type EditTypeChoice = { id: string; name: string; typeKey?: string | null; isActive?: string };
@@ -1594,14 +1595,14 @@ export default function TicketDetail() {
         }}
         data-testid="header-ticket-identity"
       >
-        <div className="px-3 py-3">
-          <div className="flex items-center gap-2">
+        <div className="ticket-identity px-3 py-3">
+          <div className={`ticket-identity__row flex items-center gap-2${returnToRfps || returnToProjectCenter ? " ticket-identity__row--text-back" : ""}`}>
             {returnToRfps ? (
-              <Button variant="outline" data-testid="button-back-rfps" onClick={() => setLocation("/dashboard/bids")}>
+              <Button variant="outline" className="ticket-identity__back" data-testid="button-back-rfps" onClick={() => setLocation("/dashboard/bids")}>
                 {t("ticketDetail.backToRfps")}
               </Button>
             ) : returnToProjectCenter ? (
-              <Button variant="outline" data-testid="button-back-project-center" onClick={handleBackToProjectCenter}>
+              <Button variant="outline" className="ticket-identity__back" data-testid="button-back-project-center" onClick={handleBackToProjectCenter}>
                 {projectCenterBackLabel}
               </Button>
             ) : <Button variant="ghost" size="icon" data-testid="button-back" onClick={() => window.history.back()}>
@@ -1697,7 +1698,7 @@ export default function TicketDetail() {
                   </Badge>
                 )}
               </div>
-              <h1 className="text-xl md:text-2xl font-semibold tracking-tight line-clamp-2" data-testid="text-ticket-title">
+              <h1 className="ticket-identity__title text-xl md:text-2xl font-semibold tracking-tight line-clamp-2" data-testid="text-ticket-title">
                 {ticket.title}
               </h1>
             </div>
@@ -1997,7 +1998,7 @@ export default function TicketDetail() {
         );
       })()}
 
-      <div className="flex border-b sticky-flush bg-background z-10">
+      <div className="flex flex-wrap border-b sticky-flush bg-background z-10">
         <button
           className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors flex items-center gap-1.5 ${
             activeTab === "overview"

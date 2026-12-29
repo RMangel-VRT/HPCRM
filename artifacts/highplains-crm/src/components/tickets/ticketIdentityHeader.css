@@ -1,0 +1,12 @@
+/* The header responds to its own width, whatever the sidebar and menus leave. */
+.ticket-identity { container: ticket-identity / inline-size; }
+
+@container ticket-identity (max-width: 640px) {
+  .ticket-identity__title.ticket-identity__title { -webkit-line-clamp: 3; }
+  /* A text back button takes its own row; title, edit and delete share the next. */
+  .ticket-identity__row--text-back {
+    display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-columns: auto; grid-auto-flow: column;
+  }
+  .ticket-identity__row--text-back > * { grid-row: 2; }
+  .ticket-identity__row--text-back > .ticket-identity__back { grid-row: 1; justify-self: start; }
+}

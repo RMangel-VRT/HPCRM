@@ -1,5 +1,6 @@
 /* PC2 colour band. --sc is the step's PC0 token; All projects uses the app green. */
 .step-band {
+  container: step-band / inline-size;
   --sc: hsl(var(--primary));
   --sb-paper: hsl(var(--background));
   --sb-ink: color-mix(in srgb, var(--sc) 78%, hsl(var(--foreground)));
@@ -24,7 +25,7 @@
 .step-band__main { position: relative; z-index: 1; display: flex; align-items: flex-end; gap: 24px; margin-top: 6px; }
 .step-band__text { flex: 1; min-width: 0; }
 .step-band__eyebrow {
-  display: inline-block; padding: 3px 9px; border-radius: 999px; background: var(--sc); color: var(--sb-paper);
+  display: inline-block; max-width: 100%; padding: 3px 9px; border-radius: 12px; background: var(--sc); color: var(--sb-paper);
   font-size: 11px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .step-band__title { margin: 8px 0 4px; font-size: 30px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; color: var(--sb-ink); }
@@ -35,9 +36,10 @@
   font-size: 190px; font-weight: 900; line-height: 1; letter-spacing: -0.06em;
   color: color-mix(in srgb, var(--sc) 11%, transparent);
 }
-@media (max-width: 900px) {
-  .step-band__main { flex-direction: column; align-items: flex-start; gap: 12px; }
+@container step-band (max-width: 760px) {
+  .step-band__main { flex-direction: column; align-items: stretch; gap: 12px; }
   .step-band__side { margin-right: 0; max-width: 100%; overflow-x: auto; }
+  .step-band__side .step-tracker { width: max-content; }
   .step-band__title { font-size: 24px; }
   .step-band__watermark { font-size: 140px; top: -24px; }
 }
