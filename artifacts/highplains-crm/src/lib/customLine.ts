@@ -25,7 +25,8 @@ export type FixedCategory =
   | "maintenance_materials"
   | "maintenance_equipment"
   | "chemical_labor"
-  | "chemical_materials";
+  | "chemical_materials"
+  | "landscape_all_in";
 
 export const FIXED_BEFORE: FixedCategory[] = ["plants", "hardscape", "irrigation_parts", "landscape_labor", "irrigation_labor"];
 export const FIXED_AFTER: FixedCategory[] = ["equipment", "fees"];
@@ -34,7 +35,7 @@ export const FIXED_AFTER: FixedCategory[] = ["equipment", "fees"];
 export const FIXED_BY_TRADE: Partial<Record<RevenueTrade, readonly FixedCategory[]>> = {
   maintenance: ["maintenance_labor", "maintenance_materials", "maintenance_equipment"],
   chemical: ["chemical_labor", "chemical_materials"],
-  landscape: ["plants", "hardscape", "landscape_labor", "equipment"],
+  landscape: ["plants", "hardscape", "landscape_labor", "equipment", "landscape_all_in"],
   irrigation: ["irrigation_parts", "irrigation_labor", "irrigation_equipment"],
   fees: ["fees"],
 };
@@ -59,6 +60,7 @@ export const FIXED_TARGETS: Record<FixedCategory, CategoryTarget> = {
   maintenance_equipment: { umbrella: "maintenance_equipment", save: { reason: "noCatalog" } },
   chemical_labor: { umbrella: "chemical_labor", save: { reason: "labor" } },
   chemical_materials: { umbrella: "chemical_materials", save: { reason: "noCatalog" } },
+  landscape_all_in: { umbrella: "landscape_all_in", save: { reason: "noCatalog" } },
 };
 
 /** Resolves a fixed custom chip's posting target, gating Equipment on whether landscape_equipment is active. */

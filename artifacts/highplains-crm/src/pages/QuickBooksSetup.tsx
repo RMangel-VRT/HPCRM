@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Link } from "wouter";
 import {
-  AlertTriangle, CheckCircle2, CircleDashed, Droplet, FileText, FlaskConical, Hammer, Link2,
+  AlertTriangle, CheckCircle2, CircleDashed, Droplet, FileText, FlaskConical, Hammer, Layers, Link2,
   Mountain, Package, Plus, Receipt, RefreshCw, Scissors, Search, Snowflake, Sparkles, Truck, Unlink,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
@@ -57,6 +57,7 @@ const TYPE_ICON: Record<RevenueType, IconComp> = {
   labor: Hammer,
   materials: Package,
   equipment: Truck,
+  all_in: Layers,
   fee: Receipt,
 };
 
@@ -609,7 +610,7 @@ function QuickBooksSetupContent() {
               </div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[920px] border-collapse text-left" data-testid="table-revenue-grid">
+                <table className="w-full min-w-[1080px] border-collapse text-left" data-testid="table-revenue-grid">
                   <thead>
                     <tr className="border-b bg-muted/40 text-xs font-semibold text-muted-foreground">
                       <th className="w-40 border-r px-3 py-2.5">{/* Trade column */}</th>

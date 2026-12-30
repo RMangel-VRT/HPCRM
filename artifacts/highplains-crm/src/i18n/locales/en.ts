@@ -1238,6 +1238,7 @@ const en = {
       requiredHint: "Fields marked * are required.",
       category: "Category", categoryRequired: "Pick a category.", pickCategory: "Pick a category to see where this line posts in QuickBooks.",
       postsTo: "Posts to QuickBooks as", catsError: "Couldn't load service categories.", contractsGroup: "Contracts",
+      allInHint: "Use when the customer is quoted one price for the whole job.",
       cat: {
         plants: "Plants",
         hardscape: "Hardscape & materials",
@@ -1252,6 +1253,7 @@ const en = {
         maintenance_equipment: "Equipment",
         chemical_labor: "Labor",
         chemical_materials: "Materials",
+        landscape_all_in: "All-in price",
         snow_services: "Labor",
         snow_materials: "Materials",
         snow_equipment: "Equipment",
@@ -1677,6 +1679,7 @@ const en = {
       chemical_labor: "Chemical labor", chemical_materials: "Chemical materials",
       snow_materials: "Snow materials", snow_equipment: "Snow equipment",
       landscape_equipment: "Landscape equipment", irrigation_equipment: "Irrigation equipment",
+      landscape_all_in: "Landscape all-in",
     },
     source: { manual: "Manual", estimate_line: "Estimate", term_billing_month: "Contract month", ticket: "Ticket", campaign_item: "Campaign", snow_impact: "Snow event" },
     totals: { qboTotal: "Total · from QuickBooks", subtotal: "Subtotal", preTax: "Subtotal before tax", tax: "Sales tax · calculated by QuickBooks" },
@@ -2093,6 +2096,7 @@ const en = {
       snow_equipment: "Plows, loaders and snow removal equipment.",
       landscape_equipment: "Landscape installation and project equipment charges.",
       irrigation_equipment: "Irrigation trenching and equipment charges.",
+      landscape_all_in: "Landscape jobs sold at one price covering labor, materials, plants and equipment.",
     },
     umbrella: {
       grounds_contract: "Contract - Grounds Maintenance",
@@ -2114,6 +2118,7 @@ const en = {
       snow_equipment: "Snow Equipment",
       landscape_equipment: "Landscape Equipment",
       irrigation_equipment: "Irrigation Equipment",
+      landscape_all_in: "Landscape All-In Projects",
     },
     trade: {
       maintenance: "Maintenance",
@@ -2128,6 +2133,7 @@ const en = {
       labor: "Labor",
       materials: "Materials",
       equipment: "Equipment",
+      all_in: "All-in",
       fee: "Fee",
     },
     gridSubtitle: "Choose which trade × type posting cells are active and which QuickBooks item each posts to.",

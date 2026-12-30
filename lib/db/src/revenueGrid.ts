@@ -3,7 +3,7 @@
 export const REVENUE_TRADES = ["maintenance", "chemical", "snow", "landscape", "irrigation", "fees"] as const;
 export type RevenueTrade = (typeof REVENUE_TRADES)[number];
 
-export const REVENUE_TYPES = ["contract", "labor", "materials", "equipment", "fee"] as const;
+export const REVENUE_TYPES = ["contract", "labor", "materials", "equipment", "all_in", "fee"] as const;
 export type RevenueType = (typeof REVENUE_TYPES)[number];
 
 export interface PostingKeyMeta {
@@ -17,7 +17,7 @@ export interface PostingKeyMeta {
   readonly defaultActive: boolean;
 }
 
-/** All 19 posting keys: the 10 existing keys in current order first, followed by the 9 new keys. */
+/** All 20 posting keys. New keys are appended so existing sort orders never move. */
 export const POSTING_KEYS = [
   "plants",
   "landscape_materials",
@@ -38,6 +38,7 @@ export const POSTING_KEYS = [
   "snow_equipment",
   "landscape_equipment",
   "irrigation_equipment",
+  "landscape_all_in",
 ] as const;
 export type PostingKey = (typeof POSTING_KEYS)[number];
 
@@ -232,6 +233,16 @@ export const POSTING_KEY_META: Record<PostingKey, PostingKeyMeta> = {
     estimateEligible: true,
     defaultActive: false,
   },
+  landscape_all_in: {
+    key: "landscape_all_in",
+    trade: "landscape",
+    type: "all_in",
+    label: "Landscape All-In Projects",
+    description: "Landscape jobs sold at one price covering labor, materials, plants and equipment.",
+    documentLabel: "Landscape project",
+    estimateEligible: true,
+    defaultActive: false,
+  },
 };
 
 export const POSTING_GRID_ITEMS: readonly PostingKeyMeta[] = POSTING_KEYS.map((k) => POSTING_KEY_META[k]);
@@ -266,6 +277,7 @@ export const ESTIMATE_POSTING_KEYS = POSTING_KEYS.filter(
   "chemical_materials",
   "landscape_equipment",
   "irrigation_equipment",
+  "landscape_all_in",
 ];
 export type EstimatePostingKey = (typeof ESTIMATE_POSTING_KEYS)[number];
 

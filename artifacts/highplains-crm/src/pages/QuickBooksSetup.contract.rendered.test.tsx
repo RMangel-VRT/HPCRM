@@ -54,7 +54,7 @@ afterEach(cleanup);
 
 describe("QuickBooks setup trade × type grid", () => {
   it("keeps the 13 estimate keys separate from the 4 contract keys", () => {
-    expect(UMBRELLA_KEYS).toHaveLength(13);
+    expect(UMBRELLA_KEYS).toHaveLength(14);
     expect(CONTRACT_ITEM_KEYS).toEqual(["grounds_contract", "chemical_contract", "snow_contract", "snow_services"]);
     expect(UMBRELLA_KEYS.some((k) => isContractItemKey(k))).toBe(false);
   });

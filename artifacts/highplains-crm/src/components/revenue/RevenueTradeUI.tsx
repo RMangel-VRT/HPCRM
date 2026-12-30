@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Droplet, FileText, FlaskConical, Hammer, Mountain, Package, Receipt, Scissors, Snowflake, Truck,
+  Droplet, FileText, FlaskConical, Hammer, Layers, Mountain, Package, Receipt, Scissors, Snowflake, Truck,
 } from "lucide-react";
 import {
   POSTING_KEYS,
@@ -31,6 +31,7 @@ export const TYPE_ICON: Record<RevenueType, IconComp> = {
   labor: Hammer,
   materials: Package,
   equipment: Truck,
+  all_in: Layers,
   fee: Receipt,
 };
 

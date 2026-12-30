@@ -333,3 +333,41 @@ describe("RC3 line trade chips, section QBO tags, and EstimateReviewRail grid or
     expect(items[2].textContent).toContain("Fee");
   });
 });
+
+describe("AI1 All-in price chip", () => {
+  const show = () => {
+    const onSubmit = vi.fn().mockResolvedValue(true);
+    wrap(
+      <Dialog open>
+        <DialogContent>
+          <CustomForm sectionId="s1" companyId="c1" onClose={() => {}} onSubmit={onSubmit} />
+        </DialogContent>
+      </Dialog>,
+    );
+    return onSubmit;
+  };
+
+  it("is hidden while the key is inactive", async () => {
+    mockFetch({ landscape_equipment: { isActive: true } });
+    show();
+    await screen.findByTestId("chip-custom-category-landscape_labor");
+    expect(screen.queryByTestId("chip-custom-category-landscape_all_in")).toBeNull();
+  });
+
+  it("shows once active, explains the rule, has no catalog target and posts the key", async () => {
+    mockFetch({ landscape_all_in: { isActive: true, qboItemName: "Landscape Projects" } });
+    const onSubmit = show();
+    const chip = await screen.findByTestId("chip-custom-category-landscape_all_in");
+    expect(chip.textContent).toContain("All-in price");
+    expect(screen.queryByTestId("text-custom-all-in-hint")).toBeNull();
+    fireEvent.click(chip);
+    expect(screen.getByTestId("text-custom-all-in-hint").textContent).toBe("Use when the customer is quoted one price for the whole job.");
+    expect(screen.getByTestId("text-custom-posts-to").textContent).toContain("Landscape · All-in → Landscape Projects");
+    expect((screen.getByTestId("checkbox-save-catalog") as HTMLInputElement).disabled).toBe(true);
+    fireEvent.change(screen.getByTestId("input-free-name"), { target: { value: "Coloradoscape conversion" } });
+    fireEvent.change(screen.getByTestId("input-free-rate"), { target: { value: "7.59" } });
+    fireEvent.click(screen.getByTestId("button-free-add"));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({ lineType: "custom", umbrellaKey: "landscape_all_in" });
+  });
+});

@@ -1239,6 +1239,7 @@ const es = {
       requiredHint: "Los campos marcados con * son obligatorios.",
       category: "Categor\u00eda", categoryRequired: "Elija una categor\u00eda.", pickCategory: "Elija una categor\u00eda para ver d\u00f3nde se registra en QuickBooks.",
       postsTo: "Se registra en QuickBooks como", catsError: "No se pudieron cargar las categor\u00edas de servicio.", contractsGroup: "Contratos",
+      allInHint: "Úselo cuando al cliente se le cotiza un solo precio por todo el trabajo.",
       cat: {
         plants: "Plantas",
         hardscape: "Hardscape y materiales",
@@ -1253,6 +1254,7 @@ const es = {
         maintenance_equipment: "Equipo",
         chemical_labor: "Mano de obra",
         chemical_materials: "Materiales",
+        landscape_all_in: "Precio todo incluido",
         snow_services: "Mano de obra",
         snow_materials: "Materiales",
         snow_equipment: "Equipo",
@@ -1678,6 +1680,7 @@ const es = {
       chemical_labor: "Mano de obra de químicos", chemical_materials: "Materiales de químicos",
       snow_materials: "Materiales de nieve", snow_equipment: "Equipo de nieve",
       landscape_equipment: "Equipo de paisajismo", irrigation_equipment: "Equipo de riego",
+      landscape_all_in: "Paisajismo todo incluido",
     },
     source: { manual: "Manual", estimate_line: "Presupuesto", term_billing_month: "Mes de contrato", ticket: "Ticket", campaign_item: "Campaña", snow_impact: "Evento de nieve" },
     totals: { qboTotal: "Total · de QuickBooks", subtotal: "Subtotal", preTax: "Subtotal antes de impuestos", tax: "Impuesto · calculado por QuickBooks" },
@@ -2094,6 +2097,7 @@ const es = {
       snow_equipment: "Quitanieves, cargadores y equipo de remoción de nieve.",
       landscape_equipment: "Cargos de equipo de instalación y proyectos de paisajismo.",
       irrigation_equipment: "Cargos de zanjado y equipo de riego.",
+      landscape_all_in: "Trabajos de paisajismo vendidos a un solo precio que cubre mano de obra, materiales, plantas y equipo.",
     },
     umbrella: {
       grounds_contract: "Contrato - Mantenimiento",
@@ -2115,6 +2119,7 @@ const es = {
       snow_equipment: "Equipo de nieve",
       landscape_equipment: "Equipo de paisajismo",
       irrigation_equipment: "Equipo de riego",
+      landscape_all_in: "Proyectos de paisajismo todo incluido",
     },
     trade: {
       maintenance: "Mantenimiento",
@@ -2129,6 +2134,7 @@ const es = {
       labor: "Mano de obra",
       materials: "Materiales",
       equipment: "Equipo",
+      all_in: "Todo incluido",
       fee: "Cargo",
     },
     gridSubtitle: "Elija qué celdas de oficio × tipo están activas y a qué artículo de QuickBooks se registra cada una.",

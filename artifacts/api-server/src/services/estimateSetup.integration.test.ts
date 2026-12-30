@@ -49,8 +49,9 @@ describe("estimate setup SQL and company-scoped persistence", () => {
     await db.delete(companies).where(inArray(companies.id, [a, b]));
     await Promise.all([pool.end(), schemaPool.end()]);
   });
-  it("migration reruns safely and runtime provisioning supplies all 19 posting grid rows with new cells inactive", async () => {
-    const migration = await readFile(new URL("../../../../.migration-backup/migrations/0131_revenue_posting_grid.sql", import.meta.url), "utf8");
+  it("migration reruns safely and runtime provisioning supplies all 20 posting grid rows with new cells inactive", async () => {
+    // Only the latest posting-key migration is replayed: older ones would narrow the CHECKs again.
+    const migration = await readFile(new URL("../../../../.migration-backup/migrations/0140_landscape_all_in_posting_key.sql", import.meta.url), "utf8");
     await db.execute(sql.raw(migration)); await db.execute(sql.raw(migration));
     await provisionUmbrellas(a); await provisionUmbrellas(a); await provisionUmbrellas(b);
     const rows = await listUmbrellas(a);
@@ -58,10 +59,10 @@ describe("estimate setup SQL and company-scoped persistence", () => {
     expect(rows.map(r => r.sortOrder)).toEqual(QBO_ITEM_KEYS.map((_, i) => i));
     expect(rows.filter(r => r.isActive).map(r => r.key)).toEqual(QBO_ITEM_KEYS.filter(k => POSTING_KEY_META[k].defaultActive));
     expect(rows.filter(r => !r.isActive).map(r => r.key)).toEqual(QBO_ITEM_KEYS.filter(k => !POSTING_KEY_META[k].defaultActive));
-    expect((await listUmbrellas(b))).toHaveLength(19);
+    expect((await listUmbrellas(b))).toHaveLength(20);
     await setUmbrellaActive(a, "maintenance_labor", true);
     const grid = await listRevenueGrid(a);
-    expect(grid).toHaveLength(19);
+    expect(grid).toHaveLength(20);
     expect(grid.find(g => g.key === "maintenance_labor")).toMatchObject({ trade: "maintenance", type: "labor", isActive: true });
     expect(grid.find(g => g.key === "maintenance_materials")).toMatchObject({ trade: "maintenance", type: "materials", isActive: false });
     expect(grid[0]).not.toHaveProperty("qboItemId");
@@ -96,12 +97,12 @@ describe("estimate setup SQL and company-scoped persistence", () => {
     await expect(pullItems(a)).rejects.toMatchObject({ status: 502 });
     expect((await cacheRows())[0].active).toBe(true);
   });
-  it("successful empty pulls deactivate old items only after success and preserve all 19 rows", async () => {
+  it("successful empty pulls deactivate old items only after success and preserve all 20 rows", async () => {
     await db.insert(qboItemCache).values(cached("gone")); await linkItem(a, "plants", "gone");
     state.qbo.mockResolvedValue(itemsReply([]));
     expect(await pullItems(a)).toMatchObject({ pulled: 0, deactivated: 1, missingUmbrellas: ["plants"] });
     expect((await cacheRows())[0].active).toBe(false);
-    expect(await listUmbrellas(a)).toHaveLength(19);
+    expect(await listUmbrellas(a)).toHaveLength(20);
   });
   it("links only active supported company-owned items; unlink clears binding but never permanent rows", async () => {
     await db.insert(qboItemCache).values([cached("ok"), cached("inactive", { active: false }), cached("inventory", { type: "Inventory" }), cached("foreign", { companyId: b })]);
@@ -110,7 +111,7 @@ describe("estimate setup SQL and company-scoped persistence", () => {
     await expect(linkItem(a, "plants", "inventory")).rejects.toMatchObject({ status: 400 });
     await linkItem(a, "plants", "ok"); await unlinkItem(a, "plants");
     const rows = await listUmbrellas(a);
-    expect(rows).toHaveLength(19);
+    expect(rows).toHaveLength(20);
     expect(rows[0]).toMatchObject({ key: "plants", qboItemId: null, qboItemName: null, qboItemType: null, qboSyncedAt: null });
     expect(state.qbo).not.toHaveBeenCalled();
   });

@@ -302,6 +302,9 @@ export function CustomForm({ sectionId, companyId, initial, onClose, onSubmit, o
               <button type="button" className="font-medium underline" onClick={() => void cats.refetch()} data-testid="button-custom-categories-retry">{t("estimateBuilder.picker.retry")}</button>
             </p>
           )}
+          {target && categoryId === "landscape_all_in" && (
+            <p className="text-xs text-muted-foreground" data-testid="text-custom-all-in-hint">{t("estimateBuilder.customLine.allInHint")}</p>
+          )}
           <p className="text-xs text-muted-foreground" data-testid="text-custom-posts-to">
             {target && targetMeta ? (
               <>

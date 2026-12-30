@@ -69,7 +69,7 @@ export const estimateServiceCategories = pgTable("estimate_service_categories", 
 }, (t) => [
   uniqueIndex("estimate_service_categories_company_name_idx").on(t.companyId, sql`lower(${t.name})`),
   check("estimate_service_categories_name_check", sql`${t.name} = trim(${t.name}) AND length(${t.name}) BETWEEN 1 AND 100`),
-  check("estimate_service_categories_key_check", sql`${t.defaultUmbrellaKey} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','landscape_equipment','irrigation_equipment')`),
+  check("estimate_service_categories_key_check", sql`${t.defaultUmbrellaKey} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','landscape_equipment','irrigation_equipment','landscape_all_in')`),
   check("estimate_service_categories_unit_v3_check", sql`${t.defaultUnit} IN ('SF','LF','1,000 SF','HR','DAY','WEEK','EA','FLAT','GAL','CU. YD','LB','BAG','TON','IN. DBH')`),
   foreignKey({ name: "estimate_service_categories_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
 ]);
@@ -85,7 +85,7 @@ export const qboUmbrellaItems = pgTable("qbo_umbrella_items", {
   createdAt: timestamp("created_at").notNull().defaultNow(), updatedAt: timestamp("updated_at").notNull().defaultNow(),
 }, (t) => [
   uniqueIndex("qbo_umbrella_items_company_key_idx").on(t.companyId, t.key),
-  check("qbo_umbrella_items_key_v3_check", sql`${t.key} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','snow_materials','snow_equipment','landscape_equipment','irrigation_equipment')`),
+  check("qbo_umbrella_items_key_v3_check", sql`${t.key} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','grounds_contract','chemical_contract','snow_contract','snow_services','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','snow_materials','snow_equipment','landscape_equipment','irrigation_equipment','landscape_all_in')`),
   check("qbo_umbrella_items_qbo_item_type_check", sql`${t.qboItemType} IN ('Service','NonInventory')`),
   foreignKey({ name: "qbo_umbrella_items_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
 ]);
@@ -116,7 +116,7 @@ export const estimateQuickItems = pgTable("estimate_quick_items", {
   check("estimate_quick_items_unit_v3_check", sql`${t.defaultUnit} IN ('SF','LF','1,000 SF','HR','DAY','WEEK','EA','FLAT','GAL','CU. YD','LB','BAG','TON','IN. DBH')`),
   check("estimate_quick_items_default_rate_cents_check", sql`${t.defaultRateCents} >= 0`),
   check("estimate_quick_items_label_check", sql`length(trim(${t.label})) > 0`),
-  check("estimate_quick_items_umbrella_key_check", sql`${t.umbrellaKey} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','landscape_equipment','irrigation_equipment')`),
+  check("estimate_quick_items_umbrella_key_check", sql`${t.umbrellaKey} IN ('plants','landscape_materials','irrigation_materials','landscape_labor','irrigation_labor','fees_surcharges','maintenance_labor','maintenance_materials','maintenance_equipment','chemical_labor','chemical_materials','landscape_equipment','irrigation_equipment','landscape_all_in')`),
   foreignKey({ name: "estimate_quick_items_company_id_fkey", columns: [t.companyId], foreignColumns: [companies.id] }).onDelete("cascade"),
   foreignKey({ name: "estimate_quick_items_service_category_id_fkey", columns: [t.serviceCategoryId], foreignColumns: [estimateServiceCategories.id] }).onDelete("restrict"),
 ]);

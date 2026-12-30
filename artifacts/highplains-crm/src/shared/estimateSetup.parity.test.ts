@@ -13,9 +13,9 @@ describe("services catalog shared contracts", () => {
     expect(source).toContain("export const UMBRELLA_KEYS = ESTIMATE_POSTING_KEYS");
     expect(source).toContain("export const QBO_ITEM_KEYS = POSTING_KEYS");
     expect(UMBRELLA_KEYS).toEqual(ESTIMATE_POSTING_KEYS);
-    expect(UMBRELLA_KEYS).toHaveLength(13);
+    expect(UMBRELLA_KEYS).toHaveLength(14);
     expect(QBO_ITEM_KEYS).toEqual(POSTING_KEYS);
-    expect(QBO_ITEM_KEYS).toHaveLength(19);
+    expect(QBO_ITEM_KEYS).toHaveLength(20);
     expect(source).toContain("export const QUICK_ITEM_UNITS = ESTIMATE_UNITS");
     expect(QUICK_ITEM_UNITS).toHaveLength(14);
   });
