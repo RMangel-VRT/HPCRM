@@ -197,6 +197,46 @@ describe("durable invoice QuickBooks lifecycle (mock external I/O, real PostgreS
     await db.update(invoiceQboPushes).set({ status: "pending" }).where(eq(invoiceQboPushes.invoiceId, draft.id));
     await expect(push(draft.id)).rejects.toMatchObject({ error: "DOC_NUMBER_IN_USE" }); expect(posts).toBe(0);
   });
+  /** A create that QuickBooks received but never answered; returns the remote copy. */
+  async function timedOut() {
+    const draft = await fresh(true); timeout = true;
+    await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_OUTCOME_UNKNOWN" });
+    const [attempt] = await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.invoiceId, draft.id));
+    return { draft, attempt, snapshot: attempt.requestSnapshot as any, remote: remoteInvoices.get(draft.number) };
+  }
+  it("recovers a timed-out create by its tag when QuickBooks changes the memo spacing", async () => {
+    const { draft, snapshot, remote } = await timedOut();
+    const tag = `CRM ${draft.id.slice(0, 8)}`;
+    expect(snapshot.ownerTag).toBe(tag);
+    expect(snapshot.body.PrivateNote).toBe(`Local IC3 proof · PO T-1 · ${tag}`);
+    remote.PrivateNote = `  Local  IC3 proof - PO T-1 - ${tag}\n`;
+    expect((await push(draft.id)).status).toBe("issued"); expect(posts).toBe(1);
+  });
+  it.each([
+    ["a different tag", { PrivateNote: "Local IC3 proof · PO T-1 · CRM 00000000" }],
+    ["no memo", { PrivateNote: undefined }],
+    ["a non-string memo", { PrivateNote: 42 }],
+    ["a different customer", { CustomerRef: { value: "another-customer" } }],
+  ])("refuses the same DocNumber with %s", async (_name, change) => {
+    const { draft, remote } = await timedOut();
+    Object.assign(remote, change);
+    await expect(push(draft.id)).rejects.toMatchObject({ status: 409, error: "DOC_NUMBER_IN_USE" }); expect(posts).toBe(1);
+  });
+  it("matches a claim saved without ownerTag only on its old exact memo, without rewriting it", async () => {
+    const { draft, attempt, snapshot, remote } = await timedOut();
+    const old = `CRM invoice ${draft.id} revision 0`;
+    const { ownerTag: _tag, ...legacy } = snapshot;
+    legacy.body = { ...legacy.body, PrivateNote: old };
+    await db.update(invoiceQboPushes).set({ requestSnapshot: legacy }).where(eq(invoiceQboPushes.id, attempt.id));
+    for (const other of [snapshot.body.PrivateNote, ` ${old} `]) {
+      remote.PrivateNote = other;
+      await expect(push(draft.id)).rejects.toMatchObject({ error: "DOC_NUMBER_IN_USE" });
+    }
+    remote.PrivateNote = old;
+    expect((await push(draft.id)).status).toBe("issued"); expect(posts).toBe(1);
+    const [after] = await db.select().from(invoiceQboPushes).where(eq(invoiceQboPushes.id, attempt.id));
+    expect(after.requestSnapshot).toEqual(legacy);
+  });
   it("preserves a draft and safe failure on definitive rejection, then allows a corrected retry", async () => {
     const draft = await fresh(); fault = "6000";
     await expect(push(draft.id)).rejects.toMatchObject({ error: "QBO_REQUEST_FAILED" });

@@ -12,6 +12,20 @@ export function qboCustomerMemo(value: string): string {
   if (value.length <= 1000) return value;
   return `${value.slice(0, 999).replace(/[\uD800-\uDBFF]$/, "")}…`;
 }
+/** Short marker ending every PrivateNote; create recovery checks ownership with it. */
+export function qboOwnerTag(invoiceId: string): string {
+  return `CRM ${invoiceId.slice(0, 8)}`;
+}
+/** The readable QuickBooks memo. QuickBooks can print it on statements: no prices, memo text or internal notes. */
+export function qboPrivateNote(d: Pick<InvoiceDetailDto, "id" | "revision" | "title" | "poNumber" | "billsThrough" | "customerName">): string {
+  const oneLine = (value: string | null | undefined) => (value ?? "").replace(/\s+/g, " ").trim();
+  const po = oneLine(d.poNumber);
+  let text = [d.billsThrough ? oneLine(d.customerName) : "", oneLine(d.title),
+    !po || /^po/i.test(po) ? po : `PO ${po}`].filter(Boolean).join(" · ");
+  // The limit includes the ellipsis; Rev N and the tag are appended afterwards, so they are never cut.
+  if (text.length > 300) text = `${text.slice(0, 299).replace(/[\uD800-\uDBFF]$/, "").trimEnd()}…`;
+  return [text, d.revision > 0 ? `Rev ${d.revision}` : "", qboOwnerTag(d.id)].filter(Boolean).join(" · ");
+}
 /** Lines without a customer-safe detail are sent byte for byte as before IC12. */
 export function qboLineDescription(description: string, detail: string | null | undefined, lineType: string | null | undefined): string {
   const safe = customerSafeDetail(detail ?? null, lineType ?? undefined);
@@ -93,7 +107,7 @@ export function buildInvoiceQboBody(d: InvoiceDetailDto, customerId: string, ite
   return { CustomerRef: { value: customerId }, DocNumber: d.number, TxnDate: d.txnDate ?? today, Line,
     ApplyTaxAfterDiscount: true,
     CustomerMemo: { value: qboCustomerMemo([d.billsThrough ? `Branch: ${d.customerName}` : null, d.title, d.memo, d.poNumber?.trim() ? `PO ${d.poNumber}` : null].filter(p => p?.trim()).join("\n")) },
-    // Ownership marker distinguishes our timed-out writes from unrelated number collisions.
-    PrivateNote: `CRM invoice ${d.id} revision ${d.revision}`,
+    // The closing tag distinguishes our timed-out writes from unrelated number collisions.
+    PrivateNote: qboPrivateNote(d),
     EmailStatus: "NotSet" };
 }

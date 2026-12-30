@@ -5,7 +5,7 @@ import { db, type AppTransaction } from "../db";
 import { InvoiceError, requireInvoice } from "./invoiceErrors";
 import { invoicePayload, propertyAddress, readInvoice } from "./invoiceReads";
 import { invoiceQboContext } from "./invoiceReadiness";
-import { buildInvoiceQboBody, dollarsCents, invoiceQboKeys, mergeQboItems, usedQboItemMap } from "./invoiceQboBody";
+import { buildInvoiceQboBody, dollarsCents, invoiceQboKeys, mergeQboItems, qboOwnerTag, usedQboItemMap } from "./invoiceQboBody";
 import { coloradoDate } from "./estimatePdf";
 import { qboRequest, isQboWriteEnabled } from "./qboClient";
 import { capQboText, logQboDiagnostic, qboFaultSummary, qboNoReplySummary, qboUnexpectedReply, readQboReply,
@@ -26,7 +26,7 @@ const attemptWhere = (key: string) => eq(invoiceQboPushes.idempotencyKey, key);
 type Raw = Record<string, any>;
 type ItemMap = NonNullable<Invoice["qboItemMap"]>;
 /** itemMap (RC2) is absent on claims made before it existed; those invoices stay unfrozen until the admin freeze. */
-type Snapshot = { body: ReturnType<typeof buildInvoiceQboBody>; billTo: unknown; workLocation: unknown; itemMap?: ItemMap };
+type Snapshot = { body: ReturnType<typeof buildInvoiceQboBody>; billTo: unknown; workLocation: unknown; itemMap?: ItemMap; ownerTag?: string };
 type Attempt = typeof invoiceQboPushes.$inferSelect;
 async function serialized<T>(companyId: string, id: string, work: (tx: AppTransaction, invoice: Invoice) => Promise<T>) {
   return db.transaction(async tx => {
@@ -96,7 +96,11 @@ async function byNumber(companyId: string, number: string, expected: Attempt): P
   return result.QueryResponse.Invoice ?? [];
 }
 function owned(remote: Raw, snapshot: Snapshot) {
-  return remote.DocNumber === snapshot.body.DocNumber && remote.PrivateNote === snapshot.body.PrivateNote
+  const note: unknown = remote.PrivateNote;
+  // QuickBooks may reformat readable text, so only the tag must survive. Claims saved without one match exactly.
+  const noteOwned = typeof note === "string"
+    && (snapshot.ownerTag ? note.trim().endsWith(snapshot.ownerTag) : note === snapshot.body.PrivateNote);
+  return remote.DocNumber === snapshot.body.DocNumber && noteOwned
     && remote.CustomerRef?.value === snapshot.body.CustomerRef.value;
 }
 export function invoiceQboMirrors(raw: Raw, expectedNumber: string) {
@@ -152,7 +156,7 @@ export async function pushInvoice(companyId: string, actorId: string | null, id:
     if (!qboCustomerId) throw new InvoiceError(409, "CUSTOMER_NOT_LINKED");
     const body = buildInvoiceQboBody(detail, qboCustomerId, context.items, coloradoDate(new Date()));
     // RC2: the claim records the exact items this create posts to; issuance freezes them.
-    const snapshot: Snapshot = { body, itemMap: usedQboItemMap(invoiceQboKeys(detail), context.items), billTo: await invoiceBillTo(tx, companyId, context.customer),
+    const snapshot: Snapshot = { body, ownerTag: qboOwnerTag(id), itemMap: usedQboItemMap(invoiceQboKeys(detail), context.items), billTo: await invoiceBillTo(tx, companyId, context.customer),
       workLocation: invoiceWorkLocation(detail, detail.billsThrough ? detail.customerName : null, propertyAddress(context.customer)) };
     const values = { companyId, invoiceId: id, revision: invoice.revision, operation: "create", idempotencyKey: key,
       status: "pending", errorCode: null, errorMessage: null, requestSnapshot: snapshot, qboRealmId: conn.realmId, qboEnvironment: conn.environment, updatedAt: new Date() };

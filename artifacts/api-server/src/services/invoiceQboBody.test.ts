@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InvoiceDetailDto } from "@workspace/db/invoice-contracts";
 import { POSTING_KEYS } from "@workspace/db/revenue-grid";
-import { buildInvoiceQboBody, centsDollars, dollarsCents } from "./invoiceQboBody";
+import { buildInvoiceQboBody, centsDollars, dollarsCents, qboOwnerTag, qboPrivateNote } from "./invoiceQboBody";
 import { invoiceQboMirrors, qboRequestId } from "./invoiceQbo";
 import { categoryLabel } from "./documents/categories";
 
@@ -44,7 +44,7 @@ describe("exact shared invoice QuickBooks body", () => {
     const body = buildInvoiceQboBody(detail(), "customer-proof", items, "2026-11-25");
     expect(body).toEqual({
       CustomerRef: { value: "customer-proof" }, DocNumber: "PR-1001", TxnDate: "2026-11-25", ApplyTaxAfterDiscount: true,
-      CustomerMemo: { value: "Property work\nUse west gate\nPO TEST-1" }, PrivateNote: "CRM invoice invoice-proof revision 2", EmailStatus: "NotSet",
+      CustomerMemo: { value: "Property work\nUse west gate\nPO TEST-1" }, PrivateNote: "Property work · PO TEST-1 · Rev 2 · CRM invoice-", EmailStatus: "NotSet",
       Line: [
         { DetailType: "SalesItemLineDetail", Description: "Landscape work", Amount: 100, SalesItemLineDetail: { ItemRef: { value: "labor-item" }, Qty: 1.25, UnitPrice: 80 } },
         { DetailType: "SalesItemLineDetail", Description: "Irrigation work", Amount: 100, SalesItemLineDetail: { ItemRef: { value: "irrigation-item" }, Qty: 1, UnitPrice: 100 } },
@@ -134,5 +134,39 @@ describe("branch memo line", () => {
     const value = memo({ billsThrough: { customerId: "p", name: "PNC" }, memo: "x".repeat(2000) });
     expect(value).toHaveLength(1000);
     expect(value.startsWith("Branch: PNC - FB02\n")).toBe(true);
+  });
+});
+
+describe("readable QuickBooks memo", () => {
+  const note = (over: object) => qboPrivateNote(detail({ revision: 0, memo: "Internal gate code", billsThrough: null, ...over }));
+  const billsThrough = { customerId: "p", name: "PNC" };
+  it.each([
+    [{ id: "864812dc-0000-4000-8000-000000000000", billsThrough, customerName: "PNC - FB02 - 136th and Colorado",
+      title: "Coloradoscape Conversion - Areas D-G (136th & Colorado) – Progress 1", poNumber: "PO2075543" },
+    "PNC - FB02 - 136th and Colorado · Coloradoscape Conversion - Areas D-G (136th & Colorado) – Progress 1 · PO2075543 · CRM 864812dc"],
+    [{ id: "1a2b3c4d-0000-4000-8000-000000000000", title: "Entrance beds", poNumber: "4471" }, "Entrance beds · PO 4471 · CRM 1a2b3c4d"],
+    [{ id: "28267d8e-0000-4000-8000-000000000000", title: "December 2026 contract billing", poNumber: null }, "December 2026 contract billing · CRM 28267d8e"],
+    [{ id: "9f8e7d6c-0000-4000-8000-000000000000", revision: 1, title: "Entrance beds", poNumber: "4471" }, "Entrance beds · PO 4471 · Rev 1 · CRM 9f8e7d6c"],
+  ])("reads as plain words ending in the tag: %#", (over, expected) => {
+    expect(note(over)).toBe(expected);
+    expect(buildInvoiceQboBody(detail({ revision: 0, billsThrough: null, ...over }), "c", items, "2026-11-25").PrivateNote).toBe(expected);
+  });
+  it.each(["PO 4471", "po 4471", "Po4471"])("does not prefix a stored %s twice", po => {
+    expect(note({ title: "Beds", poNumber: po })).toBe(`Beds · ${po} · CRM invoice-`);
+  });
+  it("skips empty parts and collapses line breaks and spaces", () => {
+    expect(qboOwnerTag("12345678-rest")).toBe("CRM 12345678");
+    expect(note({ title: "  ", poNumber: null })).toBe("CRM invoice-");
+    expect(note({ title: "Beds", poNumber: "  " })).toBe("Beds · CRM invoice-");
+    expect(note({ title: " Entrance\r\n  beds\n", poNumber: " 44\n71 " })).toBe("Entrance beds · PO 44 71 · CRM invoice-");
+  });
+  it("omits the customer name unless the invoice bills through a parent", () => {
+    expect(note({ customerName: "PNC - FB02", title: "Beds", poNumber: null })).toBe("Beds · CRM invoice-");
+  });
+  it("cuts only the readable text at 300 characters and keeps Rev N and the tag", () => {
+    expect(note({ title: "x".repeat(300), poNumber: null })).toBe(`${"x".repeat(300)} · CRM invoice-`);
+    expect(note({ title: "x".repeat(500), revision: 12 })).toBe(`${"x".repeat(299)}… · Rev 12 · CRM invoice-`);
+    // An emoji straddling the cut is dropped whole.
+    expect(note({ title: `${"x".repeat(298)}😀tail`, poNumber: null })).toBe(`${"x".repeat(298)}… · CRM invoice-`);
   });
 });

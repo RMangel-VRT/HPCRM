@@ -250,6 +250,7 @@ describe("IC9 real PostgreSQL lifecycle and mocked transport", { timeout: 120000
     const requestIds = calls.map(c => new URL(`https://fixture.invalid${c[2]}`).searchParams.get("requestid")!);
     expect(requestIds[0]).toBe(qboRequestId(`inv:${draft.id}:r1:update`, 0));
     expect(requestIds[1]).toBe(requestIds[0].slice(0, -1) + "1");
+    for (const call of calls) expect((call[3] as { PrivateNote: string }).PrivateNote.endsWith(` · Rev 1 · CRM ${draft.id.slice(0, 8)}`)).toBe(true);
     expect((await get(draft.id)).status).toBe("issued");
   });
   it("serializes concurrent pushes and makes one remote update only", async () => {
